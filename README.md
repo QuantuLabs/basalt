@@ -1,67 +1,112 @@
-# PQS wallet
+# Basalt
 
-This alpha is a small Solana vault with post-quantum withdrawal authorization.
-The alpha demonstrates a SOL deposit and a withdrawal in LiteSVM using
-fictitious balances. A local command-line client keeps the signing key.
-The Pinocchio program owns the vault. PQS verifies either an individual
-withdrawal or a plan that fixes the destination, amount, order and expiry
-of each payment. [PQS verifier](pqs/SNAPSHOT.md)
+From a fresh clone, install Python dependencies from [client/requirements.txt](client/requirements.txt)
+(`solders==0.29.0`) and use OpenSSL **3.5 or later** with
+`SLH-DSA-SHA2-128s` enabled. **Do not deposit on mainnet.** This
+source-only alpha uses fixture program IDs and fictitious local SOL.
 
-## What the alpha does
+```sh
+python3 -m venv .work/venv
+. .work/venv/bin/activate
+python3 -m pip install -r client/requirements.txt
+VAULT=$(python3 client/wallet.py new KEY.pem)
+printf '%s\n' "$VAULT"
+python3 client/wallet.py address KEY.pem
+```
 
-- Enrolls a pure SLH-DSA-SHA2-128s key by deriving the vault address from the key and a deployment domain.
-- Accepts ordinary SOL deposits into the vault PDA.
-- Signs an exact recipient, amount, nonce and expiration using OpenSSL locally.
-- Checks the enrolled key through an onchain hash-based verifier and settles the withdrawal atomically with nonce consumption.
-- Lets a relayer execute each remaining payment in an authorized plan with one ordinary Solana transaction.
+Set `PQS_OPENSSL` to the OpenSSL executable if needed. `new` saves the
+withdrawal key in a new mode-0600 PEM file and prints only its base58 deposit
+address to stdout. `address` derives the same address from that PEM. A sender
+can use an ordinary System Program SOL transfer to the address. Receiving
+requires neither on-chain enrollment upfront nor a signature from the recipient.
 
-The signature covers the deployment, vault, recipient and operation. An
-ordinary Solana transaction key can relay the intent and pay fees. It has no
-withdrawal authority over the vault. The alpha keeps its SOL rent reserve and
-the nonce onchain.
+## Build and start localnet
 
-## Run locally
+Use the Agave **4.2.1** CLI and test validator on your PATH for
+`transactionV1`. The build uses cargo-build-sbf **4.2.0**, platform-tools
+**v1.57** and host Rust **1.98.0**. Python **3.12** and OpenSSL **3.6.4**
+were used for the earlier LiteSVM measurements. Set `PQS_CARGO_BUILD_SBF`
+if the pinned SBF builder is outside PATH, and `PQS_LLVM_BIN` if
+platform-tools' LLVM directory is outside the standard cache location.
 
-Use cargo-build-sbf **4.2.0**, platform-tools **v1.57**, host Rust **1.98.0**,
-Python **3.12** and OpenSSL **3.6.4**. Start with the pinned toolchain and
-dependencies in the local cache. To populate an empty cache, run
-`cargo-build-sbf --install-only --tools-version v1.57` and
-`cargo fetch --locked --manifest-path` for `pqs/Cargo.toml`,
-`program/Cargo.toml`, `demo/stager/Cargo.toml` and `demo/Cargo.toml`.
+```sh
+"${PQS_CARGO_BUILD_SBF:-cargo-build-sbf}" --install-only --tools-version v1.57
+for manifest in pqs/Cargo.toml program/Cargo.toml demo/stager/Cargo.toml demo/Cargo.toml; do
+  cargo fetch --locked --manifest-path "$manifest"
+done
+bash scripts/build.sh
 
-~~~sh
-export PQS_OPENSSL=/path/to/openssl
-bash scripts/demo.sh > demo-results.jsonl
-~~~
+export PQS_LOCAL_FEE_PAYER=.work/sponsor-keypair.json
+solana-keygen new --config /dev/null --no-bip39-passphrase --silent --outfile "$PQS_LOCAL_FEE_PAYER"
+bash scripts/local-validator.sh
+```
 
-`PQS_CARGO_BUILD_SBF` and `PQS_LLVM_BIN` select the pinned builder and LLVM
-directory. The local demo uses generated fee-payer, staging and signing keys.
-The output contains the signed transaction records, compute units and final
-balances. The programs can also be built without running the scenario through
-`bash scripts/build.sh`.
+The foreground launcher binds to `127.0.0.1`, starts with a fresh
+`.work/local-ledger`, and loads the three built programs at genesis. It uses
+the sponsor's public key as the genesis mint recipient and refuses to reuse
+an existing ledger. To repeat from genesis, stop the validator and move the
+old ledger aside before starting again. The RPC port defaults to 8899.
+Set `PQS_LOCAL_PORT` in both terminals to use a different loopback port.
 
-The offline client accepts 32-byte account and domain values as 64 hex
-digits. It writes generated test keys to a new mode-0600 PEM file and emits
-the public key. The `sign` command returns the withdrawal digest and
-detached signature as JSON.
+## Fund and spend
 
-~~~sh
-python3 client/wallet.py keygen KEY.pem
-python3 client/wallet.py sign --help
-python3 client/wallet.py plan --help
-~~~
+Once the validator is up, open a second terminal in the repo root.
+Use the local sponsor as the example sender, and create a separate local
+keypair as the withdrawal recipient.
 
-For planned payments, pass one `--pay RECIPIENT_HEX:LAMPORTS` per
-payment in execution order. The client produces the signed authorization
-and each exact claim. A relayer can submit the claims before the common
-expiry. Anyone who receives a claim can execute it as soon as its turn
-arrives. The plan enforces payment order and the latest execution slot.
-A signed `plan --cancel` or an ordinary signed withdrawal clears
-the remaining plan when it lands.
+```sh
+. .work/venv/bin/activate
+export PQS_LOCAL_FEE_PAYER=.work/sponsor-keypair.json
+RPC="http://127.0.0.1:${PQS_LOCAL_PORT:-8899}"
+VAULT=$(python3 client/wallet.py address KEY.pem)
 
-See the [authorization contract](DESIGN.md) for what the program enforces.
+solana --config /dev/null --url "$RPC" --keypair "$PQS_LOCAL_FEE_PAYER" \
+  transfer "$VAULT" 0.1 --allow-unfunded-recipient
+solana-keygen new --config /dev/null --no-bip39-passphrase --silent \
+  --outfile .work/recipient-keypair.json
+RECIPIENT_BASE58=$(solana-keygen pubkey --config /dev/null .work/recipient-keypair.json)
 
-## Local results
+python3 client/wallet.py send KEY.pem "$RECIPIENT_BASE58" 10000000
+solana --config /dev/null --url "$RPC" --keypair "$PQS_LOCAL_FEE_PAYER" balance "$RECIPIENT_BASE58"
+```
+
+This example leaves enough SOL for the initialized vault's rent reserve
+and sends enough to create a rent-exempt System account at the new
+recipient address. Deposit amounts in the Solana CLI are in SOL. The
+Basalt `send` amount is in lamports.
+
+On Agave 4.2.1 the first direct withdrawal submits three local
+`transactionV1` packets, separate from the incoming transfer. The first
+packet initializes the prefunded vault and begins staging the signature.
+The last packet completes staging, verifies and executes the withdrawal,
+and refunds the staging rent. Keep the explicit expendable sponsor
+funded for fees and temporary staging rent. The sponsor has no custody
+authority. The enrolled SLH-DSA key signs the exact recipient, amount,
+nonce and expiry locally.
+[PQS verifier source snapshot](pqs/SNAPSHOT.md)
+
+## Exact payment plans
+
+An SLH-DSA signature can also authorize a finite list of exact payments
+in order with a shared expiry. Use `python3 client/wallet.py plan --help`
+and supply one `--pay RECIPIENT:LAMPORTS` per payment. The client produces
+a signed authorization and the corresponding claims. Once the authorization
+is on-chain, a relayer can submit each claim when its turn arrives, with no
+further SLH-DSA signature. The relayer cannot choose new recipients or amounts.
+A settled direct withdrawal or a signed plan cancellation clears the remaining
+claims.
+
+See the [authorization contract](DESIGN.md) and its [Lean model](proofs/Wallet.lean).
+The model covers debit, nonce, rent and plan behavior given validated inputs
+and the verifier and hash assumptions described in the contract.
+
+## Local measurements
+
+See [validator results](demo/localnet.json) for the actual loopback CLI run,
+including packet sizes, fees, balances and timing where recorded.
+The figures below are from the earlier **LiteSVM** scenario using fictitious
+balances and generated test keys. Reproduce that scenario with
+`bash scripts/demo.sh > demo-results.jsonl`.
 
 The demo funds and initializes the SOL vault in one V1 transaction. The
 withdrawal then uses three signed V1 transactions. Two stage the first 7,200

@@ -2,10 +2,13 @@
 
 The vault is a Solana PDA derived under the wallet program using
 `quantu-keep-v1`, the 32-byte deployment domain and the 32-byte SLH-DSA
-public key. An initializer can fund that exact vault address. The enrolled
-key and domain follow from the address, so paying for initialization conveys
-no withdrawal authority. The client must use the intended deployment and
-program identity when deriving a deposit address.
+public key. An ordinary System transfer can fund the
+zero-data system account at that address before initialization. The first
+direct local withdrawal includes initialization of that prefunded account.
+The program verifies that the domain and enrolled key derive the vault PDA.
+A sponsor can pay fees and cover rent shortfalls without acquiring any
+authority to withdraw. The client uses the intended deployment and program
+identity when deriving a deposit address.
 
 A withdrawal signs the SHA-256 digest of these concatenated bytes, in order.
 
@@ -63,8 +66,10 @@ cancellation and a pending claim compete for the same nonce. If the claim
 lands first, cancellation must be signed again at the new nonce. The vault
 keeps its 121-byte allocation after use.
 
-The original PDA seed and direct-withdrawal tag identify existing vaults
-independently of the client or package name.
+The PDA seed `quantu-keep-v1` and direct-withdrawal tag
+`QuantuKeep/withdraw/1` are stable protocol bytes. With the same deployment
+domain, wallet program and key, existing addresses and signatures continue
+to work under the Basalt name. Existing vaults require no migration.
 
 The demo's signer-controlled byte buffer transports the 7,856-byte
 signature. Its signer can write bytes and reclaim the buffer rent. The vault
@@ -77,3 +82,14 @@ payer. V1 permits 4,096 bytes per transaction. A fresh detached signature
 therefore needs staging. The final wallet withdrawal and staging refund can
 use a single execution transaction once the necessary fragments are
 available. [Solana V1](https://solana.com/upgrades/larger-transaction-sizes)
+
+## Verification scope
+
+[Wallet.lean](proofs/Wallet.lean) models payment authorization, nonce and
+expiry checks, rent preservation, lamport conservation and ordered
+claims. It assumes validated distinct accounts in a fixed vault scope,
+models successful verifier CPI as a predicate, and relates a claim
+substitution to a hash collision. Account parsing, PDA derivation,
+cryptographic implementation and SBF execution are outside the model.
+See [validator results](demo/localnet.json) for the CLI path and
+[LiteSVM results](demo/measurements.jsonl) for the earlier fixture.

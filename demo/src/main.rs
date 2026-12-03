@@ -33,7 +33,7 @@ const STARTING_LAMPORTS: u64 = 1_000_000_000;
 const DEPOSIT: u64 = 10_000_000;
 const AMOUNT: u64 = 2_000_000;
 const FEE_PER_SIGNATURE: u64 = 5_000;
-const USAGE: &str = "Usage: pqs-wallet-demo WALLET.so PQS.so STAGER.so client/wallet.py\n\
+const USAGE: &str = "Usage: basalt-demo WALLET.so PQS.so STAGER.so client/wallet.py\n\
      Set PQS_OPENSSL to a local OpenSSL with SLH-DSA support when needed.";
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;

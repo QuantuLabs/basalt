@@ -3,6 +3,15 @@
 version = 4
 
 [[package]]
+name = "basalt"
+version = "0.1.0"
+dependencies = [
+ "pinocchio",
+ "pinocchio-system",
+ "solana-sha256-hasher",
+]
+
+[[package]]
 name = "five8"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -47,15 +56,6 @@ checksum = "24044a0815753862b558e179e78f03f7344cb755de48617a09d7d23b50883b6c"
 dependencies = [
  "pinocchio",
  "solana-address",
-]
-
-[[package]]
-name = "pqs-wallet"
-version = "0.1.0"
-dependencies = [
- "pinocchio",
- "pinocchio-system",
- "solana-sha256-hasher",
 ]
 
 [[package]]
