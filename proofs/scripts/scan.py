@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Conservative source gate; inventory every owned Lean file, including gate tools."""
+import os
 import pathlib
+import runpy
 import json
 import subprocess
 import re
@@ -10,9 +12,29 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 FORBIDDEN = set('sorry admit axiom unsafe partial opaque native_decide bv_decide stop exit implemented_by extern skipKernelTC ofReduceBool ofReduceNat sorryAx'.split())
 
 
+VERIFIER = ROOT.parent / 'slh' / 'proofs'
+
+
 def files():
-    return sorted(p for p in ROOT.rglob('*.lean')
-                  if p.relative_to(ROOT).parts[0] not in {'.lake', 'vendor', '.git'})
+    for root in (ROOT, VERIFIER):
+        for folder, dirs, names in os.walk(root):
+            dirs[:] = sorted(d for d in dirs if d not in {'.lake', 'vendor', '.git', 'target'})
+            for name in sorted(names):
+                if name.endswith('.lean'):
+                    yield pathlib.Path(folder) / name
+
+
+def module_sources():
+    out = {}
+    for path in files():
+        if path == ROOT / 'scripts' / 'Audit.lean':
+            continue
+        root = ROOT if path.is_relative_to(ROOT) else VERIFIER
+        name = '.'.join(path.relative_to(root).with_suffix('').parts)
+        if name in out:
+            raise ValueError(f'duplicate module {name}')
+        out[name] = path
+    return out
 
 
 def code(text):
@@ -44,8 +66,7 @@ def code(text):
 
 
 def modules():
-    return [str(p.relative_to(ROOT).with_suffix('')).replace('/', '.') for p in files()
-            if p != ROOT / 'scripts' / 'Audit.lean']
+    return sorted(module_sources())
 
 
 def dependencies():
@@ -61,6 +82,10 @@ def dependencies():
                 raise ValueError('modified dependency sources: ' + pkg['name'])
         elif pkg['type'] == 'path' and pkg['name'] == 'aeneas':
             subprocess.run(['zsh', str(ROOT / 'scripts/link-aeneas.sh'), str((ROOT / pkg['dir']).resolve())], check=True)
+        elif (pkg['type'] == 'path' and pkg['name'] == '«basalt-slh-proofs»'
+              and (ROOT / pkg['dir']).resolve() == VERIFIER.resolve()):
+            if not (VERIFIER / 'Slh' / 'Correctness.lean').is_file():
+                raise ValueError('missing receipt soundness source in the verifier project')
         else:
             raise ValueError('unexpected dependency type: ' + pkg['name'])
     print('dependency source pins verified')
@@ -73,18 +98,29 @@ def main():
         return print('\n'.join(modules()))
     if len(sys.argv) != 1:
         raise ValueError('usage: scan.py [--dependencies|--modules]')
-    paths = files()
+    paths = list(files())
     if not paths:
         raise ValueError('no Lean sources')
     errors = []
+    verifier_forbidden = runpy.run_path(str(VERIFIER / 'scripts' / 'check.py'))['FORBIDDEN']
     for path in paths:
-        src = code(path.read_text())
+        raw = path.read_text()
+        src = code(raw)
         words = set(re.findall(r'[\w]+', src))
-        bad = sorted(words & FORBIDDEN)
+        bad = set()
+        if path.is_relative_to(VERIFIER):
+            # The verifier uses stop as a local pattern name. Only a command can end a file.
+            words -= {'stop', 'exit'}
+            if re.search(r'(?:#\s*|^\s*)(?:stop|exit)\b', src, re.MULTILINE):
+                bad.add('early termination')
+            bad.update(m.group() for m in verifier_forbidden.finditer(raw))
+        bad.update(words & FORBIDDEN)
         if re.search(r'\+\s*native\b|native\s*:=\s*true', src):
-            bad.append('native evaluation')
+            bad.add('native evaluation')
+        if re.search(r'warningAsError\s+false\b', src):
+            bad.add('warnings disabled')
         if bad:
-            errors.append(f'{path.relative_to(ROOT)}: {", ".join(bad)}')
+            errors.append(f'{path.relative_to(ROOT.parent)}: {", ".join(sorted(bad))}')
     if errors:
         raise ValueError('\n'.join(errors))
     print(f'source gate: {len(paths)} files, {len(modules())} modules')

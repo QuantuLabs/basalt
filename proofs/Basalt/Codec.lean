@@ -55,10 +55,10 @@ theorem decode_wrong_length (state : Slice U8)
     (plan : Slice.len state ≠ basalt_core.PLAN_VAULT_LEN) :
     basalt_core.decode state = ok none := by
   simp [basalt_core.decode, base, plan]
-/-- Rust `decode` — the raw signature length cannot be a wallet record. The caller supplies the
+/-- Rust `decode` — a 93-byte receipt cannot be a vault record. The caller supplies the
 byte slice. -/
-theorem decode_signature_exclusion (state : Slice U8)
-    (size : state.length = 7856) : basalt_core.decode state = ok none := by
+theorem decode_receipt_exclusion (state : Slice U8)
+    (size : state.length = 93) : basalt_core.decode state = ok none := by
   apply decode_wrong_length <;>
     simp_all [Slice.len, Slice.length, basalt_core.VAULT_LEN,
       basalt_core.PLAN_VAULT_LEN, UScalar.eq_equiv]

@@ -17,7 +17,7 @@ work=$(mktemp -d "$proofs/target/extraction.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 export CARGO_TARGET_DIR="$work/target"
 roots=()
-for item in withdraw authorize claim execute held meta meta_flags uniform write_range refund \
+for item in withdraw authorize claim execute held meta meta_flags uniform refund \
             decode encode MAGIC WALLET_CONTEXT withdraw_message plan_message pay_message execute_header; do
   roots+=(--start-from "crate::$item")
 done

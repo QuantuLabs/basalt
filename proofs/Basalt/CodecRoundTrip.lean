@@ -163,11 +163,11 @@ theorem vault_roundtrip_witness :
   · simpa [roundtripBytes, List.drop_append, List.take_append] using k
   · simpa [roundtripBytes, List.getElem?_append] using b.symm
 
-/-- A concrete Rust `decode` call rejects a full signature buffer before interpreting
-any bytes as a vault. Ownership and buffer derivation are shell checks. -/
-theorem signature_buffer_witness :
-    decode (Slice.from (List.replicate 7856 0#u8) (by scalar_tac)) = ok none := by
-  apply decode_signature_exclusion
+/-- A concrete Rust `decode` call rejects a 93-byte receipt before interpreting
+any bytes as a vault. Receipt ownership and derivation are shell checks. -/
+theorem receipt_length_witness :
+    decode (Slice.from (List.replicate 93 0#u8) (by scalar_tac)) = ok none := by
+  apply decode_receipt_exclusion
   simp only [Slice.length, Slice.from_val, List.length_replicate]
 
 end Basalt

@@ -1,0 +1,195 @@
+import Basalt.Sequence
+import Basalt.CodecRoundTrip
+
+/-! Hand-written account model of `program/src/lib.rs`. Immutable address keys index a finite map.
+The runtime supplies one position for each account, including empty System accounts. -/
+open Aeneas Aeneas.Std basalt_core
+
+namespace Basalt.Shell
+
+abbrev Addr := Aeneas.Std.Array U8 32#usize
+abbrev Bytes := List U8
+abbrev systemId : Addr := Basalt.zeroHead
+
+inductive Err where
+  | argument | instruction | account | seeds | signer | program | funds | overflow | signature
+  | runtime
+  deriving DecidableEq, Repr
+
+abbrev Res := Except Err
+
+/-- Lines 67–77. -/
+def refuse : Refusal → Err
+  | .Amount | .Expired | .Plan | .Meta => .argument
+  | .Nonce => .account
+  | .NonceExhausted | .Overflow => .overflow
+  | .Funds => .funds
+  | .Signature => .signature
+
+def check (p : Prop) [Decidable p] (e : Err) : Res (PLift p) :=
+  if h : p then .ok ⟨h⟩ else .error e
+
+def fromOption (v : Option α) (e : Err) : Res α := v.elim (.error e) .ok
+
+/-- Retain the successful call equation without adding a test or a premise. -/
+def observe (m : Res α) : Res {a // m = .ok a} :=
+  match m with
+  | .ok a => .ok ⟨a, rfl⟩
+  | .error e => .error e
+
+def extracted {α : Type} (m : Aeneas.Std.Result α) : Res {a // m = .ok a} :=
+  m.cases (motive := fun x => Res {a // x = .ok a})
+    (fun a => .ok ⟨a, rfl⟩) (fun _ _ => .error .runtime) (.error .runtime)
+
+def decision {α : Type} (m : Aeneas.Std.Result (core.result.Result α Refusal)) :
+    Res {a // m = .ok (.Ok a)} :=
+  do
+    let ⟨r, hr⟩ ← extracted m
+    match r, hr with
+    | .Ok a, h => return ⟨a, h⟩
+    | .Err e, _ => throw (refuse e)
+
+/-- Rust instruction-data chunks and little-endian u64 conversion. -/
+def fixed (n : Usize) (bs : Bytes) : Res (Aeneas.Std.Array U8 n) :=
+  if h : bs.length = n.val then .ok (Aeneas.Std.Array.from bs h) else .error .instruction
+
+def chunk (n : Usize) (bs : Bytes) : Res (Aeneas.Std.Array U8 n × Bytes) := do
+  let a ← fixed n (bs.take n.val)
+  return (a, bs.drop n.val)
+
+def word (bs : Bytes) : Res (U64 × Bytes) := do
+  let (a, rest) ← chunk 8#usize bs
+  return (core.num.U64.from_le_bytes a, rest)
+
+def planFields (bs : Bytes) : Res (U64 × U64 × Addr) := do
+  let (a, rest) ← word bs
+  let (b, rest) ← word rest
+  return (a, b, ← fixed 32#usize rest)
+
+def blank : Slice U8 := Slice.from (List.replicate 93 0#u8) (by scalar_tac)
+
+/-- The four receipt calls and the FIPS predicate are parameters. Hashing consumes concatenated bytes. -/
+structure Crypto where
+  sha256 : Bytes → Addr
+  start : Slice U8 → Addr → Bytes → Bytes → Bytes → Res (Slice U8)
+  step : Slice U8 → Bytes → Res (Slice U8)
+  proves : Slice U8 → Addr → Addr → Bool
+  binding : Bytes → Bytes → Option Addr
+  slhVerify : Addr → Bytes → Bytes → Bytes → Bool
+
+inductive ReceiptReach (c : Crypto) : Slice U8 → Prop where
+  | start (h : c.start old key ctx msg head = .ok out) : ReceiptReach c out
+  | step (before : ReceiptReach c old) (h : c.step old layers = .ok out) : ReceiptReach c out
+
+/-- The sole cryptographic soundness hypothesis, stated on receipts reachable through start/step. -/
+def ReceiptSound (c : Crypto) : Prop :=
+  ∀ s k b, ReceiptReach c s → c.proves s k b = true →
+    ∃ ctx msg sig, c.binding ctx msg = some b ∧ c.slhVerify k ctx msg sig = true
+
+def frame (ctx msg : Bytes) : Bytes :=
+  0#u8 :: (⟨BitVec.ofNat 8 ctx.length⟩ : U8) :: (ctx ++ msg)
+
+/-- Independent byte-layout contracts. None asserts cryptographic validity. -/
+structure ReceiptLayout (c : Crypto) : Prop where
+  proves_length : ∀ s k b, c.proves s k b = true → s.length = 93
+  proves_binding : ∀ s k a b, c.proves s k a = true → c.proves s k b = true → a = b
+  blank_proves : ∀ k b, c.proves blank k b = false
+  blank_step : ∀ layers out, c.step blank layers ≠ .ok out
+  start_length : ∀ old k ctx msg head out, c.start old k ctx msg head = .ok out → out.length = 93
+  step_length : ∀ old layers out, c.step old layers = .ok out → out.length = 93
+  binding_bytes : ∀ ctx msg, c.binding ctx msg =
+    if ctx.length ≤ 255 ∧ msg.length ≤ 256 then some (c.sha256 (frame ctx msg)) else none
+
+structure World (n : Nat) where
+  addr : Fin n → Addr
+  distinct : Function.Injective addr
+  program : Addr
+  program_distinct : program ≠ systemId
+  crypto : Crypto
+  findPda : Addr → Addr → Addr → Option (Addr × U8)
+  derivePda : Addr → Addr → Addr → U8 → Option Addr
+  rent : Nat → U64
+
+/-- The two PDA syscalls use the same fixed seed "quantu-keep-v1". Successful search returns the greatest working
+bump for these seeds. Injectivity across different seed tuples is a separate assumption. -/
+def Canonical (w : World n) : Prop := ∀ p d k a b,
+  w.findPda p d k = some (a,b) →
+    w.derivePda p d k b = some a ∧
+    ∀ b' a', w.derivePda p d k b' = some a' → b'.val ≤ b.val
+
+def PdaUniqueAt (w : World n) (a : Addr) : Prop := ∀ p d k b p' d' k' b',
+  w.derivePda p d k b = some a → w.derivePda p' d' k' b' = some a →
+  (p,d,k,b) = (p',d',k',b')
+
+structure Cell where
+  owner : Addr
+  lamports : U64
+  data : Slice U8
+  executable : Bool
+
+structure Account extends Cell where
+  address : Addr
+
+abbrev Ledger (n : Nat) := Fin n → Cell
+
+def accountAt (w : World n) (l : Ledger n) (i : Fin n) : Account := ⟨l i, w.addr i⟩
+
+structure Ref (n : Nat) where
+  idx : Fin n
+  writable : Bool
+  signer : Bool
+  deriving DecidableEq
+
+def put (l : Ledger n) (i : Fin n) (c : Cell) : Ledger n := Function.update l i c
+
+@[simp] theorem put_here (l : Ledger n) (i : Fin n) (c : Cell) : put l i c i = c :=
+  Function.update_self ..
+
+@[simp] theorem put_other (l : Ledger n) (i j : Fin n) (c : Cell) (h : j ≠ i) :
+    put l i c j = l j := Function.update_of_ne h ..
+
+def total (l : Ledger n) : Nat := ∑ i : Fin n, (l i).lamports.val
+
+/-- Changing only two distinct positions with conserved combined balance preserves the finite sum. -/
+theorem total_pair {l t : Ledger n} {i j : Fin n} (different : i ≠ j)
+    (pair : (t i).lamports.val + (t j).lamports.val = (l i).lamports.val + (l j).lamports.val)
+    (other : ∀ k, k ≠ i → k ≠ j → (t k).lamports = (l k).lamports) : total t = total l := by
+  let f (z : Ledger n) (k : Fin n) := (z k).lamports.val
+  have splitSum (z : Ledger n) : total z =
+      (∑ k ∈ (Finset.univ.erase i).erase j, f z k) + f z j + f z i := by
+    rw [Finset.sum_erase_add _ _ (Finset.mem_erase.mpr ⟨different.symm, Finset.mem_univ _⟩),
+      Finset.sum_erase_add _ _ (Finset.mem_univ i)]
+    rfl
+  have rest : (∑ k ∈ (Finset.univ.erase i).erase j, f t k) =
+      ∑ k ∈ (Finset.univ.erase i).erase j, f l k := by
+    apply Finset.sum_congr rfl
+    intro k hk
+    simp only [Finset.mem_erase] at hk
+    exact congrArg UScalar.val (other k hk.2.1 hk.1)
+  rw [splitSum t, splitSum l, rest]
+  dsimp [f]
+  omega
+
+def Integrity (c : Crypto) (program : Addr) (l : Ledger n) : Prop :=
+  ∀ i, (l i).owner = program → (l i).data.length = 93 →
+    (l i).data = blank ∨ ReceiptReach c (l i).data
+
+/-- Lines 205–218. The owner check precedes the binding and the receipt call. -/
+def signed (w : World n) (r : Cell) (key : Addr) (msg : Bytes) : Res Bool := do
+  if r.owner ≠ w.program then return false
+  let b ← fromOption (w.crypto.binding WALLET_CONTEXT.val (w.crypto.sha256 msg).val) .argument
+  return w.crypto.proves r.data key b
+
+/-- Successful extraction of both membership and the exact proved binding from the Rust-shaped check. -/
+theorem signed_true {w : World n} {r : Cell} {key : Addr} {msg : Bytes}
+    (h : signed w r key msg = .ok true) :
+    r.owner = w.program ∧ ∃ b, w.crypto.binding WALLET_CONTEXT.val (w.crypto.sha256 msg).val = some b ∧
+      w.crypto.proves r.data key b = true := by
+  by_cases ho : r.owner = w.program
+  · cases hb : w.crypto.binding WALLET_CONTEXT.val (w.crypto.sha256 msg).val with
+    | none => simp [signed, ho, hb, fromOption, Bind.bind, Except.bind] at h
+    | some b =>
+      exact ⟨ho, b, rfl, by simpa [signed, ho, hb, fromOption, Bind.bind, Except.bind, pure, Except.pure] using h⟩
+  · simp [signed, ho, pure, Except.pure] at h
+
+end Basalt.Shell

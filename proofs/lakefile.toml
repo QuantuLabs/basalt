@@ -6,6 +6,10 @@ moreLeanArgs = ["-DwarningAsError=true", "-M8192", "-j1"]
 name = "aeneas"
 path = "vendor/aeneas-lean"
 
+[[require]]
+name = "basalt-slh-proofs"
+path = "../slh/proofs"
+
 [[lean_lib]]
 name = "BasaltCore"
 

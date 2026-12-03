@@ -51,76 +51,6 @@ theorem refund_exact {s b t : U64} (h : refund s b = ok (.Ok t)) :
     t.val = s.val + b.val := by
   rcases refund_result s b with ⟨_, h', _⟩ | ⟨h', _⟩ <;> simp_all
 
-/-- Rust `write_range` decides a nonempty half-open interval within the signature array.
-No account identity or byte mutation is represented. -/
-theorem write_range_result (offset : U16) (len : Usize) :
-    if 0 < len.val ∧ offset.val + len.val ≤ 7856 then
-      ∃ start finish, write_range offset len = ok (.Ok (start, finish)) ∧
-        start.val = offset.val ∧ finish.val = offset.val + len.val
-    else write_range offset len = ok (.Err .Range) := by
-  have limit : SIGNATURE_LEN.val = 7856 := by simp [SIGNATURE_LEN]
-  have zero : len = 0#usize ↔ len.val = 0 := by simp [UScalar.eq_equiv]
-  unfold write_range
-  simp only [lift, bind_ok]
-  by_cases z : len = 0#usize
-  · simp [z]
-  by_cases large : SIGNATURE_LEN < len
-  · have : 7856 < len.val := by change SIGNATURE_LEN.val < len.val at large; omega
-    simp [z, large, show ¬ (0 < len.val ∧ offset.val + len.val ≤ 7856) by omega]
-  have small : len.val ≤ SIGNATURE_LEN.val := by change ¬ SIGNATURE_LEN.val < len.val at large; omega
-  obtain ⟨room, hsub, hroom, _⟩ := returns_of_spec (UScalar.sub_spec small)
-  simp only [z, large, ite_false, hsub, bind_ok]
-  have cast := U16.cast_Usize_val_eq offset
-  have pos : 0 < len.val := Nat.pos_of_ne_zero (mt zero.mpr z)
-  by_cases beyond : room < UScalar.cast .Usize offset
-  · have bigger : room.val < (UScalar.cast .Usize offset).val := beyond
-    have invalid : ¬ (0 < len.val ∧ offset.val + len.val ≤ 7856) := by omega
-    simp only [invalid, ite_false]
-    simp [beyond]
-  · have fits : (UScalar.cast .Usize offset).val + len.val ≤ 7856 := by
-      change ¬ room.val < (UScalar.cast .Usize offset).val at beyond
-      omega
-    have bound : (UScalar.cast .Usize offset).val + len.val ≤ UScalar.max .Usize := by
-      scalar_tac
-    obtain ⟨finish, hadd, hfinish⟩ := returns_of_spec (UScalar.add_spec bound)
-    have valid : 0 < len.val ∧ offset.val + len.val ≤ 7856 := by omega
-    simp only [valid, beyond, ite_false, hadd, bind_ok]
-    exact ⟨_, finish, rfl, cast, by omega⟩
-
-/-- Rust `write_range` succeeds exactly on this interval, including the last byte.
-The enclosing account checks are external. -/
-theorem write_range_ok_iff (offset : U16) (len start finish : Usize) :
-    write_range offset len = ok (.Ok (start, finish)) ↔
-      0 < len.val ∧ start.val = offset.val ∧ finish.val = start.val + len.val ∧
-        finish.val ≤ 7856 := by
-  have result := write_range_result offset len
-  split at result
-  · rename_i valid
-    obtain ⟨a, b, hr, ha, hb⟩ := result
-    rw [hr]
-    simp only [Result.ok.injEq, core.result.Result.Ok.injEq, Prod.mk.injEq]
-    constructor
-    · rintro ⟨rfl, rfl⟩
-      omega
-    · intro h
-      exact ⟨UScalar.eq_imp _ _ (by omega), UScalar.eq_imp _ _ (by omega)⟩
-  · rename_i invalid
-    simp [result]
-    omega
-
-/-- Rust `write_range` returns Range precisely on invalid inputs. Buffer ownership is checked
-externally. -/
-theorem write_range_err_iff (offset : U16) (len : Usize) :
-    write_range offset len = ok (.Err .Range) ↔
-      len.val = 0 ∨ 7856 < offset.val + len.val := by
-  have result := write_range_result offset len
-  split at result
-  · obtain ⟨_, _, h, _, _⟩ := result
-    simp [h]
-    omega
-  · simp [result]
-    omega
-
 /-- The mask used by Rust `meta` isolates the selected bit. No account is accessed. -/
 private theorem mask_zero (x i : Nat) :
     (x &&& 2^i) = 0 ↔ x.testBit i = false := by
@@ -183,14 +113,6 @@ theorem meta_flags_result (m : Meta) :
   rw [UScalar.val_or, hv]
   cases m.signer <;> cases m.writable <;> simp [IScalar.toNat] <;>
     simp [U8.size, U8.numBits]
-
-/-- Rust `write_range` includes the final byte and rejects both a past-end and an empty write.
-These examples operate on offsets and lengths. -/
-theorem write_range_witness :
-    write_range 7855#u16 1#usize = ok (.Ok (7855#usize, 7856#usize)) ∧
-    write_range 7856#u16 1#usize = ok (.Err .Range) ∧
-    write_range 0#u16 0#usize = ok (.Err .Range) := by
-  simp [write_range_ok_iff, write_range_err_iff]
 
 /-- Rust `held` and `refund` exercise exact equality, a decrease, a credit and overflow.
 Balances are scalar inputs from the caller. -/

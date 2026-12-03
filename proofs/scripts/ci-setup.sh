@@ -23,6 +23,7 @@ export PATH="$RUNNER_TEMP/lean/bin:$aeneas_dir:$PATH"
 zsh scripts/link-aeneas.sh "$aeneas_dir/backends/lean"
 rustup set auto-self-update disable
 timeout 900 rustup toolchain install nightly-2026-09-17 --profile minimal --component rust-src --component rustc-dev --component llvm-tools
+cargo +nightly-2026-09-17 fetch --locked --manifest-path ../slh/Cargo.toml
 # Fetch only manifest-pinned source commits; never invoke package update hooks.
 python3 - <<'PYDEPS'
 import json, re, subprocess

@@ -5,6 +5,16 @@
   {
    "type": "path",
    "scope": "",
+   "name": "«basalt-slh-proofs»",
+   "manifestFile": "lake-manifest.json",
+   "inherited": false,
+   "dir": "../slh/proofs",
+   "copy": false,
+   "configFile": "lakefile.toml"
+  },
+  {
+   "type": "path",
+   "scope": "",
    "name": "aeneas",
    "manifestFile": "lake-manifest.json",
    "inherited": false,

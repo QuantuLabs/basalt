@@ -32,30 +32,25 @@ impl_def Slice.Insts.CoreCmpPartialEqSlice {T : Type _} {U : Type _}
     cmpPartialEqInst)
 }
 
-/-- [basalt_core::SIGNATURE_LEN]
-    Source: 'src/lib.rs', lines 6:0-6:39
-    Visibility: public -/
-@[global_simps, irreducible] def SIGNATURE_LEN : Std.Usize := 7856#usize
-
 /-- [basalt_core::VAULT_LEN]
-    Source: 'src/lib.rs', lines 7:0-7:32
+    Source: 'src/lib.rs', lines 6:0-6:32
     Visibility: public -/
 @[global_simps, irreducible] def VAULT_LEN : Std.Usize := 81#usize
 
 /-- [basalt_core::PLAN_VAULT_LEN]
-    Source: 'src/lib.rs', lines 8:0-8:38
+    Source: 'src/lib.rs', lines 7:0-7:38
     Visibility: public -/
 @[global_simps, irreducible] def PLAN_VAULT_LEN : Std.Usize := 121#usize
 
 /-- [basalt_core::MAGIC]
-    Source: 'src/lib.rs', lines 11:0-11:40
+    Source: 'src/lib.rs', lines 10:0-10:40
     Visibility: public -/
 @[global_simps, irreducible]
 def MAGIC : Array Std.U8 8#usize :=
   Array.make 8#usize [ 81#u8, 75#u8, 69#u8, 69#u8, 80#u8, 86#u8, 48#u8, 49#u8 ]
 
 /-- [basalt_core::WALLET_CONTEXT]
-    Source: 'src/lib.rs', lines 13:0-13:57
+    Source: 'src/lib.rs', lines 12:0-12:57
     Visibility: public -/
 @[global_simps, irreducible]
 def WALLET_CONTEXT : Array Std.U8 15#usize :=
@@ -65,7 +60,7 @@ def WALLET_CONTEXT : Array Std.U8 15#usize :=
     ]
 
 /-- [basalt_core::WITHDRAW_TAG]
-    Source: 'src/lib.rs', lines 15:0-15:57
+    Source: 'src/lib.rs', lines 14:0-14:57
     Visibility: public -/
 @[global_simps, irreducible]
 def WITHDRAW_TAG : Array Std.U8 17#usize :=
@@ -75,7 +70,7 @@ def WITHDRAW_TAG : Array Std.U8 17#usize :=
     ]
 
 /-- [basalt_core::PLAN_TAG]
-    Source: 'src/lib.rs', lines 16:0-16:49
+    Source: 'src/lib.rs', lines 15:0-15:49
     Visibility: public -/
 @[global_simps, irreducible]
 def PLAN_TAG : Array Std.U8 13#usize :=
@@ -85,7 +80,7 @@ def PLAN_TAG : Array Std.U8 13#usize :=
     ]
 
 /-- [basalt_core::PAY_TAG]
-    Source: 'src/lib.rs', lines 17:0-17:47
+    Source: 'src/lib.rs', lines 16:0-16:47
     Visibility: public -/
 @[global_simps, irreducible]
 def PAY_TAG : Array Std.U8 12#usize :=
@@ -95,7 +90,7 @@ def PAY_TAG : Array Std.U8 12#usize :=
     ]
 
 /-- [basalt_core::EXECUTE_TAG]
-    Source: 'src/lib.rs', lines 18:0-18:55
+    Source: 'src/lib.rs', lines 17:0-17:55
     Visibility: public -/
 @[global_simps, irreducible]
 def EXECUTE_TAG : Array Std.U8 16#usize :=
@@ -105,7 +100,7 @@ def EXECUTE_TAG : Array Std.U8 16#usize :=
     ]
 
 /-- [basalt_core::Refusal]
-    Source: 'src/lib.rs', lines 26:0-37:1
+    Source: 'src/lib.rs', lines 25:0-35:1
     Visibility: public -/
 @[discriminant isize]
 inductive Refusal where
@@ -117,11 +112,10 @@ inductive Refusal where
 | Overflow : Refusal
 | Signature : Refusal
 | Plan : Refusal
-| Range : Refusal
 | Meta : Refusal
 
 /-- [basalt_core::Vault]
-    Source: 'src/lib.rs', lines 41:0-47:1
+    Source: 'src/lib.rs', lines 39:0-45:1
     Visibility: public -/
 structure Vault where
   lamports : Std.U64
@@ -131,7 +125,7 @@ structure Vault where
   expiry : Std.U64
 
 /-- [basalt_core::Scope]
-    Source: 'src/lib.rs', lines 51:0-56:1
+    Source: 'src/lib.rs', lines 49:0-54:1
     Visibility: public -/
 structure Scope where
   domain : Array Std.U8 32#usize
@@ -140,7 +134,7 @@ structure Scope where
   key : Array Std.U8 32#usize
 
 /-- [basalt_core::Payment]
-    Source: 'src/lib.rs', lines 59:0-64:1
+    Source: 'src/lib.rs', lines 57:0-62:1
     Visibility: public -/
 structure Payment where
   amount : Std.U64
@@ -149,14 +143,14 @@ structure Payment where
   rent_floor : Std.U64
 
 /-- [basalt_core::Paid]
-    Source: 'src/lib.rs', lines 67:0-70:1
+    Source: 'src/lib.rs', lines 65:0-68:1
     Visibility: public -/
 structure Paid where
   vault : Vault
   recipient_lamports : Std.U64
 
 /-- [basalt_core::next_nonce]:
-    Source: 'src/lib.rs', lines 72:0-80:1 -/
+    Source: 'src/lib.rs', lines 70:0-78:1 -/
 def next_nonce
   (vault : Vault) (nonce : Std.U64) :
   Result (core.result.Result Std.U64 Refusal)
@@ -170,7 +164,7 @@ def next_nonce
     | some next => ok (core.result.Result.Ok next)
 
 /-- [basalt_core::live]:
-    Source: 'src/lib.rs', lines 82:0-87:1 -/
+    Source: 'src/lib.rs', lines 80:0-85:1 -/
 def live
   (slot : Std.U64) (expiry : Std.U64) :
   Result (core.result.Result Unit Refusal)
@@ -183,7 +177,7 @@ def live
     else ok (core.result.Result.Ok ())
 
 /-- [basalt_core::settle]:
-    Source: 'src/lib.rs', lines 89:0-106:1 -/
+    Source: 'src/lib.rs', lines 87:0-104:1 -/
 def settle
   (vault : Vault) (payment : Payment) :
   Result (core.result.Result (Std.U64 × Std.U64 × Std.U64) Refusal)
@@ -213,7 +207,7 @@ def settle
         residual
 
 /-- [basalt_core::withdraw]:
-    Source: 'src/lib.rs', lines 109:0-125:1
+    Source: 'src/lib.rs', lines 107:0-129:1
     Visibility: public -/
 def withdraw
   (vault : Vault) (payment : Payment) (expiry : Std.U64) (slot : Std.U64)
@@ -246,7 +240,7 @@ def withdraw
       Paid (core.convert.FromSame Refusal) residual
 
 /-- [basalt_core::authorize]:
-    Source: 'src/lib.rs', lines 128:0-154:1
+    Source: 'src/lib.rs', lines 132:0-158:1
     Visibility: public -/
 def authorize
   (vault : Vault) (nonce : Std.U64) (expiry : Std.U64)
@@ -336,7 +330,7 @@ def authorize
       Vault (core.convert.FromSame Refusal) residual
 
 /-- [basalt_core::claim]:
-    Source: 'src/lib.rs', lines 157:0-182:1
+    Source: 'src/lib.rs', lines 161:0-186:1
     Visibility: public -/
 def claim
   (vault : Vault) (payment : Payment) (next : Array Std.U8 32#usize)
@@ -399,7 +393,7 @@ def claim
   else ok (core.result.Result.Err Refusal.Plan)
 
 /-- [basalt_core::execute]:
-    Source: 'src/lib.rs', lines 185:0-198:1
+    Source: 'src/lib.rs', lines 189:0-208:1
     Visibility: public -/
 def execute
   (vault : Vault) (nonce : Std.U64) (expiry : Std.U64) (slot : Std.U64)
@@ -428,7 +422,7 @@ def execute
       Vault (core.convert.FromSame Refusal) residual
 
 /-- [basalt_core::held]:
-    Source: 'src/lib.rs', lines 201:0-206:1
+    Source: 'src/lib.rs', lines 211:0-216:1
     Visibility: public -/
 def held
   (before : Std.U64) (after : Std.U64) :
@@ -439,7 +433,7 @@ def held
   else ok (core.result.Result.Ok ())
 
 /-- [basalt_core::Meta]
-    Source: 'src/lib.rs', lines 209:0-213:1
+    Source: 'src/lib.rs', lines 219:0-223:1
     Visibility: public -/
 structure Meta where
   index : Std.Usize
@@ -447,7 +441,7 @@ structure Meta where
   signer : Bool
 
 /-- [basalt_core::meta]:
-    Source: 'src/lib.rs', lines 216:0-222:1
+    Source: 'src/lib.rs', lines 226:0-236:1
     Visibility: public -/
 def «meta»
   (byte : Std.U8) (accounts : Std.Usize) :
@@ -464,7 +458,7 @@ def «meta»
       { index, writable := (i1 != 0#u8), signer := (i2 != 0#u8) })
 
 /-- [basalt_core::meta_flags]:
-    Source: 'src/lib.rs', lines 225:0-227:1
+    Source: 'src/lib.rs', lines 239:0-241:1
     Visibility: public -/
 def meta_flags (meta1 : Meta) : Result Std.U8 := do
   let i ← lift (UScalar.cast_fromBool .U8 meta1.writable)
@@ -473,7 +467,7 @@ def meta_flags (meta1 : Meta) : Result Std.U8 := do
   ok (i ||| i2)
 
 /-- [basalt_core::uniform_suffix]: loop body 0:
-    Source: 'src/lib.rs', lines 1:0-238:1 -/
+    Source: 'src/lib.rs', lines 1:0-252:1 -/
 @[rust_loop_body]
 def uniform_suffix_loop.body
   (metas : Slice Std.U8) (i : Std.Usize) (j : Std.Usize) :
@@ -497,7 +491,7 @@ def uniform_suffix_loop.body
   else ok (done true)
 
 /-- [basalt_core::uniform_suffix]: loop 0:
-    Source: 'src/lib.rs', lines 1:0-238:1 -/
+    Source: 'src/lib.rs', lines 1:0-252:1 -/
 @[rust_loop]
 def uniform_suffix_loop
   (metas : Slice Std.U8) (i : Std.Usize) (j : Std.Usize) : Result Bool := do
@@ -506,13 +500,13 @@ def uniform_suffix_loop
     j
 
 /-- [basalt_core::uniform_suffix]:
-    Source: 'src/lib.rs', lines 229:0-238:1 -/
+    Source: 'src/lib.rs', lines 243:0-252:1 -/
 def uniform_suffix (metas : Slice Std.U8) (i : Std.Usize) : Result Bool := do
   let j ← i + 1#usize
   uniform_suffix_loop metas i j
 
 /-- [basalt_core::uniform]: loop body 0:
-    Source: 'src/lib.rs', lines 243:4-250:1
+    Source: 'src/lib.rs', lines 257:4-264:1
     Visibility: public -/
 @[rust_loop_body]
 def uniform_loop.body
@@ -530,7 +524,7 @@ def uniform_loop.body
   else ok (done true)
 
 /-- [basalt_core::uniform]: loop 0:
-    Source: 'src/lib.rs', lines 243:4-250:1
+    Source: 'src/lib.rs', lines 257:4-264:1
     Visibility: public -/
 @[rust_loop]
 def uniform_loop (metas : Slice Std.U8) (i : Std.Usize) : Result Bool := do
@@ -539,46 +533,26 @@ def uniform_loop (metas : Slice Std.U8) (i : Std.Usize) : Result Bool := do
     i
 
 /-- [basalt_core::uniform]:
-    Source: 'src/lib.rs', lines 241:0-250:1
+    Source: 'src/lib.rs', lines 255:0-264:1
     Visibility: public -/
 @[reducible]
 def uniform (metas : Slice Std.U8) : Result Bool := do
   uniform_loop metas 0#usize
 
-/-- [basalt_core::write_range]:
-    Source: 'src/lib.rs', lines 253:0-259:1
-    Visibility: public -/
-def write_range
-  (offset : Std.U16) (len : Std.Usize) :
-  Result (core.result.Result (Std.Usize × Std.Usize) Refusal)
-  := do
-  let start ← lift (UScalar.cast .Usize offset)
-  if len = 0#usize
-  then ok (core.result.Result.Err Refusal.Range)
-  else
-    if len > SIGNATURE_LEN
-    then ok (core.result.Result.Err Refusal.Range)
-    else
-      let i ← SIGNATURE_LEN - len
-      if start > i
-      then ok (core.result.Result.Err Refusal.Range)
-      else let i1 ← start + len
-           ok (core.result.Result.Ok (start, i1))
-
 /-- [basalt_core::refund]:
-    Source: 'src/lib.rs', lines 262:0-267:1
+    Source: 'src/lib.rs', lines 267:0-272:1
     Visibility: public -/
 def refund
-  (sponsor_lamports : Std.U64) (buffer_lamports : Std.U64) :
+  (sponsor_lamports : Std.U64) (receipt_lamports : Std.U64) :
   Result (core.result.Result Std.U64 Refusal)
   := do
-  let o ← lift (U64.checked_add sponsor_lamports buffer_lamports)
+  let o ← lift (U64.checked_add sponsor_lamports receipt_lamports)
   match o with
   | none => ok (core.result.Result.Err Refusal.Overflow)
   | some total => ok (core.result.Result.Ok total)
 
 /-- [basalt_core::Record]
-    Source: 'src/lib.rs', lines 271:0-279:1
+    Source: 'src/lib.rs', lines 276:0-284:1
     Visibility: public -/
 structure Record where
   domain : Array Std.U8 32#usize
@@ -590,7 +564,7 @@ structure Record where
   expiry : Std.U64
 
 /-- [basalt_core::array]:
-    Source: 'src/lib.rs', lines 281:0-285:1 -/
+    Source: 'src/lib.rs', lines 286:0-290:1 -/
 def array
   (bytes : Slice Std.U8) («at» : Std.Usize) :
   Result (Array Std.U8 32#usize)
@@ -605,7 +579,7 @@ def array
   ok (to_slice_mut_back s2)
 
 /-- [basalt_core::word]:
-    Source: 'src/lib.rs', lines 287:0-291:1 -/
+    Source: 'src/lib.rs', lines 292:0-296:1 -/
 def word (bytes : Slice Std.U8) («at» : Std.Usize) : Result Std.U64 := do
   let out := Array.repeat 8#usize 0#u8
   let (s, to_slice_mut_back) ← lift (Array.to_slice_mut out)
@@ -618,7 +592,7 @@ def word (bytes : Slice Std.U8) («at» : Std.Usize) : Result Std.U64 := do
   ok (core.num.U64.from_le_bytes out1)
 
 /-- [basalt_core::decode]:
-    Source: 'src/lib.rs', lines 293:0-310:1
+    Source: 'src/lib.rs', lines 298:0-323:1
     Visibility: public -/
 def decode (state : Slice Std.U8) : Result (Option Record) := do
   let i := Slice.len state
@@ -723,7 +697,7 @@ def decode (state : Slice Std.U8) : Result (Option Record) := do
             })
 
 /-- [basalt_core::put]:
-    Source: 'src/lib.rs', lines 326:0-330:1 -/
+    Source: 'src/lib.rs', lines 339:0-343:1 -/
 def put
   (out : Slice Std.U8) («at» : Std.Usize) (bytes : Slice Std.U8) :
   Result (Std.Usize × (Slice Std.U8))
@@ -739,7 +713,7 @@ def put
   ok («end», out1)
 
 /-- [basalt_core::encode]:
-    Source: 'src/lib.rs', lines 313:0-324:1
+    Source: 'src/lib.rs', lines 326:0-337:1
     Visibility: public -/
 def encode
   (state : Slice Std.U8) (vault : Vault) :
@@ -784,7 +758,7 @@ def encode
         else ok (true, state1)
 
 /-- [basalt_core::put_scope]:
-    Source: 'src/lib.rs', lines 332:0-337:1 -/
+    Source: 'src/lib.rs', lines 345:0-350:1 -/
 def put_scope
   (out : Slice Std.U8) («at» : Std.Usize) (scope : Scope) :
   Result (Std.Usize × (Slice Std.U8))
@@ -799,7 +773,7 @@ def put_scope
   put out3 at3 s3
 
 /-- [basalt_core::withdraw_message]:
-    Source: 'src/lib.rs', lines 339:0-354:1
+    Source: 'src/lib.rs', lines 352:0-367:1
     Visibility: public -/
 def withdraw_message
   (scope : Scope) (recipient : Array Std.U8 32#usize) (amount : Std.U64)
@@ -835,7 +809,7 @@ def withdraw_message
   ok (to_slice_mut_back5 s16)
 
 /-- [basalt_core::plan_message]:
-    Source: 'src/lib.rs', lines 356:0-369:1
+    Source: 'src/lib.rs', lines 369:0-382:1
     Visibility: public -/
 def plan_message
   (scope : Scope) (nonce : Std.U64) (expiry : Std.U64)
@@ -866,7 +840,7 @@ def plan_message
   ok (to_slice_mut_back4 s13)
 
 /-- [basalt_core::pay_message]:
-    Source: 'src/lib.rs', lines 371:0-388:1
+    Source: 'src/lib.rs', lines 384:0-401:1
     Visibility: public -/
 def pay_message
   (scope : Scope) (recipient : Array Std.U8 32#usize) (amount : Std.U64)
@@ -906,7 +880,7 @@ def pay_message
   ok (to_slice_mut_back6 s19)
 
 /-- [basalt_core::execute_header]:
-    Source: 'src/lib.rs', lines 392:0-407:1
+    Source: 'src/lib.rs', lines 405:0-420:1
     Visibility: public -/
 def execute_header
   (scope : Scope) (nonce : Std.U64) (expiry : Std.U64)

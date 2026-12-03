@@ -4,6 +4,10 @@ import Basalt.Uniform
 import Basalt.CodecWitnesses
 import Basalt.CodecRoundTrip
 import Basalt.EncodingSeparation
+import Basalt.Link
+import Basalt.ShellJourney
+import Basalt.ShellHistoryWitness
+import Basalt.ShellActive
 
 /-! Properties of the extracted Rust wallet. The account runtime supplies the
 ledger, rent, hash, and verifier inputs to the core. -/

@@ -1,6 +1,8 @@
-# Checking the extracted Rust core
+# Checking the wallet proofs
 
-From the repository root, run `bash proofs/scripts/check.sh`. With the pinned inputs installed it runs offline. It checks the dependency revisions, compares a fresh Rust extraction to the tracked Lean module, builds every owned module with warnings as errors, and reports the transitive axioms of every owned declaration.
+From the repository root, run `bash proofs/scripts/check.sh`. With the pinned inputs installed it runs offline. It checks the dependency revisions, regenerates both Rust extractions, builds the wallet and verifier modules with warnings as errors, and reports the transitive axioms of every declaration in both projects. The `../slh/proofs` Lake path uses the verifier sources in the same checkout and shares the pinned Aeneas and Mathlib dependencies.
+
+The source digests in `scripts/shell.sha256` identify the hand-reviewed Rust shell and receipt layout. Recheck the correspondence table when those source bytes change. The verifier project pins its entire Rust source, including its hashing internals, in its own extraction manifest. The link proves the instruction-head and receipt length constants against that extraction.
 
 ## Reproduce the extraction
 
@@ -14,7 +16,7 @@ bash proofs/scripts/check.sh
 
 The link helper verifies the backend source digest. Lake uses `proofs/.lake/packages` and the backend's compiled artifacts. An existing cache for the same source revisions and Lean version can be reused. A fresh installation can use the bootstrap below.
 
-`extract.sh` runs Charon on the locked Rust library with Cargo offline, then runs the Aeneas Lean backend in a temporary build directory. The explicit roots cover all sixteen public functions in `core/src/lib.rs`, the vault magic and the FIPS context. Dependencies are extracted transitively. The default `--check` compares the complete generated file, including its constants, private helpers and source locations. To record a source change, run `bash proofs/scripts/extract.sh --write`, inspect the diff, and run the complete check again.
+`extract.sh` runs Charon on the locked Rust library with Cargo offline, then runs the Aeneas Lean backend in a temporary build directory. The explicit roots cover all fifteen public functions in `core/src/lib.rs`, the vault magic and the FIPS context. Dependencies are extracted transitively. The default `--check` compares the complete generated file, including its constants, private helpers and source locations. To record a source change, run `bash proofs/scripts/extract.sh --write`, inspect the diff, and run the complete check again.
 
 ## Clean Ubuntu 24.04
 
@@ -38,6 +40,7 @@ bash proofs/scripts/check.sh
 | [Lean 4.36.0 Linux x86-64 archive](https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.tar.zst) | SHA-256 `2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb` |
 | [Aeneas and Charon Linux x86-64 archive](https://github.com/AeneasVerif/aeneas/releases/download/nightly-2026.11.25-fb44cb4/aeneas-linux-x86_64.tar.gz) | SHA-256 `5d67d93ed92c50f9d0206c96b437b48d59281c42b8a088512faa1326199d6b40`; Lean backend source digest `74e8db1e0d1479de100f7daf2b7e0f9c35c6b6317c9fae3b3a70664425cdb07e` |
 | Rust distribution manifest for `nightly-2026-09-17` and its minimal Linux toolchain (rustc, cargo, rust-std), rust-src, rustc-dev and llvm-tools | rustup verifies component hashes against the dated distribution manifest |
+| Rust crates used by the verifier | Cargo fetches the versions and verifies the registry checksums in `slh/Cargo.lock` during bootstrap. |
 | Git source objects for the packages below | Shallow fetch by full commit with object checking. Each checked-out revision and its tracked files are verified before the build. |
 
 | Lake dependency | Pinned source commit |
@@ -52,12 +55,12 @@ bash proofs/scripts/check.sh
 | batteries | [`b4b25a3886a16daacaf6615c2eea7170a6e8f458`](https://github.com/leanprover-community/batteries/tree/b4b25a3886a16daacaf6615c2eea7170a6e8f458) |
 | Cli | [`50810f72af7618bee62fe9800dc26e806c188703`](https://github.com/leanprover/lean4-cli/tree/50810f72af7618bee62fe9800dc26e806c188703) |
 
-CI compiles the necessary import closure from these sources. ProofWidgets includes its JavaScript bundles and build traces at its pinned revision. Cargo has no registry dependencies. The build disables remote Lake caches and uses npm's offline setting. Local checking can reuse the matching compiled Mathlib and Aeneas artifacts.
+CI compiles the necessary import closure from these sources. ProofWidgets includes its JavaScript bundles and build traces at its pinned revision. The wallet core has no registry dependencies. Both extractions run with Cargo offline after bootstrap. The build disables remote Lake caches and uses npm's offline setting. Local checking can reuse the matching compiled Mathlib and Aeneas artifacts.
 
 ## Kernel and source gates
 
-`scan.py` enumerates owned Lean sources, including the audit code. It rejects holes, declared assumptions, source-level unsafe or partial definitions, native decision procedures, unlisted opaque constants and kernel-bypass options. The vendored dependency link and Lake build outputs are outside the owned-source sweep.
+`scan.py` enumerates owned Lean sources, including the audit code. Both projects reject holes, declared assumptions, source-level unsafe or partial definitions, opaque declarations, native decision procedures, disabled warning checks and kernel-bypass options. The verifier also retains its own source checker pattern. Its early-termination check recognizes commands and permits local pattern names. Both inventories go through the same all-declaration kernel audit. The vendored dependency link and Lake build outputs are outside the owned-source sweep.
 
 Lake builds every source module in the inventory, using `-DwarningAsError=true`, one Lean elaboration thread and an 8192 MiB Lean allocation limit for project modules. The Lake scheduler uses one thread locally by default and two on the hosted runner.
 
-The audit uses ordinary imports for traditional Lean modules and `import all` for Lean module-system files. It selects declarations by their defining module in the environment, including private names, generated recursors, definitions and the audit command's own declarations. `Lean.collectAxioms` runs for each selected constant. Empty module inventories, missing modules, owned axiom or opaque declarations, and dependencies outside `propext`, `Classical.choice` and `Quot.sound` fail the check. Each `AUDIT` line names a declaration and its axiom dependencies. Each `COVERED` line reports its module's declaration count.
+The audit uses ordinary imports for traditional Lean modules and `import all` for Lean module-system files. It selects declarations by their defining module in the environment, including private names, generated recursors, definitions and the audit command's own declarations. `Lean.collectAxioms` runs for each selected constant. The compiler also builds the verifier’s import-only façade. The audit recognizes that exact source form and reports its zero declarations. Empty inventories in declaration-bearing modules, missing modules, owned axiom or opaque declarations, and dependencies outside `propext`, `Classical.choice` and `Quot.sound` fail the check. Each `AUDIT` line names a declaration and its axiom dependencies. Each `COVERED` line reports its module's declaration count.
