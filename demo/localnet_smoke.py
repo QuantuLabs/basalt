@@ -19,17 +19,18 @@ from solders.instruction import AccountMeta, Instruction
 from solders.message import MessageV1
 from solders.keypair import Keypair
 from solders.pubkey import Pubkey
-from solders.system_program import ID as SYSTEM, transfer
+from solders.system_program import ID as SYSTEM, CreateAccountParams, create_account, transfer
 from solders.transaction import Transaction, VersionedTransaction
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "client"))
 import localnet
 import wallet
-from assets import MPL_CORE, TOKEN, TOKEN_2022, associated_address
+from assets import MPL_CORE, TOKEN, TOKEN_2022, associated_address, create_ata
 from network import LOCAL, verify
 
 PROGRAM = Pubkey.from_bytes(LOCAL.program)
+TOKEN_METADATA = Pubkey.from_string("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s")
 DEPOSIT, PAYMENT = 10_000_000, 2_000_000
 CONFIRMED = {"commitment": "confirmed"}
 FINALIZED = {"commitment": "finalized"}
@@ -450,6 +451,48 @@ def smoke(state, elf, fixture, prefund_key):
     hook = Pubkey.from_string(spl("hook_mint", TOKEN_2022, "create-token", "--decimals", 0,
                                   "--enable-transfer-hook")["address"])
     cli("send", token_recipient, "1", "--token", hook, "--key", token_pem, "--yes", error="needs an extra approval")
+    receive = ("--fund-recipient", "--allow-unfunded-recipient", "--allow-non-system-account-recipient")
+    described, _ = token_fixture("t22_nft", TOKEN_2022, 0, 1, "--enable-metadata")
+    spl("t22_nft_metadata", TOKEN_2022, "initialize-metadata", described, "Basalt local NFT", "BSLT",
+        "https://example.invalid/nft.json")
+    spl("receive_t22_nft", TOKEN_2022, "transfer", described, "1", token_vault, *receive)
+    token_send("send_t22_nft", TOKEN_2022, described, "1", 0, 0, 1)
+    cold, _ = token_fixture("frozen", TOKEN, 0, 1, "--enable-freeze")
+    spl("receive_frozen", TOKEN, "transfer", cold, "1", token_vault, *receive)
+    spl("freeze_account", TOKEN, "freeze", associated_address(token_vault, cold, TOKEN))
+    cli("send", token_recipient, "1", "--token", cold, "--key", token_pem, "--yes", error="frozen")
+    metaplex_nft = None
+    if os.environ.get("BASALT_MPL_TOKEN_METADATA_ELF"):
+        # A Metaplex NFT: supply 1, metadata and master edition, held by the wallet.
+        minted = Keypair()
+        metaplex_nft = minted.pubkey()
+        seeds = [b"metadata", bytes(TOKEN_METADATA), bytes(metaplex_nft)]
+        metadata = Pubkey.find_program_address(seeds, TOKEN_METADATA)[0]
+        edition = Pubkey.find_program_address([*seeds, b"edition"], TOKEN_METADATA)[0]
+        held = associated_address(token_vault, metaplex_nft, TOKEN)
+        text = b"".join(struct.pack("<I", len(part)) + part
+                        for part in (b"Basalt local NFT", b"BSLT", b"https://example.invalid/nft.json"))
+        external("receive_metaplex_nft", [
+            create_account(CreateAccountParams(from_pubkey=sponsor, to_pubkey=metaplex_nft, lamports=(82 + 128) * rate,
+                                               space=82, owner=TOKEN)),
+            Instruction(TOKEN, bytes([20, 0]) + bytes(sponsor) + b"\x01" + bytes(sponsor),
+                        [AccountMeta(metaplex_nft, False, True)]),
+            create_ata(sponsor, token_vault, metaplex_nft, TOKEN),
+            Instruction(TOKEN, bytes([7]) + struct.pack("<Q", 1), [
+                AccountMeta(metaplex_nft, False, True), AccountMeta(held, False, True),
+                AccountMeta(sponsor, True, False)]),
+            Instruction(TOKEN_METADATA, bytes([33]) + text + bytes(5) + b"\x01\x00", [
+                AccountMeta(metadata, False, True), AccountMeta(metaplex_nft, False, False),
+                AccountMeta(sponsor, True, False), AccountMeta(sponsor, True, True),
+                AccountMeta(sponsor, False, False), AccountMeta(SYSTEM, False, False)]),
+            Instruction(TOKEN_METADATA, bytes([17, 1]) + bytes(8), [
+                AccountMeta(edition, False, True), AccountMeta(metaplex_nft, False, True),
+                AccountMeta(sponsor, True, False), AccountMeta(sponsor, True, False),
+                AccountMeta(sponsor, True, True), AccountMeta(metadata, False, True),
+                AccountMeta(TOKEN, False, False), AccountMeta(SYSTEM, False, False)]),
+        ], signers=(minted,))
+        require(account(edition, CONFIRMED)[0] == str(TOKEN_METADATA), "master edition was not created")
+        token_send("send_metaplex_nft", TOKEN, metaplex_nft, "1", 0, 0, 1)
     print("Confirmed SPL Token, Token-2022, NFT and empty account closure", file=sys.stderr, flush=True)
 
     # The fixture receives a newly issued asset. Transfer gives the new owner its existing account.
@@ -471,6 +514,43 @@ def smoke(state, elf, fixture, prefund_key):
     asset_after = account(asset.pubkey(), CONFIRMED)
     require(asset_after[0] == str(MPL_CORE) and asset_after[2][:33] == b"\x01" + bytes(core_recipient),
             "Core asset ended with the wrong owner")
+
+    def core_asset(label, plugins=b"\x00", collection=None):
+        item = Keypair()
+        external(label, [Instruction(MPL_CORE, data[:-1] + plugins, [
+            AccountMeta(item.pubkey(), True, True), AccountMeta(collection or MPL_CORE, False, collection is not None),
+            AccountMeta(sponsor if collection else MPL_CORE, collection is not None, False),
+            AccountMeta(sponsor, True, True), AccountMeta(token_vault, False, False),
+            AccountMeta(MPL_CORE, False, False), AccountMeta(SYSTEM, False, False),
+            AccountMeta(MPL_CORE, False, False)])], signers=(item,))
+        return item.pubkey()
+
+    def core_owner(item):
+        return account(item, CONFIRMED)[2][1:33]
+
+    # The client reads the collection from the asset. A frozen asset is refused before anything is sent.
+    group = Keypair()
+    external("core_collection", [Instruction(MPL_CORE, b"\x01" + data[2:], [
+        AccountMeta(group.pubkey(), True, True), AccountMeta(MPL_CORE, False, False),
+        AccountMeta(sponsor, True, True), AccountMeta(SYSTEM, False, False)])], signers=(group,))
+    collected = core_asset("receive_core_collected", collection=group.pubkey())
+    cli("send", core_recipient, "--asset", collected, "--collection", asset.pubkey(), "--key", token_pem, "--yes",
+        error="not in that collection")
+    action("send_core_collected", token_pem, "send", core_recipient, "--asset", collected, "--yes")
+    require(core_owner(collected) == bytes(core_recipient), "collected Core asset ended with the wrong owner")
+    one_plugin = b"\x01" + struct.pack("<I", 1)
+    royalties = b"\x00" + struct.pack("<HI", 500, 1) + bytes(sponsor) + b"\x64\x00"
+    for label, plugin, moves in (("core_royalties", royalties + b"\x00", True),
+                                 ("core_transfer_delegate", b"\x03\x01\x03" + bytes(sponsor), True),
+                                 ("core_frozen", b"\x01\x01\x00", False),
+                                 ("core_permanently_frozen", b"\x05\x01\x00", False)):
+        item = core_asset(f"receive_{label}", plugins=one_plugin + plugin)
+        if moves:
+            action(f"send_{label}", token_pem, "send", core_recipient, "--asset", item, "--yes")
+        else:
+            cli("send", core_recipient, "--asset", item, "--key", token_pem, "--yes",
+                error="refused by the token or asset program")
+        require(core_owner(item) == bytes(core_recipient if moves else token_vault), f"{label} has the wrong owner")
 
     plan_pem, plan_vault, _ = new("plan")
     fund("fund_plan_wallet", plan_vault)
@@ -595,12 +675,15 @@ def smoke(state, elf, fixture, prefund_key):
     files = sorted((ROOT / "client").glob("*.py")) + [ROOT / "client" / "requirements.txt", ROOT / "basalt"]
     return {"schema_version": 3, "rpc": url, "getVersion": runtime, "genesis_hash": rpc("getGenesisHash"),
             "program_ids": {"system": str(SYSTEM), "wallet": str(PROGRAM), "spl_token": str(TOKEN),
-                            "token_2022": str(TOKEN_2022), "metaplex_core": str(MPL_CORE)},
+                            "token_2022": str(TOKEN_2022), "metaplex_core": str(MPL_CORE),
+                            "metaplex_token_metadata": str(TOKEN_METADATA) if metaplex_nft else None},
             "elf_sha256": program_hashes[str(PROGRAM)], "loaded_elf_sha256": program_hashes,
             "client_sha256": {str(src.relative_to(ROOT)): hashlib.sha256(src.read_bytes()).hexdigest() for src in files},
             "rate": rate, "minimum_rent_exempt_lamports": rent, "fresh_wallet": created,
             "first_sol_state": end, "restart": restarted, "recovery": reclaimed,
             "prefund": {"wallet": str(prefund_wallet), "initial_lamports": 1, "receipt": str(prefund_receipt)},
+            "token_metadata_fixture_sha256": metaplex_nft and hashlib.sha256(
+                Path(os.environ["BASALT_MPL_TOKEN_METADATA_ELF"]).read_bytes()).hexdigest(),
             "core": {"asset": str(asset.pubkey()), "fixture_sha256": hashlib.sha256(fixture.read_bytes()).hexdigest(),
                      "pre_post_rent": [asset_before[1], asset_after[1]], "asset_data_bytes": len(asset_after[2])},
             "timings": {mode: timing(labels) for mode, labels in bench.items()},

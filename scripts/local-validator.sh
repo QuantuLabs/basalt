@@ -23,6 +23,11 @@ if [[ -n ${BASALT_MPL_CORE_ELF:-} ]]; then
   [[ -f $BASALT_MPL_CORE_ELF ]] || { printf 'Missing Core ELF at %s\n' "$BASALT_MPL_CORE_ELF" >&2; exit 1; }
   programs+=(--bpf-program CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d "$BASALT_MPL_CORE_ELF")
 fi
+if [[ -n ${BASALT_MPL_TOKEN_METADATA_ELF:-} ]]; then
+  [[ -f $BASALT_MPL_TOKEN_METADATA_ELF ]] ||
+    { printf 'Missing Token Metadata ELF at %s\n' "$BASALT_MPL_TOKEN_METADATA_ELF" >&2; exit 1; }
+  programs+=(--bpf-program metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s "$BASALT_MPL_TOKEN_METADATA_ELF")
+fi
 if [[ -n ${BASALT_LOCAL_PREFUND:-} ]]; then
   [[ -f $BASALT_LOCAL_PREFUND && ! -e $ledger ]] ||
     { printf 'A prefunded account requires a fixture file and a new ledger\n' >&2; exit 1; }

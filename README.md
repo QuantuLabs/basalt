@@ -39,6 +39,7 @@ You need Python 3.12 and OpenSSL 3.5 or later with SLH-DSA-SHA2-128s. Set
 python3.12 -m venv .venv && . .venv/bin/activate
 python3 -m pip install -r client/requirements.txt
 ./basalt new                              # creates ~/.basalt/key.pem and a fee key, prints both addresses
+./basalt address                          # shows both addresses again
 ./basalt assets                           # after funding both addresses with devnet SOL
 ./basalt send RECIPIENT 0.01              # SOL
 ./basalt send RECIPIENT 2.5 --token MINT  # SPL Token or Token-2022, NFTs included
@@ -71,11 +72,11 @@ waits for each step. A step that fails is signed and sent again.
 
 | Action, local validator | Bytes | Compute units | Fees |
 | --- | ---: | ---: | ---: |
-| First SOL send, opens the wallet | 3,491 + 3,753 + 1,760 | 344,767 | 15,000 lamports |
-| Later SOL send | 3,387 + 3,753 + 1,760 | 350,294 | 15,000 lamports |
-| SPL token to an existing account | 3,387 + 3,753 + 1,866 | 350,016 | 15,000 lamports |
-| Token-2022 to a new account | 3,387 + 3,753 + 1,973 | 354,260 | 15,000 lamports |
-| Metaplex Core asset | 3,387 + 3,753 + 1,862 | 354,958 | 15,000 lamports |
+| First SOL send, opens the wallet | 3,491 + 3,753 + 1,760 | 331,885 | 15,000 lamports |
+| Later SOL send | 3,387 + 3,753 + 1,760 | 336,529 | 15,000 lamports |
+| SPL token to an existing account | 3,387 + 3,753 + 1,866 | 336,245 | 15,000 lamports |
+| Token-2022 to a new account | 3,387 + 3,753 + 1,973 | 367,916 | 15,000 lamports |
+| Metaplex Core asset | 3,387 + 3,753 + 1,862 | 366,372 | 15,000 lamports |
 | Payment of a plan signed earlier | 297 | 2,644 | 5,000 lamports |
 
 During a send the receipt holds the rent minimum of 93 bytes, returned when
@@ -84,7 +85,7 @@ with the signature: 331,962 to 354,806 for the SOL sends measured on devnet.
 
 | Where | To confirmation | To finalization |
 | --- | ---: | ---: |
-| Local validator, slots of about 240 ms, ten SOL sends | 0.46 s median | 8.4 s for the first send |
+| Local validator, slots of about 240 ms, ten SOL sends | 0.49 s median | 8.1 s for the first send |
 | Devnet, public RPC, six SOL sends | 1.76 s median (1.44 to 1.87) | 1.82 s median (1.51 to 1.94) |
 
 Each time is the whole command: reads, signing, three sends, then the wait. On
@@ -95,8 +96,17 @@ NFTs left the devnet wallet the same way: a Metaplex NFT (Token Metadata,
 master edition), a Metaplex Core asset alone and one in a collection, and a
 Token-2022 NFT that carries its metadata, for 350,129 to 371,819 compute
 units. The commands took 1.4 to 4.4 s, and 10.7 s for one that met the request
-limit of the public RPC and submitted the same bytes again. A frozen token
-account is refused before any fee. Records:
+limit of the public RPC and submitted the same bytes again.
+
+The other paths ran on devnet as well: SOL to the fee address, to a new
+address and with a priority fee; Token-2022 tokens, plain and with a transfer
+fee; Core assets with royalties and with a transfer delegate; a plan of two
+payments, its replacement and its cancellation; a send stopped after its
+first step, reclaimed, then one resumed on its receipt; closing empty token
+accounts; a call with 32 accounts. In one of these runs the third step landed
+before the second and was signed again, for one more fee. Refused before any
+fee: a frozen token account, a frozen Core asset, a transfer-hook token and a
+payment too small to open a new address. Records:
 [local validator](demo/localnet.json), [devnet](demo/devnet.json), and the
 [program test suite](demo/measurements.jsonl) with the cost of each
 instruction.
@@ -128,7 +138,7 @@ checklist and a working [example](examples/session).
 - **No shortcuts.** 6,574 declarations, each audited down to the kernel for
   the three standard axioms. `bash proofs/scripts/check.sh` re-extracts the
   Rust and rebuilds everything ([how](proofs/CHECKING.md)).
-- **Tests.** 351 program cases in LiteSVM, 189 finalized transactions on a
+- **Tests.** 351 program cases in LiteSVM, 221 finalized transactions on a
   local validator, signatures made by OpenSSL in every grouping of layers, and
   200,000 verdicts compared with an independent C implementation.
 

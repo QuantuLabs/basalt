@@ -51,7 +51,8 @@ solana --config /dev/null --url "$RPC" --keypair "$PQS_LOCAL_FEE_PAYER" \
 ./basalt --local send RECIPIENT 0.002
 ```
 
-Replace `RECIPIENT` with a Solana address. `new` creates
+Replace `RECIPIENT` with a Solana address. `address` prints the wallet
+address, and shows the fee address beside it in a terminal. `new` creates
 `~/.basalt/key.pem` and uses the named local fee key. With no named fee key,
 it creates `~/.basalt/fees.json`. New files have mode 0600. The default
 directory has mode 0700. Use `--key PATH` and `--fees PATH`, or
@@ -75,8 +76,10 @@ amount 1. `fees` as a SOL recipient sends to the fee address.
 
 The client finds the collection of a Core asset by itself. It quotes the recipient token account's rent when it needs to open
 one. Supported Token-2022 fee mints bind the quoted fee in the transfer.
-Transfers that require hooks or account settings the client cannot support
-are refused. Use `--yes` for scripts. Use `--verbose` for transaction and
+Before it asks, the client runs the token or asset transfer as its program
+will see it, without signing or paying: a frozen asset or any other refusal
+stops there. Transfers that require hooks or account settings the client
+cannot support are refused. Use `--yes` for scripts. Use `--verbose` for transaction and
 cost details.
 
 ## Payment plans and refunds
@@ -133,16 +136,16 @@ account reserve, for a starting balance of 2,444,040 lamports. The first
 send needs a 1,454,640-lamport wallet reserve, which a prior SOL deposit can
 cover. An initialized wallet keeps that reserve in its displayed total.
 
-The first SOL send used 3,491, 3,753 and 1,760 bytes and totaled 344,767 CU.
-The command returned at confirmation after 0.457 seconds, key signing
-included. Finalization was observed at 8.376 seconds. The 32-account execute
+The first SOL send used 3,491, 3,753 and 1,760 bytes and totaled 331,885 CU.
+The command returned at confirmation after 0.466 seconds, key signing
+included. Finalization was observed at 8.096 seconds. The 32-account execute
 sample used 2,818 bytes for the last step.
 
 | Scheduling, slots of about 240 ms | Finalized sends | Median (s) | Min (s) | Max (s) |
 | --- | ---: | ---: | ---: | ---: |
-| Wait for each confirmation | 10 | 0.971 | 0.879 | 1.400 |
-| Allow step 2 from processed state | 10 | 0.976 | 0.970 | 1.076 |
-| Three steps back to back (default) | 10 | 0.458 | 0.454 | 0.567 |
+| Wait for each confirmation | 10 | 1.018 | 0.888 | 1.219 |
+| Allow step 2 from processed state | 10 | 1.015 | 0.993 | 1.118 |
+| Three steps back to back (default) | 10 | 0.494 | 0.472 | 0.585 |
 
 Each time is the whole command, from start to confirmation. The ten
 back-to-back sends each landed in one block.
@@ -155,6 +158,8 @@ lamports to the wallet.
 To repeat all checks, set `BASALT_MPL_CORE_ELF` to the local Metaplex Core
 fixture before starting the validator. Its SHA-256 should be
 `51d41542456639a01820c747e72b9d3b4ca258930a5bbb7e78db0cda133dc209`.
+`BASALT_MPL_TOKEN_METADATA_ELF` adds the Metaplex NFT check, with the Token
+Metadata program dumped from devnet (`bb0842f6d5740eabe8f9fb3b723b9ecd89cadf9f48ef9ad6a9dc6cfa8a9658e4`).
 The one-lamport receipt test uses a genesis fixture because Agave refuses
 an ordinary one-lamport transfer to an unfunded account. Create the fixture
 for a fresh test key before starting a fresh ledger.
