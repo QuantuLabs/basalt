@@ -1,105 +1,154 @@
 # Authorization contract
 
-The vault is a Solana PDA derived under the wallet program using
-`quantu-keep-v1`, the 32-byte deployment domain and the 32-byte SLH-DSA
-public key. An ordinary System transfer can fund the
-zero-data system account at that address before initialization. The first
-direct local withdrawal includes initialization of that prefunded account.
-The program verifies that the domain and enrolled key derive the vault PDA.
-A sponsor can pay fees and cover rent shortfalls without acquiring any
-authority to withdraw. The client uses the intended deployment and program
-identity when deriving a deposit address.
+Basalt is one Solana program. It holds the vaults and verifies
+SLH-DSA-SHA2-128s signatures. A 7,856-byte signature crosses in the data of
+three transactions and is never stored: the program keeps a 93-byte receipt of
+the verification in progress. A vault obeys one key: the 32-byte SLH-DSA public
+key its address is derived from. The fee sponsor's Ed25519 key pays and
+transports. It holds no authority over a vault.
 
-A withdrawal signs the SHA-256 digest of these concatenated bytes, in order.
+## Accounts
 
-| Field | Encoding |
+| Account | Address | Data |
+| --- | --- | --- |
+| Vault | PDA of `quantu-keep-v1`, the 32-byte deployment domain and the 32-byte public key | 81 bytes: `QKEEPV01`, domain, key, nonce (u64), bump. 121 bytes once a payment plan was installed: plus head (32) and expiry (u64). |
+| Receipt | `SHA-256(sponsor ∥ seed ∥ program id)`, the address `CreateAccountWithSeed` gives the sponsor for a 16-byte seed | 93 bytes: stage, key (32), binding (32), node (16), tree index (u64), leaf index (u32) |
+
+Integers are unsigned 64-bit little-endian. The deployment domain is the
+genesis hash of the cluster, and each cluster has its own program id.
+
+SOL, tokens and NFTs are received without any Basalt instruction. An ordinary
+System transfer funds the vault address before or after initialization. Token
+accounts and Metaplex Core assets name the vault address as their owner.
+
+A vault and a receipt cannot stand in for each other. Their lengths differ, a
+vault is re-derived from its stored bump on every use, and a receipt is written
+only through the sponsor that signs the instruction.
+
+## Instructions
+
+The first data byte selects the instruction. Account counts are exact and an
+account appears once in the list.
+
+| Op | Name | Accounts | Data |
+| --- | --- | --- | --- |
+| 0 | `initialize` | payer (signer, writable), vault (writable), System program | domain, key |
+| 1 | `withdraw` | vault (writable), recipient (writable), receipt | amount, nonce, expiry |
+| 2 | `authorize` | vault (writable), receipt | nonce, expiry, head |
+| 3 | `claim` | vault (writable), recipient (writable) | amount, nonce, next |
+| 4 | `execute` | vault (writable), receipt, target program, up to 32 more | nonce, expiry, count, one byte per call account, call data |
+| 5 | `begin` | sponsor (signer), receipt (writable) | seed, key, signature head (2,928 bytes), context length, context, message |
+| 6 | `advance` | sponsor (signer), receipt (writable) | seed, one or more whole layers (704 bytes each) |
+| 7 | `close` | sponsor (signer, writable), receipt (writable) | seed |
+
+`initialize` needs no authorization: the state it writes is fixed by the
+domain and the key, and the bump it stores is the canonical one.
+
+## Signed messages
+
+Every wallet signature is pure SLH-DSA-SHA2-128s (FIPS 205) over a SHA-256
+digest, under the context string `Basalt/wallet/2`. A signature made under
+another context, including the empty one, is refused by the wallet
+instructions. A tool that holds the key signs under this context only after
+decoding a complete wallet request. `scope` is domain ∥ program id ∥ vault address ∥ key.
+
+| Action | Digest input |
 | --- | --- |
-| Domain tag | ASCII `QuantuKeep/withdraw/1` |
-| Deployment domain | 32 bytes |
-| Wallet program | 32 bytes |
-| Vault address | 32 bytes |
-| Enrolled PQ key | 32 bytes |
-| Recipient | 32 bytes |
-| Pinned PQS verifier | 32 bytes |
-| Amount | u64 little-endian lamports |
-| Nonce | u64 little-endian |
-| Expiration | u64 little-endian Solana slot |
+| Withdraw | `Basalt/withdraw/2` ∥ scope ∥ recipient ∥ amount ∥ nonce ∥ expiry |
+| Plan | `Basalt/plan/2` ∥ scope ∥ nonce ∥ expiry ∥ head |
+| Plan link | `Basalt/pay/2` ∥ scope ∥ recipient ∥ amount ∥ nonce ∥ expiry ∥ next |
+| Execute | `Basalt/execute/2` ∥ scope ∥ nonce ∥ expiry ∥ target ∥ count ∥ (address ∥ flags) per call account ∥ call data |
 
-The digest is the message to pure SLH-DSA-SHA2-128s with an empty context.
-The program verifies it by CPI against the enrolled key and current nonce.
-The signed amount, the recipient account, the exact vault and the
-expiration are checked in that same instruction. The transfer and advance
-of the nonce commit together. The suffix of the vault balance kept for rent
-maintains the state even after every withdrawable lamport has been removed.
+The nonce must equal the vault's nonce. The expiry is a slot, nonzero, valid
+through that slot inclusive. A signed success advances the nonce by one in the
+same instruction as its effect, so a settled request fails when replayed.
+
+## Withdraw
+
+The recipient receives exactly the signed amount. The vault keeps at least the
+rent minimum of its size. A withdrawal clears any payment plan.
+
+## Execute
+
+`execute` makes one call to another program with the vault as signer. The
+signature covers the target program, each account address with its writable
+and signer flags, and the call data, so the sponsor chooses nothing. This one
+instruction sends SPL Token and Token-2022 tokens (`TransferChecked`), NFTs,
+and Metaplex Core assets (`TransferV1`), and closes token accounts.
+
+Each call-account byte holds an index into the instruction's account list in
+bits 0 to 5 (0 is the vault, 1 the receipt, 2 the target, 3 onward the further
+accounts), the writable flag in bit 6 and the signer flag in bit 7. The flags
+hashed after each address are writable + 2 × signer. Two bytes that name the
+same account are identical. The target is executable and is not Basalt.
+
+The nonce advances and the plan clears before the call. After it, the vault
+holds at least the lamports it held before. A failed call reverts the whole
+instruction.
+
+The signature authorizes that one call at the state it executes in. What the
+target does with accounts it owns follows the target's rules: an approved token
+delegate, a Token-2022 permanent delegate, a freeze authority or a Core plugin
+keeps the powers its program gives it. A sponsor that co-signs for someone else
+reads the request first: an account flagged as signer that also signed the
+transaction lends that signature to the target.
 
 ## Ordered payments
 
-The local client builds a finite SHA-256 chain from the last payment to the
-first. Each step commits to one exact payment and the 32-byte hash of its
-successor. The final successor is 32 zero bytes. This state belongs to the
-vault. The SLH-DSA signing key itself remains stateless.
+The client builds a SHA-256 chain from the last payment to the first. Each link
+commits to one recipient, one amount, its nonce and the hash of its successor.
+The last successor is 32 zero bytes. `authorize` stores the head under one
+signature. Each `claim` then needs no signature: the link recomputed from its
+fields must equal the stored head, which becomes the successor. The first claim
+uses the authorization nonce plus one.
 
-All addresses, keys and hashes below are 32 bytes. Integers are unsigned
-64-bit little-endian. The shared prefix `scope` concatenates the deployment
-domain, wallet program, vault address, enrolled key and pinned verifier ID,
-in that order. Tags are ASCII bytes with no terminator. The first claim
-uses the authorization nonce plus one. Each successful claim advances it.
+The first plan extends the vault from 81 to 121 bytes, and the balance must
+cover the rent of 121 bytes. A zero head cancels. A new `authorize` at the
+current nonce replaces the plan. Claims stop at the signed expiry.
 
-| Instruction | Signed or committed digest | Accounts in order |
-| --- | --- | --- |
-| Authorize, opcode 2 | `SHA256("PQS-Wallet/plan/1" ∥ scope ∥ nonce ∥ expiry ∥ head)` signed by the enrolled SLH key | Writable vault, staged signature, executable PQS |
-| Pay, opcode 3 | `SHA256("PQS-Wallet/pay/1" ∥ scope ∥ recipient ∥ amount ∥ nonce ∥ expiry ∥ next)` must equal the stored head | Writable vault, writable recipient |
+## Receipt
 
-Instruction data for authorization is `2 ∥ nonce ∥ expiry ∥ head`. For a
-claim it is `3 ∥ amount ∥ nonce ∥ next`. The program reads expiry from
-vault state. A claim is valid through the signed expiry slot, inclusive.
-The relayer supplies only information already fixed by the signed head.
-Execution replaces the head and increments the nonce atomically with the SOL
-transfer. A failed transfer leaves the claim available. Claims execute in order.
+A signature is a head of 2,928 bytes (the randomizer and the FORS signature)
+followed by seven hypertree layers of 704 bytes. `begin` reads the head for one
+key, context and message and starts the receipt. `advance` climbs whole layers
+in order. When the seventh layer is climbed, the top node must be the root in
+the public key: the receipt is then verified. A step that fails writes nothing.
 
-The first active plan extends the original 81-byte vault by 40 bytes after
-verification. Its balance must cover the rent minimum for 121 bytes. The
-new fields are the 32-byte head and an 8-byte expiry. A zero head disables
-claims. A fresh owner signature can replace or cancel the plan at the current
-nonce. A direct signed withdrawal clears it as part of settlement. Signed
-cancellation and a pending claim compete for the same nonce. If the claim
-lands first, cancellation must be signed again at the new nonce. The vault
-keeps its 121-byte allocation after use.
+| Bytes | Field |
+| --- | --- |
+| 0 | Stage: 0 blank, 1 to 7 while layers remain, 8 verified |
+| 1 to 32 | Public key |
+| 33 to 64 | Binding: SHA-256 of `0x00 ∥ context length ∥ context ∥ message` |
+| 65 to 80 | Current node |
+| 81 to 88, 89 to 92 | Tree index, leaf index (little-endian) |
 
-The PDA seed `quantu-keep-v1` and direct-withdrawal tag
-`QuantuKeep/withdraw/1` are stable protocol bytes. With the same deployment
-domain, wallet program and key, existing addresses and signatures continue
-to work under the Basalt name. Existing vaults require no migration.
+A direct withdrawal is three transactions signed by the sponsor alone: create
+the receipt and `begin`; `advance`; then `advance`, `withdraw` and `close`.
+Only the sponsor whose address derives the receipt can start it, advance it or
+close it, and closing returns all its lamports to that sponsor.
 
-The demo's signer-controlled byte buffer transports the 7,856-byte
-signature. Its signer can write bytes and reclaim the buffer rent. The vault
-accepts only a valid signature over its current intent from the enrolled PQ
-key. The buffer is passed read-only to PQS during verification. The local
-test fixture can write and close it in the same outer transaction.
+`withdraw`, `authorize` and `execute` accept a receipt owned by Basalt, at
+stage 8, for the vault's key, whose binding is that of the current request
+under the wallet context. A receipt proves that the key signed one context and
+message. It grants nothing else.
 
-Legacy transactions and V1 transactions both require an ordinary Solana fee
-payer. V1 permits 4,096 bytes per transaction. A fresh detached signature
-therefore needs staging. The final wallet withdrawal and staging refund can
-use a single execution transaction once the necessary fragments are
-available. [Solana V1](https://solana.com/upgrades/larger-transaction-sizes)
+## Receipts for other programs
+
+Another program accepts a signature by reading a receipt. It makes no call to
+Basalt. It checks that the account is owned by the Basalt program id, is 93
+bytes long, is at stage 8, and carries the expected key and the binding of its
+own context and message. The context is its own string, never the wallet
+context. Its message binds its program id, accounts, action, amount, nonce and
+expiry, and it consumes its nonce itself. A program that relies on receipts
+relies on the upgrade authority of Basalt. See the
+[integration guide](docs/INTEGRATION.md).
 
 ## Verification scope
 
-[Wallet.lean](proofs/Wallet.lean) models payment authorization, nonce and
-expiry checks, rent preservation, lamport conservation and ordered
-claims. It assumes validated distinct accounts in a fixed vault scope,
-models successful verifier CPI as a predicate, and relates a claim
-substitution to a hash collision. Account parsing, PDA derivation,
-cryptographic implementation and SBF execution are outside the model.
-See [validator results](demo/localnet.json) for the CLI path and
-[LiteSVM results](demo/measurements.jsonl) for the earlier fixture.
-
-The local demo domain is shared between copies of the test validator. A public
-deployment would need a distinct, pinned domain and reviewed program identities.
-
-The local relayer derives one temporary staging signer per sponsor, vault
-and starting nonce. The final transaction returns the buffer rent to that sponsor.
-After an interruption, check the last transaction's status before retrying.
-The same sponsor can finish staging at the same nonce or explicitly refund its
-buffer with `python3 client/wallet.py reclaim-staging VAULT NONCE`.
-This command touches only the sponsor’s staging account.
+The decisions and arithmetic of every instruction, the message encoders and
+the vault byte codec live in the dependency-free crate [core](core/src/lib.rs).
+The verifier and the receipt live in the crate [slh](slh/src/lib.rs), in safe
+Rust. The Lean proofs are stated on those Rust sources, extracted with Aeneas:
+wallet [theorems](proofs/THEOREMS.md) and [assumptions](proofs/TRUST.md),
+verifier [theorems](slh/proofs/THEOREMS.md) and
+[assumptions](slh/proofs/TRUST.md).

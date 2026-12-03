@@ -226,16 +226,23 @@ pub fn meta_flags(meta: &Meta) -> u8 {
     (meta.writable as u8) | ((meta.signer as u8) << 1)
 }
 
+fn uniform_suffix(metas: &[u8], i: usize) -> bool {
+    let mut j = i + 1;
+    while j < metas.len() {
+        if metas[i] & 0x3f == metas[j] & 0x3f && metas[i] != metas[j] {
+            return false;
+        }
+        j += 1;
+    }
+    true
+}
+
 /// Opcode 4: every reference to one account carries the same flags.
 pub fn uniform(metas: &[u8]) -> bool {
     let mut i = 0;
     while i < metas.len() {
-        let mut j = i + 1;
-        while j < metas.len() {
-            if metas[i] & 0x3f == metas[j] & 0x3f && metas[i] != metas[j] {
-                return false;
-            }
-            j += 1;
+        if !uniform_suffix(metas, i) {
+            return false;
         }
         i += 1;
     }
@@ -288,7 +295,7 @@ pub fn decode(state: &[u8]) -> Option<Record> {
     if !extended && state.len() != VAULT_LEN {
         return None;
     }
-    if state[..8] != MAGIC {
+    if state[..8] != MAGIC[..] {
         return None;
     }
     Some(Record {
@@ -480,6 +487,31 @@ mod tests {
         assert!(uniform(&[0x80, 0x43, 0x43, 0x04]));
         assert!(!uniform(&[0x43, 0x04, 0x03]));
         assert!(!uniform(&[0x80, 0x00]));
+    }
+
+    #[test]
+    fn uniform_matches_nested_loop() {
+        fn original(metas: &[u8]) -> bool {
+            let mut i = 0;
+            while i < metas.len() {
+                let mut j = i + 1;
+                while j < metas.len() {
+                    if metas[i] & 0x3f == metas[j] & 0x3f && metas[i] != metas[j] {
+                        return false;
+                    }
+                    j += 1;
+                }
+                i += 1;
+            }
+            true
+        }
+        for a in 0..=u8::MAX {
+            for b in 0..=u8::MAX {
+                for metas in [[a, b, a], [a, a ^ 1, b]] {
+                    assert_eq!(uniform(&metas), original(&metas));
+                }
+            }
+        }
     }
 
     #[test]
