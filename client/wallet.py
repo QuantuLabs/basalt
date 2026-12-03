@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate PQS wallet test keys and sign exact SOL withdrawals offline."""
+"""Manage a Basalt key, receive local SOL and authorize exact payments."""
 
 import argparse
 import hashlib
@@ -9,6 +9,8 @@ import re
 import stat
 import struct
 import subprocess
+import sys
+import tempfile
 
 
 SCHEME = "SLH-DSA-SHA2-128s"
@@ -17,6 +19,10 @@ SIGNATURE_BYTES = 7856
 HOMEBREW_OPENSSL = "/opt/homebrew/opt/openssl@3/bin/openssl"
 # DER SubjectPublicKeyInfo header for id-slh-dsa-sha2-128s and a 32-byte key.
 PUBLIC_KEY_HEADER = bytes.fromhex("3030300b0609608648016503040314032100")
+VAULT_SEED = b"quantu-keep-v1"
+DEMO_DOMAIN = bytes([0x42]) * 32
+DEMO_PROGRAM = bytes([0x60]) * 32
+SOLDERS_REQUIRED = "requires solders==0.29.0 (see client/requirements.txt)"
 
 
 def openssl(*args, data=b"", pass_fds=()):
@@ -42,20 +48,62 @@ def public_key(pem):
     return key
 
 
-def keygen(path):
+def read_key(path):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as file:
+        if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
+            raise ValueError("key must be a regular file")
+        return file.read()
+
+
+def create_key(path, render):
+    if not os.path.basename(path):
+        raise ValueError("expected a key filename")
+    if os.path.lexists(path):
+        raise ValueError("key path already exists")
     pem = openssl("genpkey", "-algorithm", SCHEME)
-    key = public_key(pem)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(fd, "wb") as file:
+    result = render(public_key(pem))
+    with tempfile.NamedTemporaryFile(dir=os.path.dirname(path) or ".") as file:
         os.fchmod(file.fileno(), 0o600)
         file.write(pem)
-    return {"public_key": key.hex()}
+        file.flush()
+        os.fsync(file.fileno())
+        # Publish the synced file exclusively, including when path is a symlink.
+        os.link(file.name, path, follow_symlinks=False)
+    return result
+
+
+def keygen(path):
+    return create_key(path, lambda key: {"public_key": key.hex()})
+
+
+def solana_pubkey():
+    try:
+        from solders.pubkey import Pubkey
+    except ImportError as error:
+        raise ValueError(SOLDERS_REQUIRED) from error
+    return Pubkey
+
+
+def vault_address(key, domain=DEMO_DOMAIN, program=DEMO_PROGRAM):
+    pubkey = solana_pubkey()
+    address, _ = pubkey.find_program_address([VAULT_SEED, domain, key], pubkey.from_bytes(program))
+    return address
 
 
 def hex32(value):
     if not re.fullmatch(r"[0-9a-fA-F]{64}", value):
         raise argparse.ArgumentTypeError("expected exactly 64 hex digits")
     return bytes.fromhex(value)
+
+
+def recipient_address(value):
+    if re.fullmatch(r"[a-fA-F0-9]{64}", value):
+        return bytes.fromhex(value)
+    try:
+        return bytes(solana_pubkey().from_string(value))
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(str(error)) from error
 
 
 def uint64(value):
@@ -70,11 +118,11 @@ def uint64(value):
 def payment(value):
     recipient, separator, amount = value.partition(":")
     if not separator:
-        raise argparse.ArgumentTypeError("expected RECIPIENT_HEX:LAMPORTS")
+        raise argparse.ArgumentTypeError("expected RECIPIENT:LAMPORTS")
     amount = uint64(amount)
     if not amount:
         raise argparse.ArgumentTypeError("payment amount must be positive")
-    return hex32(recipient), amount
+    return recipient_address(recipient), amount
 
 
 def payment_plan(args, key):
@@ -105,12 +153,12 @@ def payment_plan(args, key):
 def sign(args):
     if not any(args.domain) or not args.expiry_slot:
         raise ValueError("domain and expiry slot must be nonzero")
-    fd = os.open(args.key, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    with os.fdopen(fd, "rb") as file:
-        if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
-            raise ValueError("key must be a regular file")
-        pem = file.read()
+    pem = read_key(args.key)
     key = public_key(pem)
+    vault = bytes(vault_address(key, args.domain, args.program))
+    if args.vault is not None and args.vault != vault:
+        raise ValueError("vault does not match the key, domain, and program")
+    args.vault = vault
     extra = {}
     if args.command == "plan":
         digest, extra = payment_plan(args, key)
@@ -142,23 +190,33 @@ def sign(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("keygen", allow_abbrev=False).add_argument("key", metavar="KEY.pem")
+    for name in ("keygen", "new", "address"):
+        commands.add_parser(name, allow_abbrev=False).add_argument("key", metavar="KEY.pem")
     single = commands.add_parser("sign", allow_abbrev=False)
     plan = commands.add_parser("plan", allow_abbrev=False)
     for command in (single, plan):
         command.add_argument("key", metavar="KEY.pem")
-        for field in ("domain", "program", "vault"):
-            command.add_argument(f"--{field}", required=True, type=hex32)
+        command.add_argument("--domain", default=DEMO_DOMAIN, type=hex32, help="defaults to the local demo domain")
+        command.add_argument("--program", default=DEMO_PROGRAM, type=hex32, help="defaults to the local demo program")
+        command.add_argument("--vault", type=hex32, help="defaults to the PDA derived from the key and context")
         for field in ("nonce", "expiry-slot"):
             command.add_argument(f"--{field}", required=True, type=uint64)
-    single.add_argument("--recipient", required=True, type=hex32)
+    single.add_argument("--recipient", required=True, type=recipient_address, help="Solana base58 address or 64 hex digits")
     single.add_argument("--amount", required=True, type=uint64)
     choice = plan.add_mutually_exclusive_group(required=True)
-    choice.add_argument("--pay", action="append", type=payment, metavar="RECIPIENT_HEX:LAMPORTS",
-                        help="append an exact payment in execution order")
+    choice.add_argument("--pay", action="append", type=payment, metavar="RECIPIENT:LAMPORTS",
+                        help="append a payment in execution order (base58 or hex recipient)")
     choice.add_argument("--cancel", action="store_true", help="sign revocation of the active plan")
     args = parser.parse_args()
     try:
+        if args.command in ("new", "address"):
+            if args.command == "new":
+                result = create_key(args.key, vault_address)
+            else:
+                result = vault_address(public_key(read_key(args.key)))
+            print("Local alpha fixture (fictitious SOL only)", file=sys.stderr)
+            print(result)
+            return
         result = keygen(args.key) if args.command == "keygen" else sign(args)
     except OSError as error:
         parser.error(error.strerror)
