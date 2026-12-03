@@ -24,18 +24,26 @@ static void be64(uint8_t *p, uint64_t v) { be32(p,(uint32_t)(v>>32)); be32(p+4,(
 static uint64_t read_be(const uint8_t *p, size_t n) {
     uint64_t v=0; for(size_t i=0;i<n;i++) v=(v<<8)|p[i]; return v;
 }
-static void digest(struct ctx *c, const uint8_t *input, size_t len, uint8_t out[32]) {
+static inline void digest_status(struct ctx *c, uint64_t status, uint8_t out[32]) {
+    if(status!=0) { c->failed=1; memset(out,0,32); }
+}
 #ifdef QSIGN_SBF
-    const struct { const uint8_t *address; uint64_t length; } slice = {input, len};
+struct vm_slice { const uint8_t *address; uint64_t length; };
+static inline void digest_slice(struct ctx *c, const struct vm_slice *slice, uint8_t out[32]) {
     typedef uint64_t (*sha256_syscall)(const uint8_t *, uint64_t, uint8_t *);
     // Static sol_sha256 ID and ABI from solana-define-syscall 5.4.0.
     const sha256_syscall sol_sha256 = (sha256_syscall)(uintptr_t)0x11f49d86u;
-    const uint64_t status = sol_sha256((const uint8_t *)&slice, 1, out);
+    digest_status(c,sol_sha256((const uint8_t *)slice,1,out),out);
+}
+#endif
+static void digest(struct ctx *c, const uint8_t *input, size_t len, uint8_t out[32]) {
+#ifdef QSIGN_SBF
+    const struct vm_slice slice = {input, len};
+    digest_slice(c,&slice,out);
 #else
     if(c->stats) { c->stats->calls++; c->stats->bytes+=len; c->stats->half_byte_charge+=(len/2>10 ? len/2 : 10); }
-    const int status = qsign_sha256(input,len,out);
+    digest_status(c,qsign_sha256(input,len,out),out);
 #endif
-    if(status!=0) { c->failed=1; memset(out,0,32); }
 }
 static void address(struct ctx *c, uint8_t layer, uint64_t tree, uint8_t type, uint32_t keypair) {
     uint8_t *a=c->block+64;
@@ -83,13 +91,22 @@ static void xmss(struct ctx *c, const uint8_t *sig, uint8_t msg[N], uint8_t laye
     lengths[32]=(uint8_t)((checksum>>8)&15); lengths[33]=(uint8_t)((checksum>>4)&15); lengths[34]=(uint8_t)(checksum&15);
     address(c,layer,tree,WOTS_HASH,leaf);
     uint8_t *chain=c->block+86;
+#ifdef QSIGN_SBF
+    const struct vm_slice chain_slice = {c->block, 86+N};
+    uint8_t h[32];
+#endif
     for(unsigned i=0;i<WLEN;i++) {
         /* address() cleared both big-endian fields. i < 35 and j < 15. */
         c->block[81]=(uint8_t)i;
         memcpy(chain,sig+i*N,N);
-        for(unsigned j=lengths[i];j<15;j++) {
+        for(uint64_t j=lengths[i];j<15;j++) {
             c->block[85]=(uint8_t)j;
+#ifdef QSIGN_SBF
+            digest_slice(c,&chain_slice,h);
+            memcpy(chain,h,N);
+#else
             thash(c,chain,N,chain);
+#endif
         }
         memcpy(endpoints+i*N,chain,N);
     }

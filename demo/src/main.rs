@@ -6,7 +6,7 @@ use solana_clock::Clock;
 use solana_instruction::{AccountMeta, Instruction};
 use solana_instruction_error::InstructionError;
 use solana_keypair::Keypair;
-use solana_message::{VersionedMessage, v1};
+use solana_message::{Message, VersionedMessage, v1};
 use solana_signer::Signer;
 use solana_system_interface::{
     instruction::{create_account, transfer},
@@ -19,6 +19,7 @@ use std::{
     time::Instant,
 };
 
+mod plan;
 #[allow(dead_code)]
 #[path = "../stager/src/protocol.rs"]
 mod protocol;
@@ -32,7 +33,7 @@ const STARTING_LAMPORTS: u64 = 1_000_000_000;
 const DEPOSIT: u64 = 10_000_000;
 const AMOUNT: u64 = 2_000_000;
 const FEE_PER_SIGNATURE: u64 = 5_000;
-const USAGE: &str = "Usage: quantu-keep-demo WALLET.so PQS.so STAGER.so client/keep.py\n\
+const USAGE: &str = "Usage: pqs-wallet-demo WALLET.so PQS.so STAGER.so client/wallet.py\n\
      Set PQS_OPENSSL to a local OpenSSL with SLH-DSA support when needed.";
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -158,6 +159,8 @@ struct Demo {
     staging: Keypair,
     fees: u64,
     max_wire_bytes: usize,
+    transactions: usize,
+    compute_units: u64,
 }
 
 impl Demo {
@@ -168,25 +171,58 @@ impl Demo {
         stage_signs: bool,
         expected_error: Option<InstructionError>,
     ) -> Result<TransactionMetadata> {
+        let (error, meta) = self.submit(label, instructions, stage_signs, false)?;
+        assert_eq!(
+            error,
+            expected_error.map(|error| TransactionError::InstructionError(0, error)),
+            "{label}"
+        );
+        Ok(meta)
+    }
+
+    fn submit(
+        &mut self,
+        label: &str,
+        instructions: &[Instruction],
+        stage_signs: bool,
+        legacy: bool,
+    ) -> Result<(Option<TransactionError>, TransactionMetadata)> {
         let started = Instant::now();
         let mut signers = vec![&self.payer];
         if stage_signs {
             signers.push(&self.staging);
         }
-        let config = v1::TransactionConfig::empty()
-            .with_compute_unit_limit(1_400_000)
-            .with_loaded_accounts_data_size_limit(64 * 1024 * 1024);
         let blockhash = self.svm.latest_blockhash();
-        let message = v1::Message::try_compile_with_config(
-            &self.payer.pubkey(),
-            instructions,
-            blockhash,
-            config,
-        )?;
-        let tx = VersionedTransaction::try_new(VersionedMessage::V1(message), &signers)?;
+        let payer = self.payer.pubkey();
+        let (message, format, max_wire) = if legacy {
+            (
+                VersionedMessage::Legacy(Message::new_with_blockhash(
+                    instructions,
+                    Some(&payer),
+                    &blockhash,
+                )),
+                "legacy",
+                1232,
+            )
+        } else {
+            let config = v1::TransactionConfig::empty()
+                .with_compute_unit_limit(1_400_000)
+                .with_loaded_accounts_data_size_limit(64 * 1024 * 1024);
+            (
+                VersionedMessage::V1(v1::Message::try_compile_with_config(
+                    &payer,
+                    instructions,
+                    blockhash,
+                    config,
+                )?),
+                "v1",
+                v1::MAX_TRANSACTION_SIZE,
+            )
+        };
+        let tx = VersionedTransaction::try_new(message, &signers)?;
         let wire = wincode::serialize(&tx)?;
         assert_eq!(v1::MAX_TRANSACTION_SIZE, 4096);
-        assert!(wire.len() <= v1::MAX_TRANSACTION_SIZE, "{label}");
+        assert!(wire.len() <= max_wire, "{label}");
         let tx: VersionedTransaction = wincode::deserialize(&wire)?;
         let signatures: Vec<_> = tx.signatures.iter().map(ToString::to_string).collect();
         assert_eq!(signatures.len(), signers.len());
@@ -198,11 +234,12 @@ impl Demo {
             "{}",
             json!({
                 "stage": label,
-                "format": "v1",
+                "format": format,
                 "blockhash": blockhash.to_string(),
                 "signatures": signatures,
                 "wire_bytes": wire.len(),
                 "compute_units": meta.compute_units_consumed,
+                "fee_lamports": meta.fee,
                 "local_us": started.elapsed().as_micros(),
                 "error": error.as_ref().map(|error| format!("{error:?}")),
                 "logs": meta.logs,
@@ -210,13 +247,15 @@ impl Demo {
         );
         assert_eq!(meta.signature.to_string(), signatures[0], "{label}");
         assert_eq!(
-            error,
-            expected_error.map(|error| TransactionError::InstructionError(0, error)),
+            meta.fee,
+            FEE_PER_SIGNATURE * signers.len() as u64,
             "{label}"
         );
-        self.fees += FEE_PER_SIGNATURE * signers.len() as u64;
+        self.fees += meta.fee;
         self.max_wire_bytes = self.max_wire_bytes.max(wire.len());
-        Ok(meta)
+        self.transactions += 1;
+        self.compute_units += meta.compute_units_consumed;
+        Ok((error, meta))
     }
 
     fn balance(&self, address: Address) -> u64 {
@@ -261,16 +300,57 @@ impl Demo {
         nonce: u64,
     ) {
         let account = self.svm.get_account(&intent.vault).expect("vault exists");
-        let mut state = b"QKEEPV01".to_vec();
-        state.extend_from_slice(&DOMAIN);
-        state.extend_from_slice(public_key);
-        state.extend_from_slice(&nonce.to_le_bytes());
-        state.push(bump);
         assert_eq!(account.owner, WALLET);
         assert!(!account.executable);
-        assert_eq!(account.data, state);
+        assert_eq!(account.data, vault_state(public_key, bump, nonce));
         assert_eq!(account.lamports, lamports);
     }
+
+    fn initialize_vault(
+        &mut self,
+        label: &str,
+        vault: Address,
+        public_key: &[u8; 32],
+        lamports: u64,
+    ) -> Result<()> {
+        let payer = self.payer.pubkey();
+        let init = Instruction::new_with_bytes(
+            WALLET,
+            &[&[0], &DOMAIN[..], &public_key[..]].concat(),
+            vec![
+                AccountMeta::new(payer, true),
+                AccountMeta::new(vault, false),
+                AccountMeta::new_readonly(system::ID, false),
+            ],
+        );
+        self.send(
+            label,
+            &[transfer(&payer, &vault, lamports), init],
+            false,
+            None,
+        )?;
+        Ok(())
+    }
+
+    fn staging_close(&self) -> Instruction {
+        Instruction::new_with_bytes(
+            STAGER,
+            &[CLOSE],
+            vec![
+                AccountMeta::new(self.staging.pubkey(), true),
+                AccountMeta::new(self.payer.pubkey(), true),
+            ],
+        )
+    }
+}
+
+fn vault_state(public_key: &[u8; 32], bump: u8, nonce: u64) -> Vec<u8> {
+    let mut state = b"QKEEPV01".to_vec();
+    state.extend_from_slice(&DOMAIN);
+    state.extend_from_slice(public_key);
+    state.extend_from_slice(&nonce.to_le_bytes());
+    state.push(bump);
+    state
 }
 
 fn write_chunk(staging: Address, offset: usize, chunk: &[u8]) -> Result<Instruction> {
@@ -304,6 +384,8 @@ fn main() -> Result<()> {
         staging: Keypair::new(),
         fees: 0,
         max_wire_bytes: 0,
+        transactions: 0,
+        compute_units: 0,
     };
     for (id, elf) in [
         (WALLET, wallet_elf),
@@ -373,26 +455,9 @@ fn main() -> Result<()> {
         })
     );
 
-    let mut init = vec![0];
-    init.extend_from_slice(&DOMAIN);
-    init.extend_from_slice(&public_key);
-    let init = Instruction::new_with_bytes(
-        WALLET,
-        &init,
-        vec![
-            AccountMeta::new(payer, true),
-            AccountMeta::new(vault, false),
-            AccountMeta::new_readonly(system::ID, false),
-        ],
-    );
     let vault_rent = demo.svm.minimum_balance_for_rent_exemption(STATE_BYTES);
     let vault_before = vault_rent + DEPOSIT;
-    demo.send(
-        "fund_initialize_vault",
-        &[transfer(&payer, &vault, vault_before), init],
-        false,
-        None,
-    )?;
+    demo.initialize_vault("fund_initialize_vault", vault, &public_key, vault_before)?;
     demo.check_vault(&intent, &public_key, bump, vault_before, 0);
     assert_eq!(
         demo.balance(payer) + vault_before + demo.fees,
@@ -403,14 +468,7 @@ fn main() -> Result<()> {
     let signature = intent.sign(script, &key, &public_key)?;
     let (prefix, tail) = signature.split_at(2 * V1_CHUNK_BYTES);
     assert_eq!(tail.len(), 656);
-    let close = Instruction::new_with_bytes(
-        STAGER,
-        &[CLOSE],
-        vec![
-            AccountMeta::new(staging, true),
-            AccountMeta::new(payer, true),
-        ],
-    );
+    let close = demo.staging_close();
     demo.upload("stage_nominal", prefix, staging_rent, true)?;
     let withdrawal = intent.withdraw(staging);
     let nominal_blockhash = demo.svm.latest_blockhash();
@@ -544,5 +602,6 @@ fn main() -> Result<()> {
             "local_workflow_us": started.elapsed().as_micros(),
         })
     );
-    Ok(())
+    plan::run(&mut demo, script, vault, false)?;
+    plan::run(&mut demo, script, vault, true)
 }

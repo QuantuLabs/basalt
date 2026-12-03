@@ -1788,7 +1788,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "quantu-keep-demo"
+name = "pqs-wallet-demo"
 version = "0.1.0"
 dependencies = [
  "litesvm",

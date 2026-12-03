@@ -14,6 +14,8 @@ use solana_sha256_hasher::hashv;
 const SEED: &[u8] = b"quantu-keep-v1";
 const MAGIC: &[u8; 8] = b"QKEEPV01";
 const STATE_LEN: usize = 81;
+const PLAN_HEAD_END: usize = STATE_LEN + 32;
+const PLAN_STATE_LEN: usize = PLAN_HEAD_END + 8;
 const SIG_LEN: usize = 7_856;
 const PQS_ID: Address = Address::new_from_array([0x50; 32]);
 
@@ -27,16 +29,28 @@ pinocchio::nostd_panic_handler!();
 fn process_instruction(mut context: InstructionContext) -> ProgramResult {
     match context.remaining() {
         3 => {
-            let payer = next_account(&mut context)?;
+            let first = next_account(&mut context)?;
+            let second = next_account(&mut context)?;
+            let third = next_account(&mut context)?;
+            let program_id = context.program_id()?;
+            match context.instruction_data()? {
+                [0, fields @ ..] => {
+                    let ([domain, key], []) = fields.as_chunks::<32>() else {
+                        return Err(ProgramError::InvalidInstructionData);
+                    };
+                    initialize(program_id, &first, &second, &third, domain, key)
+                }
+                [2, fields @ ..] => authorize(program_id, &first, &second, &third, fields),
+                _ => Err(ProgramError::InvalidInstructionData),
+            }
+        }
+        2 => {
             let vault = next_account(&mut context)?;
-            let system = next_account(&mut context)?;
-            let [0, fields @ ..] = context.instruction_data()? else {
+            let recipient = next_account(&mut context)?;
+            let [3, fields @ ..] = context.instruction_data()? else {
                 return Err(ProgramError::InvalidInstructionData);
             };
-            let ([domain, key], []) = fields.as_chunks::<32>() else {
-                return Err(ProgramError::InvalidInstructionData);
-            };
-            initialize(context.program_id()?, &payer, &vault, &system, domain, key)
+            claim(context.program_id()?, &vault, &recipient, fields)
         }
         4 => {
             let vault = next_account(&mut context)?;
@@ -157,43 +171,18 @@ fn withdraw(
         return Err(ProgramError::InvalidInstructionData);
     };
     let amount = u64::from_le_bytes(*amount);
-    let nonce = u64::from_le_bytes(*nonce);
     let expiry = u64::from_le_bytes(*expiry);
     if amount == 0 || Clock::get()?.slot > expiry {
         return Err(ProgramError::InvalidArgument);
     }
-    if !vault.is_writable()
-        || !recipient.is_writable()
-        || recipient.executable()
-        || pqs.is_writable()
-    {
+    if !vault.is_writable() || !recipient.is_writable() || recipient.executable() {
         return Err(ProgramError::InvalidArgument);
     }
-    if pqs.address() != &PQS_ID || !pqs.executable() {
-        return Err(ProgramError::IncorrectProgramId);
-    }
-    if signature.data_len() != SIG_LEN || signature.executable() {
-        return Err(ProgramError::InvalidAccountData);
-    }
-    if !vault.owned_by(program_id) || vault.data_len() != STATE_LEN || vault.executable() {
-        return Err(ProgramError::InvalidAccountData);
-    }
+    check_verifier(signature, pqs)?;
 
-    let mut verify_data = [0; 65];
-    {
+    let (key, digest) = {
         let state = vault.try_borrow()?;
-        let domain: &[u8; 32] = state[8..40]
-            .try_into()
-            .map_err(|_| ProgramError::InvalidAccountData)?;
-        let key: &[u8; 32] = state[40..72]
-            .try_into()
-            .map_err(|_| ProgramError::InvalidAccountData)?;
-        if &state[..8] != MAGIC || state[72..80] != nonce.to_le_bytes() {
-            return Err(ProgramError::InvalidAccountData);
-        }
-        if vault_bump(program_id, vault, domain, key)? != state[80] {
-            return Err(ProgramError::InvalidSeeds);
-        }
+        let (domain, key) = vault_identity(program_id, vault, &state, nonce)?;
         let digest = hashv(&[
             b"QuantuKeep/withdraw/1",
             domain,
@@ -204,25 +193,218 @@ fn withdraw(
             PQS_ID.as_ref(),
             fields,
         ]);
-        verify_data[1..33].copy_from_slice(key);
-        verify_data[33..].copy_from_slice(digest.as_ref());
+        (*key, digest)
+    };
+
+    let next_nonce = advance_nonce(nonce)?;
+    let (vault_balance, recipient_balance) = payment_balances(vault, recipient, amount)?;
+    verify(signature, &key, digest.as_ref())?;
+
+    store_plan(&mut vault.try_borrow_mut()?, &next_nonce, &[0; 32], &[0; 8]);
+    vault.set_lamports(vault_balance);
+    recipient.set_lamports(recipient_balance);
+    Ok(())
+}
+
+fn authorize(
+    program_id: &Address,
+    vault: &AccountView,
+    signature: &AccountView,
+    pqs: &AccountView,
+    fields: &[u8],
+) -> ProgramResult {
+    let (nonce, expiry, head) = plan_fields(fields)?;
+    let expiry_slot = u64::from_le_bytes(*expiry);
+    if !vault.is_writable() || expiry_slot == 0 || Clock::get()?.slot > expiry_slot {
+        return Err(ProgramError::InvalidArgument);
+    }
+    check_verifier(signature, pqs)?;
+
+    let (key, digest) = {
+        let state = vault.try_borrow()?;
+        let (domain, key) = vault_identity(program_id, vault, &state, nonce)?;
+        let digest = hashv(&[
+            b"PQS-Wallet/plan/1",
+            domain,
+            program_id.as_ref(),
+            vault.address().as_ref(),
+            key,
+            PQS_ID.as_ref(),
+            fields,
+        ]);
+        (*key, digest)
+    };
+
+    let next_nonce = advance_nonce(nonce)?;
+    verify(signature, &key, digest.as_ref())?;
+    if *head != [0; 32] && vault.data_len() == STATE_LEN {
+        if vault.lamports() < Rent::get()?.try_minimum_balance(PLAN_STATE_LEN)? {
+            return Err(ProgramError::InsufficientFunds);
+        }
+        vault.resize(PLAN_STATE_LEN)?;
+    }
+    store_plan(&mut vault.try_borrow_mut()?, &next_nonce, head, expiry);
+    Ok(())
+}
+
+fn claim(
+    program_id: &Address,
+    vault: &AccountView,
+    recipient: &AccountView,
+    fields: &[u8],
+) -> ProgramResult {
+    let (amount, nonce, next_head) = plan_fields(fields)?;
+    let lamports = u64::from_le_bytes(*amount);
+    if lamports == 0 || !vault.is_writable() || !recipient.is_writable() || recipient.executable() {
+        return Err(ProgramError::InvalidArgument);
     }
 
-    let next_nonce = nonce
+    let expiry = {
+        let state = vault.try_borrow()?;
+        if state.len() != PLAN_STATE_LEN {
+            return Err(ProgramError::InvalidAccountData);
+        }
+        let (domain, key) = vault_identity(program_id, vault, &state, nonce)?;
+        let head = &state[STATE_LEN..PLAN_HEAD_END];
+        let expiry: [u8; 8] = state[PLAN_HEAD_END..PLAN_STATE_LEN]
+            .try_into()
+            .map_err(|_| ProgramError::InvalidAccountData)?;
+        let expiry_slot = u64::from_le_bytes(expiry);
+        if head == [0; 32] || expiry_slot == 0 || Clock::get()?.slot > expiry_slot {
+            return Err(ProgramError::InvalidArgument);
+        }
+        let digest = hashv(&[
+            b"PQS-Wallet/pay/1",
+            domain,
+            program_id.as_ref(),
+            vault.address().as_ref(),
+            key,
+            PQS_ID.as_ref(),
+            recipient.address().as_ref(),
+            amount,
+            nonce,
+            &expiry,
+            next_head,
+        ]);
+        if head != digest.as_ref() {
+            return Err(ProgramError::InvalidArgument);
+        }
+        expiry
+    };
+
+    let next_nonce = advance_nonce(nonce)?;
+    let (vault_balance, recipient_balance) = payment_balances(vault, recipient, lamports)?;
+    store_plan(
+        &mut vault.try_borrow_mut()?,
+        &next_nonce,
+        next_head,
+        &expiry,
+    );
+    vault.set_lamports(vault_balance);
+    recipient.set_lamports(recipient_balance);
+    Ok(())
+}
+
+fn plan_fields(fields: &[u8]) -> Result<(&[u8; 8], &[u8; 8], &[u8; 32]), ProgramError> {
+    let (first, rest) = fields
+        .split_first_chunk::<8>()
+        .ok_or(ProgramError::InvalidInstructionData)?;
+    let (second, head) = rest
+        .split_first_chunk::<8>()
+        .ok_or(ProgramError::InvalidInstructionData)?;
+    let head = head
+        .try_into()
+        .map_err(|_| ProgramError::InvalidInstructionData)?;
+    Ok((first, second, head))
+}
+
+fn vault_identity<'a>(
+    program_id: &Address,
+    vault: &AccountView,
+    state: &'a [u8],
+    nonce: &[u8; 8],
+) -> Result<(&'a [u8; 32], &'a [u8; 32]), ProgramError> {
+    if !vault.owned_by(program_id)
+        || !matches!(state.len(), STATE_LEN | PLAN_STATE_LEN)
+        || vault.executable()
+        || &state[..8] != MAGIC
+        || &state[72..80] != nonce
+    {
+        return Err(ProgramError::InvalidAccountData);
+    }
+    let domain: &[u8; 32] = state[8..40]
+        .try_into()
+        .map_err(|_| ProgramError::InvalidAccountData)?;
+    let key: &[u8; 32] = state[40..72]
+        .try_into()
+        .map_err(|_| ProgramError::InvalidAccountData)?;
+    if *domain == [0; 32] || *key == [0; 32] {
+        return Err(ProgramError::InvalidArgument);
+    }
+    // Initialization stores the canonical bump. Only the nonce and plan can change.
+    let derived = Address::create_program_address(&[SEED, domain, key, &state[80..81]], program_id)
+        .map_err(|_| ProgramError::InvalidSeeds)?;
+    if vault.address() != &derived {
+        return Err(ProgramError::InvalidSeeds);
+    }
+    Ok((domain, key))
+}
+
+fn advance_nonce(nonce: &[u8; 8]) -> Result<[u8; 8], ProgramError> {
+    Ok(u64::from_le_bytes(*nonce)
         .checked_add(1)
-        .ok_or(ProgramError::ArithmeticOverflow)?;
+        .ok_or(ProgramError::ArithmeticOverflow)?
+        .to_le_bytes())
+}
+
+fn payment_balances(
+    vault: &AccountView,
+    recipient: &AccountView,
+    amount: u64,
+) -> Result<(u64, u64), ProgramError> {
     let vault_balance = vault
         .lamports()
         .checked_sub(amount)
         .ok_or(ProgramError::InsufficientFunds)?;
-    if vault_balance < Rent::get()?.try_minimum_balance(STATE_LEN)? {
+    if vault_balance < Rent::get()?.try_minimum_balance(vault.data_len())? {
         return Err(ProgramError::InsufficientFunds);
     }
     let recipient_balance = recipient
         .lamports()
         .checked_add(amount)
         .ok_or(ProgramError::ArithmeticOverflow)?;
+    Ok((vault_balance, recipient_balance))
+}
 
+fn store_plan(state: &mut [u8], nonce: &[u8; 8], head: &[u8; 32], expiry: &[u8; 8]) {
+    state[72..80].copy_from_slice(nonce);
+    if state.len() == PLAN_STATE_LEN {
+        state[STATE_LEN..PLAN_HEAD_END].copy_from_slice(head);
+        state[PLAN_HEAD_END..PLAN_STATE_LEN].copy_from_slice(if *head == [0; 32] {
+            &[0; 8]
+        } else {
+            expiry
+        });
+    }
+}
+
+fn check_verifier(signature: &AccountView, pqs: &AccountView) -> ProgramResult {
+    if pqs.is_writable() {
+        return Err(ProgramError::InvalidArgument);
+    }
+    if pqs.address() != &PQS_ID || !pqs.executable() {
+        return Err(ProgramError::IncorrectProgramId);
+    }
+    if signature.data_len() != SIG_LEN || signature.executable() {
+        return Err(ProgramError::InvalidAccountData);
+    }
+    Ok(())
+}
+
+fn verify(signature: &AccountView, key: &[u8; 32], digest: &[u8]) -> ProgramResult {
+    let mut verify_data = [0; 65];
+    verify_data[1..33].copy_from_slice(key);
+    verify_data[33..].copy_from_slice(digest);
     // Only the proof bytes enter the verifier, with read-only privileges.
     invoke(
         &InstructionView {
@@ -231,10 +413,5 @@ fn withdraw(
             data: &verify_data,
         },
         &[signature],
-    )?;
-
-    vault.try_borrow_mut()?[72..80].copy_from_slice(&next_nonce.to_le_bytes());
-    vault.set_lamports(vault_balance);
-    recipient.set_lamports(recipient_balance);
-    Ok(())
+    )
 }

@@ -1,10 +1,11 @@
-# Quantu Keep
+# PQS wallet
 
-Quantu Keep is a small Solana vault with post-quantum withdrawal authorization.
+This alpha is a small Solana vault with post-quantum withdrawal authorization.
 The alpha demonstrates a SOL deposit and a withdrawal in LiteSVM using
 fictitious balances. A local command-line client keeps the signing key.
-A Solana program owns the vault and only moves its lamports after verifying
-the signed withdrawal through [PQS](pqs/SNAPSHOT.md).
+The Pinocchio program owns the vault. PQS verifies either an individual
+withdrawal or a plan that fixes the destination, amount, order and expiry
+of each payment. [PQS verifier](pqs/SNAPSHOT.md)
 
 ## What the alpha does
 
@@ -12,6 +13,7 @@ the signed withdrawal through [PQS](pqs/SNAPSHOT.md).
 - Accepts ordinary SOL deposits into the vault PDA.
 - Signs an exact recipient, amount, nonce and expiration using OpenSSL locally.
 - Checks the enrolled key through an onchain hash-based verifier and settles the withdrawal atomically with nonce consumption.
+- Lets a relayer execute each remaining payment in an authorized plan with one ordinary Solana transaction.
 
 The signature covers the deployment, vault, recipient and operation. An
 ordinary Solana transaction key can relay the intent and pay fees. It has no
@@ -44,9 +46,18 @@ the public key. The `sign` command returns the withdrawal digest and
 detached signature as JSON.
 
 ~~~sh
-python3 client/keep.py keygen KEY.pem
-python3 client/keep.py sign --help
+python3 client/wallet.py keygen KEY.pem
+python3 client/wallet.py sign --help
+python3 client/wallet.py plan --help
 ~~~
+
+For planned payments, pass one `--pay RECIPIENT_HEX:LAMPORTS` per
+payment in execution order. The client produces the signed authorization
+and each exact claim. A relayer can submit the claims before the common
+expiry. Anyone who receives a claim can execute it as soon as its turn
+arrives. The plan enforces payment order and the latest execution slot.
+A signed `plan --cancel` or an ordinary signed withdrawal clears
+the remaining plan when it lands.
 
 See the [authorization contract](DESIGN.md) for what the program enforces.
 
@@ -65,6 +76,20 @@ Both preserve vault balance, recipient balance and nonce. The successful
 withdrawal path paid 30,000 lamports in local base fees and returned the
 40,558,720-lamport buffer balance. Initialization and negative probes are
 measured separately.
+
+| Three exact payments from an initialized vault | Network transactions | Base fees |
+| --- | ---: | ---: |
+| Three individual SLH signatures, using the direct route three times | 9 V1, extrapolated from the direct run | 90,000 lamports, extrapolated |
+| One plan, payments sent at different times | 3 V1 including the first payment, then 2 legacy | 40,000 lamports |
+| One plan, all three payments settled together | 3 V1 | 30,000 lamports |
+
+Each later standalone claim measured **284 bytes** and **2,352–2,355 CU**.
+The grouped final transaction paid three exact recipients in **1,358 bytes**.
+Both local runs delivered 1,100,000, 1,300,000 and 1,700,000 lamports.
+Funding and enrollment took one additional transaction per new vault.
+The first plan reserved another 203,200 lamports of rent for 40 bytes of
+state. The tests also exercised cancellation, replay, changed recipient,
+expiry and a completed plan. [Signed local measurements](demo/measurements.jsonl)
 
 ## Scope
 
