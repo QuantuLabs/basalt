@@ -114,22 +114,29 @@ static void xmss(struct ctx *c, const uint8_t *sig, uint8_t msg[N], uint8_t laye
     address(c,layer,tree,TREE,0); ascend(c,msg,sig+WLEN*N,leaf,HP);
 }
 #ifdef QSIGN_SBF
-int qsign_verify_sbf(const uint8_t *pk, const uint8_t *msg, size_t msg_len, const uint8_t *sig) {
+int qsign_verify_sbf(const uint8_t *pk, const uint8_t *ctx, size_t ctx_len,
+                     const uint8_t *msg, size_t msg_len, const uint8_t *sig) {
 #else
 int qsign_verify(const uint8_t *pk, size_t pk_len, const uint8_t *msg, size_t msg_len,
                  const uint8_t *sig, size_t sig_len, struct qsign_stats *stats) {
+    return qsign_verify_ctx(pk,pk_len,(const uint8_t *)"",0,msg,msg_len,sig,sig_len,stats);
+}
+int qsign_verify_ctx(const uint8_t *pk, size_t pk_len, const uint8_t *ctx, size_t ctx_len,
+                     const uint8_t *msg, size_t msg_len,
+                     const uint8_t *sig, size_t sig_len, struct qsign_stats *stats) {
     if(stats) memset(stats,0,sizeof(*stats));
-    if(!pk || !msg || !sig || pk_len!=QPK_BYTES || sig_len!=QSIG_BYTES || msg_len>QMSG_MAX) return 0;
+    if(!pk || !ctx || !msg || !sig || pk_len!=QPK_BYTES || sig_len!=QSIG_BYTES
+       || ctx_len>QCTX_MAX || msg_len>QMSG_MAX) return 0;
 #endif
     struct ctx c; memset(&c,0,sizeof(c)); memcpy(c.block,pk,N);
 #ifndef QSIGN_SBF
     c.stats=stats;
 #endif
-    /* Pure SLH-DSA external interface with empty context: M' = 0x00 || 0x00 || M. */
-    uint8_t hinput[3*N+2+QMSG_MAX], first[32], mgf[2*N+32+4], md[32];
-    memcpy(hinput,sig,N); memcpy(hinput+N,pk,2*N); hinput[3*N]=0; hinput[3*N+1]=0;
-    memcpy(hinput+3*N+2,msg,msg_len);
-    digest(&c,hinput,3*N+2+msg_len,first);
+    /* Pure SLH-DSA external interface: M' = 0x00 || len(ctx) || ctx || M. */
+    uint8_t hinput[3*N+2+QCTX_MAX+QMSG_MAX], first[32], mgf[2*N+32+4], md[32];
+    memcpy(hinput,sig,N); memcpy(hinput+N,pk,2*N); hinput[3*N]=0; hinput[3*N+1]=(uint8_t)ctx_len;
+    memcpy(hinput+3*N+2,ctx,ctx_len); memcpy(hinput+3*N+2+ctx_len,msg,msg_len);
+    digest(&c,hinput,3*N+2+ctx_len+msg_len,first);
     memcpy(mgf,sig,N); memcpy(mgf+N,pk,N); memcpy(mgf+2*N,first,32); memset(mgf+2*N+32,0,4);
     /* SHA2-128s needs m=30 bytes, so MGF1 needs only one block. */
     digest(&c,mgf,sizeof(mgf),md);

@@ -17,8 +17,6 @@ use pinocchio_system::instructions::{Allocate, Assign, Transfer};
 use solana_sha256_hasher::hashv;
 
 const SEED: &[u8] = b"quantu-keep-v1";
-const MAGIC: &[u8; 8] = b"QKEEPV01";
-const NONCE: core::ops::Range<usize> = 72..80;
 const MAX_ACCOUNTS: usize = 3 + MAX_CPI_ACCOUNTS;
 const INVALID_SIGNATURE: u32 = 1;
 
@@ -145,10 +143,10 @@ fn initialize(
         return Err(ProgramError::InvalidAccountData);
     }
     let mut state = vault.try_borrow_mut()?;
-    state[..8].copy_from_slice(MAGIC);
+    state[..8].copy_from_slice(&logic::MAGIC);
     state[8..40].copy_from_slice(domain);
     state[40..72].copy_from_slice(key);
-    state[NONCE].fill(0);
+    state[72..80].fill(0);
     state[80] = bump[0];
     Ok(())
 }
@@ -173,74 +171,54 @@ impl Loaded {
 
 /// Accept only a vault this program initialized, then decode it.
 fn load(program_id: &Address, account: &AccountView) -> Result<Loaded, ProgramError> {
-    const INVALID: ProgramError = ProgramError::InvalidAccountData;
-    let state = account.try_borrow()?;
-    if !account.owned_by(program_id)
-        || !matches!(state.len(), VAULT_LEN | PLAN_VAULT_LEN)
-        || account.executable()
-    {
-        return Err(INVALID);
+    if !account.owned_by(program_id) || account.executable() {
+        return Err(ProgramError::InvalidAccountData);
     }
-    let (magic, rest) = state.split_first_chunk::<8>().ok_or(INVALID)?;
-    let (domain, rest) = rest.split_first_chunk::<32>().ok_or(INVALID)?;
-    let (key, rest) = rest.split_first_chunk::<32>().ok_or(INVALID)?;
-    let (nonce, rest) = rest.split_first_chunk::<8>().ok_or(INVALID)?;
-    let (bump, plan) = rest.split_first_chunk::<1>().ok_or(INVALID)?;
-    if magic != MAGIC {
-        return Err(INVALID);
-    }
-    if *domain == [0; 32] || *key == [0; 32] {
+    let record = logic::decode(&account.try_borrow()?).ok_or(ProgramError::InvalidAccountData)?;
+    if record.domain == [0; 32] || record.key == [0; 32] {
         return Err(ProgramError::InvalidArgument);
     }
     // Initialization stores the canonical bump. Only the nonce and plan can change.
-    let derived = Address::create_program_address(&[SEED, domain, key, bump], program_id)
-        .map_err(|_| ProgramError::InvalidSeeds)?;
+    let bump = [record.bump];
+    let derived =
+        Address::create_program_address(&[SEED, &record.domain, &record.key, &bump], program_id)
+            .map_err(|_| ProgramError::InvalidSeeds)?;
     if account.address() != &derived {
         return Err(ProgramError::InvalidSeeds);
     }
-    let (extended, head, expiry) = match plan.split_first_chunk::<32>() {
-        None => (false, [0; 32], 0),
-        Some((head, expiry)) => {
-            let expiry: &[u8; 8] = expiry.try_into().map_err(|_| INVALID)?;
-            (true, *head, u64::from_le_bytes(*expiry))
-        }
-    };
     Ok(Loaded {
         vault: Vault {
             lamports: account.lamports(),
-            nonce: u64::from_le_bytes(*nonce),
-            extended,
-            head,
-            expiry,
+            nonce: record.nonce,
+            extended: record.extended,
+            head: record.head,
+            expiry: record.expiry,
         },
-        domain: *domain,
-        key: *key,
-        bump: *bump,
+        domain: record.domain,
+        key: record.key,
+        bump,
     })
 }
 
 fn store(account: &AccountView, vault: &Vault) -> ProgramResult {
-    let mut state = account.try_borrow_mut()?;
-    state
-        .get_mut(NONCE)
-        .ok_or(ProgramError::InvalidAccountData)?
-        .copy_from_slice(&vault.nonce.to_le_bytes());
-    if let Some((head, expiry)) = state
-        .get_mut(VAULT_LEN..PLAN_VAULT_LEN)
-        .and_then(|plan| plan.split_first_chunk_mut::<32>())
-    {
-        *head = vault.head;
-        expiry.copy_from_slice(&vault.expiry.to_le_bytes());
+    if logic::encode(&mut account.try_borrow_mut()?, vault) {
+        Ok(())
+    } else {
+        Err(ProgramError::InvalidAccountData)
     }
-    Ok(())
 }
 
-/// Whether the buffer holds the enrolled key's signature over the SHA-256 of `parts`.
+/// Whether the buffer holds the enrolled key's wallet signature over the SHA-256 of `parts`.
 fn signed(signature: &AccountView, key: &[u8; 32], parts: &[&[u8]]) -> Result<bool, ProgramError> {
-    check(signature, key, hashv(parts).as_ref())
+    check(signature, key, &logic::WALLET_CONTEXT, hashv(parts).as_ref())
 }
 
-fn check(signature: &AccountView, key: &[u8; 32], message: &[u8]) -> Result<bool, ProgramError> {
+fn check(
+    signature: &AccountView,
+    key: &[u8; 32],
+    context: &[u8],
+    message: &[u8],
+) -> Result<bool, ProgramError> {
     if signature.executable() {
         return Err(ProgramError::InvalidAccountData);
     }
@@ -248,7 +226,7 @@ fn check(signature: &AccountView, key: &[u8; 32], message: &[u8]) -> Result<bool
     let bytes: &[u8; SIGNATURE_LEN] = (&*bytes)
         .try_into()
         .map_err(|_| ProgramError::InvalidAccountData)?;
-    Ok(pqs_svm::verify(key, message, bytes))
+    Ok(pqs_svm::verify(key, context, message, bytes))
 }
 
 fn payee(vault: &AccountView, recipient: &AccountView) -> ProgramResult {
@@ -393,6 +371,9 @@ fn execute(
         return Err(MALFORMED);
     }
     let (metas, data) = rest.split_at_checked(usize::from(*count)).ok_or(MALFORMED)?;
+    if !logic::uniform(metas) {
+        return Err(ProgramError::InvalidArgument);
+    }
     if !vault.is_writable() {
         return Err(ProgramError::InvalidArgument);
     }
@@ -484,13 +465,16 @@ fn call(
 }
 
 fn verify(signature: &AccountView, fields: &[u8]) -> ProgramResult {
-    let (key, message) = fields
-        .split_first_chunk::<32>()
-        .ok_or(ProgramError::InvalidInstructionData)?;
+    const MALFORMED: ProgramError = ProgramError::InvalidInstructionData;
+    let (key, rest) = fields.split_first_chunk::<32>().ok_or(MALFORMED)?;
+    let (context_len, rest) = rest.split_first().ok_or(MALFORMED)?;
+    let (context, message) = rest
+        .split_at_checked(usize::from(*context_len))
+        .ok_or(MALFORMED)?;
     if message.len() > pqs_svm::MAX_MESSAGE_BYTES {
-        return Err(ProgramError::InvalidInstructionData);
+        return Err(MALFORMED);
     }
-    if check(signature, key, message)? {
+    if check(signature, key, context, message)? {
         Ok(())
     } else {
         Err(ProgramError::Custom(INVALID_SIGNATURE))

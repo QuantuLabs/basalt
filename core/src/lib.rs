@@ -8,6 +8,10 @@ pub const VAULT_LEN: usize = 81;
 pub const PLAN_VAULT_LEN: usize = 121;
 pub const MAX_CPI_ACCOUNTS: usize = 32;
 
+pub const MAGIC: [u8; 8] = *b"QKEEPV01";
+/// FIPS 205 context string of every wallet signature. Other uses of a key carry another context.
+pub const WALLET_CONTEXT: [u8; 15] = *b"Basalt/wallet/2";
+
 pub const WITHDRAW_TAG: [u8; 17] = *b"Basalt/withdraw/2";
 pub const PLAN_TAG: [u8; 13] = *b"Basalt/plan/2";
 pub const PAY_TAG: [u8; 12] = *b"Basalt/pay/2";
@@ -222,6 +226,22 @@ pub fn meta_flags(meta: &Meta) -> u8 {
     (meta.writable as u8) | ((meta.signer as u8) << 1)
 }
 
+/// Opcode 4: every reference to one account carries the same flags.
+pub fn uniform(metas: &[u8]) -> bool {
+    let mut i = 0;
+    while i < metas.len() {
+        let mut j = i + 1;
+        while j < metas.len() {
+            if metas[i] & 0x3f == metas[j] & 0x3f && metas[i] != metas[j] {
+                return false;
+            }
+            j += 1;
+        }
+        i += 1;
+    }
+    true
+}
+
 /// Opcode 6: the byte range a fragment occupies in the signature buffer.
 pub fn write_range(offset: u16, len: usize) -> Result<(usize, usize), Refusal> {
     let start = offset as usize;
@@ -237,6 +257,63 @@ pub fn refund(sponsor_lamports: u64, buffer_lamports: u64) -> Result<u64, Refusa
         Some(total) => Ok(total),
         None => Err(Refusal::Overflow),
     }
+}
+
+/// Vault account bytes: magic, domain, key, nonce, bump, then head and expiry once extended.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Record {
+    pub domain: [u8; 32],
+    pub key: [u8; 32],
+    pub nonce: u64,
+    pub bump: u8,
+    pub extended: bool,
+    pub head: [u8; 32],
+    pub expiry: u64,
+}
+
+fn array(bytes: &[u8], at: usize) -> [u8; 32] {
+    let mut out = [0; 32];
+    out.copy_from_slice(&bytes[at..at + 32]);
+    out
+}
+
+fn word(bytes: &[u8], at: usize) -> u64 {
+    let mut out = [0; 8];
+    out.copy_from_slice(&bytes[at..at + 8]);
+    u64::from_le_bytes(out)
+}
+
+pub fn decode(state: &[u8]) -> Option<Record> {
+    let extended = state.len() == PLAN_VAULT_LEN;
+    if !extended && state.len() != VAULT_LEN {
+        return None;
+    }
+    if state[..8] != MAGIC {
+        return None;
+    }
+    Some(Record {
+        domain: array(state, 8),
+        key: array(state, 40),
+        nonce: word(state, 72),
+        bump: state[80],
+        extended,
+        head: if extended { array(state, VAULT_LEN) } else { [0; 32] },
+        expiry: if extended { word(state, VAULT_LEN + 32) } else { 0 },
+    })
+}
+
+/// Write the fields an instruction may change. Magic, domain, key and bump stay as they are.
+pub fn encode(state: &mut [u8], vault: &Vault) -> bool {
+    let extended = state.len() == PLAN_VAULT_LEN;
+    if vault.extended != extended || (!extended && state.len() != VAULT_LEN) {
+        return false;
+    }
+    put(state, 72, &vault.nonce.to_le_bytes());
+    if extended {
+        put(state, VAULT_LEN, &vault.head);
+        put(state, VAULT_LEN + 32, &vault.expiry.to_le_bytes());
+    }
+    true
 }
 
 fn put(out: &mut [u8], at: usize, bytes: &[u8]) -> usize {
@@ -395,6 +472,36 @@ mod tests {
         assert_eq!(write_range(0, 0), Err(Refusal::Range));
         assert_eq!(refund(u64::MAX, 1), Err(Refusal::Overflow));
         assert_eq!(refund(5, 7), Ok(12));
+    }
+
+    #[test]
+    fn repeated_accounts_keep_one_flag_set() {
+        assert!(uniform(&[]));
+        assert!(uniform(&[0x80, 0x43, 0x43, 0x04]));
+        assert!(!uniform(&[0x43, 0x04, 0x03]));
+        assert!(!uniform(&[0x80, 0x00]));
+    }
+
+    #[test]
+    fn vault_bytes_round_trip() {
+        let mut state = [0u8; PLAN_VAULT_LEN];
+        state[..8].copy_from_slice(&MAGIC);
+        state[8..40].fill(1);
+        state[40..72].fill(2);
+        state[80] = 254;
+        let vault = Vault { lamports: 9, nonce: 7, extended: true, head: [3; 32], expiry: 11 };
+        assert!(encode(&mut state, &vault));
+        let record = decode(&state).unwrap();
+        assert_eq!(record, Record { domain: [1; 32], key: [2; 32], nonce: 7, bump: 254, extended: true, head: [3; 32], expiry: 11 });
+        assert!(!encode(&mut state[..VAULT_LEN], &vault));
+        let base = Vault { extended: false, head: [0; 32], expiry: 0, ..vault };
+        assert!(encode(&mut state[..VAULT_LEN], &Vault { nonce: 8, ..base }));
+        let record = decode(&state[..VAULT_LEN]).unwrap();
+        assert_eq!((record.nonce, record.extended, record.head, record.expiry), (8, false, [0; 32], 0));
+        assert_eq!(decode(&state[..80]), None);
+        assert_eq!(decode(&[0; SIGNATURE_LEN]), None);
+        state[0] ^= 1;
+        assert_eq!(decode(&state), None);
     }
 
     #[test]
