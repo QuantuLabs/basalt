@@ -53,7 +53,7 @@ Use the integrating program's own FIPS 205 context string on both the signing an
 
 ## Check the receipt
 
-Pin the cluster's Basalt program ID. Relying on receipts means trusting the program at that address and its upgrade authority. Pass the receipt as a read-only account meta and check the owner, exact length, verified stage, key and binding.
+Pin the cluster's Basalt program ID. Relying on receipts means trusting the program at that address and its upgrade authority. Pass the receipt as a read-only account meta and check the owner, exact length, verified stage, key and binding. Check it in the instruction that performs the action: a receipt is not consumed by being read, anyone may pass it, and its sponsor may restart or close it afterwards.
 
 The function below comes from the [Pinocchio example](../examples/session/src/lib.rs). `BASALT_ID` is the example's fixture ID. The check used 203 CU in an instrumented run after subtracting the meter overhead.
 
