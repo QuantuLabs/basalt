@@ -150,6 +150,13 @@ def payment_plan(args, key):
                     "payments": list(reversed(claims))}
 
 
+def withdrawal_digest(domain, program, vault, key, recipient, amount, nonce, expiry):
+    fields = struct.pack("<QQQ", amount, nonce, expiry)
+    return hashlib.sha256(
+        b"QuantuKeep/withdraw/1" + domain + program + vault + key + recipient + PQS_ID + fields
+    ).digest()
+
+
 def sign(args):
     if not any(args.domain) or not args.expiry_slot:
         raise ValueError("domain and expiry slot must be nonzero")
@@ -165,12 +172,12 @@ def sign(args):
     else:
         if not args.amount:
             raise ValueError("amount must be nonzero")
-        digest = hashlib.sha256(
-            b"QuantuKeep/withdraw/1" + args.domain + args.program + args.vault
-            + key + args.recipient + PQS_ID
-            + struct.pack("<QQQ", args.amount, args.nonce, args.expiry_slot)
-        ).digest()
+        digest = withdrawal_digest(args.domain, args.program, vault, key, args.recipient,
+                                   args.amount, args.nonce, args.expiry_slot)
+    return {"public_key": key.hex(), "digest": digest.hex(), "signature": sign_digest(pem, digest).hex(), **extra}
 
+
+def sign_digest(pem, digest):
     # Reuse the same PEM bytes for signing. The digest travels over a separate pipe.
     read_fd, write_fd = os.pipe()
     try:
@@ -184,7 +191,22 @@ def sign(args):
         os.close(read_fd)
     if len(signature) != SIGNATURE_BYTES:
         raise ValueError(f"expected a {SIGNATURE_BYTES}-byte signature")
-    return {"public_key": key.hex(), "digest": digest.hex(), "signature": signature.hex(), **extra}
+    return signature
+
+
+def send_funds(args):
+    from localnet import send
+
+    pem = read_key(args.key)
+    key = public_key(pem)
+    vault = bytes(vault_address(key))
+
+    def authorize(nonce, expiry):
+        digest = withdrawal_digest(DEMO_DOMAIN, DEMO_PROGRAM, vault, key, args.recipient,
+                                   args.amount, nonce, expiry)
+        return sign_digest(pem, digest)
+
+    return send(vault, key, args.recipient, args.amount, authorize)
 
 
 def main():
@@ -192,6 +214,10 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     for name in ("keygen", "new", "address"):
         commands.add_parser(name, allow_abbrev=False).add_argument("key", metavar="KEY.pem")
+    send = commands.add_parser("send", help="send local SOL from the vault", allow_abbrev=False)
+    send.add_argument("key", metavar="KEY.pem")
+    send.add_argument("recipient", type=recipient_address, metavar="RECIPIENT")
+    send.add_argument("amount", type=uint64, metavar="LAMPORTS")
     single = commands.add_parser("sign", allow_abbrev=False)
     plan = commands.add_parser("plan", allow_abbrev=False)
     for command in (single, plan):
@@ -217,7 +243,12 @@ def main():
             print("Local alpha fixture (fictitious SOL only)", file=sys.stderr)
             print(result)
             return
-        result = keygen(args.key) if args.command == "keygen" else sign(args)
+        if args.command == "send":
+            result = send_funds(args)
+        elif args.command == "keygen":
+            result = keygen(args.key)
+        else:
+            result = sign(args)
     except OSError as error:
         parser.error(error.strerror)
     except ValueError as error:
