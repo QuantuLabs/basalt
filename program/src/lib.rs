@@ -17,7 +17,14 @@ const STATE_LEN: usize = 81;
 const PLAN_HEAD_END: usize = STATE_LEN + 32;
 const PLAN_STATE_LEN: usize = PLAN_HEAD_END + 8;
 const SIG_LEN: usize = 7_856;
+#[cfg(not(feature = "devnet"))]
 const PQS_ID: Address = Address::new_from_array([0x50; 32]);
+// Devnet verifier: FsuSikrPfP8LvTmGJTGQaakZJq8DB9iRTPFqS2jyqitp.
+#[cfg(feature = "devnet")]
+const PQS_ID: Address = Address::new_from_array([
+    0xdd, 0x0d, 0xf4, 0x96, 0x3b, 0x9f, 0x41, 0xb0, 0x25, 0x60, 0xad, 0xc2, 0x42, 0x80, 0xea, 0xfd,
+    0x22, 0x78, 0x56, 0xa2, 0xe4, 0x4f, 0xf8, 0xd4, 0x6f, 0x71, 0xae, 0x2b, 0x66, 0x34, 0xa6, 0x81,
+]);
 
 #[cfg(target_os = "solana")]
 pinocchio::lazy_program_entrypoint!(process_instruction);
