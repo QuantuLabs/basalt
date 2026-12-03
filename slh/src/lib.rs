@@ -233,13 +233,7 @@ pub fn advance(seed: &[u8; 16], progress: &Progress, layers: &[u8]) -> Option<Pr
 
 /// Whether every layer was climbed and the top node is the public root.
 pub fn complete(pk: &[u8; 32], progress: &Progress) -> bool {
-    let mut diff = 0;
-    let mut i = 0;
-    while i < 16 {
-        diff |= pk[16 + i] ^ progress.node[i];
-        i += 1;
-    }
-    progress.layers == LAYERS && diff == 0
+    progress.layers == LAYERS && pk[16..] == progress.node[..]
 }
 
 fn seed(pk: &[u8; 32]) -> [u8; 16] {
