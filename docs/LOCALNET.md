@@ -33,7 +33,7 @@ The validator binds to loopback and puts test SOL in the named fee key's
 address. Extra arguments go to the validator: `--ticks-per-slot 32` gives
 slots of about 240 ms, close to devnet and mainnet. Its default is 400 ms. In a second terminal, set the same program, ledger, fee key and port
 variables. Copy the hash produced by the ledger tool to `PQS_LOCAL_GENESIS`.
-The client checks it before any on-chain operation.
+The client checks it before any onchain operation.
 
 ```sh
 export PQS_LOCAL_GENESIS="$(agave-ledger-tool --ledger "$BASALT_LOCAL_LEDGER" genesis-hash)"
