@@ -126,7 +126,9 @@ A signature is a head of 2,928 bytes (the randomizer and the FORS signature)
 followed by seven hypertree layers of 704 bytes. `begin` reads the head for one
 key, context and message and starts the receipt. `advance` climbs whole layers
 in order. When the seventh layer is climbed, the top node must be the root in
-the public key: the receipt is then verified. A step that fails writes nothing.
+the public key: the receipt is then verified. A step that fails writes nothing. The
+context is at most 255 bytes and the message at most 256 bytes: a longer
+message is hashed first, as the wallet does.
 
 | Bytes | Field |
 | --- | --- |
@@ -144,7 +146,8 @@ close it, and closing returns all its lamports to that sponsor.
 `withdraw`, `authorize` and `execute` accept a receipt owned by Basalt, at
 stage 8, for the vault's key, whose binding is that of the current request
 under the wallet context. A receipt proves that the key signed one context and
-message. It grants nothing else.
+message. It grants nothing else. The 93 bytes carry that meaning only in an
+account owned by Basalt, whose instructions are their only writers.
 
 ## Receipts for other programs
 
@@ -155,8 +158,8 @@ own context and message. The context is its own string, never the wallet
 context. Its message binds its program id, accounts, action, amount, nonce and
 expiry, and it consumes its nonce itself. It reads the receipt in the
 instruction that acts: a receipt is not consumed by being read, anyone may pass
-it, and its sponsor may restart or close it afterwards. A program that relies on receipts
-relies on the upgrade authority of Basalt. See the
+it, and its sponsor may restart or close it afterwards. A program that
+relies on receipts relies on the upgrade authority of Basalt. See the
 [integration guide](docs/INTEGRATION.md).
 
 ## Verification scope
