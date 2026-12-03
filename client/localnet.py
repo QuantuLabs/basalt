@@ -226,6 +226,18 @@ def _simulate(rpc, message, options, label, receipt=None):
 _RECEIPT_RACE = {"InstructionError": [0, "InvalidAccountData"]}
 
 
+def dry_run(rpc, payer, instructions):
+    """Run the call the wallet is about to sign, as its program will see it, before anything is signed or paid."""
+    config = TransactionConfig(compute_unit_limit=MAX_CU, loaded_accounts_data_size_limit=64 * 1024 * 1024)
+    message = MessageV1.try_compile(payer, instructions, Hash.default(), config)
+    unsigned = VersionedTransaction.populate(message, [Signature.default()] * message.header.num_required_signatures)
+    reply = rpc("simulateTransaction", [_encode(bytes(unsigned)), {
+        "sigVerify": False, "replaceRecentBlockhash": True, "commitment": "confirmed", "encoding": "base64"}])
+    if reply["value"]["err"] is not None:
+        raise Refused("This transfer is refused by the token or asset program. Nothing was sent.",
+                      reply["value"]["err"])
+
+
 def _broadcast(rpc, tx, label, options):
     signature = str(tx.signatures[0])
     try:

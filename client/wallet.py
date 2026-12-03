@@ -424,7 +424,7 @@ def show_result(rpc, program, wallet, payer, profile, result, token_addresses=()
 
 def send(args, rpc, program, wallet, payer, sign):
     from solders.instruction import AccountMeta, Instruction
-    from localnet import _minimum_balance, read_account, relay
+    from localnet import _minimum_balance, dry_run, read_account, relay
 
     pubkey = solana_pubkey().from_bytes
     extra_rent = 0
@@ -443,6 +443,7 @@ def send(args, rpc, program, wallet, payer, sign):
         asset = pubkey(args.asset)
         collection = pubkey(args.collection) if args.collection is not None else None
         call = prepare_core(rpc, read_account, wallet.address, fee_address, asset, recipient, collection)
+        dry_run(rpc, fee_address, [call])
         description = f"Send one Core asset {asset} to {recipient}."
         build = execute_builder(wallet, program, fee_address, call)
     elif args.amount is None:
@@ -456,6 +457,7 @@ def send(args, rpc, program, wallet, payer, sign):
         amount = send_amount(args.amount, decimals, args.raw)
         setup, call, token_fee = prepare_token(rpc, read_account, wallet.address, fee_address, mint,
                                                recipient, amount, details)
+        dry_run(rpc, fee_address, [call] if setup is None else [setup, call])
         description = f"Send {describe_token(amount, decimals)} of token {mint} to {recipient}."
         if token_fee:
             description += (f"\nThe token charges {describe_token(token_fee, decimals)}. "
@@ -557,10 +559,11 @@ def claim(args, rpc, program, wallet, payer):
 
 def close_token(args, rpc, program, wallet, payer, sign):
     from assets import mint_details, prepare_close
-    from localnet import read_account, relay
+    from localnet import dry_run, read_account, relay
 
     mint = solana_pubkey().from_bytes(args.token)
     call, address, rent = prepare_close(rpc, read_account, wallet.address, mint, mint_details(rpc, read_account, mint))
+    dry_run(rpc, payer.pubkey(), [call])
     description = f"Close empty token account {address} and return {rent:,} lamports to {wallet.address}."
     build = execute_builder(wallet, program, payer.pubkey(), call)
     result = relay(rpc, program, wallet, payer, build, sign, lambda cost: approve(args, description, cost),
@@ -669,7 +672,10 @@ def run(args, profile, key_path, fee_path):
         key = public_key(pem)
         address = vault_address(key, profile.domain, profile.program)
     if args.command == "address":
-        print(address)
+        print("Wallet address, where you receive:", file=sys.stderr, flush=True)
+        print(address, flush=True)
+        if os.path.exists(fee_path):
+            print(f"Fee address, pays for your sends:\n{read_fee_key(fee_path).pubkey()}", file=sys.stderr)
         return
     if args.command == "sign" or (args.command == "plan" and args.request is not None):
         return offline(args, pem, key, profile)
