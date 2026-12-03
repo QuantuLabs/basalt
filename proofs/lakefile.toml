@@ -1,0 +1,17 @@
+name = "basalt"
+defaultTargets = ["BasaltCore", "Basalt", "Wallet"]
+moreLeanArgs = ["-DwarningAsError=true", "-M8192", "-j1"]
+
+[[require]]
+name = "aeneas"
+path = "vendor/aeneas-lean"
+
+[[lean_lib]]
+name = "BasaltCore"
+
+[[lean_lib]]
+name = "Basalt"
+globs = ["Basalt.+"]
+
+[[lean_lib]]
+name = "Wallet"

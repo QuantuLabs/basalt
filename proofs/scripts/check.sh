@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# The bootstrap installs the pinned inputs. This gate uses them offline.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export LEAN_NUM_THREADS="${LEAN_NUM_THREADS:-1}" CARGO_NET_OFFLINE=true MATHLIB_NO_CACHE_ON_UPDATE=1
+export npm_config_offline=true npm_config_ignore_scripts=true
+python3 scripts/scan.py
+python3 scripts/scan.py --dependencies
+bash scripts/extract.sh --check
+mkdir -p .lake/audit
+python3 scripts/scan.py --modules > .lake/audit/modules.txt
+targets=()
+while IFS= read -r mod; do targets+=("+$mod:olean"); done < .lake/audit/modules.txt
+[[ ${#targets[@]} -gt 0 ]]
+lake --no-cache --fail-fast -KerrorOnBuild="Expected the pinned ProofWidgets assets" build "${targets[@]}"
+bash scripts/axioms.sh
