@@ -42,6 +42,7 @@ MAX_CU = 1_400_000
 POLL_INTERVAL = 0.1
 REMOTE_POLL_INTERVAL = 0.3
 BUSY_PAUSES = (0.5, 1.0, 2.0, 4.0)
+RESEND_INTERVAL = 1.2
 
 
 class RPCError(ValueError):
@@ -231,6 +232,7 @@ def _broadcast(rpc, tx, label, options):
         sent = rpc("sendTransaction", [_encode(bytes(tx)), options])
         if sent != signature:
             raise ValueError("RPC returned an unexpected signature")
+        _SENT[signature] = _encode(bytes(tx))
     except RPCError as error:
         if error.code == -32002 and isinstance(error.data, dict) and "err" in error.data:
             raise Refused(f"The network refused {label} before submission. Try again.", error.data["err"]) from error
@@ -240,6 +242,20 @@ def _broadcast(rpc, tx, label, options):
     except (ValueError, KeyError, TypeError, KeyboardInterrupt) as error:
         raise _unknown(label, [signature]) from error
     return signature
+
+
+_SENT = {}
+
+
+def _resend(rpc, signatures):
+    """Submit again, in order, the transactions the network has not seen. The same bytes cannot run twice."""
+    for signature in signatures:
+        if signature in _SENT:
+            try:
+                rpc("sendTransaction", [_SENT[signature], {"skipPreflight": True, "preflightCommitment": "confirmed",
+                                                           "encoding": "base64", "maxRetries": 0}])
+            except ValueError:
+                pass
 
 
 def _unknown(label, signatures):
@@ -270,6 +286,7 @@ def _wait(rpc, signatures, *, processed=False):
     deadline = time.monotonic() + CONFIRM_TIMEOUT
     local = getattr(rpc, "args", (LOCAL,))[0].endpoint is None
     interval = POLL_INTERVAL if local else REMOTE_POLL_INTERVAL
+    resend = time.monotonic() + RESEND_INTERVAL
     ready = ("processed", "confirmed", "finalized") if processed else ("confirmed", "finalized")
     try:
         while (remaining := deadline - time.monotonic()) > 0:
@@ -283,6 +300,9 @@ def _wait(rpc, signatures, *, processed=False):
                     raise ValueError("invalid RPC signature status")
             if all(value is not None and value["confirmationStatus"] in ready for value in values):
                 return values
+            if time.monotonic() >= resend:
+                _resend(rpc, [signature for signature, value in zip(signatures, values) if value is None])
+                resend = time.monotonic() + RESEND_INTERVAL
             time.sleep(min(interval, max(0, deadline - time.monotonic())))
         raise ValueError("confirmation timed out")
     except (ValueError, KeyError, TypeError, KeyboardInterrupt) as error:

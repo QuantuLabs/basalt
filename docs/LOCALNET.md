@@ -116,7 +116,9 @@ measured send the validator ran the smaller limit first and the three landed
 in order, in one block. If the second or third fails, the client
 checks the expiry and the fee balance, then sends it again after a
 simulation, for one more fee per step sent again. A send that reuses an
-existing receipt waits for each step. `--priority-fee` prices the work in micro-lamports per CU and
+existing receipt waits for each step. While it waits, the client submits
+again any transaction the network has not seen, and it retries a busy RPC
+after a short pause. `--priority-fee` prices the work in micro-lamports per CU and
 defaults to zero. With a priority fee, each step waits for the previous one
 and carries its simulated limit.
 
@@ -132,16 +134,16 @@ account reserve, for a starting balance of 2,444,040 lamports. The first
 send needs a 1,454,640-lamport wallet reserve, which a prior SOL deposit can
 cover. An initialized wallet keeps that reserve in its displayed total.
 
-The first SOL send used 3,491, 3,753 and 1,760 bytes and totaled 349,329 CU.
-The command returned at confirmation after 0.406 seconds, key signing
-included. Finalization was observed at 8.275 seconds. The 32-account execute
+The first SOL send used 3,491, 3,753 and 1,760 bytes and totaled 352,318 CU.
+The command returned at confirmation after 0.740 seconds, key signing
+included. Finalization was observed at 8.904 seconds. The 32-account execute
 sample used 2,818 bytes for the last step.
 
 | Scheduling, slots of about 240 ms | Finalized sends | Median (s) | Min (s) | Max (s) |
 | --- | ---: | ---: | ---: | ---: |
-| Wait for each confirmation | 10 | 1.010 | 0.941 | 1.285 |
-| Start step 2 from processed state | 10 | 1.050 | 0.981 | 1.238 |
-| Three steps back to back (default) | 10 | 0.529 | 0.410 | 0.658 |
+| Wait for each confirmation | 10 | 1.024 | 0.962 | 1.177 |
+| Start step 2 from processed state | 10 | 1.065 | 0.861 | 1.243 |
+| Three steps back to back (default) | 10 | 0.530 | 0.430 | 0.666 |
 
 Each time is the whole command, from start to confirmation. The ten
 back-to-back sends each landed in one block.

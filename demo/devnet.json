@@ -1,0 +1,342 @@
+{
+ "cluster": "devnet",
+ "genesis_hash": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+ "program_id": "ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u",
+ "program_data": "Akw4cpLz19jFuBLtfDMtGeEr7q7QtymXS4FiTtcv351a",
+ "upgrade_authority": "CuoxyaJeDAbpSKjmeiY6EEqDphfJZTps7j98PVUqm1r9",
+ "elf_sha256": "8dd7dfa73ade498fbc63d293c236691998025d86c2fc4a2a7b6e516ae633a9a4",
+ "elf_bytes": 38528,
+ "deployed_in_slot": 529162071,
+ "deploy_signature": "V2Qoj3wYUAzKwTCpA17e6tH2QnWzzbgx8vDfqTJviZ2WyBG87QPWc9ATm5QK7XVDKs6mxzAAU6YS4PDSSsFv9ST",
+ "rent_lamports_per_byte": 2575,
+ "wallet": "CFjH64UV3hLLVPJJHh6yoJssvMWEhbDqJ1LY5T1peQfd",
+ "fee_address": "FFY5mK5mNXpNfwFnQeMLorKvEzoaHUVLaXKTPtSLkTG4",
+ "recipient": "7qZTvJesTLP4tFZ7p83HBEUdQpAUQVLDKrgFtr63CDSx",
+ "token_mint": "EXuj98vrXnDfxCQJvtQ1rSDeqXLvdi37FsnvCsXBQnJX",
+ "rpc": "https://api.devnet.solana.com",
+ "client_sha256": {
+  "client/assets.py": "e870d2add7cd7d84198ef489764e4dfc3fd056412f9812f3b4499d5795b8133a",
+  "client/keep.py": "98b78ae70d6be3ffe84c7485d4e71105a2970c7d450fb342664880362c76604b",
+  "client/localnet.py": "0f5d5896df183ceeae6cf5bf8fbbb067ce93e78e8ae54396fd740ca0f53f84ab",
+  "client/network.py": "d54f9367bb8cd7be81c27917ba221b7af0f7e269c2fe69665050f1626943be85",
+  "client/selftest.py": "d5eda9a5283b2d8fc0793da4a5630e8a7ea8bf4aa08650a85a55b32737f058e2",
+  "client/wallet.py": "98b78ae70d6be3ffe84c7485d4e71105a2970c7d450fb342664880362c76604b"
+ },
+ "timing_note": "Seconds are the whole command, from process start: reads, signing, three sends, then the named commitment.",
+ "sends": [
+  {
+   "label": "sol_1",
+   "command_to_confirmation_seconds": 2.128,
+   "command_to_finalization_seconds": 2.2,
+   "resent_steps": 0,
+   "cost_preview": {
+    "fees": 15000,
+    "priority_max": 0,
+    "fee_balance": 125998450,
+    "fee_reserve": 329600,
+    "receipt_refund": 569075,
+    "receipt_top_up": 569075,
+    "vault_rent": 0,
+    "vault_top_up": 0,
+    "new_account_rent": 0,
+    "retry_fees": 10000
+   },
+   "transactions": [
+    {
+     "signature": "2ANXmqDGvuWrkbdBRYeDf1keAEkP4GW2psCfFykyGmsRPzFep5M7me6bG54HEj398hCK6uwvJkYSri7SetEsh7oA",
+     "slot": 529162967,
+     "wire_bytes": 3387,
+     "compute_units": 35381,
+     "fee_lamports": 5000,
+     "err": null
+    },
+    {
+     "signature": "3yN5nmd25MP4Uc1uECTnX7omGdDuarUyrLj7tBcNEZnUydAVMNhrvLo2XHT4m7iDNrG7XjffmtLCskwMBn1ZDjP7",
+     "slot": 529162968,
+     "wire_bytes": 3753,
+     "compute_units": 206541,
+     "fee_lamports": 5000,
+     "err": null
+    },
+    {
+     "signature": "3UikcAGJ5E1W1mWrVgb5BYqF3rT2DbYAxC2bzNFKgugzAf3prGszaoSSeSVdRB5LvUv4TYgkcmB3KsWtLfbFGXUs",
+     "slot": 529162968,
+     "wire_bytes": 1760,
+     "compute_units": 85527,
+     "fee_lamports": 5000,
+     "err": null
+    }
+   ]
+  },
+  {
+   "label": "sol_2",
+   "command_to_confirmation_seconds": 1.548,
+   "command_to_finalization_seconds": 1.618,
+   "resent_steps": 0,
+   "cost_preview": {
+    "fees": 15000,
+    "priority_max": 0,
+    "fee_balance": 125983450,
+    "fee_reserve": 329600,
+    "receipt_refund": 569075,
+    "receipt_top_up": 569075,
+    "vault_rent": 0,
+    "vault_top_up": 0,
+    "new_account_rent": 0,
+    "retry_fees": 10000
+   },
+   "transactions": [
+    {
+     "signature": "368Zoe1Dkhve7DE9rDPSDmqeeDb321pKEWmeC8SQ9T3kkn374H8XiWvUhropXMLaYx23nvyHx8iKfiCxUASvgzdF",
+     "slot": 529163035,
+     "wire_bytes": 3387,
+     "compute_units": 35387,
+     "fee_lamports": 5000,
+     "err": null
+    },
+    {
+     "signature": "DvaMTKyiJKPiwWfwy6ZXpW1yGA7xJd1PkGrMUwX6mPFano8aAZmXxjYrVc8CfLjQArcjYg3G2XvX53RmKe13j6F",
+     "slot": 529163035,
+     "wire_bytes": 3753,
+     "compute_units": 208810,
+     "fee_lamports": 5000,
+     "err": null
+    },
+    {
+     "signature": "G73645shwmwaoX7q7JEvPzgF7P7sca9Nkks5Nvy5rgCrMaL2Rv7ukQr8VJSiujDCbxt9o2CXJfxNp89QhgrP1WT",
+     "slot": 529163035,
+     "wire_bytes": 1760,
+     "compute_units": 96928,
+     "fee_lamports": 5000,
+     "err": null
+    }
+   ]
+  },
+  {
+   "label": "sol_3",
+   "command_to_confirmation_seconds": 1.873,
+   "command_to_finalization_seconds": 1.942,
+   "resent_steps": 0,
+   "cost_preview": {
+    "fees": 15000,
+    "priority_max": 0,
+    "fee_balance": 125968450,
+    "fee_reserve": 329600,
+    "receipt_refund": 569075,
+    "receipt_top_up": 569075,
+    "vault_rent": 0,
+    "vault_top_up": 0,
+    "new_account_rent": 0,
+    "retry_fees": 10000
+   },
+   "transactions": [
+    {
+     "signature": "3wjFVzYi5DYfiCUmY5BXTc86iBtex2G4vbKYo67A1wsMtotqtRcubjLJcU6jSs1uqEQ1LXeeQz9CkUCHQpEZEeLc",
+     "slot": 529163098,
+     "wire_bytes": 3387,
+     "compute_units": 35420,
+     "fee_lamports": 5000,
+     "err": null
+    },
+    {
+     "signature": "2A2jF9gP2oKVHGRUZvA2vazY6wEy3atZ6ATuJ6Zk8UFq5DH37GQeJbVnd1S79MHWavGtUz3n9ADACLWzPjXWKEUq",
+     "slot": 529163099,
+     "wire_bytes": 3753,
+     "compute_units": 224779,
+     "fee_lamports": 5000,
+     "err": null
+    },
+    {
+     "signature": "SFHdMzHCsxww2MXXsLa9LFeLfJ3mPgnGpAn7KW1g5Bo8UvXXNCkb5bJn2mDvYVQK7o62iuCCVZfyRzJhdqK9pTg",
+     "slot": 529163099,
+     "wire_bytes": 1760,
+     "compute_units": 83242,
+     "fee_lamports": 5000,
+     "err": null
+    }
+   ]
+  },
+  {
+   "label": "sol_4",
+   "command_to_confirmation_seconds": 1.921,
+   "command_to_finalization_seconds": 1.989,
+   "resent_steps": 0,
+   "cost_preview": {
+    "fees": 15000,
+    "priority_max": 0,
+    "fee_balance": 125953450,
+    "fee_reserve": 329600,
+    "receipt_refund": 569075,
+    "receipt_top_up": 569075,
+    "vault_rent": 0,
+    "vault_top_up": 0,
+    "new_account_rent": 0,
+    "retry_fees": 10000
+   },
+   "transactions": [
+    {
+     "signature": "3vM666UgpJ56GFquPug4tzqJotHufzV4TSbSG3ReVCJoHau2awXchngS7xWbqkjNevxjvLq9PwxHffpT3FcsbULa",
+     "slot": 529163164,
+     "wire_bytes": 3387,
+     "compute_units": 35399,
+     "fee_lamports": 5000,
+     "err": null
+    },
+    {
+     "signature": "49eqERokZtGfUw3C2Q6ur6mSGFfxDxkUMp821JsVergytsVdjuZHcWjL8kqLVbiKxu4zHAgDGAJZNY5oNkEbfABJ",
+     "slot": 529163164,
+     "wire_bytes": 3753,
+     "compute_units": 208820,
+     "fee_lamports": 5000,
+     "err": null
+    },
+    {
+     "signature": "2NMcZEFWZUMhAkN8NtrQgSdGKCCXX9eqvo5YFfwtCrc5AgVSUX5RXCVPnDKDgBLLjGSwC3XRqU1yCeuPadqimqFm",
+     "slot": 529163164,
+     "wire_bytes": 1760,
+     "compute_units": 92372,
+     "fee_lamports": 5000,
+     "err": null
+    }
+   ]
+  },
+  {
+   "label": "sol_5",
+   "command_to_confirmation_seconds": 1.815,
+   "command_to_finalization_seconds": 1.874,
+   "resent_steps": 0,
+   "cost_preview": {
+    "fees": 15000,
+    "priority_max": 0,
+    "fee_balance": 125938450,
+    "fee_reserve": 329600,
+    "receipt_refund": 569075,
+    "receipt_top_up": 569075,
+    "vault_rent": 0,
+    "vault_top_up": 0,
+    "new_account_rent": 0,
+    "retry_fees": 10000
+   },
+   "transactions": [
+    {
+     "signature": "58Wkprq1jziFrsFiqtcwPqcpvaZrGGeGGCszJxko1jee9vXfGhcWWXcneSUK84jAJ3Ed8s1H6Mg9Vdqr9ogG8sYG",
+     "slot": 529163228,
+     "wire_bytes": 3387,
+     "compute_units": 35399,
+     "fee_lamports": 5000,
+     "err": null
+    },
+    {
+     "signature": "ucvruKBx9XGyJ6NTcSEkCaBMs3RQVb2MJhPDXAhc7Zci4csDuuqhKRUtPaH7r4wMLzRqJjV4AEtF9sjGrCee3go",
+     "slot": 529163228,
+     "wire_bytes": 3753,
+     "compute_units": 224774,
+     "fee_lamports": 5000,
+     "err": null
+    },
+    {
+     "signature": "qWEzaJcGGofY9LZ7WVm78TF3M1Prkd5EVsoW4kfEzR1zvqC6T2AYnWX7jVFzxmwrDiqVzUR8yHFg4LUHRnDwfBS",
+     "slot": 529163229,
+     "wire_bytes": 1760,
+     "compute_units": 90101,
+     "fee_lamports": 5000,
+     "err": null
+    }
+   ]
+  },
+  {
+   "label": "sol_6",
+   "command_to_confirmation_seconds": 1.804,
+   "command_to_finalization_seconds": 1.861,
+   "resent_steps": 0,
+   "cost_preview": {
+    "fees": 15000,
+    "priority_max": 0,
+    "fee_balance": 125923450,
+    "fee_reserve": 329600,
+    "receipt_refund": 569075,
+    "receipt_top_up": 569075,
+    "vault_rent": 0,
+    "vault_top_up": 0,
+    "new_account_rent": 0,
+    "retry_fees": 10000
+   },
+   "transactions": [
+    {
+     "signature": "5PQebeGH84rDqdUaHdnqY9ec7jBWr9D1gDfiYijFc6dNGAsNMfqN6PC8ZThbeBnNZ8TANGazfCU5TuPGbH8xceVy",
+     "slot": 529163294,
+     "wire_bytes": 3387,
+     "compute_units": 35366,
+     "fee_lamports": 5000,
+     "err": null
+    },
+    {
+     "signature": "nymjf9ZzZbTRoLZNBDmpateJLKMqfswHthzu6FFqGj4ux2ztw71XSiXFizMTapmQ6dckTntyepr6rwG39FBd7vv",
+     "slot": 529163294,
+     "wire_bytes": 3753,
+     "compute_units": 229333,
+     "fee_lamports": 5000,
+     "err": null
+    },
+    {
+     "signature": "3W1nizL7Y41EhJkYSBXSUWwuPHgpkbytkUzQ9sAsSs5LfdTFfQgmC3azVuXb2uhaq3uNGqbou93mbXLoS49GSApC",
+     "slot": 529163294,
+     "wire_bytes": 1760,
+     "compute_units": 99215,
+     "fee_lamports": 5000,
+     "err": null
+    }
+   ]
+  },
+  {
+   "label": "token",
+   "command_to_confirmation_seconds": 1.831,
+   "command_to_finalization_seconds": 1.899,
+   "resent_steps": 0,
+   "cost_preview": {
+    "fees": 15000,
+    "priority_max": 0,
+    "fee_balance": 125908450,
+    "fee_reserve": 329600,
+    "receipt_refund": 569075,
+    "receipt_top_up": 569075,
+    "vault_rent": 0,
+    "vault_top_up": 0,
+    "new_account_rent": 0,
+    "retry_fees": 10000
+   },
+   "transactions": [
+    {
+     "signature": "4zy1sg8AQQ847Vu2pAzcwjnn3JiusZo6ySmUFeCeKEbtRmam2ZeZWJEPPWFWn1XqqJLpRgFW2u94YCJRTusEhVHa",
+     "slot": 529163462,
+     "wire_bytes": 3387,
+     "compute_units": 35384,
+     "fee_lamports": 5000,
+     "err": null
+    },
+    {
+     "signature": "29q6af1qmz6NbW5SkQcS6h9K1aQesy566vAnD1RDw8FTHCW2NH5BTbT489mRUyFaFQrsYHEFpuVAmvFKdgTQ6XaW",
+     "slot": 529163462,
+     "wire_bytes": 3753,
+     "compute_units": 238455,
+     "fee_lamports": 5000,
+     "err": null
+    },
+    {
+     "signature": "T1dMkNcVCJexPwuSjiVur2p2hCuPwVhkurTK62RqztB1Y98vot8MH7zgUH6mxLyUmDxzpzhMTAHreuwCvoC237E",
+     "slot": 529163462,
+     "wire_bytes": 1866,
+     "compute_units": 87530,
+     "fee_lamports": 5000,
+     "err": null
+    }
+   ]
+  }
+ ],
+ "summary": {
+  "sol_sends": 6,
+  "median_command_to_confirmation_seconds": 1.8439999999999999,
+  "median_command_to_finalization_seconds": 1.908,
+  "resent_steps": 0
+ }
+}

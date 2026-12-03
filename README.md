@@ -1,162 +1,140 @@
 # Basalt
 
-Basalt is a command-line Solana wallet with a Pinocchio vault and hash-based
-post-quantum withdrawal signatures. One local key gives you a deposit address.
-This alpha runs on a local validator with fictitious SOL.
+**A Solana wallet whose withdrawals need a post-quantum signature.** A Basalt
+wallet is a program-derived address that obeys one SLH-DSA-SHA2-128s key
+(NIST FIPS 205, hash-based). SOL, tokens and NFTs arrive by ordinary transfers.
+They leave only under a signature from that key, checked onchain by one
+program. The Ed25519 key that pays the fees only carries the request: it cannot
+choose a recipient, an amount or an asset, and holding it gives no access to
+the wallet.
 
-Use Python 3.12 and OpenSSL 3.5 or later with SLH-DSA-SHA2-128s enabled.
-Install the pinned Python dependencies in a virtual environment.
-
-```sh
-python3 -m venv .work/venv
-. .work/venv/bin/activate
-python3 -m pip install -r client/requirements.txt
-VAULT=$(python3 client/wallet.py new KEY.pem)
-printf '%s\n' "$VAULT"
-python3 client/wallet.py address KEY.pem
+```mermaid
+sequenceDiagram
+    actor Owner
+    participant CLI as basalt, on your machine
+    participant Program as Basalt program
+    participant Recipient
+    Owner->>CLI: send RECIPIENT AMOUNT
+    Note over CLI: SLH-DSA signature over recipient, amount,<br/>request number and expiry
+    CLI->>Program: 1. Signature head, opens a 93-byte receipt
+    CLI->>Program: 2. Five signature layers
+    CLI->>Program: 3. Last two layers, the payment, closes the receipt
+    Note over Program: Top node equals the wallet key,<br/>request number is current, not expired
+    Program->>Recipient: Exactly the signed amount
+    Program-->>CLI: Receipt deposit back to the fee key
 ```
 
-Set `PQS_OPENSSL` to the OpenSSL executable if needed. `new` saves the
-withdrawal key in a new mode-0600 PEM file and prints only its base58 deposit
-address to stdout. `address` derives the same address from that PEM. A sender
-can use an ordinary System Program SOL transfer to the address. Receiving
-requires neither on-chain enrollment upfront nor a signature from the recipient.
+The 7,856-byte signature is never stored. It crosses in the data of three
+transactions, and the program keeps 93 bytes of verification state between
+them. The request number advances in the same instruction as the payment, so a
+settled request cannot be replayed. The full rules are in the
+[authorization contract](DESIGN.md).
 
-## Build and start localnet
+## Use it on devnet
 
-Use the Agave **4.2.1** CLI and test validator on your PATH for
-`transactionV1`. The build uses cargo-build-sbf **4.2.0**, platform-tools
-**v1.57** and host Rust **1.98.0**. Python **3.12** and OpenSSL **3.6.4**
-were used for the earlier LiteSVM measurements. Set `PQS_CARGO_BUILD_SBF`
-if the pinned SBF builder is outside PATH, and `PQS_LLVM_BIN` if
-platform-tools' LLVM directory is outside the standard cache location.
+You need Python 3.12 and OpenSSL 3.5 or later with SLH-DSA-SHA2-128s. Set
+`PQS_OPENSSL` to the OpenSSL executable if it is not the default one.
 
 ```sh
-"${PQS_CARGO_BUILD_SBF:-cargo-build-sbf}" --install-only --tools-version v1.57
-for manifest in pqs/Cargo.toml program/Cargo.toml demo/stager/Cargo.toml demo/Cargo.toml; do
-  cargo fetch --locked --manifest-path "$manifest"
-done
-bash scripts/build.sh
-
-export PQS_LOCAL_FEE_PAYER=.work/sponsor-keypair.json
-solana-keygen new --config /dev/null --no-bip39-passphrase --silent --outfile "$PQS_LOCAL_FEE_PAYER"
-bash scripts/local-validator.sh
+python3.12 -m pip install -r client/requirements.txt
+./basalt new                              # creates ~/.basalt/key.pem and a fee key, prints both addresses
+./basalt assets                           # after funding both addresses with devnet SOL
+./basalt send RECIPIENT 0.01              # SOL
+./basalt send RECIPIENT 2.5 --token MINT  # SPL Token or Token-2022, NFTs included
+./basalt send RECIPIENT --asset ASSET     # Metaplex Core asset
 ```
 
-The client connects to `127.0.0.1`. Run the test validator on a development machine with private RPC access. Its first run
-creates `.work/local-ledger`, loads the three programs at genesis and gives
-the sponsor fictitious SOL. Restarting resumes that ledger. The RPC port defaults to 8899.
-Set `PQS_LOCAL_PORT` in both terminals to use a different loopback port.
+- **Receiving** needs no Basalt instruction. Send SOL to the wallet address.
+  Tokens go to the wallet's associated token account and Core assets name the
+  wallet as owner. Some tools ask before sending tokens to a program address:
+  with `spl-token transfer`, add `--allow-non-system-account-recipient`.
+- **Sending** shows the fees and the temporary deposit, then asks. `--yes`
+  skips the question.
+- **`~/.basalt/key.pem` is the wallet.** Back it up before receiving funds.
+  There is no recovery and no key rotation.
+- The fee key is an ordinary Solana key. It pays the fees and the deposit of
+  each send.
 
-## Fund and spend
+Devnet program: [`ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u`](https://explorer.solana.com/address/ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u?cluster=devnet),
+ELF SHA-256 `8dd7dfa73ade498fbc63d293c236691998025d86c2fc4a2a7b6e516ae633a9a4`,
+38,528 bytes. Other commands: `plan` and `claim` for ordered payments signed
+once, `reclaim` after an interrupted send, `close-token`, `sign` for an offline
+signature. The [local guide](docs/LOCALNET.md) runs everything on your own
+validator.
 
-Once the validator is up, open a second terminal in the repo root.
-Use the local sponsor as the example sender, and create a separate local
-keypair as the withdrawal recipient.
+## Measured
 
-```sh
-. .work/venv/bin/activate
-export PQS_LOCAL_FEE_PAYER=.work/sponsor-keypair.json
-RPC="http://127.0.0.1:${PQS_LOCAL_PORT:-8899}"
-VAULT=$(python3 client/wallet.py address KEY.pem)
+Every send is three transactions with one fee-key signature each. The client
+sends them back to back.
 
-solana --config /dev/null --url "$RPC" --keypair "$PQS_LOCAL_FEE_PAYER" \
-  transfer "$VAULT" 0.1 --allow-unfunded-recipient
-solana-keygen new --config /dev/null --no-bip39-passphrase --silent \
-  --outfile .work/recipient-keypair.json
-RECIPIENT_BASE58=$(solana-keygen pubkey --config /dev/null .work/recipient-keypair.json)
+| Action, local validator | Bytes | Compute units | Fees |
+| --- | ---: | ---: | ---: |
+| First SOL send, opens the wallet | 3,491 + 3,753 + 1,760 | 352,318 | 15,000 lamports |
+| Later SOL send | 3,387 + 3,753 + 1,760 | 354,809 | 15,000 lamports |
+| SPL token to an existing account | 3,387 + 3,753 + 1,866 | 361,339 | 15,000 lamports |
+| Token-2022 to a new account | 3,387 + 3,753 + 1,973 | 370,193 | 15,000 lamports |
+| Metaplex Core asset | 3,387 + 3,753 + 1,862 | 373,221 | 15,000 lamports |
+| Payment of a plan signed earlier | 297 | 2,644 | 5,000 lamports |
 
-python3 client/wallet.py send KEY.pem "$RECIPIENT_BASE58" 10000000
-solana --config /dev/null --url "$RPC" --keypair "$PQS_LOCAL_FEE_PAYER" balance "$RECIPIENT_BASE58"
-```
+During a send the receipt holds the rent minimum of 93 bytes, returned in the
+third transaction: 569,075 lamports on devnet. Compute units vary by a few
+percent with the signature.
 
-This example leaves enough SOL for the initialized vault's rent reserve
-and sends enough to create a rent-exempt System account at the new
-recipient address. Deposit amounts in the Solana CLI are in SOL. The
-Basalt `send` amount is in lamports.
-
-On Agave 4.2.1 the first direct withdrawal submits three local
-`transactionV1` packets, separate from the incoming transfer. The first
-packet initializes the prefunded vault and begins staging the signature.
-The last packet completes staging, verifies and executes the withdrawal,
-and refunds the staging rent. Keep the explicit expendable sponsor
-funded for fees and temporary staging rent. The sponsor has no custody
-authority. An interrupted upload can be reclaimed by its sponsor as described
-in the [authorization contract](DESIGN.md). The enrolled SLH-DSA key signs the exact recipient, amount,
-nonce and expiry locally.
-[PQS verifier source snapshot](pqs/SNAPSHOT.md)
-
-## Exact payment plans
-
-An SLH-DSA signature can also authorize a finite list of exact payments
-in order with a shared expiry. Use `python3 client/wallet.py plan --help`
-and supply one `--pay RECIPIENT:LAMPORTS` per payment. The client produces
-a signed authorization and the corresponding claims. Once the authorization
-is on-chain, a relayer can submit each claim when its turn arrives, with no
-further SLH-DSA signature. The relayer cannot choose new recipients or amounts.
-A settled direct withdrawal or a signed plan cancellation clears the remaining
-claims.
-
-See the [authorization contract](DESIGN.md) and its [Lean model](proofs/Wallet.lean).
-The model covers debit, nonce, rent and plan behavior given validated inputs
-and the verifier and hash assumptions described in the contract.
-
-## Local measurements
-
-See [validator results](demo/localnet.json) for the actual loopback CLI run,
-including packet sizes, fees, rent refunds and final balances. To repeat the
-complete journey against the running validator with a fresh test key, run
-`python3 demo/localnet_smoke.py` with `PQS_LOCAL_FEE_PAYER` set.
-In the published Agave 4.2.1 run, a standard 0.01 SOL deposit funded a
-fresh address. A 0.002 SOL withdrawal used three packets of 3,808, 3,882
-and 1,406 bytes, totaling 353,271 CU and 30,000 lamports in fees. The CLI
-reported confirmation after 1.57 seconds. The 55,568,640 lamports temporarily
-held for staging returned to the sponsor. Compute and timing vary by signature
-and runtime.
-
-The figures below are from the earlier **LiteSVM** scenario using fictitious
-balances and generated test keys. Reproduce that scenario with
-`bash scripts/demo.sh > demo-results.jsonl`.
-
-The demo funds and initializes the SOL vault in one V1 transaction. The
-withdrawal then uses three signed V1 transactions. Two stage the first 7,200
-bytes. The final **1,106-byte** transaction stages the remaining 656 bytes,
-verifies the signature through PQS, withdraws **2,000,000 lamports**, advances
-the nonce to 1, and refunds the staging rent. The largest transaction was
-**3,972 bytes**.
-
-The replay reaches the wallet's nonce check under a new blockhash. A changed
-amount at the current nonce reaches PQS and fails signature verification.
-Both preserve vault balance, recipient balance and nonce. The successful
-withdrawal path paid 30,000 lamports in local base fees and returned the
-40,558,720-lamport buffer balance. Initialization and negative probes are
-measured separately.
-
-| Three exact payments from an initialized vault | Network transactions | Base fees |
+| Where | To confirmation | To finalization |
 | --- | ---: | ---: |
-| Three individual SLH signatures, using the direct route three times | 9 V1, extrapolated from the direct run | 90,000 lamports, extrapolated |
-| One plan, payments sent at different times | 3 V1 including the first payment, then 2 legacy | 40,000 lamports |
-| One plan, all three payments settled together | 3 V1 | 30,000 lamports |
+| Local validator, slots of about 240 ms, ten SOL sends | 0.53 s median | 8.9 s for the first send |
+| Devnet, public RPC, six SOL sends | 1.84 s median (1.55 to 2.13) | 1.91 s median (1.62 to 2.20) |
 
-Each later standalone claim measured **284 bytes** and **2,352–2,355 CU**.
-The grouped final transaction paid three exact recipients in **1,358 bytes**.
-Both local runs delivered 1,100,000, 1,300,000 and 1,700,000 lamports.
-Funding and enrollment took one additional transaction per new vault.
-The first plan reserved another 203,200 lamports of rent for 40 bytes of
-state. The tests also exercised cancellation, replay, changed recipient,
-expiry and a completed plan. [Signed local measurements](demo/measurements.jsonl)
+Each time is the whole command: reads, signing, three sends, then the wait. On
+devnet the three transactions of every measured send landed in order in one
+block or two consecutive ones, and no step had to be sent again. Records:
+[local validator](demo/localnet.json), [devnet](demo/devnet.json), and the
+[program test suite](demo/measurements.jsonl) with the cost of each
+instruction.
 
-## Scope
+## For other programs
 
-This alpha is for local experimentation with fictitious SOL. Its program IDs
-are local fixture values. A wallet deployment for real assets needs an
-immutable reviewed verifier and custody program, safe key management and
-explicit review of the target runtime and deployment authorities. Recovery
-and rotation are outside the alpha. Loss of the enrolled signing key would
-make the vault inaccessible.
+A program accepts a Basalt signature by reading a verified receipt: an owner
+check, a length check and three comparisons, 203 compute units, no call into
+Basalt. The [integration guide](docs/INTEGRATION.md) gives the layout, the
+checklist and a working [example](examples/session).
 
-Colada can later reuse the verifier and intent model for withdrawal
-authorization or trading authority changes. Frequent orders need a separate
-authorization design with lower per-order costs. [FIPS 205](https://csrc.nist.gov/pubs/fips/205/final)
+## What is checked
+
+- **Lean 4, on the Rust that ships.** The wallet decisions, message encoders
+  and vault codec ([core](core/src/lib.rs)) and the verifier with its receipt
+  ([slh](slh/src/lib.rs)) are extracted with Aeneas. The extracted `verify`
+  returns the result of FIPS 205 verification on every input, and any grouping
+  of the seven layers gives the same result as the whole signature. A verified
+  receipt implies a valid signature for its key, context and message.
+  [Verifier theorems](slh/proofs/THEOREMS.md) and
+  [assumptions](slh/proofs/TRUST.md).
+- **Account level.** A Lean model of the eight instructions calls those
+  extracted functions: an existing vault changes, pays or lends its signature
+  only under a receipt for exactly that request, or a plan link it stored.
+  [Wallet theorems](proofs/THEOREMS.md) and [assumptions](proofs/TRUST.md).
+- **No shortcuts.** 6,574 declarations, each audited down to the kernel for
+  the three standard axioms. `bash proofs/scripts/check.sh` re-extracts the
+  Rust and rebuilds everything ([how](proofs/CHECKING.md)).
+- **Tests.** 351 program cases in LiteSVM, 189 finalized transactions on a
+  local validator, signatures made by OpenSSL in every grouping of layers, and
+  200,000 verdicts compared with an independent C implementation.
+
+The proofs assume SHA-256 as computed by the Solana syscall, the Rust-to-Lean
+translation, the compilation to SBF and the Solana runtime. The account model
+is compared with the Pinocchio entry code by reading.
+
+## Limits
+
+- **Alpha, devnet only.** The program is upgradeable by its deployer: that
+  authority can change the rules. Use test funds.
+- **One key.** Losing it loses the wallet. A stolen key spends it.
+- **Category 1.** SLH-DSA-SHA2-128s is the smallest FIPS 205 parameter set.
+  Basalt is not a FIPS-validated module.
+- **Tokens keep their own rules.** A token delegate, a freeze authority, a
+  Token-2022 permanent delegate or a Core plugin keeps the powers its program
+  gives it.
+- **The chain itself.** Solana validators and fee payers sign with Ed25519.
+  Basalt protects the authorization of what leaves a wallet, not the network.
 
 Licensed under [Apache 2.0](LICENSE).
