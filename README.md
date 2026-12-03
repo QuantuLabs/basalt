@@ -87,7 +87,9 @@ percent with the signature.
 
 Each time is the whole command: reads, signing, three sends, then the wait. On
 devnet the three transactions of every measured send landed in order in one
-block or two consecutive ones, and no step had to be sent again. Records:
+block or two consecutive ones, and no step had to be sent again. A Metaplex
+NFT (Token Metadata, master edition) and a Metaplex Core asset left the devnet
+wallet the same way, for 348,989 and 364,063 compute units. Records:
 [local validator](demo/localnet.json), [devnet](demo/devnet.json), and the
 [program test suite](demo/measurements.jsonl) with the cost of each
 instruction.
@@ -134,6 +136,8 @@ is compared with the Pinocchio entry code by reading.
 - **Tokens keep their own rules.** A token delegate, a freeze authority, a
   Token-2022 permanent delegate or a Core plugin keeps the powers its program
   gives it.
+- **Not sent yet.** Programmable NFTs, compressed NFTs and Token-2022 tokens
+  with a transfer hook need calls this client does not build.
 - **The chain itself.** Solana validators and fee payers sign with Ed25519.
   Basalt protects the authorization of what leaves a wallet, not the network.
 

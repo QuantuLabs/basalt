@@ -338,5 +338,107 @@
   "median_command_to_confirmation_seconds": 1.8439999999999999,
   "median_command_to_finalization_seconds": 1.908,
   "resent_steps": 0
+ },
+ "metaplex": {
+  "token_metadata_program": "metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s",
+  "core_program": "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+  "setup_signatures": {
+   "create_nft": "kdYyWtfzFpZteAeNa92BRQWuTRwzBkXouBbmvGDm98DozqechGPmenPR5Can8MVxBcq79zBYAE1s4AAhS3iMVDp",
+   "create_core": "2Ke8LByajFnVv3Bio6SsR6d6TCPHjkbUF7e3LBWhXkCZRi3t5fqfboH4eYhgUXPiv37YrBZDeY9jAuGcMu2nVUe3"
+  },
+  "sends": {
+   "metaplex_nft": {
+    "mint": "BMPikRWP38vxGfMcBsEooskPqkjtr3vd9HTdBZ8wQAkp",
+    "metadata": "F1EUxdbZLNKSBJ2fntwUdh5aWxDNmLFj675cTV7ZEqDt",
+    "master_edition": "AoR9Yc5PrvP4rZ83wzNoFfN3k5MVixeUbHipqt3JnLJt",
+    "label": "metaplex_nft",
+    "command_to_confirmation_seconds": 1.938,
+    "command_to_finalization_seconds": 1.959,
+    "resent_steps": 0,
+    "cost_preview": {
+     "fees": 15000,
+     "priority_max": 0,
+     "fee_balance": 112314500,
+     "fee_reserve": 329600,
+     "receipt_refund": 569075,
+     "receipt_top_up": 569075,
+     "vault_rent": 0,
+     "vault_top_up": 0,
+     "new_account_rent": 754475,
+     "retry_fees": 10000
+    },
+    "transactions": [
+     {
+      "signature": "28nJ2wUgTH6cVZ6zEtAZvdpWbje8YhGBEjks9TxLRFeVAoUTnct3pTr9ep2r6S12sbPPPeu53DLTXi23Fd4BrRsr",
+      "slot": 529168821,
+      "wire_bytes": 3387,
+      "compute_units": 35366,
+      "fee_lamports": 5000,
+      "err": null
+     },
+     {
+      "signature": "2nnsutovc2g7r2M4FnJgfzq38SQyrrFWMFuwQj8MV8MajFR23vu7uUiUbTeYUNK13fV6nGD2LDBU9TYjGrw7maH8",
+      "slot": 529168821,
+      "wire_bytes": 3753,
+      "compute_units": 211080,
+      "fee_lamports": 5000,
+      "err": null
+     },
+     {
+      "signature": "3B71PMmZXNjjfHzHCT8SGyw8CVNT2cmvpSzcXB8ViD9RYR35fRgCAXgvz42jXkiW62irddD1G14Sb2xUciQbU2eB",
+      "slot": 529168822,
+      "wire_bytes": 1973,
+      "compute_units": 102543,
+      "fee_lamports": 5000,
+      "err": null
+     }
+    ]
+   },
+   "metaplex_core": {
+    "asset": "Eq1JoCVevWpB2cYfmuSkLgVrYjFP2AWBq56j8KPH97m8",
+    "label": "metaplex_core",
+    "command_to_confirmation_seconds": 1.806,
+    "command_to_finalization_seconds": 9.586,
+    "resent_steps": 0,
+    "cost_preview": {
+     "fees": 15000,
+     "priority_max": 0,
+     "fee_balance": 109360375,
+     "fee_reserve": 329600,
+     "receipt_refund": 569075,
+     "receipt_top_up": 569075,
+     "vault_rent": 0,
+     "vault_top_up": 0,
+     "new_account_rent": 0,
+     "retry_fees": 10000
+    },
+    "transactions": [
+     {
+      "signature": "Mw3CuZSHAPVMJfwUkTmxcNqUULiiktbTZmrpoRUx44rxrxKeu7A1EoXCcouHyAd9fZNZC9zeeTHxhbgJmP5ZZ5V",
+      "slot": 529168873,
+      "wire_bytes": 3387,
+      "compute_units": 35363,
+      "fee_lamports": 5000,
+      "err": null
+     },
+     {
+      "signature": "62SCNCScKVqGNhj1YUgJWDv97HDixqQmSPYauXK78qpKNd1Mom6s1QUXkhCQC6kc13wJVrRyngLrdu4YP6zEMaGg",
+      "slot": 529168874,
+      "wire_bytes": 3753,
+      "compute_units": 224783,
+      "fee_lamports": 5000,
+      "err": null
+     },
+     {
+      "signature": "5371VAvVxFYUvFN5MbSigp5mkE2pCaX9zqoaz4jcJ5TUV1eaDjJGeF9dpMjDtmQMDxwMCvnJ8cJR3RmAxxgHb7hs",
+      "slot": 529168874,
+      "wire_bytes": 1862,
+      "compute_units": 103917,
+      "fee_lamports": 5000,
+      "err": null
+     }
+    ]
+   }
+  }
  }
 }
