@@ -128,6 +128,41 @@ def _submit(port: int, label: str, instructions: list[Instruction], payer: Keypa
     return signature
 
 
+def _local_port() -> int:
+    try:
+        port = int(os.environ.get("PQS_LOCAL_PORT", "8899"))
+        if not 1 <= port <= 65535:
+            raise ValueError
+    except ValueError:
+        raise ValueError("PQS_LOCAL_PORT must be a TCP port from 1 to 65535") from None
+    return port
+
+
+def _stage_for(payer: Keypair, vault: bytes, nonce: int) -> Keypair:
+    scope = b"Basalt/local-stage/1" + vault + struct.pack("<Q", nonce)
+    return Keypair.from_seed(hmac.digest(payer.secret(), scope, "sha256"))
+
+
+def _close(stage_meta: AccountMeta, payer_meta: AccountMeta) -> Instruction:
+    return Instruction(STAGER, b"\x02", [stage_meta, payer_meta])
+
+
+def reclaim(vault: bytes, nonce: int) -> dict:
+    """Return the sponsor's rent for an interrupted upload."""
+    port, payer = _local_port(), _payer()
+    stage = _stage_for(payer, vault, nonce)
+    address = stage.pubkey()
+    account = _account(port, address)
+    if account is None:
+        return {"stage": str(address), "refunded_lamports": 0}
+    owner, data, rent = account
+    if owner != str(STAGER) or len(data) != SIGNATURE_BYTES:
+        raise ValueError(f"unexpected staging account {address}")
+    close = _close(AccountMeta(address, True, True), AccountMeta(payer.pubkey(), True, True))
+    signature = _submit(port, "reclaim staging rent", [close], payer, stage)
+    return {"stage": str(address), "refunded_lamports": rent, "signature": signature}
+
+
 def send(vault: bytes, public_key: bytes, recipient: bytes, amount: int,
          sign_intent: Callable[[int, int], bytes]) -> dict:
     """Return the confirmed withdrawal signature, base58 recipient, amount and nonce."""
@@ -142,12 +177,7 @@ def send(vault: bytes, public_key: bytes, recipient: bytes, amount: int,
         raise ValueError("vault address does not match the local domain and PQ public key")
     if recipient_address in (vault_address, SYSTEM, WALLET, STAGER, VERIFIER):
         raise ValueError("invalid withdrawal recipient")
-    try:
-        port = int(os.environ.get("PQS_LOCAL_PORT", "8899"))
-        if not 1 <= port <= 65535:
-            raise ValueError
-    except ValueError:
-        raise ValueError("PQS_LOCAL_PORT must be a TCP port from 1 to 65535") from None
+    port = _local_port()
 
     account = _account(port, vault_address)
     if account is None or account[2] == 0:
@@ -175,8 +205,7 @@ def send(vault: bytes, public_key: bytes, recipient: bytes, amount: int,
 
     payer = _payer()
     payer_meta = AccountMeta(payer.pubkey(), True, True)
-    stage_scope = b"Basalt/local-stage/1" + vault + struct.pack("<Q", nonce)
-    stage = Keypair.from_seed(hmac.digest(payer.secret(), stage_scope, "sha256"))
+    stage = _stage_for(payer, vault, nonce)
     stage_address = stage.pubkey()
     if recipient_address == stage_address:
         raise ValueError("recipient cannot be the staging account")
@@ -214,7 +243,7 @@ def send(vault: bytes, public_key: bytes, recipient: bytes, amount: int,
         vault_meta, AccountMeta(recipient_address, False, True),
         AccountMeta(stage_address, False, False), AccountMeta(VERIFIER, False, False),
     ])
-    close = Instruction(STAGER, b"\x02", [stage_meta, payer_meta])
+    close = _close(stage_meta, payer_meta)
     first_tx = _submit(port, "staging packet 1", [*first, write(0, 3300)], payer, stage)
     second_tx = _submit(port, "staging packet 2", [write(3300, 6900)], payer, stage)
     final = [write(6900, SIGNATURE_BYTES), withdraw, close]

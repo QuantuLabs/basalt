@@ -218,6 +218,9 @@ def main():
     send.add_argument("key", metavar="KEY.pem")
     send.add_argument("recipient", type=recipient_address, metavar="RECIPIENT")
     send.add_argument("amount", type=uint64, metavar="LAMPORTS")
+    reclaim = commands.add_parser("reclaim-staging", help="refund an interrupted upload to its sponsor", allow_abbrev=False)
+    reclaim.add_argument("vault", type=recipient_address, metavar="VAULT")
+    reclaim.add_argument("nonce", type=uint64, metavar="NONCE")
     single = commands.add_parser("sign", allow_abbrev=False)
     plan = commands.add_parser("plan", allow_abbrev=False)
     for command in (single, plan):
@@ -245,6 +248,9 @@ def main():
             return
         if args.command == "send":
             result = send_funds(args)
+        elif args.command == "reclaim-staging":
+            from localnet import reclaim
+            result = reclaim(args.vault, args.nonce)
         elif args.command == "keygen":
             result = keygen(args.key)
         else:

@@ -93,3 +93,13 @@ substitution to a hash collision. Account parsing, PDA derivation,
 cryptographic implementation and SBF execution are outside the model.
 See [validator results](demo/localnet.json) for the CLI path and
 [LiteSVM results](demo/measurements.jsonl) for the earlier fixture.
+
+The local demo domain is shared between copies of the test validator. A public
+deployment would need a distinct, pinned domain and reviewed program identities.
+
+The local relayer derives one temporary staging signer per sponsor, vault
+and starting nonce. The final transaction returns the buffer rent to that sponsor.
+After an interruption, check the last transaction's status before retrying.
+The same sponsor can finish staging at the same nonce or explicitly refund its
+buffer with `python3 client/wallet.py reclaim-staging VAULT NONCE`.
+This command touches only the sponsor’s staging account.
