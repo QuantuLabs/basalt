@@ -1,9 +1,9 @@
 #![cfg_attr(target_os = "solana", no_std)]
 
 use basalt_core::{
-    self as logic, Payment, Refusal, Scope, Vault, MAX_CPI_ACCOUNTS, PLAN_VAULT_LEN,
-    SIGNATURE_LEN, VAULT_LEN,
+    self as logic, Payment, Refusal, Scope, Vault, MAX_CPI_ACCOUNTS, PLAN_VAULT_LEN, VAULT_LEN,
 };
+use basalt_slh::receipt::{self, Fault, RECEIPT_LEN};
 use core::mem::MaybeUninit;
 use pinocchio::{
     cpi::{invoke_signed_with_bounds, Seed, Signer},
@@ -50,17 +50,15 @@ fn process_instruction(mut context: InstructionContext) -> ProgramResult {
 
     match (*opcode, accounts) {
         (0, [payer, vault, system]) => initialize(program_id, payer, vault, system, fields),
-        (1, [vault, recipient, signature]) => {
-            withdraw(program_id, vault, recipient, signature, fields)
-        }
-        (2, [vault, signature]) => authorize(program_id, vault, signature, fields),
+        (1, [vault, recipient, receipt]) => withdraw(program_id, vault, recipient, receipt, fields),
+        (2, [vault, receipt]) => authorize(program_id, vault, receipt, fields),
         (3, [vault, recipient]) => claim(program_id, vault, recipient, fields),
-        (4, [vault, signature, target, ..]) => {
-            execute(program_id, vault, signature, target, accounts, fields)
+        (4, [vault, receipt, target, ..]) => {
+            execute(program_id, vault, receipt, target, accounts, fields)
         }
-        (5, [signature]) => verify(signature, fields),
-        (6, [sponsor, buffer]) => write(program_id, sponsor, buffer, fields),
-        (7, [sponsor, buffer]) => close(program_id, sponsor, buffer, fields),
+        (5, [sponsor, receipt]) => begin(program_id, sponsor, receipt, fields),
+        (6, [sponsor, receipt]) => advance(program_id, sponsor, receipt, fields),
+        (7, [sponsor, receipt]) => close(program_id, sponsor, receipt, fields),
         (0..=7, _) => Err(ProgramError::InvalidArgument),
         _ => Err(ProgramError::InvalidInstructionData),
     }
@@ -208,25 +206,19 @@ fn store(account: &AccountView, vault: &Vault) -> ProgramResult {
     }
 }
 
-/// Whether the buffer holds the enrolled key's wallet signature over the SHA-256 of `parts`.
-fn signed(signature: &AccountView, key: &[u8; 32], parts: &[&[u8]]) -> Result<bool, ProgramError> {
-    check(signature, key, &logic::WALLET_CONTEXT, hashv(parts).as_ref())
-}
-
-fn check(
-    signature: &AccountView,
+/// Whether the receipt proves the enrolled key's wallet signature over the SHA-256 of `parts`.
+fn signed(
+    program_id: &Address,
+    receipt: &AccountView,
     key: &[u8; 32],
-    context: &[u8],
-    message: &[u8],
+    parts: &[&[u8]],
 ) -> Result<bool, ProgramError> {
-    if signature.executable() {
-        return Err(ProgramError::InvalidAccountData);
+    if !receipt.owned_by(program_id) {
+        return Ok(false);
     }
-    let bytes = signature.try_borrow()?;
-    let bytes: &[u8; SIGNATURE_LEN] = (&*bytes)
-        .try_into()
-        .map_err(|_| ProgramError::InvalidAccountData)?;
-    Ok(pqs_svm::verify(key, context, message, bytes))
+    let binding = receipt::binding(&logic::WALLET_CONTEXT, hashv(parts).as_ref())
+        .ok_or(ProgramError::InvalidArgument)?;
+    Ok(receipt::proves(&receipt.try_borrow()?, key, &binding))
 }
 
 fn payee(vault: &AccountView, recipient: &AccountView) -> ProgramResult {
@@ -240,7 +232,7 @@ fn withdraw(
     program_id: &Address,
     vault: &AccountView,
     recipient: &AccountView,
-    signature: &AccountView,
+    receipt: &AccountView,
     fields: &[u8],
 ) -> ProgramResult {
     let ([amount, nonce, expiry], []) = fields.as_chunks::<8>() else {
@@ -266,7 +258,7 @@ fn withdraw(
         recipient_lamports: recipient.lamports(),
         rent_floor: Rent::get()?.try_minimum_balance(vault.data_len())?,
     };
-    let signed = signed(signature, &loaded.key, &[&message])?;
+    let signed = signed(program_id, receipt, &loaded.key, &[&message])?;
     let paid = logic::withdraw(&loaded.vault, &payment, expiry, Clock::get()?.slot, signed)
         .map_err(refuse)?;
     store(vault, &paid.vault)?;
@@ -285,13 +277,17 @@ fn plan_fields(fields: &[u8]) -> Result<(u64, u64, &[u8; 32]), ProgramError> {
     let head = head
         .try_into()
         .map_err(|_| ProgramError::InvalidInstructionData)?;
-    Ok((u64::from_le_bytes(*first), u64::from_le_bytes(*second), head))
+    Ok((
+        u64::from_le_bytes(*first),
+        u64::from_le_bytes(*second),
+        head,
+    ))
 }
 
 fn authorize(
     program_id: &Address,
     vault: &AccountView,
-    signature: &AccountView,
+    receipt: &AccountView,
     fields: &[u8],
 ) -> ProgramResult {
     let (nonce, expiry, head) = plan_fields(fields)?;
@@ -300,7 +296,7 @@ fn authorize(
     }
     let loaded = load(program_id, vault)?;
     let message = logic::plan_message(&loaded.scope(program_id, vault), nonce, expiry, head);
-    let signed = signed(signature, &loaded.key, &[&message])?;
+    let signed = signed(program_id, receipt, &loaded.key, &[&message])?;
     let next = logic::authorize(
         &loaded.vault,
         nonce,
@@ -357,7 +353,7 @@ fn claim(
 fn execute(
     program_id: &Address,
     vault: &AccountView,
-    signature: &AccountView,
+    receipt: &AccountView,
     target: &AccountView,
     accounts: &[AccountView],
     fields: &[u8],
@@ -370,7 +366,9 @@ fn execute(
     if usize::from(*count) > MAX_CPI_ACCOUNTS {
         return Err(MALFORMED);
     }
-    let (metas, data) = rest.split_at_checked(usize::from(*count)).ok_or(MALFORMED)?;
+    let (metas, data) = rest
+        .split_at_checked(usize::from(*count))
+        .ok_or(MALFORMED)?;
     if !logic::uniform(metas) {
         return Err(ProgramError::InvalidArgument);
     }
@@ -389,9 +387,17 @@ fn execute(
         target.address().as_array(),
         *count,
     );
-    let signed = execute_signed(signature, &loaded.key, &header, accounts, metas, data)?;
-    let next = logic::execute(&loaded.vault, nonce, expiry, Clock::get()?.slot, signed)
-        .map_err(refuse)?;
+    let signed = execute_signed(
+        program_id,
+        receipt,
+        &loaded.key,
+        &header,
+        accounts,
+        metas,
+        data,
+    )?;
+    let next =
+        logic::execute(&loaded.vault, nonce, expiry, Clock::get()?.slot, signed).map_err(refuse)?;
     store(vault, &next)?;
 
     let before = vault.lamports();
@@ -408,7 +414,8 @@ fn execute(
 /// Hash the header, each signed account's address and flags, then the call data.
 #[inline(never)]
 fn execute_signed(
-    signature: &AccountView,
+    program_id: &Address,
+    receipt: &AccountView,
     key: &[u8; 32],
     header: &[u8],
     accounts: &[AccountView],
@@ -420,18 +427,31 @@ fn execute_signed(
     for (flag, byte) in flags.iter_mut().zip(metas) {
         *flag = logic::meta_flags(&logic::meta(*byte, accounts.len()).map_err(refuse)?);
     }
-    let (first, rest) = parts.split_first_mut().ok_or(ProgramError::InvalidArgument)?;
+    let (first, rest) = parts
+        .split_first_mut()
+        .ok_or(ProgramError::InvalidArgument)?;
     *first = header;
     let mut used = 1;
-    for ((pair, byte), flag) in rest.chunks_exact_mut(2).zip(metas).zip(flags.chunks_exact(1)) {
+    for ((pair, byte), flag) in rest
+        .chunks_exact_mut(2)
+        .zip(metas)
+        .zip(flags.chunks_exact(1))
+    {
         let meta = logic::meta(*byte, accounts.len()).map_err(refuse)?;
-        let account = accounts.get(meta.index).ok_or(ProgramError::InvalidArgument)?;
+        let account = accounts
+            .get(meta.index)
+            .ok_or(ProgramError::InvalidArgument)?;
         pair[0] = account.address().as_ref();
         pair[1] = flag;
         used += 2;
     }
     *parts.get_mut(used).ok_or(ProgramError::InvalidArgument)? = data;
-    signed(signature, key, parts.get(..=used).ok_or(ProgramError::InvalidArgument)?)
+    signed(
+        program_id,
+        receipt,
+        key,
+        parts.get(..=used).ok_or(ProgramError::InvalidArgument)?,
+    )
 }
 
 /// Invoke the signed call with exactly the signed accounts, flags and data.
@@ -448,7 +468,9 @@ fn call(
         core::array::from_fn(|_| InstructionAccount::readonly(target.address()));
     for ((view, entry), byte) in views.iter_mut().zip(signed.iter_mut()).zip(metas) {
         let meta = logic::meta(*byte, accounts.len()).map_err(refuse)?;
-        let account = accounts.get(meta.index).ok_or(ProgramError::InvalidArgument)?;
+        let account = accounts
+            .get(meta.index)
+            .ok_or(ProgramError::InvalidArgument)?;
         *view = account;
         *entry = InstructionAccount::new(account.address(), meta.writable, meta.signer);
     }
@@ -464,79 +486,83 @@ fn call(
     )
 }
 
-fn verify(signature: &AccountView, fields: &[u8]) -> ProgramResult {
-    const MALFORMED: ProgramError = ProgramError::InvalidInstructionData;
-    let (key, rest) = fields.split_first_chunk::<32>().ok_or(MALFORMED)?;
-    let (context_len, rest) = rest.split_first().ok_or(MALFORMED)?;
-    let (context, message) = rest
-        .split_at_checked(usize::from(*context_len))
-        .ok_or(MALFORMED)?;
-    if message.len() > pqs_svm::MAX_MESSAGE_BYTES {
-        return Err(MALFORMED);
-    }
-    if check(signature, key, context, message)? {
-        Ok(())
-    } else {
-        Err(ProgramError::Custom(INVALID_SIGNATURE))
+fn fault(fault: Fault) -> ProgramError {
+    match fault {
+        Fault::State => ProgramError::InvalidAccountData,
+        Fault::Input => ProgramError::InvalidInstructionData,
+        Fault::Signature => ProgramError::Custom(INVALID_SIGNATURE),
     }
 }
 
-/// Accept only the signature buffer derived from this signing sponsor and seed.
+/// Accept only the receipt derived from this signing sponsor and seed.
 fn sponsored(
     program_id: &Address,
     sponsor: &AccountView,
-    buffer: &AccountView,
+    receipt: &AccountView,
     seed: &[u8; 16],
 ) -> ProgramResult {
     if !sponsor.is_signer() {
         return Err(ProgramError::MissingRequiredSignature);
     }
-    if !buffer.is_writable() {
+    if !receipt.is_writable() {
         return Err(ProgramError::InvalidArgument);
     }
-    if !buffer.owned_by(program_id) || buffer.data_len() != SIGNATURE_LEN || buffer.executable() {
+    if !receipt.owned_by(program_id) || receipt.data_len() != RECEIPT_LEN || receipt.executable() {
         return Err(ProgramError::InvalidAccountData);
     }
     let derived = hashv(&[sponsor.address().as_ref(), seed, program_id.as_ref()]);
-    if buffer.address().as_array() != derived.as_bytes() {
+    if receipt.address().as_array() != derived.as_bytes() {
         return Err(ProgramError::InvalidSeeds);
     }
     Ok(())
 }
 
-fn write(
+fn begin(
     program_id: &Address,
     sponsor: &AccountView,
-    buffer: &AccountView,
+    receipt: &AccountView,
     fields: &[u8],
 ) -> ProgramResult {
     const MALFORMED: ProgramError = ProgramError::InvalidInstructionData;
     let (seed, rest) = fields.split_first_chunk::<16>().ok_or(MALFORMED)?;
-    let (offset, bytes) = rest.split_first_chunk::<2>().ok_or(MALFORMED)?;
-    sponsored(program_id, sponsor, buffer, seed)?;
-    let (start, end) =
-        logic::write_range(u16::from_le_bytes(*offset), bytes.len()).map_err(refuse)?;
-    buffer
-        .try_borrow_mut()?
-        .get_mut(start..end)
-        .ok_or(MALFORMED)?
-        .copy_from_slice(bytes);
-    Ok(())
+    let (key, rest) = rest.split_first_chunk::<32>().ok_or(MALFORMED)?;
+    let (head, rest) = rest
+        .split_at_checked(basalt_slh::HEAD_LEN)
+        .ok_or(MALFORMED)?;
+    let (context_len, rest) = rest.split_first().ok_or(MALFORMED)?;
+    let (context, message) = rest
+        .split_at_checked(usize::from(*context_len))
+        .ok_or(MALFORMED)?;
+    sponsored(program_id, sponsor, receipt, seed)?;
+    receipt::start(&mut receipt.try_borrow_mut()?, key, context, message, head).map_err(fault)
+}
+
+fn advance(
+    program_id: &Address,
+    sponsor: &AccountView,
+    receipt: &AccountView,
+    fields: &[u8],
+) -> ProgramResult {
+    let (seed, layers) = fields
+        .split_first_chunk::<16>()
+        .ok_or(ProgramError::InvalidInstructionData)?;
+    sponsored(program_id, sponsor, receipt, seed)?;
+    receipt::step(&mut receipt.try_borrow_mut()?, layers).map_err(fault)
 }
 
 fn close(
     program_id: &Address,
     sponsor: &AccountView,
-    buffer: &AccountView,
+    receipt: &AccountView,
     fields: &[u8],
 ) -> ProgramResult {
     let seed = fields
         .try_into()
         .map_err(|_| ProgramError::InvalidInstructionData)?;
-    sponsored(program_id, sponsor, buffer, seed)?;
+    sponsored(program_id, sponsor, receipt, seed)?;
     if !sponsor.is_writable() {
         return Err(ProgramError::InvalidArgument);
     }
-    sponsor.set_lamports(logic::refund(sponsor.lamports(), buffer.lamports()).map_err(refuse)?);
-    buffer.close()
+    sponsor.set_lamports(logic::refund(sponsor.lamports(), receipt.lamports()).map_err(refuse)?);
+    receipt.close()
 }

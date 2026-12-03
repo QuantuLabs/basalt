@@ -1,0 +1,25 @@
+[package]
+name = "basalt-slh"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[features]
+host-tests = []
+
+[target.'cfg(not(target_os = "solana"))'.dependencies]
+sha2 = { version = "=0.10.9", default-features = false }
+
+[target.'cfg(target_os = "solana")'.dependencies]
+solana-sha256-hasher = { version = "=3.1.0", default-features = false }
+
+[[test]]
+name = "parity"
+required-features = ["host-tests"]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }
+
+[profile.release]
+overflow-checks = true
+panic = "abort"

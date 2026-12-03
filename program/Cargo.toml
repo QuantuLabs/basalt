@@ -9,9 +9,9 @@ crate-type = ["cdylib"]
 
 [dependencies]
 basalt-core = { path = "../core" }
+basalt-slh = { path = "../slh" }
 pinocchio = { version = "=0.10.2", default-features = false, features = ["cpi"] }
 pinocchio-system = "=0.5.0"
-pqs-svm = { path = "../pqs" }
 solana-sha256-hasher = "=3.1.0"
 
 [lints.rust]
