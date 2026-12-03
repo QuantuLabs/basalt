@@ -1,7 +1,7 @@
-"""Relay Basalt withdrawals on the selected Solana test network."""
+"""Relay Basalt actions on the selected Solana test network."""
 
 import base64
-import hmac
+import hashlib
 import http.client
 import json
 import os
@@ -10,26 +10,49 @@ import ssl
 import struct
 import sys
 import time
+from dataclasses import dataclass
 from functools import partial
-from typing import Any, Callable
+from typing import Any
 
 from solders.hash import Hash, ParseHashError
 from solders.instruction import AccountMeta, Instruction
 from solders.keypair import Keypair
-from solders.message import MessageV1, TransactionConfig
+from solders.message import MessageV1, TransactionConfig, to_bytes_versioned
 from solders.pubkey import Pubkey
-from solders.system_program import ID as SYSTEM, CreateAccountParams, create_account
+from solders.signature import Signature
+from solders.system_program import (
+    ID as SYSTEM, allocate_with_seed, assign_with_seed, create_account_with_seed, transfer,
+)
 from solders.transaction import VersionedTransaction
 
+from keep import SIGNATURE_BYTES, VAULT_SEED, WALLET_CONTEXT
 from network import LOCAL, DEVNET, Profile, verify
 
 
-SIGNATURE_BYTES = 7856
 COMMITMENT = {"commitment": "confirmed"}
 RPC_TIMEOUT = 5.0
 CONFIRM_TIMEOUT = 30.0
 EXPIRY_SLOTS = 150
 U64_LIMIT = 1 << 64
+V1_LIMIT = 4096
+RECEIPT_LEN = 93
+HEAD_LEN = 2928
+LAYER_LEN = 704
+MAX_CU = 1_400_000
+POLL_INTERVAL = 0.1
+
+
+class RPCError(ValueError):
+    def __init__(self, method, error):
+        super().__init__(f"Solana RPC {method}: {error}")
+        self.code = error.get("code") if isinstance(error, dict) else None
+        self.data = error.get("data") if isinstance(error, dict) else None
+
+
+class Refused(ValueError):
+    def __init__(self, message, failure):
+        super().__init__(message)
+        self.failure = failure
 
 
 def _rpc(profile: Profile, method: str, params: list[Any], timeout: float = RPC_TIMEOUT) -> Any:
@@ -44,35 +67,42 @@ def _rpc(profile: Profile, method: str, params: list[Any], timeout: float = RPC_
             tls.load_verify_locations("/etc/ssl/cert.pem")
         connection = http.client.HTTPSConnection("api.devnet.solana.com", timeout=timeout, context=tls)
     request = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
+    limit = 8 * 1024 * 1024 if method == "getTokenAccountsByOwner" else 65536
     try:
         connection.request("POST", "/", request, {"Content-Type": "application/json"})
         with connection.getresponse() as response:
             if response.status != 200:
                 raise ValueError(f"HTTP {response.status}")
-            body = response.read(65537)
-        if len(body) > 65536:
-            raise ValueError("response exceeds 64 KiB")
+            body = response.read(limit + 1)
+        if len(body) > limit:
+            raise ValueError(f"response exceeds {limit} bytes")
         reply = json.loads(body)
-        if not isinstance(reply, dict) or reply.get("id") != 1:
+        if (not isinstance(reply, dict) or reply.get("jsonrpc") != "2.0"
+                or type(reply.get("id")) is not int or reply["id"] != 1):
             raise ValueError("invalid JSON-RPC response")
         if reply.get("error") is not None:
-            raise ValueError(str(reply["error"]))
+            raise RPCError(method, reply["error"])
         return reply["result"]
+    except RPCError:
+        raise
     except (OSError, http.client.HTTPException, ValueError, KeyError) as error:
         raise ValueError(f"Solana RPC {method}: {error}") from error
     finally:
         connection.close()
 
 
-def _account(rpc, address: Pubkey) -> tuple[str, bytes, int] | None:
+def read_account(rpc, address: Pubkey) -> tuple[str, bytes, int] | None:
     try:
         options = {**COMMITMENT, "encoding": "base64"}
         account = rpc("getAccountInfo", [str(address), options])["value"]
         if account is None:
             return None
-        encoded, encoding = account["data"]
+        data = account["data"]
+        if not isinstance(data, list) or len(data) != 2:
+            raise ValueError("invalid account data")
+        encoded, encoding = data
         owner, balance = account["owner"], account["lamports"]
-        if (encoding != "base64" or account["executable"] is not False
+        if (encoding != "base64" or not isinstance(encoded, str) or account["executable"] is not False
                 or not isinstance(owner, str) or type(balance) is not int
                 or not 0 <= balance < U64_LIMIT):
             raise ValueError("invalid account fields")
@@ -81,10 +111,7 @@ def _account(rpc, address: Pubkey) -> tuple[str, bytes, int] | None:
         raise ValueError(f"could not read account {address}: {error}") from error
 
 
-def _payer(env: str = "PQS_LOCAL_FEE_PAYER") -> Keypair:
-    path = os.environ.get(env)
-    if not path:
-        raise ValueError(f"set {env} to an expendable test payer JSON file")
+def read_fee_key(path) -> Keypair:
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         with os.fdopen(fd, "r", encoding="utf-8") as file:
@@ -95,46 +122,153 @@ def _payer(env: str = "PQS_LOCAL_FEE_PAYER") -> Keypair:
             raise ValueError("payer JSON exceeds 4 KiB")
         return Keypair.from_json(data)
     except (OSError, ValueError):
-        raise ValueError(f"{env} must reference a readable Solana keypair JSON file") from None
+        raise ValueError(f"Could not open the fee key at {path}. Check --fees or run ./basalt new.") from None
 
 
-def _submit(rpc, label: str, instructions: list[Instruction], payer: Keypair,
-            stage: Keypair) -> str:
-    latest = rpc("getLatestBlockhash", [COMMITMENT])
+def _payer(env="PQS_LOCAL_FEE_PAYER") -> Keypair:
+    path = os.environ.get(env)
+    if not path:
+        raise ValueError(f"Set {env} to a local test fee key.")
+    return read_fee_key(path)
+
+
+def _blockhash(rpc, commitment="confirmed"):
+    latest = rpc("getLatestBlockhash", [{"commitment": commitment}])
     try:
-        blockhash = Hash.from_string(latest["value"]["blockhash"])
+        return Hash.from_string(latest["value"]["blockhash"])
     except (KeyError, TypeError, ValueError, ParseHashError) as error:
-        raise ValueError(f"{label}: invalid RPC blockhash") from error
-    config = TransactionConfig(compute_unit_limit=1_400_000,
+        raise ValueError("Could not read the latest block. Try again.") from error
+
+
+def _compile(payer, instructions, blockhash, limit=None, priority=0):
+    config = TransactionConfig(compute_unit_limit=limit, priority_fee=priority or None,
                                loaded_accounts_data_size_limit=64 * 1024 * 1024)
-    message = MessageV1.try_compile(payer.pubkey(), instructions, blockhash, config)
-    tx = VersionedTransaction(message, [payer, stage])
-    wire = bytes(tx)
-    if len(wire) > 4096:
-        raise ValueError(f"{label}: V1 transaction exceeds 4,096 bytes")
+    message = MessageV1.try_compile(payer, instructions, blockhash, config)
+    if message.header.num_required_signatures != 1 or message.account_keys[0] != payer:
+        raise ValueError("This send requires more than the fee key. Check the recipient and asset.")
+    if len(bytes(VersionedTransaction.populate(message, [Signature.default()]))) > V1_LIMIT:
+        raise ValueError("This request is too large to send.")
+    return message
+
+
+def _encode(data):
+    return base64.b64encode(data).decode("ascii")
+
+
+def base_fee(rpc, payer):
+    message = _compile(payer, [], _blockhash(rpc))
+    value = rpc("getFeeForMessage", [_encode(to_bytes_versioned(message)), COMMITMENT])["value"]
+    if type(value) is not int or not 0 < value < U64_LIMIT:
+        raise ValueError("Could not read the network fee. Try again.")
+    return value
+
+
+def fee_balance(rpc, payer):
+    value = rpc("getBalance", [str(payer), COMMITMENT])["value"]
+    if type(value) is not int or not 0 <= value < U64_LIMIT:
+        raise ValueError("Could not read the fee address balance. Try again.")
+    return value
+
+
+def _priority(limit, microlamports):
+    return (limit * microlamports + 999_999) // 1_000_000
+
+
+def _simulate(rpc, message, options, label, receipt=None):
+    unsigned = VersionedTransaction.populate(message, [Signature.default()])
+    if receipt is not None:
+        address, expected = receipt
+        options = {**options, "accounts": {"addresses": [str(address)], "encoding": "base64"}}
+    reply = rpc("simulateTransaction", [_encode(bytes(unsigned)), {**options, "encoding": "base64"}])
+    value = reply["value"]
+    if value["err"] is not None:
+        raise Refused(f"The network refused {label}. Check balances and run the command again.", value["err"])
+    if receipt is not None:
+        account, = value["accounts"]
+        if account is None or base64.b64decode(account["data"][0], validate=True)[:65] != expected:
+            raise Refused("The pending send changed. Check its first step before retrying.", _RECEIPT_RACE)
+    used = value["unitsConsumed"]
+    if type(used) is not int or not 0 < used <= MAX_CU:
+        raise ValueError(f"Could not estimate the cost of {label}. Try again.")
+    return min(MAX_CU, used + max(500, (used + 19) // 20))
+
+
+_RECEIPT_RACE = {"InstructionError": [0, "InvalidAccountData"]}
+
+
+def _broadcast(rpc, tx, label, options):
     signature = str(tx.signatures[0])
-    deadline = time.monotonic() + CONFIRM_TIMEOUT
     try:
-        sent = rpc("sendTransaction", [base64.b64encode(wire).decode("ascii"), {
-            "encoding": "base64", "preflightCommitment": "confirmed", "maxRetries": 0,
-        }])
+        options = {**options, "preflightCommitment": options["commitment"], "encoding": "base64", "maxRetries": 0}
+        del options["commitment"]
+        sent = rpc("sendTransaction", [_encode(bytes(tx)), options])
         if sent != signature:
             raise ValueError("RPC returned an unexpected signature")
-        while (remaining := deadline - time.monotonic()) > 0:
-            reply = rpc("getSignatureStatuses", [[signature]], min(RPC_TIMEOUT, remaining))
-            status, = reply["value"]
-            if status is not None and status["confirmationStatus"] in ("confirmed", "finalized"):
-                failure = status["err"]
-                break
-            time.sleep(min(0.25, max(0, deadline - time.monotonic())))
-        else:
-            raise ValueError("confirmation timed out")
+    except RPCError as error:
+        if error.code == -32002 and isinstance(error.data, dict) and "err" in error.data:
+            raise Refused(f"The network refused {label} before submission. Try again.", error.data["err"]) from error
+        if error.code == -32016 and "minContextSlot" in options:
+            raise Refused(f"The network was behind during {label}. Try again.", _RECEIPT_RACE) from error
+        raise _unknown(label, [signature]) from error
     except (ValueError, KeyError, TypeError, KeyboardInterrupt) as error:
-        detail = str(error) or "interrupted"
-        raise ValueError(f"{label}: outcome unknown for {signature} ({detail}). "
-                         "Check this signature before retrying.") from error
-    if failure is not None:
-        raise ValueError(f"{label}: transaction {signature} failed: {failure}")
+        raise _unknown(label, [signature]) from error
+    return signature
+
+
+def _unknown(label, signatures):
+    return ValueError(f"Outcome unknown for {label}. Check {' and '.join(signatures)} before retrying.")
+
+
+def _send_step(rpc, label, instructions, payer, price, *, commitment="confirmed", min_slot=None, receipt=None,
+               blockhash=None, limit=None):
+    blockhash = blockhash or _blockhash(rpc, commitment)
+    options = {"commitment": commitment}
+    if min_slot is not None:
+        options["minContextSlot"] = min_slot
+    if limit is not None:
+        options["skipPreflight"] = True
+    else:
+        probe = _compile(payer.pubkey(), instructions, blockhash, MAX_CU)
+        try:
+            limit = _simulate(rpc, probe, options, label, receipt)
+        except RPCError as error:
+            if error.code == -32016 and min_slot is not None:
+                raise Refused(f"The network was behind during {label}. Try again.", _RECEIPT_RACE) from error
+            raise
+    message = _compile(payer.pubkey(), instructions, blockhash, limit, _priority(limit, price))
+    return _broadcast(rpc, VersionedTransaction(message, [payer]), label, options)
+
+
+def _wait(rpc, signatures, *, processed=False):
+    deadline = time.monotonic() + CONFIRM_TIMEOUT
+    ready = ("processed", "confirmed", "finalized") if processed else ("confirmed", "finalized")
+    try:
+        while (remaining := deadline - time.monotonic()) > 0:
+            values = rpc("getSignatureStatuses", [signatures], min(RPC_TIMEOUT, remaining))["value"]
+            if not isinstance(values, list) or len(values) != len(signatures):
+                raise ValueError("invalid RPC signature status list")
+            for value in values:
+                if value is not None and (value["confirmationStatus"] not in ("processed", "confirmed", "finalized")
+                                          or type(value["slot"]) is not int or value["slot"] < 0
+                                          or "err" not in value):
+                    raise ValueError("invalid RPC signature status")
+            if all(value is not None and value["confirmationStatus"] in ready for value in values):
+                return values
+            time.sleep(min(POLL_INTERVAL, max(0, deadline - time.monotonic())))
+        raise ValueError("confirmation timed out")
+    except (ValueError, KeyError, TypeError, KeyboardInterrupt) as error:
+        raise _unknown("submission", signatures) from error
+
+
+def _confirmed(rpc, signature, label):
+    status, = _wait(rpc, [signature])
+    if status["err"] is not None:
+        raise Refused(f"{label.capitalize()} failed. Check {signature} before retrying.", status["err"])
+
+
+def submit(rpc, label, instructions, payer, price=0):
+    signature = _send_step(rpc, label, instructions, payer, price)
+    _confirmed(rpc, signature, label)
     return signature
 
 
@@ -148,122 +282,283 @@ def _local_port() -> int:
     return port
 
 
-def _stage_for(payer: Keypair, vault: bytes, nonce: int) -> Keypair:
-    scope = b"Basalt/local-stage/1" + vault + struct.pack("<Q", nonce)
-    return Keypair.from_seed(hmac.digest(payer.secret(), scope, "sha256"))
+def receipt_address(payer: Keypair, vault: Pubkey, nonce: int, program: Pubkey) -> tuple[str, Pubkey]:
+    seed = hashlib.sha256(payer.secret() + bytes(vault) + struct.pack("<Q", nonce)).hexdigest()[:16]
+    return seed, Pubkey.create_with_seed(payer.pubkey(), seed, program)
 
 
-def _close(stage_meta: AccountMeta, payer_meta: AccountMeta, stager: Pubkey) -> Instruction:
-    return Instruction(stager, b"\x02", [stage_meta, payer_meta])
+def _close(program, sponsor, receipt, seed):
+    return Instruction(program, b"\x07" + seed.encode("ascii"), [
+        AccountMeta(sponsor, True, True), AccountMeta(receipt, False, True),
+    ])
 
 
-def reclaim(vault: bytes, nonce: int, *, _profile=LOCAL, _transport=None) -> dict:
-    """Return the sponsor's rent for an interrupted upload."""
-    rpc = _transport or partial(_rpc, _profile)
-    verify(rpc, _profile)
-    payer = _payer(_profile.payer_env)
-    stager = Pubkey.from_bytes(_profile.stager)
-    stage = _stage_for(payer, vault, nonce)
-    address = stage.pubkey()
-    account = _account(rpc, address)
+def connect(profile, transport=None):
+    return transport or partial(_rpc, profile)
+
+
+def _open(profile, transport=None):
+    rpc = connect(profile, transport)
+    verify(rpc, profile)
+    return rpc, Pubkey.from_bytes(profile.program)
+
+
+def _receipt_state(rpc, address, program):
+    account = read_account(rpc, address)
     if account is None:
-        return {"stage": str(address), "refunded_lamports": 0}
-    owner, data, rent = account
-    if owner != str(stager) or len(data) != SIGNATURE_BYTES:
-        raise ValueError(f"unexpected staging account {address}")
-    close = _close(AccountMeta(address, True, True), AccountMeta(payer.pubkey(), True, True), stager)
-    signature = _submit(rpc, "reclaim staging rent", [close], payer, stage)
-    return {"stage": str(address), "refunded_lamports": rent, "signature": signature}
+        return False, 0
+    owner, data, balance = account
+    if owner == str(SYSTEM) and not data and balance:
+        return False, balance
+    if owner != str(program) or len(data) != RECEIPT_LEN or data[0] > 8 or not balance:
+        raise ValueError("The temporary account is occupied. Check earlier sends before retrying.")
+    return True, balance
 
 
-def send(vault: bytes, public_key: bytes, recipient: bytes, amount: int,
-         sign_intent: Callable[[int, int], bytes], *, _profile=LOCAL, _transport=None) -> dict:
-    """Return the confirmed withdrawal signature, base58 recipient, amount and nonce."""
-    if len(public_key) != 32 or not any(public_key):
+def reclaim(rpc, program, payer, vault, nonce, approve, price=0):
+    """Return the rent from an interrupted send."""
+    seed, address = receipt_address(payer, vault, nonce, program)
+    owned, rent = _receipt_state(rpc, address, program)
+    if not owned:
+        return {"receipt": str(address), "refunded_lamports": 0}
+    quote = _fee_quote(rpc, payer.pubkey(), 1, price)
+    approve({**quote, "receipt_refund": rent, "receipt_top_up": 0, "vault_rent": 0,
+             "vault_top_up": 0, "new_account_rent": 0})
+    close = _close(program, payer.pubkey(), address, seed)
+    signature = submit(rpc, "reclaim rent", [close], payer, price)
+    return {"receipt": str(address), "refunded_lamports": rent, "signature": signature}
+
+
+@dataclass(frozen=True)
+class Vault:
+    address: Pubkey
+    domain: bytes
+    key: bytes
+    balance: int
+    nonce: int
+    size: int
+    head: bytes = bytes(32)
+    expiry: int = 0
+
+    def scope(self, program):
+        return self.domain + bytes(program) + bytes(self.address) + self.key
+
+
+def _vault_state(rpc, program, domain, key, vault):
+    if len(key) != 32 or not any(key):
         raise ValueError("expected a nonzero 32-byte PQ public key")
-    if type(amount) is not int or not 0 < amount < U64_LIMIT:
-        raise ValueError("expected a positive u64 amount in lamports")
-    wallet_id, verifier_id, stager_id = (Pubkey.from_bytes(identity) for identity in
-                                (_profile.wallet, _profile.verifier, _profile.stager))
-    domain = _profile.domain
-    vault_address = Pubkey.from_bytes(vault)
-    recipient_address = Pubkey.from_bytes(recipient)
-    expected_vault, bump = Pubkey.find_program_address([b"quantu-keep-v1", domain, public_key], wallet_id)
-    if vault_address != expected_vault:
+    expected, bump = Pubkey.find_program_address([VAULT_SEED, domain, key], program)
+    if vault != expected:
         raise ValueError("vault address does not match the deployment domain and PQ public key")
-    if recipient_address in (vault_address, SYSTEM, wallet_id, stager_id, verifier_id):
-        raise ValueError("invalid withdrawal recipient")
-    rpc = _transport or partial(_rpc, _profile)
-    verify(rpc, _profile)
-
-    account = _account(rpc, vault_address)
-    if account is None or account[2] == 0:
-        raise ValueError("fund the vault before sending")
+    account = read_account(rpc, vault)
+    if account is None:
+        return Vault(vault, domain, key, 0, 0, 0)
     owner, state, balance = account
-    initialize = owner == str(SYSTEM) and not state
-    nonce = 0
-    if not initialize:
-        if (owner != str(wallet_id) or len(state) not in (81, 121)
-                or not state.startswith(b"QKEEPV01" + domain + public_key) or state[80] != bump):
-            raise ValueError("vault state does not match the expected owner, layout or identity")
-        nonce = struct.unpack_from("<Q", state, 72)[0]
-    if nonce == U64_LIMIT - 1:
-        raise ValueError("vault nonce exhausted")
-    vault_rent = rpc("getMinimumBalanceForRentExemption", [len(state) or 81, COMMITMENT])
-    if type(vault_rent) is not int or vault_rent < 0:
-        raise ValueError("invalid RPC vault rent")
-    if balance - vault_rent < amount:
-        raise ValueError("vault has insufficient spendable lamports after rent")
+    if owner == str(SYSTEM) and not state:
+        return Vault(vault, domain, key, balance, 0, 0)
+    if (owner != str(program) or len(state) not in (81, 121)
+            or not state.startswith(b"QKEEPV01" + domain + key) or state[80] != bump):
+        raise ValueError("The wallet account does not match this key and network. Check --key and the network.")
+    nonce, = struct.unpack_from("<Q", state, 72)
+    if len(state) == 121:
+        return Vault(vault, domain, key, balance, nonce, len(state), state[81:113],
+                     struct.unpack_from("<Q", state, 113)[0])
+    return Vault(vault, domain, key, balance, nonce, len(state))
 
-    if _account(rpc, recipient_address) is None:
-        minimum = rpc("getMinimumBalanceForRentExemption", [0, COMMITMENT])
-        if amount < minimum:
-            raise ValueError(f"a new recipient needs at least {minimum} lamports")
 
-    payer = _payer(_profile.payer_env)
-    payer_meta = AccountMeta(payer.pubkey(), True, True)
-    stage = _stage_for(payer, vault, nonce)
-    stage_address = stage.pubkey()
-    if recipient_address == stage_address:
-        raise ValueError("recipient cannot be the staging account")
-    stage_meta = AccountMeta(stage_address, True, True)
-    stage_account = _account(rpc, stage_address)
-    first = []
-    vault_meta = AccountMeta(vault_address, False, True)
-    if initialize:
-        first.append(Instruction(wallet_id, b"\x00" + domain + public_key,
-                                 [payer_meta, vault_meta, AccountMeta(SYSTEM, False, False)]))
-    if stage_account is None:
-        stage_rent = rpc("getMinimumBalanceForRentExemption", [SIGNATURE_BYTES, COMMITMENT])
-        if type(stage_rent) is not int or not 0 < stage_rent < U64_LIMIT:
-            raise ValueError("invalid RPC staging rent")
-        first.append(create_account(CreateAccountParams(
-            from_pubkey=payer.pubkey(), to_pubkey=stage_address, lamports=stage_rent,
-            space=SIGNATURE_BYTES, owner=stager_id,
-        )))
-    elif stage_account[0] != str(stager_id) or len(stage_account[1]) != SIGNATURE_BYTES:
-        raise ValueError(f"staging account {stage_address} has unexpected owner or size")
+def _minimum_balance(rpc, space):
+    value = rpc("getMinimumBalanceForRentExemption", [space, COMMITMENT])
+    if type(value) is not int or not 0 <= value < U64_LIMIT:
+        raise ValueError("invalid RPC rent-exempt minimum")
+    return value
 
+
+def _fee_quote(rpc, payer, count, price):
+    base = base_fee(rpc, payer) * count
+    maximum = _priority(MAX_CU, price) * count
+    if base + maximum >= U64_LIMIT:
+        raise ValueError("The priority fee is too large.")
+    return {"fees": base, "priority_max": maximum,
+            "fee_balance": fee_balance(rpc, payer), "fee_reserve": _minimum_balance(rpc, 0)}
+
+
+def fee_budget(rpc, payer):
+    quote = _fee_quote(rpc, payer, 3, 0)
+    fees, reserve, balance = (quote[name] for name in ("fees", "fee_reserve", "fee_balance"))
+    rent = _minimum_balance(rpc, RECEIPT_LEN)
+    return {**quote, "receipt_rent": rent, "minimum": fees + rent + reserve,
+            "sends": max(0, (balance - rent - reserve) // fees)}
+
+
+def _receipt_setup(program, payer, address, seed, owned, existing, top_up):
+    if owned:
+        return [transfer(dict(from_pubkey=payer, to_pubkey=address, lamports=top_up))] if top_up else []
+    if not existing:
+        return [create_account_with_seed(dict(from_pubkey=payer, to_pubkey=address, base=payer,
+                                             seed=seed, lamports=top_up, space=RECEIPT_LEN, owner=program))]
+    instructions = []
+    if top_up:
+        instructions.append(transfer(dict(from_pubkey=payer, to_pubkey=address, lamports=top_up)))
+    fields = dict(address=address, base=payer, seed=seed, owner=program)
+    return [*instructions, allocate_with_seed(dict(**fields, space=RECEIPT_LEN)), assign_with_seed(fields)]
+
+
+def current_slot(rpc):
     slot = rpc("getSlot", [COMMITMENT])
     if type(slot) is not int or not 0 <= slot < U64_LIMIT - EXPIRY_SLOTS:
-        raise ValueError("invalid RPC slot")
-    expiry = slot + EXPIRY_SLOTS
-    fields = struct.pack("<QQQ", amount, nonce, expiry)
-    proof = sign_intent(nonce, expiry)
-    if len(proof) != SIGNATURE_BYTES:
-        raise ValueError(f"expected a {SIGNATURE_BYTES}-byte signature")
+        raise ValueError("Could not read the network clock. Try again.")
+    return slot
 
-    def write(start: int, end: int) -> Instruction:
-        return Instruction(stager_id, b"\x00" + struct.pack("<H", start) + proof[start:end], [stage_meta])
 
-    withdraw = Instruction(wallet_id, b"\x01" + fields, [
-        vault_meta, AccountMeta(recipient_address, False, True),
-        AccountMeta(stage_address, False, False), AccountMeta(verifier_id, False, False),
-    ])
-    close = _close(stage_meta, payer_meta, stager_id)
-    first_tx = _submit(rpc, "staging packet 1", [*first, write(0, 3300)], payer, stage)
-    second_tx = _submit(rpc, "staging packet 2", [write(3300, 6900)], payer, stage)
-    final = [write(6900, SIGNATURE_BYTES), withdraw, close]
-    signature = _submit(rpc, "withdrawal packet 3", final, payer, stage)
-    return {"signature": signature, "transactions": [first_tx, second_tx, signature],
-            "recipient": str(recipient_address), "amount": amount, "nonce": nonce + 1}
+def _check_expiry(rpc, expiry):
+    if expiry <= current_slot(rpc):
+        raise ValueError("This request expired. Run the command again.")
+
+
+def check_fee_funds(balance, minimum):
+    if balance < minimum:
+        raise ValueError(f"Add {minimum - balance:,} lamports to the fee address, then run the command again.")
+
+
+PIPELINE = True
+
+
+def _steps_one_two(rpc, first, second, payer, price, progress, receipt, expiry, retry_cost):
+    progress("1/3 Starting the send")
+    one = _send_step(rpc, "step 1", first, payer, price)
+    state, = _wait(rpc, [one], processed=PIPELINE)
+    if state["err"] is not None:
+        _confirmed(rpc, one, "step 1")
+    progress("2/3 Checking the send")
+    fast = PIPELINE and state["confirmationStatus"] == "processed"
+    two = None
+    try:
+        two = _send_step(rpc, "step 2", second, payer, price, receipt=receipt,
+                         commitment="processed" if fast else "confirmed",
+                         min_slot=state["slot"] if fast else None)
+        state_one, state_two = _wait(rpc, [one, two])
+        if state_one["err"] is not None:
+            raise Refused(f"Step 1 failed. Check {one} before retrying.", state_one["err"])
+        if state_two["err"] is not None:
+            raise Refused(f"Step 2 failed. Check {two} before retrying.", state_two["err"])
+    except Refused as error:
+        if not fast or error.failure != _RECEIPT_RACE:
+            raise
+        _confirmed(rpc, one, "step 1")
+        _check_expiry(rpc, expiry)
+        check_fee_funds(fee_balance(rpc, payer.pubkey()), retry_cost)
+        two = _send_step(rpc, "step 2", second, payer, price, receipt=receipt)
+        _confirmed(rpc, two, "step 2")
+    return one, two
+
+
+BURST = True
+BURST_LIMITS = (450_000, 700_000)
+
+
+def _burst(rpc, first, second, third, payer, progress, receipt, expiry, retry_cost):
+    """Send the three steps back to back. A leader runs the smaller CU limit first, so they land in order."""
+    progress("Sending")
+    blockhash = _blockhash(rpc)
+    one = _send_step(rpc, "step 1", first, payer, 0, blockhash=blockhash)
+    two = _send_step(rpc, "step 2", second, payer, 0, blockhash=blockhash, limit=BURST_LIMITS[0])
+    three = _send_step(rpc, "step 3", third, payer, 0, blockhash=blockhash, limit=BURST_LIMITS[1])
+    failed = [state["err"] for state in _wait(rpc, [one, two, three])]
+    if failed[0] is not None:
+        raise Refused(f"Step 1 failed. Check {one} before retrying.", failed[0])
+    if failed[1] is None and failed[2] is None:
+        return one, two, three
+    _check_expiry(rpc, expiry)
+    check_fee_funds(fee_balance(rpc, payer.pubkey()), retry_cost)
+    if failed[1] is not None:
+        two = _send_step(rpc, "step 2", second, payer, 0, receipt=receipt)
+        _confirmed(rpc, two, "step 2")
+    return one, two, submit(rpc, "step 3", third, payer)
+
+
+def relay(rpc, program, wallet, payer, build, sign, approve, progress, *, price=0,
+          expiry=None, new_account_rent=0):
+    if wallet.nonce == U64_LIMIT - 1:
+        raise ValueError("This wallet cannot make any more requests.")
+    signer = payer.pubkey()
+    seed, address = receipt_address(payer, wallet.address, wallet.nonce, program)
+    owned, existing = _receipt_state(rpc, address, program)
+    rent = _minimum_balance(rpc, RECEIPT_LEN)
+    top_up = max(0, rent - existing)
+    vault_rent = 0 if wallet.size else _minimum_balance(rpc, 81)
+    vault_top_up = max(0, vault_rent - wallet.balance)
+    payer_meta = AccountMeta(signer, True, True)
+    first = []
+    if not wallet.size:
+        first.append(Instruction(program, b"\x00" + wallet.domain + wallet.key, [
+            payer_meta, AccountMeta(wallet.address, False, True), AccountMeta(SYSTEM, False, False),
+        ]))
+    first.extend(_receipt_setup(program, signer, address, seed, owned, existing, top_up))
+    quote = _fee_quote(rpc, signer, 3, price)
+    cost = {**quote, "receipt_refund": existing + top_up, "receipt_top_up": top_up,
+            "vault_rent": vault_rent, "vault_top_up": vault_top_up, "new_account_rent": new_account_rent}
+    context = WALLET_CONTEXT.encode("ascii")
+    seed_bytes = seed.encode("ascii")
+    accounts = [payer_meta, AccountMeta(address, False, True)]
+    close = _close(program, signer, address, seed)
+
+    def packets(proof, digest, final):
+        split = HEAD_LEN + 5 * LAYER_LEN
+        start = b"\x05" + seed_bytes + wallet.key + proof[:HEAD_LEN] + bytes([len(context)]) + context + digest
+        begin = Instruction(program, start, accounts)
+        step2 = Instruction(program, b"\x06" + seed_bytes + proof[HEAD_LEN:split], accounts)
+        step3 = Instruction(program, b"\x06" + seed_bytes + proof[split:], accounts)
+        return [*first, begin], [step2], [step3, *final, close]
+
+    final, _ = build(address, expiry or 1)
+    for instructions in packets(bytes(SIGNATURE_BYTES), bytes(32), final):
+        _compile(signer, instructions, Hash.default(), MAX_CU, _priority(MAX_CU, price))
+    approve(cost)
+    slot = current_slot(rpc)
+    expires = expiry if expiry is not None else slot + EXPIRY_SLOTS
+    if expires <= slot:
+        raise ValueError("This request expired. Choose a later expiry and run the command again.")
+    final, request = build(address, expires)
+    digest, proof = sign(request)
+    first, second, third = packets(proof, digest, final)
+    binding = hashlib.sha256(b"\x00" + bytes([len(context)]) + context + digest).digest()
+    expected_receipt = (address, b"\x06" + wallet.key + binding)
+    retry_cost = quote["fee_reserve"] + 2 * (quote["fees"] + quote["priority_max"]) // 3 + new_account_rent
+    if BURST and not price:
+        one, two, signature = _burst(rpc, first, second, third, payer, progress, expected_receipt, expires,
+                                     retry_cost)
+    else:
+        one, two = _steps_one_two(rpc, first, second, payer, price, progress, expected_receipt, expires, retry_cost)
+        _check_expiry(rpc, expires)
+        progress("3/3 Completing the send")
+        signature = submit(rpc, "step 3", third, payer, price)
+    return {"signature": signature, "transactions": [one, two, signature],
+            "receipt": str(address), "nonce": wallet.nonce + 1, "expiry_slot": expires, "cost": cost}
+
+
+def _execute_instruction(program, vault, receipt, sponsor, call, nonce, expiry):
+    accounts = [AccountMeta(vault, False, True), AccountMeta(receipt, False, False),
+                AccountMeta(call.program_id, False, False)]
+    if len(call.accounts) > 32 or len({meta.pubkey for meta in accounts}) != 3 or call.program_id == program:
+        raise ValueError("This asset's transfer request has invalid accounts.")
+    indices = {meta.pubkey: index for index, meta in enumerate(accounts)}
+    flags = {}
+    metas = bytearray()
+    for meta in call.accounts:
+        address = meta.pubkey
+        if meta.is_signer and address not in (vault, sponsor):
+            raise ValueError("This asset requires an additional signature.")
+        flag = (meta.is_writable << 6) | (meta.is_signer << 7)
+        if flags.setdefault(address, flag) != flag:
+            raise ValueError("This asset's transfer request gives conflicting permissions.")
+        if address not in indices:
+            indices[address] = len(accounts)
+            accounts.append(meta)
+        metas.append(indices[address] | flag)
+    data = b"\x04" + struct.pack("<QQB", nonce, expiry, len(metas)) + metas + call.data
+    return Instruction(program, data, accounts)
+
+
+def sol_balance(rpc, wallet):
+    minimum = _minimum_balance(rpc, wallet.size or 81)
+    return {"total_lamports": wallet.balance, "spendable_lamports": max(0, wallet.balance - minimum)}

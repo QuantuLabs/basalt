@@ -1,0 +1,62 @@
+"""Offline ABI and command-line checks."""
+
+import argparse
+import hashlib
+from unittest.mock import patch
+
+from solders.keypair import Keypair
+from solders.pubkey import Pubkey
+from solders.system_program import decode_allocate_with_seed, decode_assign_with_seed, decode_create_account_with_seed, decode_transfer
+
+import wallet
+from wallet import execute_message, pay_message, plan_message, positive_amount, recipient_address, withdraw_message
+from localnet import RECEIPT_LEN, _receipt_setup, receipt_address
+
+
+if __name__ == "__main__":
+    scope, recipient, head = bytes(range(128)), b"r" * 32, b"h" * 32
+    amount, nonce, expiry = (n.to_bytes(8, "little") for n in (6, 7, 8))
+    assert withdraw_message(scope, recipient, 6, 7, 8) == b"Basalt/withdraw/2" + scope + recipient + amount + nonce + expiry
+    assert pay_message(scope, recipient, 6, 7, 8, head) == b"Basalt/pay/2" + scope + recipient + amount + nonce + expiry + head
+    assert plan_message(scope, 7, 8, head) == b"Basalt/plan/2" + scope + nonce + expiry + head
+    assert execute_message(scope, 7, 8, recipient, [(head, False, True)], b"ix") == (
+        b"Basalt/execute/2" + scope + nonce + expiry + recipient + b"\x01" + head + b"\x02ix"
+    )
+    payer, vault, program = Keypair.from_seed(bytes(range(32))), Pubkey.from_bytes(head), Pubkey.from_bytes(recipient)
+    seed, address = receipt_address(payer, vault, 7, program)
+    assert seed == hashlib.sha256(bytes(range(32)) + head + nonce).hexdigest()[:16]
+    expected = hashlib.sha256(bytes(payer.pubkey()) + seed.encode("ascii") + recipient).digest()
+    create, = _receipt_setup(program, payer.pubkey(), address, seed, False, 0, 100)
+    assert bytes(decode_create_account_with_seed(create)["to_pubkey"]) == expected
+    assert decode_create_account_with_seed(create)["space"] == RECEIPT_LEN == 93
+    top_up, allocate, assign = _receipt_setup(program, payer.pubkey(), address, seed, False, 1, 99)
+    assert decode_transfer(top_up)["lamports"] == 99 and decode_allocate_with_seed(allocate)["space"] == 93
+    assert decode_assign_with_seed(assign)["owner"] == program
+    assert _receipt_setup(program, payer.pubkey(), address, seed, True, 100, 0) == []
+
+    domain, key = wallet.DEMO_DOMAIN, b"k" * 32
+    derived = bytes(wallet.vault_address(key, domain, bytes(program)))
+    scope = domain + bytes(program) + derived + key
+    request = withdraw_message(scope, bytes(vault), 6, 7, 8)
+    assert wallet.request_digest(key, request) == hashlib.sha256(request).digest()
+    assert wallet.request_digest(key, plan_message(scope, 7, 8, head))
+    assert wallet.request_digest(key, execute_message(scope, 7, 8, bytes(payer.pubkey()), [(derived, False, True)], b"ix"))
+    with patch.object(wallet, "openssl", side_effect=AssertionError("signed an incomplete request")):
+        for invalid in (bytes(32), request[:-1], pay_message(scope, bytes(vault), 6, 7, 8, head)):
+            try:
+                wallet.sign_request(b"", key, invalid)
+            except ValueError:
+                continue
+            raise AssertionError("accepted an incomplete request")
+    assert wallet.send_amount("0.25", 9, False) == 250_000_000
+    assert wallet.send_amount("2.50", 2, False) == 250
+    assert wallet.display_amount(250, 2) == "2.5"
+    assert positive_amount("18446744073709551615") == (1 << 64) - 1
+    assert recipient_address(str(vault)) == bytes(vault)
+    for parse, value in [(positive_amount, x) for x in ("0", "-1", "18446744073709551616")] + [(recipient_address, "?")]:
+        try:
+            parse(value)
+        except argparse.ArgumentTypeError:
+            continue
+        raise AssertionError(f"accepted invalid argument {value!r}")
+    print("Basalt client self-test passed")

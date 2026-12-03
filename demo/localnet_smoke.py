@@ -1,28 +1,38 @@
 #!/usr/bin/env python3
-"""Print finalized public evidence from a fresh loopback Agave wallet smoke run."""
+"""Exercise the Basalt CLI on Agave localnet and emit finalized evidence."""
 
+import argparse
 import base64
-import http.client
+import hashlib
 import json
 import os
 from pathlib import Path
+import struct
+import statistics
 import subprocess
 import sys
 import tempfile
 import time
 
+from solders.hash import Hash
+from solders.instruction import AccountMeta, Instruction
+from solders.message import MessageV1
 from solders.keypair import Keypair
 from solders.pubkey import Pubkey
-from solders.signature import Signature
-from solders.transaction import VersionedTransaction
+from solders.system_program import ID as SYSTEM, transfer
+from solders.transaction import Transaction, VersionedTransaction
 
-HOST = "127.0.0.1"
-WALLET_CLI = Path(__file__).resolve().parents[1] / "client" / "wallet.py"
-SYSTEM, WALLET, VERIFIER, STAGER = (
-    Pubkey.from_bytes(bytes([tag]) * 32) for tag in (0, 0x60, 0x50, 0x52)
-)
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "client"))
+import localnet
+import wallet
+from assets import MPL_CORE, TOKEN, TOKEN_2022, associated_address
+from network import LOCAL, verify
+
+PROGRAM = Pubkey.from_bytes(LOCAL.program)
 DEPOSIT, PAYMENT = 10_000_000, 2_000_000
-VAULT_SIZE, STAGE_SIZE = 81, 7856
+CONFIRMED = {"commitment": "confirmed"}
+FINALIZED = {"commitment": "finalized"}
 
 
 def require(condition, message):
@@ -30,181 +40,587 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
-def run_cli(label, command, timeout, env=None):
+def rpc(method, params=None, timeout=5):
+    return localnet._rpc(LOCAL, method, params or [], timeout)
+
+
+def run_cli(command, *, timeout=110, error=None):
     started = time.monotonic()
-    try:
-        result = subprocess.run(
-            command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL, text=True, timeout=timeout, env=env,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        raise RuntimeError(f"{label} failed to launch or timed out") from None
-    require(result.returncode == 0, f"{label} exited with status {result.returncode}")
-    return result.stdout.strip(), round((time.monotonic() - started) * 1000)
+    result = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
+    if error is not None:
+        require(result.returncode == 2 and error in result.stderr,
+                f"expected refusal {error!r}, got exit {result.returncode}: {result.stderr.strip()}")
+    else:
+        require(result.returncode == 0, f"{command[0]} exited {result.returncode}: {result.stderr.strip()}")
+    return result.stdout.strip(), started, time.monotonic()
 
 
-def smoke():
-    require(bool(os.environ.get("PQS_LOCAL_FEE_PAYER")), "set PQS_LOCAL_FEE_PAYER to a test keypair JSON")
-    sponsor = Path(os.environ["PQS_LOCAL_FEE_PAYER"]).absolute()
-    port_text = os.environ.get("PQS_LOCAL_PORT", "8899")
-    require(port_text.isascii() and port_text.isdecimal() and len(port_text) <= 5,
-            "PQS_LOCAL_PORT must be a valid TCP port")
-    port = int(port_text)
-    require(1 <= port <= 65535, "PQS_LOCAL_PORT must be a valid TCP port")
-    cli = os.environ.get("SOLANA_CLI") or "solana"
-    cli_env = {**os.environ, "NO_PROXY": HOST, "no_proxy": HOST}
+def account(address, commitment=FINALIZED):
+    value = rpc("getAccountInfo", [str(address), {**commitment, "encoding": "base64"}])["value"]
+    if value is None:
+        return None
+    encoded, encoding = value["data"]
+    require(encoding == "base64" and value["executable"] is False, "unexpected account encoding")
+    return value["owner"], value["lamports"], base64.b64decode(encoded, validate=True)
 
-    def rpc(method, params=None, timeout=4):
-        conn = http.client.HTTPConnection(HOST, port, timeout=timeout)
+
+def vault_state(vault, commitment=FINALIZED):
+    owner, balance, data = account(vault, commitment)
+    key = data[40:72]
+    address, bump = Pubkey.find_program_address([wallet.VAULT_SEED, LOCAL.domain, key], PROGRAM)
+    require(owner == str(PROGRAM) and len(data) in (81, 121) and data[:40] == b"QKEEPV01" + LOCAL.domain
+            and any(key) and address == vault and data[80] == bump, "unexpected vault identity or layout")
+    return {"pda": str(vault), "owner": owner, "lamports": balance, "data_bytes": len(data),
+            "nonce": struct.unpack_from("<Q", data, 72)[0], "bump": bump, "pq_public_key_hex": key.hex()}
+
+
+def finalized_transactions(signatures, observed=None):
+    observed = dict(observed or {})
+    waiting = set(signatures) - observed.keys()
+    deadline = time.monotonic() + 65
+    while waiting and time.monotonic() < deadline:
+        batch = list(waiting)
+        statuses = rpc("getSignatureStatuses", [batch])["value"]
+        for signature, status in zip(batch, statuses, strict=True):
+            if status and status["confirmationStatus"] == "finalized":
+                observed[signature] = time.monotonic()
+                waiting.remove(signature)
+        if waiting:
+            time.sleep(0.25)
+    require(not waiting, f"finalization timed out for {sorted(waiting)}")
+    results = []
+    for signature in signatures:
+        result = rpc("getTransaction", [signature, {
+            **FINALIZED, "encoding": "base64", "maxSupportedTransactionVersion": 1,
+        }])
+        require(result is not None, f"finalized transaction is missing: {signature}")
+        meta = result["meta"]
+        encoded, encoding = result["transaction"]
+        require(encoding == "base64", "unexpected transaction encoding")
+        wire = base64.b64decode(encoded, validate=True)
+        tx = VersionedTransaction.from_bytes(wire)
+        require(str(tx.signatures[0]) == signature, "unexpected transaction signature")
+        message = tx.message
+        signers = message.account_keys[:message.header.num_required_signatures]
+        row = {"signature": signature, "signers": list(map(str, signers)), "status": "finalized",
+               "slot": result["slot"], "version": result["version"], "wire_bytes": len(wire),
+               "compute_units": meta["computeUnitsConsumed"], "fee_lamports": meta["fee"], "err": meta["err"]}
+        results.append((tx, meta, row, observed[signature]))
+    return results
+
+
+def balance_delta(entry, key):
+    tx, meta, _, _ = entry
+    index = tx.message.account_keys.index(key)
+    return [meta["preBalances"][index], meta["postBalances"][index]]
+
+
+def instrument_cli(trace, mode, args):
+    """Observe the normal CLI at the RPC boundary and exercise interruption or refusal."""
+    require(mode in ("observe", "sequential", "pipelined", "interrupt", "changed-amount", "receipt-race", "wide",
+                     "burst-retry")
+            and "--local" in args and "--devnet" not in args, "instrumentation requires loopback")
+    original_rpc = localnet._rpc
+    original_send = localnet._send_step
+    original_broadcast = localnet._broadcast
+    original_wait = localnet._wait
+    records = {}
+    events = []
+    localnet.PIPELINE = mode != "sequential"
+    localnet.BURST = mode in ("observe", "wide", "burst-retry")
+
+    def observe(profile, method, params, timeout=5):
+        require(profile == LOCAL, "local smoke may only use loopback")
+        if method == "sendTransaction":
+            tx = VersionedTransaction.from_bytes(base64.b64decode(params[0], validate=True))
+            signature = str(tx.signatures[0])
+            records[signature] = {"signature": signature, "submitted": time.monotonic(),
+                                  "commitment": params[1]["preflightCommitment"]}
         try:
-            request = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params or []}
-            conn.request("POST", "/", json.dumps(request), {"Content-Type": "application/json"})
-            with conn.getresponse() as response:
-                require(response.status == 200, f"{method} returned HTTP {response.status}")
-                reply = json.load(response)
-            require(reply.get("id") == 1 and not reply.get("error"), f"{method} returned an RPC error")
-            return reply["result"]
-        except (OSError, http.client.HTTPException):
-            raise RuntimeError(f"{method} failed on loopback") from None
-        finally:
-            conn.close()
+            result = original_rpc(profile, method, params, timeout)
+        except localnet.RPCError as error:
+            events.append({"method": method, "code": error.code})
+            raise
+        if method == "getSignatureStatuses":
+            now = time.monotonic()
+            for signature, status in zip(params[0], result["value"], strict=True):
+                if signature in records and status and status["confirmationStatus"] in ("confirmed", "finalized"):
+                    records[signature].setdefault("confirmed", now)
+        return result
 
-    def transaction(signature, commitment, deadline):
-        options = {"encoding": "base64", "maxSupportedTransactionVersion": 1,
-                   "commitment": commitment}
-        while (remaining := deadline - time.monotonic()) > 0:
-            result = rpc("getTransaction", [signature, options], min(4, remaining))
-            if result is not None:
-                meta = result["meta"]
-                require(meta["err"] is None, f"transaction failed: {signature}")
-                encoded, encoding = result["transaction"]
-                require(encoding == "base64", "unexpected transaction encoding")
-                wire = base64.b64decode(encoded, validate=True)
-                tx = VersionedTransaction.from_bytes(wire)
-                signatures = [str(item) for item in tx.signatures]
-                signer_count = tx.message.header.num_required_signatures
-                require(len(signatures) == signer_count and signatures[0] == signature,
-                        "returned transaction signatures do not match")
-                evidence = {
-                    "signature": signature, "signatures": signatures, "status": commitment,
-                    "slot": result["slot"], "version": result["version"], "wire_bytes": len(wire),
-                    "compute_units": meta["computeUnitsConsumed"], "fee_lamports": meta["fee"],
-                    "signers": [str(key) for key in tx.message.account_keys[:signer_count]],
-                }
-                return tx.message, meta, evidence
-            time.sleep(min(0.25, max(0, deadline - time.monotonic())))
-        raise RuntimeError(f"transaction did not reach {commitment}: {signature}")
+    def send(rpc, label, instructions, payer, price, **options):
+        if mode == "interrupt" and label == "step 2":
+            localnet._wait(rpc, list(records))
+            raise ValueError("Send stopped after step 1.")
+        if mode == "receipt-race" and label == "step 2" and options.get("commitment") == "processed":
+            options["min_slot"] += 500
+        if mode == "burst-retry" and label == "step 2" and "limit" in options:
+            options["limit"] = 20_000
+        return original_send(rpc, label, instructions, payer, price, **options)
 
-    def account_state(account):
-        require(account is not None, "expected account is missing")
-        encoded, encoding = account["data"]
-        require(encoding == "base64" and account["executable"] is False, "unexpected account form")
-        return account["owner"], account["lamports"], base64.b64decode(encoded, validate=True)
+    def wait(rpc, signatures, *, processed=False):
+        statuses = original_wait(rpc, signatures, processed=processed)
+        if mode == "receipt-race" and processed:
+            statuses = [{**status, "confirmationStatus": "processed"} for status in statuses]
+        return statuses
 
-    confirmed = {"commitment": "confirmed", "encoding": "base64"}
-    finalized = {"commitment": "finalized", "encoding": "base64"}
+    def broadcast(rpc, tx, label, options):
+        if mode != "changed-amount" or label != "step 3":
+            return original_broadcast(rpc, tx, label, options)
+        message = tx.message
+        keys = message.account_keys
+        instructions = []
+        for ix in message.instructions:
+            data = ix.data
+            if keys[ix.program_id_index] == PROGRAM and data[0] == 1:
+                amount, = struct.unpack_from("<Q", data, 1)
+                data = b"\x01" + struct.pack("<Q", amount + 1) + data[9:]
+            accounts = [AccountMeta(keys[i], message.is_signer(i), message.is_maybe_writable(i)) for i in ix.accounts]
+            instructions.append(Instruction(keys[ix.program_id_index], data, accounts))
+        payer = localnet._payer()
+        changed = MessageV1.try_compile(payer.pubkey(), instructions, message.recent_blockhash, message.config)
+        tx = VersionedTransaction(changed, [payer])
+
+        def send_changed(method, params, timeout=5):
+            if method == "sendTransaction":
+                params[1]["skipPreflight"] = True
+            return rpc(method, params, timeout)
+
+        return original_broadcast(send_changed, tx, label, options)
+
+    if mode == "wide":
+        original_execute_builder = wallet.execute_builder
+
+        def wide(vault, program, payer, call, setup=()):
+            extra = [AccountMeta(Keypair().pubkey(), False, False) for _ in range(32 - len(call.accounts))]
+            return original_execute_builder(vault, program, payer,
+                                            Instruction(call.program_id, call.data, [*call.accounts, *extra]), setup)
+
+        wallet.execute_builder = wide
+
+    localnet._rpc = observe
+    localnet._send_step = send
+    localnet._wait = wait
+    localnet._broadcast = broadcast
+    try:
+        wallet.main(args)
+    finally:
+        Path(trace).write_text(json.dumps({"records": list(records.values()), "events": events}))
+
+
+def smoke(state, elf, fixture, prefund_key):
+    verify(rpc, LOCAL)
     runtime = rpc("getVersion")
-    genesis = rpc("getGenesisHash")
-    rent = {
-        name: rpc("getMinimumBalanceForRentExemption", [size, {"commitment": "finalized"}])
-        for name, size in (("system_account", 0), ("vault", VAULT_SIZE), ("stage", STAGE_SIZE))
-    }
+    require(runtime["solana-core"] == "4.2.1", "expected Agave 4.2.1")
+    sponsor_key = localnet._payer()
+    sponsor = sponsor_key.pubkey()
+    url = f"http://127.0.0.1:{localnet._local_port()}"
+    sponsor_path = str(Path(os.environ[LOCAL.payer_env]).absolute())
+    state.mkdir(parents=True, exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix="smoke-", dir=state))
+    config = str(work / "solana-cli.yml")
+    launcher = [str(ROOT / "basalt"), "--local", "--verbose"]
+    run_cli(["solana", "--config", config, "config", "set", "--url", url,
+             "--keypair", sponsor_path, "--commitment", "confirmed"])
+    program_hashes = {}
+    for program, artifact in ((PROGRAM, elf), (MPL_CORE, fixture)):
+        dumped = work / f"{program}.so"
+        run_cli(["solana", "--config", config, "program", "dump", str(program), str(dumped)])
+        loaded, original = dumped.read_bytes(), artifact.read_bytes()
+        require(loaded.startswith(original) and not any(loaded[len(original):]),
+                f"loaded program does not match the ELF for {program}")
+        program_hashes[str(program)] = hashlib.sha256(original).hexdigest()
+    rent = {name: rpc("getMinimumBalanceForRentExemption", [size, FINALIZED])
+            for name, size in (("fee_address", 0), ("wallet", 81), ("plan", 121), ("receipt", 93),
+                               ("previous_buffer", 7856), ("token", 165), ("token_2022", 170),
+                               ("token_2022_with_fee", 182))}
+    rate, remainder = divmod(rent["fee_address"], 128)
+    require(not remainder and all(rent[name] == (size + 128) * rate for name, size in (
+        ("wallet", 81), ("plan", 121), ("receipt", 93), ("previous_buffer", 7856),
+        ("token", 165), ("token_2022", 170), ("token_2022_with_fee", 182))), "inconsistent local rent rate")
+    journal = work / "progress.jsonl"
+    groups = {}
+    used = {}
+    final_seen = {}
+    cost_totals = ("wire_bytes", "compute_units", "fee_lamports")
 
-    with tempfile.TemporaryDirectory() as temp:
-        pem = str(Path(temp) / "wallet.pem")
-        wallet = [sys.executable, str(WALLET_CLI)]
-        vault, new_ms = run_cli("wallet new", [*wallet, "new", pem], 15)
-        address, address_ms = run_cli("wallet address", [*wallet, "address", pem], 15)
-        require(vault == str(Pubkey.from_string(vault)) == address, "wallet address mismatch")
-        recipient = str(Keypair().pubkey())
-        initial = rpc("getMultipleAccounts", [[vault, recipient], confirmed])["value"]
-        require(initial == [None, None], "vault and recipient must start absent")
+    def record(label, rows, started, confirmed, result=None, *, extras=None):
+        require(label not in groups, f"duplicate measurement name {label}")
+        signatures = [row["signature"] for row in rows]
+        for row in rows:
+            used.setdefault(row["signature"], row)
+        group = {"signatures": signatures, "confirmation_seconds": round(confirmed - started, 3),
+                 "result": result, "details": extras or {}}
+        groups[label] = (group, started)
+        with journal.open("a") as out:
+            print(json.dumps({"action": label, **group}), file=out)
+        waiting = list(used.keys() - final_seen.keys())
+        statuses = rpc("getSignatureStatuses", [waiting])["value"]
+        now = time.monotonic()
+        for signature, status in zip(waiting, statuses, strict=True):
+            if status and status["confirmationStatus"] == "finalized":
+                final_seen[signature] = now
+        return group
 
-        output, transfer_ms = run_cli("solana transfer", [
-            cli, "--config", "/dev/null", "--url", f"http://{HOST}:{port}",
-            "--commitment", "confirmed", "--keypair", str(sponsor), "transfer", vault, "0.01",
-            "--allow-unfunded-recipient", "--output", "json-compact",
-        ], 45, cli_env)
-        inbound_sig = str(Signature.from_string(json.loads(output)["signature"]))
-        msg, _, inbound = transaction(inbound_sig, "confirmed", time.monotonic() + 5)
-        require(len(inbound["signers"]) == 1, "inbound transfer must have one sender signer")
-        sender, = inbound["signers"]
-        keys = msg.account_keys
-        require(any(
-            keys[ix.program_id_index] == SYSTEM
-            and [str(keys[index]) for index in ix.accounts] == [sender, vault]
-            and ix.data == b"\x02\0\0\0" + DEPOSIT.to_bytes(8, "little")
-            for ix in msg.instructions
-        ), "inbound transaction did not transfer the exact amount from the sender")
-        prefunded = rpc("getAccountInfo", [vault, confirmed])["value"]
-        require(account_state(prefunded) == (str(SYSTEM), DEPOSIT, b""),
-                "prefunded vault must be System-owned with zero data and 10,000,000 lamports")
+    def cli(*args, fees=sponsor_path, error=None):
+        return run_cli([*launcher, "--fees", str(fees), *map(str, args)], error=error)[0]
 
-        output, send_ms = run_cli("wallet send", [*wallet, "send", pem, recipient, str(PAYMENT)], 120)
-        sent = json.loads(output)
-        withdrawal_sigs = [str(Signature.from_string(sig)) for sig in sent["transactions"]]
-        require(len(withdrawal_sigs) == 3 and len(set([inbound_sig, *withdrawal_sigs])) == 4
-                and sent["signature"] == withdrawal_sigs[-1], "unexpected withdrawal signatures")
+    def action(label, pem, *args, fees=sponsor_path, mode="observe", error=None):
+        trace = work / f"{label}.json"
+        output, started, confirmed = run_cli([sys.executable, str(Path(__file__).resolve()), "_wallet",
+                                             str(trace), mode, "--local", "--verbose", "--fees", str(fees),
+                                             "--key", str(pem), *map(str, args)], error=error)
+        observed = json.loads(trace.read_text())
+        rows = observed["records"]
+        if mode == "interrupt":
+            require(len(rows) == 1, "interruption submitted more than step 1")
+        result = json.loads(output.splitlines()[-1]) if error is None else None
+        return record(label, rows, started, confirmed, result, extras={"rpc_events": observed["events"]})
 
-    started = time.monotonic()
-    deadline = started + 43
-    _, _, inbound = transaction(inbound_sig, "finalized", deadline)
-    packets = [transaction(sig, "finalized", deadline) for sig in withdrawal_sigs]
-    finalized_ms = round((time.monotonic() - started) * 1000)
-    withdrawal = [evidence for _, _, evidence in packets]
-    require(all(row["version"] == 1 and len(row["signers"]) == 2
-                and row["signers"][0] == sender for row in withdrawal), "unexpected withdrawal signers")
-    stage = withdrawal[0]["signers"][1]
-    require(all(row["signers"][1] == stage for row in withdrawal), "staging signer changed")
-    # The second signer is also the second entry in each balance array.
-    stage_balances = [[meta["preBalances"][1], meta["postBalances"][1]] for _, meta, _ in packets]
-    stage_rent = rent["stage"]
-    require(stage_balances == [[0, stage_rent], [stage_rent, stage_rent], [stage_rent, 0]],
-            "staging rent and cleanup do not match transaction metadata")
+    def new(label, fees=sponsor_path):
+        key = work / f"{label}.pem"
+        output = cli("new", "--key", key, fees=fees)
+        details = json.loads(output.splitlines()[-1])
+        address = Pubkey.from_string(details["wallet"])
+        require(str(address) == cli("address", "--key", key, fees=fees)
+                and key.stat().st_mode & 0o777 == 0o600, "new and address disagree or key permissions are unsafe")
+        require("Wallet address " + str(address) in output and "cover " in output, "new omitted user funding details")
+        return key, address, details
 
-    accounts = rpc("getMultipleAccounts", [[vault, recipient, stage], finalized])
-    require(accounts["context"]["slot"] >= max(row["slot"] for row in [inbound, *withdrawal]),
-            "account snapshot predates the finalized transactions")
-    vault_account, recipient_account, stage_account = accounts["value"]
-    require(stage_account is None, "staging account still exists")
-    owner, balance, state = account_state(vault_account)
-    require(owner == str(WALLET) and balance == DEPOSIT - PAYMENT and len(state) == VAULT_SIZE,
-            "unexpected finalized vault owner, balance or size")
-    public_key = state[40:72]
-    domain = b"\x42" * 32
-    pda, bump = Pubkey.find_program_address([b"quantu-keep-v1", domain, public_key], WALLET)
-    nonce = int.from_bytes(state[72:80], "little")
-    require(state[:40] == b"QKEEPV01" + domain and any(public_key)
-            and str(pda) == vault and state[80] == bump and nonce == 1,
-            "unexpected finalized vault identity or nonce")
-    require(account_state(recipient_account) == (str(SYSTEM), PAYMENT, b""),
-            "recipient did not end with exactly 2,000,000 lamports")
+    def external(label, instructions, payer=sponsor_key, signers=()):
+        started = time.monotonic()
+        blockhash = Hash.from_string(rpc("getLatestBlockhash", [CONFIRMED])["value"]["blockhash"])
+        tx = Transaction.new_signed_with_payer(instructions, payer.pubkey(), [payer, *signers], blockhash)
+        signature = localnet._broadcast(rpc, tx, label, CONFIRMED)
+        localnet._confirmed(rpc, signature, label)
+        confirmed = time.monotonic()
+        return record(label, [{"signature": signature, "submitted": started, "confirmed": confirmed}],
+                      started, confirmed)
 
-    totals = ("wire_bytes", "compute_units", "fee_lamports")
-    return {
-        "rpc": f"http://{HOST}:{port}", "getVersion": runtime, "genesis_hash": genesis,
-        "program_ids": {"system": str(SYSTEM), "wallet": str(WALLET),
-                        "verifier": str(VERIFIER), "stager": str(STAGER)},
-        "inbound": {**inbound, "lamports": DEPOSIT, "confirmed_vault_owner": str(SYSTEM),
-                    "confirmed_vault_data_bytes": 0},
-        "withdrawal": {"signature": withdrawal_sigs[-1], "transactions": withdrawal, "lamports": PAYMENT,
-                       "totals": {field: sum(row[field] for row in withdrawal) for field in totals}},
-        "totals": {field: sum(row[field] for row in [inbound, *withdrawal]) for field in totals},
-        "finalized_account_snapshot_slot": accounts["context"]["slot"],
-        "ending_balances": {"vault_lamports": balance, "recipient_lamports": PAYMENT, "stage_lamports": 0},
-        "vault": {"pda": vault, "bump": bump, "owner": owner, "data_bytes": len(state),
-                  "nonce": nonce, "pq_public_key_hex": public_key.hex()},
-        "recipient": recipient, "stage": {"address": stage, "closed": True, "pre_post": stage_balances},
-        "minimum_rent_exempt_lamports": rent,
-        "wall_ms": {"wallet_new": new_ms, "wallet_address": address_ms, "solana_transfer": transfer_ms,
-                    "wallet_send": send_ms, "finalization_wait": finalized_ms},
-    }
+    def fund(label, address, amount=DEPOSIT):
+        return external(label, [transfer(dict(from_pubkey=sponsor, to_pubkey=address, lamports=amount))])
+
+    def final_state(vault, recipient, total, amount, number):
+        vault_result = vault_state(vault, CONFIRMED)
+        require((vault_result["lamports"], vault_result["nonce"]) == (total, number)
+                and account(recipient, CONFIRMED) == (str(SYSTEM), amount, b""), "incorrect SOL payment balances")
+        return vault_result
+
+    # A wallet with freshly generated keys, ordinary deposits and the exact fee funding floor.
+    fresh_fees = work / "fresh-fees.json"
+    pem, vault, created = new("wallet", fresh_fees)
+    fee_address = Pubkey.from_string(created["fee_address"])
+    require(fresh_fees.stat().st_mode & 0o777 == 0o600 and fee_address != sponsor
+            and created["fee_balance"] == created["sends"] == 0, "new did not create an empty private fee key")
+    fee_key = localnet.read_fee_key(fresh_fees)
+    fund("receive_sol", vault)
+    recipient = Keypair().pubkey()
+    cli("send", recipient, "0.002", "--key", pem, "--yes", fees=fresh_fees, error=f"Add {created['minimum']:,}")
+    fund("fund_fee_address", fee_address, created["minimum"])
+    cli("send", recipient, "0.002", "--key", pem, fees=fresh_fees, error="Add --yes")
+    require(account(vault, CONFIRMED) == (str(SYSTEM), DEPOSIT, b"")
+            and account(recipient, CONFIRMED) is None, "refusal mutated the new wallet")
+    first = action("first_sol", pem, "send", recipient, "0.002", "--yes", fees=fresh_fees)
+    require(first["result"]["cost"]["vault_top_up"] == 0
+            and first["result"]["balances"]["fee_lamports"] == created["minimum"] - 15000,
+            "first send needed more than the displayed minimum or topped up a funded wallet")
+    end = final_state(vault, recipient, DEPOSIT - PAYMENT, PAYMENT, 1)
+    fund("top_up_fee_address", fee_address, 15000)
+    later = action("later_sol", pem, "send", recipient, PAYMENT, "--raw", "--yes", fees=fresh_fees)
+    final_state(vault, recipient, DEPOSIT - 2 * PAYMENT, 2 * PAYMENT, 2)
+    fund("top_up_for_send_fees", fee_address, 15000)
+    to_fees = action("send_to_fees", pem, "send", "fees", "0.001", "--yes", fees=fresh_fees)
+    require(to_fees["result"]["balances"]["fee_lamports"] == created["minimum"] + 1_000_000 - 15000,
+            "the fees recipient alias did not pay the fee address")
+    priority = action("priority_fee", pem, "send", recipient, "0.001", "--priority-fee", "1000", "--yes",
+                      fees=fresh_fees)
+    require(priority["result"]["cost"]["priority_max"] == 4200, "incorrect priority preview")
+    print("Confirmed new, funded wallet, SOL sends and fee funding", file=sys.stderr, flush=True)
+
+    def recovery(label, reclaim_first):
+        key, address, _ = new(label)
+        fund(f"{label}_deposit", address)
+        payee = Keypair().pubkey()
+        _, receipt = localnet.receipt_address(sponsor_key, address, 0, PROGRAM)
+        action(f"{label}_interrupted", key, "send", payee, "0.002", "--yes", mode="interrupt",
+               error="Send stopped after step 1")
+        owner, balance, data = account(receipt, CONFIRMED)
+        require((owner, balance, len(data), data[0]) == (str(PROGRAM), rent["receipt"], 93, 1)
+                and account(payee, CONFIRMED) is None and vault_state(address, CONFIRMED)["nonce"] == 0,
+                "interrupted send did not leave the expected receipt")
+        if reclaim_first:
+            result = action("reclaim", key, "reclaim", "--yes")["result"]
+            require(result["refunded_lamports"] == rent["receipt"] and result["receipt"] == str(receipt)
+                    and account(receipt, CONFIRMED) is None, "reclaim failed to clear the original receipt")
+        retried = action(f"{label}_retry", key, "send", payee, "0.002", "--yes")["result"]
+        require(retried["receipt"] == str(receipt)
+                and retried["cost"]["receipt_top_up"] == (rent["receipt"] if reclaim_first else 0)
+                and account(receipt, CONFIRMED) is None, "retry did not reuse and close the receipt")
+        final_state(address, payee, DEPOSIT - PAYMENT, PAYMENT, 1)
+        return {"wallet": str(address), "recipient": str(payee), "receipt": str(receipt)}
+
+    restarted = recovery("restart", False)
+    reclaimed = recovery("recover", True)
+    prefund_wallet = Pubkey.from_string(cli("address", "--key", prefund_key))
+    _, prefund_receipt = localnet.receipt_address(sponsor_key, prefund_wallet, 0, PROGRAM)
+    require(account(prefund_receipt, CONFIRMED) == (str(SYSTEM), 1, b""), "expected one lamport before sending")
+    fund("prefund_wallet_deposit", prefund_wallet)
+    prefund_recipient = Keypair().pubkey()
+    prefund = action("prefunded_receipt", prefund_key, "send", prefund_recipient, "0.002", "--yes")["result"]
+    require(prefund["receipt"] == str(prefund_receipt) and prefund["cost"]["receipt_top_up"] == rent["receipt"] - 1
+            and account(prefund_receipt, CONFIRMED) is None, "prefunded address did not settle and close")
+    final_state(prefund_wallet, prefund_recipient, DEPOSIT - PAYMENT, PAYMENT, 1)
+    print("Confirmed restart, reclaim, and the 1-lamport receipt", file=sys.stderr, flush=True)
+
+    # Inbound transfers use the ordinary token CLI, then each send uses ./basalt send.
+    token_pem, token_vault, _ = new("tokens")
+    token_recipient = Keypair().pubkey()
+
+    def spl(label, program, *args):
+        output, started, confirmed = run_cli(["spl-token", "--config", config, "--fee-payer", sponsor_path,
+                                              "--program-id", str(program),
+                                              "--output", "json-compact", *map(str, args)])
+        response = json.loads(output)
+        result = response.get("commandOutput", response)
+        signature = result.get("transactionData", result)["signature"]
+        record(label, [{"signature": signature, "submitted": started, "confirmed": confirmed}], started, confirmed)
+        return result
+
+    def token_fixture(label, program, decimals, supply, *flags):
+        mint = Pubkey.from_string(spl(f"{label}_mint", program, "create-token", "--decimals", decimals,
+                                      *flags)["address"])
+        source = associated_address(sponsor, mint, program)
+        spl(f"{label}_source", program, "create-account", mint)
+        spl(f"{label}_issue", program, "mint", mint, supply, source)
+        return mint, source
+
+    def token_balance(address):
+        value = rpc("getTokenAccountBalance", [str(address), CONFIRMED])["value"]
+        return int(value["amount"]), value["decimals"]
+
+    def token_send(label, program, mint, amount, decimals, remaining, received, *, raw=False, mode="observe",
+                   destination_rent=None):
+        source = associated_address(token_vault, mint, program)
+        destination = associated_address(token_recipient, mint, program)
+        existed = account(destination, CONFIRMED) is not None
+        result = action(label, token_pem, "send", token_recipient, amount, "--token", mint, "--yes",
+                        *(("--raw",) if raw else ()), mode=mode)["result"]
+        destination_account = account(destination, CONFIRMED)
+        require(token_balance(source) == (remaining, decimals)
+                and token_balance(destination) == (received, decimals), "token balances disagree with the send")
+        expected = 0 if existed else destination_rent or rent["token_2022" if program == TOKEN_2022 else "token"]
+        require(result["cost"]["new_account_rent"] == expected, "recipient account rent disagrees with quote")
+        groups[label][0]["details"].update(mint=str(mint), source=str(source), destination=str(destination),
+                                            recipient_rent=destination_account[1], had_account=existed)
+        return result
+
+    legacy, _ = token_fixture("spl", TOKEN, 2, 10)
+    token22, _ = token_fixture("t22", TOKEN_2022, 3, 10)
+    spl("receive_token", TOKEN, "transfer", legacy, "10", token_vault, "--fund-recipient", "--allow-unfunded-recipient")
+    spl("receive_token_2022", TOKEN_2022, "transfer", token22, "10", token_vault,
+        "--fund-recipient", "--allow-unfunded-recipient")
+    listing = json.loads(cli("assets", "--key", token_pem).splitlines()[-1])
+    require(listing["sol"]["total_lamports"] == 0
+            and {(row["mint"], row["amount"], row["decimals"]) for row in listing["tokens"]}
+            == {(str(legacy), 1000, 2), (str(token22), 10000, 3)}, "assets did not show both received tokens")
+    token_first = token_send("send_token_new", TOKEN, legacy, "2.5", 2, 750, 250)
+    require(token_first["cost"]["vault_top_up"] == rent["wallet"], "asset-only wallet top-up was not measured")
+    token_send("send_token_existing", TOKEN, legacy, "250", 2, 500, 500, raw=True)
+    token_send("send_token_2022", TOKEN_2022, token22, "3", 3, 7000, 3000)
+    fee_mint = Pubkey.from_string(spl("fee_token_mint", TOKEN_2022, "create-token", "--decimals", 2,
+                                      "--transfer-fee-basis-points", 100, "--transfer-fee-maximum-fee", "0.1")["address"])
+    fee_source = associated_address(token_vault, fee_mint, TOKEN_2022)
+    spl("fee_token_account", TOKEN_2022, "create-account", fee_mint, "--owner", token_vault)
+    spl("fee_token_issue", TOKEN_2022, "mint", fee_mint, 10, fee_source)
+    token_send("send_token_2022_with_fee", TOKEN_2022, fee_mint, "2.5", 2, 750, 247,
+               destination_rent=rent["token_2022_with_fee"])
+    token_send("wide_execute", TOKEN, legacy, "2", 2, 300, 700, mode="wide")
+    token_send("empty_token", TOKEN, legacy, "3", 2, 0, 1000)
+    source = associated_address(token_vault, legacy, TOKEN)
+    before = account(token_vault, CONFIRMED)[1]
+    closed = action("close_token", token_pem, "close-token", legacy, "--yes")["result"]
+    require(closed["returned_lamports"] == rent["token"] and account(source, CONFIRMED) is None
+            and account(token_vault, CONFIRMED)[1] == before + rent["token"], "token account rent was not returned")
+
+    nft, _ = token_fixture("nft", TOKEN, 0, 1)
+    spl("nft_disable_mint", TOKEN, "authorize", nft, "mint", "--disable")
+    spl("receive_nft", TOKEN, "transfer", nft, "1", token_vault, "--fund-recipient",
+        "--allow-unfunded-recipient", "--allow-non-system-account-recipient")
+    token_send("send_nft", TOKEN, nft, "1", 0, 0, 1)
+    hook = Pubkey.from_string(spl("hook_mint", TOKEN_2022, "create-token", "--decimals", 0,
+                                  "--enable-transfer-hook")["address"])
+    cli("send", token_recipient, "1", "--token", hook, "--key", token_pem, "--yes", error="needs an extra approval")
+    print("Confirmed SPL Token, Token-2022, NFT and empty account closure", file=sys.stderr, flush=True)
+
+    # The fixture receives a newly issued asset. Transfer gives the new owner its existing account.
+    asset = Keypair()
+    core_recipient = Keypair().pubkey()
+    name, uri = b"Basalt local asset", b"https://example.invalid/basalt"
+    data = b"\x00\x00" + struct.pack("<I", len(name)) + name + struct.pack("<I", len(uri)) + uri + b"\x00"
+    create = Instruction(MPL_CORE, data, [
+        AccountMeta(asset.pubkey(), True, True), AccountMeta(MPL_CORE, False, False),
+        AccountMeta(MPL_CORE, False, False), AccountMeta(sponsor, True, True),
+        AccountMeta(token_vault, False, False), AccountMeta(MPL_CORE, False, False),
+        AccountMeta(SYSTEM, False, False), AccountMeta(MPL_CORE, False, False),
+    ])
+    external("receive_core", [create], signers=(asset,))
+    asset_before = account(asset.pubkey(), CONFIRMED)
+    require(asset_before[0] == str(MPL_CORE) and asset_before[2][:33] == b"\x01" + bytes(token_vault),
+            "Core asset did not start in the wallet")
+    action("send_core", token_pem, "send", core_recipient, "--asset", asset.pubkey(), "--yes")
+    asset_after = account(asset.pubkey(), CONFIRMED)
+    require(asset_after[0] == str(MPL_CORE) and asset_after[2][:33] == b"\x01" + bytes(core_recipient),
+            "Core asset ended with the wrong owner")
+
+    plan_pem, plan_vault, _ = new("plan")
+    fund("fund_plan_wallet", plan_vault)
+    payees = [(Keypair().pubkey(), amount) for amount in (1_100_000, 1_300_000, 1_700_000)]
+    pay_flags = [piece for address, amount in payees for piece in ("--pay", f"{address}:{amount}")]
+    cli("plan", "--key", plan_pem, *pay_flags, "--expires", 1, "--yes", error="expired")
+    plan = action("install_plan", plan_pem, "plan", *pay_flags, "--yes")["result"]
+    require(vault_state(plan_vault, CONFIRMED)["data_bytes"] == 121, "plan did not extend the wallet")
+    for number, (item, (payee, amount)) in enumerate(zip(plan["payments"], payees, strict=True), 1):
+        action(f"plan_payment_{number}", plan_pem, "claim", item["recipient"], item["amount"],
+               "--request", item["nonce"], "--next", item["next"], "--yes")
+        require(account(payee, CONFIRMED) == (str(SYSTEM), amount, b""), "plan paid an incorrect amount")
+    require(vault_state(plan_vault, CONFIRMED)["nonce"] == 4 and account(plan_vault, CONFIRMED)[2][81:113] == bytes(32),
+            "plan did not complete all three payments")
+    print("Confirmed Core asset and ordered plan", file=sys.stderr, flush=True)
+
+    wrong_pem, wrong_vault, _ = new("wrong-key")
+    cli("sign", "--key", wrong_pem, "--vault", bytes(vault).hex(), "--recipient", recipient,
+        "--amount", PAYMENT, "--request", 0, "--expires", 10, error="does not match this key")
+    cli("sign", "--key", wrong_pem, "--recipient", recipient, "--amount", PAYMENT,
+        "--request", 0, "--expires", 10, "--digest", "00" * 32, error="unrecognized arguments")
+    cli("send", "--key", wrong_pem, recipient, "0.002", "--yes", error="Fund the wallet address")
+    require(account(wrong_vault, CONFIRMED) is None, "unfunded wallet refusal enrolled it")
+    before = account(vault, CONFIRMED)
+    target_before = account(recipient, CONFIRMED)
+    action("changed_amount", pem, "send", recipient, "0.002", "--yes", mode="changed-amount",
+           error="Step 3 failed")
+    action("changed_amount_reclaim", pem, "reclaim", "--yes")
+    require(account(vault, CONFIRMED) == before and account(recipient, CONFIRMED) == target_before,
+            "refused amount changed the wallet or recipient")
+    race = action("receipt_race", pem, "send", recipient, "0.002", "--yes", mode="receipt-race")
+    require({"method": "simulateTransaction", "code": -32016} in race["details"]["rpc_events"],
+            "the retry fixture did not exercise a real lagging-node refusal")
+    print("Confirmed refusals and safe step 2 retry", file=sys.stderr, flush=True)
+
+    # Same enrolled wallet and existing recipient for both timing paths.
+    bench_key, bench_wallet, _ = new("bench")
+    fund("bench_deposit", bench_wallet, 100_000_000)
+    bench_recipient = Keypair().pubkey()
+    action("bench_warmup", bench_key, "send", bench_recipient, "0.001", "--yes")
+    bench = {"sequential": [], "pipelined": [], "burst": []}
+    for iteration in range(10):
+        order = list(bench)
+        if iteration % 2:
+            order.reverse()
+        for path in order:
+            label = f"{path}_{iteration + 1:02d}"
+            action(label, bench_key, "send", bench_recipient, "0.001", "--yes",
+                   mode="observe" if path == "burst" else path)
+            bench[path].append(label)
+    retry = action("burst_retry", bench_key, "send", bench_recipient, "0.001", "--yes", mode="burst-retry")
+    require(len(retry["signatures"]) == 5, "the burst fixture did not resend steps 2 and 3")
+    require(account(bench_recipient, CONFIRMED)[1] == 32_000_000, "benchmark sends did not all deliver SOL")
+    print("Confirmed ten sends in each timing mode. Waiting for finalization", file=sys.stderr, flush=True)
+
+    finalized = {entry[2]["signature"]: entry for entry in finalized_transactions(list(used), final_seen)}
+    v1_labels = {label for label, (group, _) in groups.items()
+                 if group["result"] is not None or len(group["signatures"]) == 3 or label.endswith("_interrupted")}
+    for label, (group, started) in groups.items():
+        entries = [finalized[signature] for signature in group["signatures"]]
+        rows = []
+        for index, (tx, meta, row, finish) in enumerate(entries):
+            trace = used[row["signature"]]
+            expected = {"InstructionError": [1, {"Custom": 1}]} if label == "changed_amount" and index == 2 else None
+            if label == "burst_retry" and index in (1, 2):
+                require(row["err"] is not None, "the burst fixture's first steps 2 and 3 succeeded")
+            else:
+                require(row["err"] == expected, f"{label} step {index + 1} had unexpected result {row['err']}")
+            row["fee_payer_pre_post"] = balance_delta((tx, meta, row, finish), tx.message.account_keys[0])
+            if label in v1_labels:
+                payer = fee_address if label in {"first_sol", "later_sol", "send_to_fees", "priority_fee"} else sponsor
+                require(row["version"] == 1 and row["signers"] == [str(payer)]
+                        and row["wire_bytes"] <= localnet.V1_LIMIT, f"{label} did not meet the one-signature V1 limit")
+                limit = tx.message.config.compute_unit_limit
+                require(row["compute_units"] <= limit < localnet.MAX_CU, f"{label} did not use a simulated CU limit")
+                row["cu_limit"] = limit
+                price = 1000 if label == "priority_fee" else 0
+                require(row["fee_lamports"] == 5000 + localnet._priority(limit, price), f"{label} fee differs from quote")
+            row["confirmation_seconds"] = round(trace["confirmed"] - trace["submitted"], 3)
+            row["finalization_seconds"] = round(finish - trace["submitted"], 3)
+            if meta.get("preTokenBalances") or meta.get("postTokenBalances"):
+                row["token_balances"] = {
+                    point: [{**item, "address": str(tx.message.account_keys[item["accountIndex"]])}
+                            for item in meta[f"{point}TokenBalances"]]
+                    for point in ("pre", "post")
+                }
+            rows.append(row)
+        group["transactions"] = rows
+        group["finalization_seconds"] = round(max(entry[3] for entry in entries) - started, 3)
+        group["totals"] = {name: sum(row[name] for row in rows) for name in cost_totals}
+
+        result = group["result"] or {}
+        if result.get("receipt"):
+            receipt = Pubkey.from_string(result["receipt"])
+            steps = [balance_delta(entry, receipt) for entry in entries]
+            require(steps[-1][1] == 0 and account(receipt) is None, f"{label} receipt did not close")
+            group["receipt_pre_post"] = steps
+            if len(entries) == 3:
+                require(group["signatures"] == result["transactions"], f"{label} CLI and validator signatures differ")
+                pre = (1 if label == "prefunded_receipt" else rent["receipt"] if label == "restart_retry" else 0)
+                require(steps == [[pre, rent["receipt"]], [rent["receipt"], rent["receipt"]], [rent["receipt"], 0]],
+                        f"{label} temporary account balances differ: {steps}")
+    prefund_tx = finalized[groups["prefunded_receipt"][0]["signatures"][0]][0]
+    require([struct.unpack_from("<I", ix.data)[0] for ix in prefund_tx.message.instructions
+             if prefund_tx.message.account_keys[ix.program_id_index] == SYSTEM] == [2, 9, 10],
+            "prefunded receipt did not use top-up, allocate and assign")
+    wide = finalized[groups["wide_execute"][0]["signatures"][-1]][0]
+    require(any(ix.data[0] == 4 and ix.data[17] == 32 for ix in wide.message.instructions
+                if wide.message.account_keys[ix.program_id_index] == PROGRAM), "32-account transfer was not executed")
+    require(account(bench_recipient)[1] == 32_000_000 and account(source) is None
+            and account(asset.pubkey())[2][1:33] == bytes(core_recipient)
+            and vault_state(plan_vault)["nonce"] == 4, "terminal finalized state differs from confirmation")
+
+    def timing(labels):
+        seconds = [groups[label][0]["confirmation_seconds"] for label in labels]
+        return {"finalized_sends": len(labels), "median_seconds": statistics.median(seconds),
+                "min_seconds": min(seconds), "max_seconds": max(seconds), "sample_labels": labels,
+                "processed_step_2": sum(used[groups[label][0]["signatures"][1]]["commitment"] == "processed"
+                                        for label in labels)}
+
+    files = sorted((ROOT / "client").glob("*.py")) + [ROOT / "client" / "requirements.txt", ROOT / "basalt"]
+    return {"schema_version": 3, "rpc": url, "getVersion": runtime, "genesis_hash": rpc("getGenesisHash"),
+            "program_ids": {"system": str(SYSTEM), "wallet": str(PROGRAM), "spl_token": str(TOKEN),
+                            "token_2022": str(TOKEN_2022), "metaplex_core": str(MPL_CORE)},
+            "elf_sha256": program_hashes[str(PROGRAM)], "loaded_elf_sha256": program_hashes,
+            "client_sha256": {str(src.relative_to(ROOT)): hashlib.sha256(src.read_bytes()).hexdigest() for src in files},
+            "rate": rate, "minimum_rent_exempt_lamports": rent, "fresh_wallet": created,
+            "first_sol_state": end, "restart": restarted, "recovery": reclaimed,
+            "prefund": {"wallet": str(prefund_wallet), "initial_lamports": 1, "receipt": str(prefund_receipt)},
+            "core": {"asset": str(asset.pubkey()), "fixture_sha256": hashlib.sha256(fixture.read_bytes()).hexdigest(),
+                     "pre_post_rent": [asset_before[1], asset_after[1]], "asset_data_bytes": len(asset_after[2])},
+            "timings": {mode: timing(labels) for mode, labels in bench.items()},
+            "steps": {label: group for label, (group, _) in groups.items()},
+            "finalized_account_snapshot_slot": rpc("getSlot", [FINALIZED])}
 
 
 if __name__ == "__main__":
-    try:
-        print(json.dumps(smoke(), separators=(",", ":")))
-    except RuntimeError as error:
-        sys.exit(f"localnet smoke failed: {error}")
-    except Exception as error:
-        sys.exit(f"localnet smoke failed: malformed configuration or evidence ({type(error).__name__})")
+    if sys.argv[1:2] == ["_wallet"]:
+        instrument_cli(sys.argv[2], sys.argv[3], sys.argv[4:])
+    else:
+        parser = argparse.ArgumentParser(description=__doc__)
+        parser.add_argument("--state", type=Path, required=True, help="directory for generated keys and traces")
+        parser.add_argument("--prefund-key", type=Path, required=True, help="test key for the genesis-funded receipt")
+        args = parser.parse_args()
+        elf = Path(os.environ.get("BASALT_LOCAL_ELF", ROOT / "target/wallet/basalt.so"))
+        fixture = os.environ.get("BASALT_MPL_CORE_ELF")
+        os.environ["NO_DNA"] = "1"
+        os.environ["NO_PROXY"] = os.environ["no_proxy"] = "127.0.0.1"
+        try:
+            require(fixture and Path(fixture).is_file(), "set BASALT_MPL_CORE_ELF to the Core fixture")
+            print(json.dumps(smoke(args.state, elf, Path(fixture), args.prefund_key), indent=2))
+        except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired) as error:
+            sys.exit(f"wallet smoke failed: {error}")

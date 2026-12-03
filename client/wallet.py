@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create a Basalt address and authorize SOL withdrawals."""
+"""Create a Basalt address and manage its assets."""
 
 import argparse
 import hashlib
@@ -14,8 +14,8 @@ import tempfile
 
 
 SCHEME = "SLH-DSA-SHA2-128s"
-PQS_ID = bytes([0x50]) * 32
 SIGNATURE_BYTES = 7856
+WALLET_CONTEXT = "Basalt/wallet/2"
 HOMEBREW_OPENSSL = "/opt/homebrew/opt/openssl@3/bin/openssl"
 # DER SubjectPublicKeyInfo header for id-slh-dsa-sha2-128s and a 32-byte key.
 PUBLIC_KEY_HEADER = bytes.fromhex("3030300b0609608648016503040314032100")
@@ -56,25 +56,27 @@ def read_key(path):
         return file.read()
 
 
-def create_key(path, render):
+def save_key(path, data):
     if not os.path.basename(path):
         raise ValueError("expected a key filename")
     if os.path.lexists(path):
-        raise ValueError("key path already exists")
-    pem = openssl("genpkey", "-algorithm", SCHEME)
-    result = render(public_key(pem))
+        raise ValueError(f"A file already exists at {path}. Choose a new path.")
     with tempfile.NamedTemporaryFile(dir=os.path.dirname(path) or ".") as file:
         os.fchmod(file.fileno(), 0o600)
-        file.write(pem)
+        file.write(data)
         file.flush()
         os.fsync(file.fileno())
         # Publish the synced file exclusively, including when path is a symlink.
         os.link(file.name, path, follow_symlinks=False)
-    return result
 
 
-def keygen(path):
-    return create_key(path, lambda key: {"public_key": key.hex()})
+def create_key(path):
+    if os.path.lexists(path):
+        raise ValueError(f"A file already exists at {path}. Choose another path with --key.")
+    pem = openssl("genpkey", "-algorithm", SCHEME)
+    key = public_key(pem)
+    save_key(path, pem)
+    return key
 
 
 def solana_pubkey():
@@ -125,59 +127,107 @@ def payment(value):
     return recipient_address(recipient), amount
 
 
-def payment_plan(args, key):
-    payments = args.pay or []
-    if args.nonce + 1 + len(payments) >= 1 << 64:
-        raise ValueError("nonce exhausted before the plan could finish")
-    scope = args.domain + args.program + args.vault + key + getattr(args, "verifier", PQS_ID)
-    deadline = struct.pack("<Q", args.expiry_slot)
+def positive_amount(value):
+    amount = uint64(value)
+    if not amount:
+        raise argparse.ArgumentTypeError("amount must be positive")
+    return amount
+
+
+def display_amount(amount, decimals):
+    if decimals == 0:
+        return str(amount)
+    digits = str(amount).rjust(decimals + 1, "0")
+    return (digits[:-decimals] + "." + digits[-decimals:]).rstrip("0").rstrip(".")
+
+
+def send_amount(value, decimals, raw):
+    if raw:
+        return positive_amount(value)
+    if not re.fullmatch(r"[0-9]+(\.[0-9]+)?|\.[0-9]+", value):
+        raise ValueError("Enter a positive amount, such as 0.25.")
+    whole, _, fraction = value.partition(".")
+    fraction = fraction.rstrip("0")
+    if len(fraction) > decimals:
+        raise ValueError(f"This asset supports at most {decimals} decimal places.")
+    return positive_amount(whole + fraction.ljust(decimals, "0") or "0")
+
+
+def withdraw_message(scope, recipient, amount, nonce, expiry):
+    return b"Basalt/withdraw/2" + scope + recipient + struct.pack("<QQQ", amount, nonce, expiry)
+
+
+def plan_message(scope, nonce, expiry, head):
+    return b"Basalt/plan/2" + scope + struct.pack("<QQ", nonce, expiry) + head
+
+
+def pay_message(scope, recipient, amount, nonce, expiry, next_link):
+    return b"Basalt/pay/2" + scope + recipient + struct.pack("<QQQ", amount, nonce, expiry) + next_link
+
+
+def execute_message(scope, nonce, expiry, target, accounts, data):
+    header = b"Basalt/execute/2" + scope + struct.pack("<QQ", nonce, expiry)
+    metas = b"".join(address + bytes([writable | (signer << 1)])
+                     for address, writable, signer in accounts)
+    return header + target + bytes([len(accounts)]) + metas + data
+
+
+def payment_plan(scope, nonce, expiry, payments):
+    if nonce + 1 + len(payments) >= 1 << 64:
+        raise ValueError("The wallet cannot make enough requests to finish this plan.")
     head = bytes(32)
     claims = []
     for index in reversed(range(len(payments))):
         recipient, amount = payments[index]
-        if recipient == args.vault:
-            raise ValueError("the vault cannot pay itself")
-        nonce = args.nonce + 1 + index
-        fields = struct.pack("<QQ", amount, nonce)
-        claims.append({"recipient": recipient.hex(), "amount": amount, "nonce": nonce,
+        if recipient in (scope[32:64], scope[64:96], bytes(32)):
+            raise ValueError("That address cannot receive payments from this wallet.")
+        number = nonce + 1 + index
+        fields = struct.pack("<QQ", amount, number)
+        claims.append({"recipient": str(solana_pubkey().from_bytes(recipient)), "amount": amount, "nonce": number,
                        "next": head.hex(), "claim_data": (b"\x03" + fields + head).hex()})
-        head = hashlib.sha256(
-            b"PQS-Wallet/pay/1" + scope + recipient + fields + deadline + head
-        ).digest()
-    fields = struct.pack("<QQ", args.nonce, args.expiry_slot) + head
-    digest = hashlib.sha256(b"PQS-Wallet/plan/1" + scope + fields).digest()
-    return digest, {"head": head.hex(), "authorize_data": (b"\x02" + fields).hex(),
+        head = hashlib.sha256(pay_message(scope, recipient, amount, number, expiry, head)).digest()
+    fields = struct.pack("<QQ", nonce, expiry) + head
+    return plan_message(scope, nonce, expiry, head), {"head": head.hex(), "authorize_data": (b"\x02" + fields).hex(),
                     "payments": list(reversed(claims))}
 
 
-def withdrawal_digest(domain, program, vault, key, recipient, amount, nonce, expiry, verifier=PQS_ID):
-    fields = struct.pack("<QQQ", amount, nonce, expiry)
-    return hashlib.sha256(
-        b"QuantuKeep/withdraw/1" + domain + program + vault + key + recipient + verifier + fields
-    ).digest()
-
-
-def sign(args):
-    if not any(args.domain) or not args.expiry_slot:
-        raise ValueError("domain and expiry slot must be nonzero")
-    pem = read_key(args.key)
-    key = public_key(pem)
-    vault = bytes(vault_address(key, args.domain, args.program))
-    if args.vault is not None and args.vault != vault:
-        raise ValueError("vault does not match the key, domain, and program")
-    args.vault = vault
-    extra = {}
-    if args.command == "plan":
-        digest, extra = payment_plan(args, key)
+def request_digest(key, message):
+    for tag in (b"Basalt/withdraw/2", b"Basalt/plan/2", b"Basalt/execute/2"):
+        if message.startswith(tag):
+            break
     else:
-        if not args.amount:
-            raise ValueError("amount must be nonzero")
-        digest = withdrawal_digest(args.domain, args.program, vault, key, args.recipient,
-                                   args.amount, args.nonce, args.expiry_slot, getattr(args, "verifier", PQS_ID))
-    return {"public_key": key.hex(), "digest": digest.hex(), "signature": sign_digest(pem, digest).hex(), **extra}
+        raise ValueError("Only a complete wallet request can be signed.")
+    scope = message[len(tag):len(tag) + 128]
+    fields = message[len(tag) + 128:]
+    domain, program, vault, request_key = (scope[i:i + 32] for i in range(0, 128, 32))
+    if (len(scope) != 128 or not any(domain) or not any(program) or request_key != key
+            or vault != bytes(vault_address(key, domain, program))):
+        raise ValueError("The request does not match this wallet key and network.")
+    if tag == b"Basalt/withdraw/2" and len(fields) == 56:
+        amount, nonce, expiry = struct.unpack_from("<QQQ", fields, 32)
+        if not amount or fields[:32] in (vault, program, bytes(32)):
+            raise ValueError("Check the amount and recipient address.")
+    elif tag == b"Basalt/plan/2" and len(fields) == 48:
+        nonce, expiry = struct.unpack_from("<QQ", fields)
+    elif tag == b"Basalt/execute/2" and len(fields) >= 49:
+        nonce, expiry = struct.unpack_from("<QQ", fields)
+        count = fields[48]
+        if fields[16:48] == program or count > 32 or len(fields) < 49 + count * 33:
+            raise ValueError("The asset request is incomplete or invalid.")
+        flags = {}
+        for offset in range(49, 49 + 33 * count, 33):
+            address, flag = fields[offset:offset + 32], fields[offset + 32]
+            if flag > 3 or flags.setdefault(address, flag) != flag:
+                raise ValueError("The asset request gives conflicting permissions.")
+    else:
+        raise ValueError("Only a complete wallet request can be signed.")
+    if not expiry or nonce == (1 << 64) - 1:
+        raise ValueError("Choose a valid request number and expiry.")
+    return hashlib.sha256(message).digest()
 
 
-def sign_digest(pem, digest):
+def sign_request(pem, key, message):
+    digest = request_digest(key, message)
     # Reuse the same PEM bytes for signing. The digest travels over a separate pipe.
     read_fd, write_fd = os.pipe()
     try:
@@ -185,103 +235,510 @@ def sign_digest(pem, digest):
             message.write(digest)
         signature = openssl(
             "pkeyutl", "-sign", "-rawin", "-inkey", "/dev/stdin", "-passin", "pass:",
+            "-pkeyopt", f"context-string:{WALLET_CONTEXT}",
             "-in", f"/dev/fd/{read_fd}", data=pem, pass_fds=(read_fd,),
         )
     finally:
         os.close(read_fd)
     if len(signature) != SIGNATURE_BYTES:
         raise ValueError(f"expected a {SIGNATURE_BYTES}-byte signature")
-    return signature
+    return digest, signature
 
 
-def send_funds(args, *, _profile=None, _transport=None):
-    from localnet import send
-    from network import LOCAL
-
-    profile = _profile or getattr(args, "profile", LOCAL)
-
-    pem = read_key(args.key)
-    key = public_key(pem)
-    vault = bytes(vault_address(key, profile.domain, profile.wallet))
-
-    def authorize(nonce, expiry):
-        digest = withdrawal_digest(profile.domain, profile.wallet, vault, key, args.recipient,
-                                   args.amount, nonce, expiry, profile.verifier)
-        return sign_digest(pem, digest)
-
-    return send(vault, key, args.recipient, args.amount, authorize,
-                _profile=profile, _transport=_transport)
+def _private_directory(path, create):
+    if create:
+        try:
+            os.mkdir(path, 0o700)
+        except FileExistsError:
+            pass
+    if not os.path.lexists(path):
+        return
+    info = os.lstat(path)
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+        raise ValueError(f"{path} must be a private directory you own with mode 0700.")
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("--devnet", action="store_true", help="use pinned public devnet (TEST SOL only)")
-    commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("keygen", "new", "address"):
-        commands.add_parser(name, allow_abbrev=False).add_argument("key", metavar="KEY.pem")
-    send = commands.add_parser("send", help="send test SOL from the vault", allow_abbrev=False)
-    send.add_argument("key", metavar="KEY.pem")
-    send.add_argument("recipient", type=recipient_address, metavar="RECIPIENT")
-    send.add_argument("amount", type=uint64, metavar="LAMPORTS")
-    reclaim = commands.add_parser("reclaim-staging", help="refund an interrupted upload to its sponsor", allow_abbrev=False)
-    reclaim.add_argument("vault", type=recipient_address, metavar="VAULT")
-    reclaim.add_argument("nonce", type=uint64, metavar="NONCE")
-    single = commands.add_parser("sign", allow_abbrev=False)
-    plan = commands.add_parser("plan", allow_abbrev=False)
-    for command in (single, plan):
-        command.add_argument("key", metavar="KEY.pem")
-        command.add_argument("--domain", default=None, type=hex32, help="defaults to the selected network domain")
-        command.add_argument("--program", default=None, type=hex32, help="defaults to the selected wallet program")
-        command.add_argument("--vault", type=hex32, help="defaults to the PDA derived from the key and context")
-        for field in ("nonce", "expiry-slot"):
-            command.add_argument(f"--{field}", required=True, type=uint64)
-    single.add_argument("--recipient", required=True, type=recipient_address, help="Solana base58 address or 64 hex digits")
-    single.add_argument("--amount", required=True, type=uint64)
-    choice = plan.add_mutually_exclusive_group(required=True)
-    choice.add_argument("--pay", action="append", type=payment, metavar="RECIPIENT:LAMPORTS",
-                        help="append a payment in execution order (base58 or hex recipient)")
-    choice.add_argument("--cancel", action="store_true", help="sign revocation of the active plan")
-    args = parser.parse_args()
+def key_paths(args, profile):
+    directory = os.path.expanduser("~/.basalt")
+    key = os.path.expanduser(getattr(args, "key", None) or os.environ.get("BASALT_KEY") or f"{directory}/key.pem")
+    fees = os.path.expanduser(getattr(args, "fees", None) or os.environ.get("BASALT_FEES")
+                              or os.environ.get(profile.payer_env) or f"{directory}/fees.json")
+    uses_fees = args.command not in ("address", "keygen", "sign") and not (
+        args.command == "plan" and args.request is not None
+    )
+    if uses_fees and os.path.realpath(key) == os.path.realpath(fees):
+        raise ValueError("Choose different paths for the wallet key and fee key.")
+    if any(os.path.dirname(os.path.abspath(path)) == directory for path in ((key, fees) if uses_fees else (key,))):
+        _private_directory(directory, args.command in ("new", "keygen"))
+    return key, fees
+
+
+def command_text(args, verb):
+    import shlex
+
+    parts = ["./basalt"]
+    if args.local:
+        parts.append("--local")
+    parts.append(verb)
+    for name in ("key", "fees"):
+        path = getattr(args, name, None)
+        if path:
+            parts.extend((f"--{name}", path))
+    return shlex.join(parts)
+
+
+def print_fee_budget(budget):
+    print(f"Keep {budget['minimum']:,} lamports at the fee address for one send "
+          f"({budget['fees']:,} in fees, {budget['receipt_rent']:,} returned after the send, "
+          f"{budget['fee_reserve']:,} kept in the address). "
+          f"Its {budget['fee_balance']:,} lamports cover {budget['sends']:,} sends.")
+
+
+def new(args, profile, key_path, fee_path):
+    from solders.keypair import Keypair
+    from localnet import connect, fee_budget, read_fee_key
+    from network import verify_genesis
+
+    if os.path.lexists(key_path):
+        raise ValueError(f"A file already exists at {key_path}. Choose another path with --key.")
+    reuse = os.path.lexists(fee_path)
+    payer = read_fee_key(fee_path) if reuse else Keypair()
+    rpc = connect(profile)
+    verify_genesis(rpc, profile)
+    budget = fee_budget(rpc, payer.pubkey())
+    if not reuse:
+        save_key(fee_path, payer.to_json().encode("ascii"))
+    key = create_key(key_path)
+    address = vault_address(key, profile.domain, profile.program)
+    print(f"Wallet address {address}")
+    print(f"Fee address {payer.pubkey()} pays for your sends.")
+    print_fee_budget(budget)
+    print(f"Back up your wallet key at {key_path}. You need it to spend.")
+    if budget["sends"]:
+        print("Fund the wallet address, then run")
+    else:
+        print("Fund the wallet and fee addresses, then run")
+    print(command_text(args, "assets"))
+    return {"wallet": str(address), "fee_address": str(payer.pubkey()), **budget}
+
+
+def payee_cost(rpc, vault, program, recipient, amount):
+    from localnet import SYSTEM, _minimum_balance, read_account
+
+    if recipient in (vault, SYSTEM, program):
+        raise ValueError("Choose a different recipient address.")
+    account = read_account(rpc, recipient)
+    if account is None:
+        minimum = _minimum_balance(rpc, 0)
+        if amount < minimum:
+            raise ValueError(f"Send at least {minimum:,} lamports to open this recipient address.")
+        return minimum
+    return 0
+
+
+def approve(args, description, cost):
+    from localnet import check_fee_funds
+
+    print(description)
+    print(f"Network fees {cost['fees']:,} lamports.")
+    if cost["priority_max"]:
+        print(f"Up to {cost['priority_max']:,} additional lamports for faster processing. "
+              "Each step is priced after checking its work.")
+    if cost["receipt_refund"]:
+        print(f"The temporary account holds {cost['receipt_refund']:,} lamports, "
+              f"with {cost['receipt_top_up']:,} from the fee address now. All return when finished.")
+    if cost["vault_rent"]:
+        print(f"Opening the wallet keeps {cost['vault_rent']:,} lamports there, "
+              f"with {cost['vault_top_up']:,} from the fee address.")
+    required = sum(cost[name] for name in ("fees", "priority_max", "fee_reserve", "receipt_top_up",
+                                            "vault_top_up", "new_account_rent"))
+    check_fee_funds(cost["fee_balance"], required)
+    if not args.yes:
+        if not sys.stdin.isatty():
+            raise ValueError("Add --yes to run this command without a prompt.")
+        if input("Continue? [y/N] ").strip().lower() not in ("y", "yes"):
+            raise ValueError("Cancelled.")
+
+
+def describe_sol(amount):
+    return f"{display_amount(amount, 9)} SOL ({amount:,} lamports)"
+
+
+def describe_token(amount, decimals):
+    return f"{display_amount(amount, decimals)} ({amount:,} base units)"
+
+
+def check_spendable(rpc, wallet, amount, size=None):
+    from localnet import _minimum_balance
+
+    if not wallet.balance:
+        raise ValueError("Fund the wallet address with SOL before sending.")
+    spendable = max(0, wallet.balance - _minimum_balance(rpc, size or wallet.size or 81))
+    if amount > spendable:
+        raise ValueError(f"Only {spendable:,} lamports are spendable. Send less or fund the wallet address.")
+
+
+def execute_builder(wallet, program, payer, call, setup=()):
+    from localnet import _execute_instruction
+
+    metas = [(bytes(meta.pubkey), meta.is_writable, meta.is_signer) for meta in call.accounts]
+
+    def build(receipt, expiry):
+        action = _execute_instruction(program, wallet.address, receipt, payer, call, wallet.nonce, expiry)
+        request = execute_message(wallet.scope(program), wallet.nonce, expiry, bytes(call.program_id), metas, call.data)
+        return [*setup, action], request
+
+    return build
+
+
+def print_sol(rpc, wallet, fee_address):
+    from localnet import fee_balance, sol_balance
+
+    sol = sol_balance(rpc, wallet)
+    fees = fee_balance(rpc, fee_address)
+    print(f"Wallet SOL {describe_sol(sol['total_lamports'])} total, "
+          f"{describe_sol(sol['spendable_lamports'])} spendable.")
+    print(f"Fee address {fee_address} has {describe_sol(fees)}.")
+    return {"sol": sol, "fee_lamports": fees}
+
+
+def show_result(rpc, program, wallet, payer, profile, result, token_addresses=()):
+    from localnet import _vault_state, read_account
+
+    signature = result["signature"]
+    print(f"Confirmed {signature}")
+    if profile.endpoint is not None:
+        print(f"https://explorer.solana.com/tx/{signature}?cluster=devnet")
     try:
-        # Import profiles lazily so the original keygen CLI remains dependency-free.
-        if args.devnet:
-            from network import DEVNET
-            args.profile = DEVNET
-            for field, expected in (("domain", DEVNET.domain), ("program", DEVNET.wallet)):
-                value = getattr(args, field, None)
-                if value is not None and value != expected:
-                    raise ValueError(f"--devnet conflicts with --{field}")
-            args.domain, args.program, args.verifier = DEVNET.domain, DEVNET.wallet, DEVNET.verifier
-            print("Solana devnet — TEST SOL only", file=sys.stderr)
+        current = _vault_state(rpc, program, wallet.domain, wallet.key, wallet.address)
+        result["balances"] = print_sol(rpc, current, payer)
+        for label, address, decimals in token_addresses:
+            account = read_account(rpc, address)
+            amount = int.from_bytes(account[1][64:72], "little") if account else 0
+            print(f"{label} now has {describe_token(amount, decimals)}.")
+    except (ValueError, KeyError, TypeError):
+        print("Balances could not be refreshed. Run ./basalt assets.")
+
+
+def send(args, rpc, program, wallet, payer, sign):
+    from solders.instruction import AccountMeta, Instruction
+    from localnet import _minimum_balance, read_account, relay
+
+    pubkey = solana_pubkey().from_bytes
+    extra_rent = 0
+    token_addresses = ()
+    fee_address = payer.pubkey()
+    if args.recipient == "fees" and (args.token or args.asset):
+        raise ValueError("Use fees as a recipient only for SOL.")
+    recipient = fee_address if args.recipient == "fees" else pubkey(recipient_address(args.recipient))
+    if args.collection is not None and args.asset is None:
+        raise ValueError("Use --collection with --asset.")
+    if args.asset is not None:
+        from assets import prepare_core
+
+        if args.amount is not None or args.raw:
+            raise ValueError("For a Core asset, give its address with --asset and omit the amount.")
+        asset = pubkey(args.asset)
+        collection = pubkey(args.collection) if args.collection is not None else None
+        call = prepare_core(rpc, read_account, wallet.address, fee_address, asset, recipient, collection)
+        description = f"Send one Core asset {asset} to {recipient}."
+        build = execute_builder(wallet, program, fee_address, call)
+    elif args.amount is None:
+        raise ValueError("Enter the amount to send.")
+    elif args.token is not None:
+        from assets import mint_details, prepare_token
+
+        mint = pubkey(args.token)
+        details = mint_details(rpc, read_account, mint)
+        _, decimals, space, _ = details
+        amount = send_amount(args.amount, decimals, args.raw)
+        setup, call, token_fee = prepare_token(rpc, read_account, wallet.address, fee_address, mint,
+                                               recipient, amount, details)
+        description = f"Send {describe_token(amount, decimals)} of token {mint} to {recipient}."
+        if token_fee:
+            description += (f"\nThe token charges {describe_token(token_fee, decimals)}. "
+                            f"The recipient gets {describe_token(amount - token_fee, decimals)}.")
+        if setup is not None:
+            account = read_account(rpc, setup.accounts[1].pubkey)
+            rent = _minimum_balance(rpc, space)
+            extra_rent = max(0, rent - (account[2] if account else 0))
+            description += (f"\nThe recipient needs a token account. It keeps {rent:,} lamports, "
+                            f"with {extra_rent:,} from the fee address.")
+        build = execute_builder(wallet, program, fee_address, call, [setup] if setup is not None else [])
+        token_addresses = (("Wallet", call.accounts[0].pubkey, decimals),
+                           ("Recipient", call.accounts[2].pubkey, decimals))
+    else:
+        amount = send_amount(args.amount, 9, args.raw)
+        check_spendable(rpc, wallet, amount)
+        rent = payee_cost(rpc, wallet.address, program, recipient, amount)
+        description = f"Send {describe_sol(amount)} to {recipient}."
+        if rent:
+            description += f"\nThe recipient's new SOL address keeps {rent:,} lamports from this payment."
+
+        def build(receipt, expiry):
+            if receipt == recipient:
+                raise ValueError("Choose a different recipient address.")
+            ix = Instruction(program, b"\x01" + struct.pack("<QQQ", amount, wallet.nonce, expiry), [
+                AccountMeta(wallet.address, False, True), AccountMeta(recipient, False, True),
+                AccountMeta(receipt, False, False),
+            ])
+            return [ix], withdraw_message(wallet.scope(program), bytes(recipient), amount, wallet.nonce, expiry)
+
+    result = relay(rpc, program, wallet, payer, build, sign, lambda cost: approve(args, description, cost),
+                   lambda line: print(line, flush=True), price=args.priority_fee, new_account_rent=extra_rent)
+    show_result(rpc, program, wallet, fee_address, args.profile, result, token_addresses)
+    if args.asset is not None:
+        print(f"Core asset owner {recipient}.")
+    return result
+
+
+def install_plan(args, rpc, program, wallet, payer, sign):
+    from solders.instruction import AccountMeta, Instruction
+    from localnet import _minimum_balance, current_slot, relay
+
+    payments = args.pay or []
+    expires = args.expires if args.expires is not None else current_slot(rpc) + 1500
+    scope = wallet.scope(program)
+    request, details = payment_plan(scope, wallet.nonce, expires, payments)
+    description = "Cancel the current payment plan."
+    if payments:
+        check_spendable(rpc, wallet, sum(amount for _, amount in payments), 121)
+        description = "Install this payment plan. Run each payment when it is due."
+        for item in details["payments"]:
+            description += f"\nPay {describe_sol(item['amount'])} to {item['recipient']}."
+        if wallet.size < 121:
+            extra = _minimum_balance(rpc, 121) - _minimum_balance(rpc, 81)
+            description += f"\nKeep {extra:,} more lamports at the wallet address to store the plan."
+
+    def build(receipt, expiry):
+        ix = Instruction(program, bytes.fromhex(details["authorize_data"]), [
+            AccountMeta(wallet.address, False, True), AccountMeta(receipt, False, False),
+        ])
+        return [ix], request
+
+    result = relay(rpc, program, wallet, payer, build, sign, lambda cost: approve(args, description, cost),
+                   lambda line: print(line, flush=True), price=args.priority_fee, expiry=expires)
+    show_result(rpc, program, wallet, payer.pubkey(), args.profile, result)
+    for item in details["payments"]:
+        print(f"{command_text(args, 'claim')} {item['recipient']} {item['amount']} "
+              f"--request {item['nonce']} --next {item['next']}")
+    return {**result, **details}
+
+
+def claim(args, rpc, program, wallet, payer):
+    from solders.instruction import AccountMeta, Instruction
+    from localnet import _check_expiry, _fee_quote, submit
+
+    if not any(wallet.head):
+        raise ValueError("There is no active payment plan. Run ./basalt plan to install one.")
+    _check_expiry(rpc, wallet.expiry)
+    recipient = solana_pubkey().from_bytes(args.recipient)
+    request = pay_message(wallet.scope(program), args.recipient, args.amount, args.request, wallet.expiry, args.next)
+    if wallet.nonce != args.request or hashlib.sha256(request).digest() != wallet.head:
+        raise ValueError("That payment is not next in the plan. Check the commands printed by ./basalt plan.")
+    check_spendable(rpc, wallet, args.amount)
+    rent = payee_cost(rpc, wallet.address, program, recipient, args.amount)
+    description = f"Pay {describe_sol(args.amount)} to {recipient}."
+    if rent:
+        description += f"\nThe recipient's new SOL address keeps {rent:,} lamports from this payment."
+    cost = _fee_quote(rpc, payer.pubkey(), 1, args.priority_fee)
+    approve(args, description, {**cost, "receipt_refund": 0, "receipt_top_up": 0, "vault_rent": 0,
+                               "vault_top_up": 0, "new_account_rent": 0})
+    _check_expiry(rpc, wallet.expiry)
+    ix = Instruction(program, b"\x03" + struct.pack("<QQ", args.amount, args.request) + args.next, [
+        AccountMeta(wallet.address, False, True), AccountMeta(recipient, False, True),
+    ])
+    result = {"signature": submit(rpc, "payment", [ix], payer, args.priority_fee), "cost": cost}
+    show_result(rpc, program, wallet, payer.pubkey(), args.profile, result)
+    return result
+
+
+def close_token(args, rpc, program, wallet, payer, sign):
+    from assets import mint_details, prepare_close
+    from localnet import read_account, relay
+
+    mint = solana_pubkey().from_bytes(args.token)
+    call, address, rent = prepare_close(rpc, read_account, wallet.address, mint, mint_details(rpc, read_account, mint))
+    description = f"Close empty token account {address} and return {rent:,} lamports to {wallet.address}."
+    build = execute_builder(wallet, program, payer.pubkey(), call)
+    result = relay(rpc, program, wallet, payer, build, sign, lambda cost: approve(args, description, cost),
+                   lambda line: print(line, flush=True), price=args.priority_fee)
+    show_result(rpc, program, wallet, payer.pubkey(), args.profile, result)
+    return {**result, "closed_account": str(address), "returned_lamports": rent}
+
+
+def offline(args, pem, key, profile):
+    domain = args.domain or profile.domain
+    program = args.program or profile.program
+    if profile.endpoint is not None and (domain, program) != (profile.domain, profile.program):
+        raise ValueError("The chosen wallet program does not match devnet. Use --local for a test deployment.")
+    address = bytes(vault_address(key, domain, program))
+    if args.vault is not None and args.vault != address:
+        raise ValueError("The wallet address does not match this key and network.")
+    if not args.expires:
+        raise ValueError("Set --expires to the request's expiry slot.")
+    scope = domain + program + address + key
+    extra = {}
+    if args.command == "plan":
+        request, extra = payment_plan(scope, args.request, args.expires, args.pay or [])
+    else:
+        request = withdraw_message(scope, args.recipient, args.amount, args.request, args.expires)
+    digest, signature = sign_request(pem, key, request)
+    print(json.dumps({"public_key": key.hex(), "digest": digest.hex(), "signature": signature.hex(), **extra}))
+
+
+def command_parser():
+    def shared(parser):
+        for name in ("local", "devnet", "verbose"):
+            parser.add_argument(f"--{name}", action="store_true", default=argparse.SUPPRESS)
+        parser.add_argument("--key", metavar="PATH", default=argparse.SUPPRESS)
+        parser.add_argument("--fees", metavar="PATH", default=argparse.SUPPRESS)
+
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    shared(parser)
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    def command(name, help, *, sends=False):
+        sub = commands.add_parser(name, help=help, allow_abbrev=False)
+        shared(sub)
+        if sends:
+            sub.add_argument("--yes", action="store_true", help="confirm without a prompt")
+            sub.add_argument("--priority-fee", type=uint64, default=0, metavar="MICROLAMPORTS",
+                             help="extra price per unit of work")
+        return sub
+
+    command("new", "create your wallet")
+    command("address", "show where to receive funds")
+    command("assets", "show balances")
+    command("keygen", "create a wallet key for offline use")
+    send_cmd = command("send", "send SOL, a token or a Core asset", sends=True)
+    send_cmd.add_argument("recipient", metavar="RECIPIENT")
+    send_cmd.add_argument("amount", nargs="?", metavar="AMOUNT")
+    kind = send_cmd.add_mutually_exclusive_group()
+    kind.add_argument("--token", type=recipient_address, metavar="MINT")
+    kind.add_argument("--asset", type=recipient_address, metavar="ASSET")
+    send_cmd.add_argument("--collection", type=recipient_address, metavar="ADDRESS")
+    send_cmd.add_argument("--raw", action="store_true", help="use lamports or token base units")
+
+    recovery = command("reclaim", "return the deposit from an interrupted send", sends=True)
+    recovery.add_argument("wallet", nargs="?", type=recipient_address, metavar="WALLET")
+    recovery.add_argument("request", nargs="?", type=uint64, metavar="REQUEST")
+    close = command("close-token", "return the deposit from an empty token account", sends=True)
+    close.add_argument("token", type=recipient_address, metavar="MINT")
+
+    sign_cmd = command("sign", "sign a specific SOL payment offline")
+    plan = command("plan", "install or cancel an ordered payment plan", sends=True)
+    for sub in (sign_cmd, plan):
+        sub.add_argument("--request", "--nonce", type=uint64, required=sub is sign_cmd, metavar="NUMBER")
+        sub.add_argument("--expires", "--expiry-slot", type=uint64, required=sub is sign_cmd, metavar="SLOT")
+        for field in ("domain", "program", "vault"):
+            sub.add_argument(f"--{field}", type=hex32, help=argparse.SUPPRESS)
+    sign_cmd.add_argument("--recipient", required=True, type=recipient_address)
+    sign_cmd.add_argument("--amount", required=True, type=positive_amount, metavar="LAMPORTS")
+    choice = plan.add_mutually_exclusive_group(required=True)
+    choice.add_argument("--pay", action="append", type=payment, metavar="RECIPIENT:LAMPORTS")
+    choice.add_argument("--cancel", action="store_true")
+    payment_cmd = command("claim", "send the next payment in an installed plan", sends=True)
+    payment_cmd.add_argument("recipient", type=recipient_address)
+    payment_cmd.add_argument("amount", type=positive_amount, metavar="LAMPORTS")
+    payment_cmd.add_argument("--request", required=True, type=uint64, metavar="NUMBER")
+    payment_cmd.add_argument("--next", required=True, type=hex32, metavar="CODE")
+    return parser
+
+
+def run(args, profile, key_path, fee_path):
+    from localnet import _open, _vault_state, fee_budget, read_fee_key, reclaim
+    from assets import list_tokens
+
+    network_label = f"{'Local network' if args.local else 'Devnet'} for test SOL."
+    if args.command in ("new", "address"):
+        print(network_label, file=sys.stderr)
+    if args.command == "new":
+        return new(args, profile, key_path, fee_path)
+    if args.command == "keygen":
+        print(json.dumps({"public_key": create_key(key_path).hex()}))
+        return
+    explicit_reclaim = args.command == "reclaim" and args.wallet is not None
+    address = key = pem = None
+    if not explicit_reclaim:
+        pem = read_key(key_path)
+        key = public_key(pem)
+        address = vault_address(key, profile.domain, profile.program)
+    if args.command == "address":
+        print(address)
+        return
+    if args.command == "sign" or (args.command == "plan" and args.request is not None):
+        return offline(args, pem, key, profile)
+    if args.command == "plan" and any(getattr(args, field) is not None for field in ("domain", "program", "vault")):
+        raise ValueError("Use the selected network to install a plan.")
+    rpc, program = _open(profile)
+    payer = read_fee_key(fee_path)
+    print(network_label, flush=True)
+    wallet = None if explicit_reclaim else _vault_state(rpc, program, profile.domain, key, address)
+    if args.command == "assets":
+        balances = print_sol(rpc, wallet, payer.pubkey())
+        tokens = list_tokens(rpc, wallet.address)
+        for token in tokens:
+            print(f"Token {token['mint']} has {token['ui_amount']} ({token['amount']:,} base units).")
+        print_fee_budget(fee_budget(rpc, payer.pubkey()))
+        return {"wallet": str(wallet.address), "tokens": tokens, **balances}
+    if args.command == "reclaim":
+        if explicit_reclaim != (args.request is not None):
+            raise ValueError("Give both the wallet address and request number, or omit both.")
+        target = solana_pubkey().from_bytes(args.wallet) if explicit_reclaim else wallet.address
+        number = args.request if explicit_reclaim else wallet.nonce
+        result = reclaim(rpc, program, payer, target, number,
+                         lambda cost: approve(args, "Return the deposit from the interrupted send.", cost),
+                         args.priority_fee)
+        if result["refunded_lamports"]:
+            print(f"Confirmed {result['signature']}")
+            print(f"Returned {result['refunded_lamports']:,} lamports to {payer.pubkey()}.")
         else:
-            args.domain = getattr(args, "domain", None) or DEMO_DOMAIN
-            args.program = getattr(args, "program", None) or DEMO_PROGRAM
-            args.verifier = PQS_ID
-            if args.command not in ("new", "address", "keygen"):
-                print("Local alpha fixture (fictitious SOL only)", file=sys.stderr)
-        if args.command in ("new", "address"):
-            if args.command == "new":
-                result = create_key(args.key, lambda key: vault_address(key, args.domain, args.program))
-            else:
-                result = vault_address(public_key(read_key(args.key)), args.domain, args.program)
-            if not args.devnet:
-                print("Local alpha fixture (fictitious SOL only)", file=sys.stderr)
-            print(result)
-            return
-        if args.command == "send":
-            result = send_funds(args)
-        elif args.command == "reclaim-staging":
-            from localnet import reclaim
-            result = reclaim(args.vault, args.nonce, **({"_profile": args.profile} if args.devnet else {}))
-        elif args.command == "keygen":
-            result = keygen(args.key)
-        else:
-            result = sign(args)
-    except OSError as error:
-        parser.error(error.strerror)
-    except ValueError as error:
-        parser.error(str(error))
-    print(json.dumps(result))
+            print("No send deposit to return.")
+        return result
+
+    def sign(request):
+        return sign_request(pem, key, request)
+
+    if args.command == "send":
+        return send(args, rpc, program, wallet, payer, sign)
+    if args.command == "plan":
+        return install_plan(args, rpc, program, wallet, payer, sign)
+    if args.command == "claim":
+        return claim(args, rpc, program, wallet, payer)
+    return close_token(args, rpc, program, wallet, payer, sign)
+
+
+def main(argv=None):
+    parser = command_parser()
+    args = parser.parse_args(argv)
+    args.local = getattr(args, "local", False)
+    verbose = getattr(args, "verbose", False)
+    try:
+        if args.local and getattr(args, "devnet", False):
+            raise ValueError("Choose one network with --local or --devnet.")
+        from network import DEVNET, LOCAL
+        args.profile = LOCAL if args.local else DEVNET
+        key_path, fee_path = key_paths(args, args.profile)
+        result = run(args, args.profile, key_path, fee_path)
+        if verbose and result is not None:
+            print(json.dumps(result))
+    except (OSError, ValueError, argparse.ArgumentTypeError, KeyError, TypeError,
+            ImportError, EOFError, KeyboardInterrupt) as error:
+        text = str(error)
+        if isinstance(error, FileNotFoundError):
+            text = f"Could not open {error.filename}. Check the path or run ./basalt new."
+        elif isinstance(error, (KeyError, TypeError)) or text.startswith("Solana RPC"):
+            text = "Could not read the network response. Check the network and try again."
+        elif isinstance(error, ImportError):
+            text = SOLDERS_REQUIRED
+        elif isinstance(error, (EOFError, KeyboardInterrupt)):
+            text = "Stopped. Check the last send before trying again."
+        print(f"Error. {text}", file=sys.stderr)
+        if verbose:
+            detail = getattr(error, "failure", error.__cause__ or error)
+            print(f"Details {detail!r}", file=sys.stderr)
+        raise SystemExit(2) from None
 
 
 if __name__ == "__main__":
