@@ -17,7 +17,7 @@ An onchain program can check whether an SLH-DSA-SHA2-128s key signed a context a
 
 The owner signs the application message in pure SLH-DSA-SHA2-128s mode with the application's FIPS 205 context. The 7,856-byte signature travels in instruction data as a 2,928-byte head and seven 704-byte layers.
 
-The sponsor uses System `CreateAccountWithSeed` with itself as payer and base, a 16-byte seed, the pinned Basalt program as owner, and space for 93 bytes. Each Basalt instruction takes the signing sponsor followed by the writable receipt. `close` also requires the sponsor to be writable.
+The sponsor uses System `CreateAccountWithSeed` with itself as payer and base, a 16-byte seed, the pinned Basalt program as owner, and space for 93 bytes. `begin`, `advance` and `close` take the signing sponsor followed by the writable receipt. The System route needs the 16 seed bytes to be valid UTF-8. `close` also requires the sponsor to be writable.
 
 | Opcode | Data after the opcode |
 | --- | --- |

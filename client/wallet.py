@@ -341,6 +341,8 @@ def approve(args, description, cost):
 
     print(description)
     print(f"Network fees {cost['fees']:,} lamports.")
+    if cost.get("retry_fees"):
+        print(f"Up to {cost['retry_fees']:,} more only if a step has to be sent again.")
     if cost["priority_max"]:
         print(f"Up to {cost['priority_max']:,} additional lamports for faster processing. "
               "Each step is priced after checking its work.")

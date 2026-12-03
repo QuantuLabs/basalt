@@ -14,17 +14,18 @@ transports. It holds no authority over a vault.
 | Vault | PDA of `quantu-keep-v1`, the 32-byte deployment domain and the 32-byte public key | 81 bytes: `QKEEPV01`, domain, key, nonce (u64), bump. 121 bytes once a payment plan was installed: plus head (32) and expiry (u64). |
 | Receipt | `SHA-256(sponsor ∥ seed ∥ program id)`, the address `CreateAccountWithSeed` gives the sponsor for a 16-byte seed | 93 bytes: stage, key (32), binding (32), node (16), tree index (u64), leaf index (u32) |
 
-Integers are unsigned 64-bit little-endian. Clients use the genesis hash of
-the cluster as the deployment domain, and each cluster has its own program id.
-The program accepts any nonzero domain: a vault under another domain has
-another address and obeys the same key.
+Integers are unsigned 64-bit little-endian unless a layout gives another
+width. On devnet the client uses the genesis hash of the cluster as the
+deployment domain. Local tests use a fixed test domain and program id. Each
+cluster has its own program id. The program accepts any nonzero domain: a
+vault under another domain has another address and obeys the same key.
 
 SOL, tokens and NFTs are received without any Basalt instruction. An ordinary
 System transfer funds the vault address before or after initialization. Token
 accounts and Metaplex Core assets name the vault address as their owner. The
-runtime keeps every account at or above its rent minimum, so the first deposit
-to an empty vault address, and a payment to an empty recipient, are at least
-the rent minimum of an empty account.
+runtime refuses a transfer that leaves a newly funded empty address below the
+rent minimum of an empty account: the first deposit to an empty vault address,
+and a payment to an empty recipient, are at least that minimum.
 
 A vault and a receipt cannot stand in for each other. Their lengths differ, a
 vault is re-derived from its stored bump on every use, and a receipt is written
@@ -80,10 +81,10 @@ rent minimum of its size. A withdrawal clears any payment plan.
 
 `execute` makes one call to another program with the vault as signer. The
 signature covers the target program, each account address with its writable
-and signer flags, and the call data, so the sponsor chooses nothing. The
-vault's signature goes to the target program, and through it to any program
-the target calls with the signed accounts: sign calls to programs whose
-behaviour is known. This one
+and signer flags, and the call data, so the sponsor chooses nothing. When
+the signed call flags the vault as a signer, the target program receives the
+vault's signature and can pass it to any program it calls with the signed
+accounts: sign calls to programs whose behaviour is known. This one
 instruction sends SPL Token and Token-2022 tokens (`TransferChecked`), NFTs,
 and Metaplex Core assets (`TransferV1`), and closes token accounts.
 
@@ -127,8 +128,9 @@ followed by seven hypertree layers of 704 bytes. `begin` reads the head for one
 key, context and message and starts the receipt. `advance` climbs whole layers
 in order. When the seventh layer is climbed, the top node must be the root in
 the public key: the receipt is then verified. A step that fails writes nothing. The
-context is at most 255 bytes and the message at most 256 bytes: a longer
-message is hashed first, as the wallet does.
+context is at most 255 bytes and the message at most 256 bytes, and `begin`
+refuses anything longer. An application with longer messages signs their
+digest, as the wallet does.
 
 | Bytes | Field |
 | --- | --- |

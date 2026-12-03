@@ -111,11 +111,12 @@ carries five signature layers. The third carries two layers, performs the
 action and closes the receipt.
 
 The client sends the three back to back on one blockhash. The first has a
-simulated CU limit, the second 450,000 and the third 700,000: a block
-producer runs the smaller limit first, so the three land in order, in one
-block in every measured send. If the second or third fails, the client
+simulated CU limit, the second 450,000 and the third 700,000. In every
+measured send the validator ran the smaller limit first and the three landed
+in order, in one block. If the second or third fails, the client
 checks the expiry and the fee balance, then sends it again after a
-simulation. `--priority-fee` prices the work in micro-lamports per CU and
+simulation, for one more fee per step sent again. A send that reuses an
+existing receipt waits for each step. `--priority-fee` prices the work in micro-lamports per CU and
 defaults to zero. With a priority fee, each step waits for the previous one
 and carries its simulated limit.
 
@@ -131,16 +132,16 @@ account reserve, for a starting balance of 2,444,040 lamports. The first
 send needs a 1,454,640-lamport wallet reserve, which a prior SOL deposit can
 cover. An initialized wallet keeps that reserve in its displayed total.
 
-The first SOL send used 3,491, 3,753 and 1,760 bytes and totaled 350,209 CU.
-The command returned at confirmation after 0.615 seconds, key signing
-included. Finalization was observed at 8.654 seconds. The 32-account execute
+The first SOL send used 3,491, 3,753 and 1,760 bytes and totaled 360,846 CU.
+The command returned at confirmation after 0.419 seconds, key signing
+included. Finalization was observed at 8.920 seconds. The 32-account execute
 sample used 2,818 bytes for the last step.
 
 | Scheduling, slots of about 240 ms | Finalized sends | Median (s) | Min (s) | Max (s) |
 | --- | ---: | ---: | ---: | ---: |
-| Wait for each confirmation | 10 | 1.309 | 1.072 | 2.255 |
-| Start step 2 from processed state | 10 | 1.260 | 1.025 | 1.554 |
-| Three steps back to back (default) | 10 | 0.673 | 0.459 | 2.915 |
+| Wait for each confirmation | 10 | 1.039 | 0.945 | 1.072 |
+| Start step 2 from processed state | 10 | 1.001 | 0.942 | 1.164 |
+| Three steps back to back (default) | 10 | 0.528 | 0.411 | 0.760 |
 
 Each time is the whole command, from start to confirmation. The ten
 back-to-back sends each landed in one block.

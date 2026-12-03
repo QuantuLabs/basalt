@@ -431,7 +431,6 @@ def _steps_one_two(rpc, first, second, payer, price, progress, receipt, expiry, 
         _confirmed(rpc, one, "step 1")
     progress("2/3 Checking the send")
     fast = PIPELINE and state["confirmationStatus"] == "processed"
-    two = None
     try:
         two = _send_step(rpc, "step 2", second, payer, price, receipt=receipt,
                          commitment="processed" if fast else "confirmed",
@@ -456,7 +455,7 @@ BURST = True
 BURST_LIMITS = (450_000, 700_000)
 
 
-def _burst(rpc, first, second, third, payer, progress, receipt, expiry, retry_cost):
+def _burst(rpc, first, second, third, payer, progress, receipt, expiry, reserve, fee):
     """Send the three steps back to back. A leader runs the smaller CU limit first, so they land in order."""
     progress("Sending")
     blockhash = _blockhash(rpc)
@@ -464,16 +463,22 @@ def _burst(rpc, first, second, third, payer, progress, receipt, expiry, retry_co
     two = _send_step(rpc, "step 2", second, payer, 0, blockhash=blockhash, limit=BURST_LIMITS[0])
     three = _send_step(rpc, "step 3", third, payer, 0, blockhash=blockhash, limit=BURST_LIMITS[1])
     failed = [state["err"] for state in _wait(rpc, [one, two, three])]
+    if failed[2] is None:
+        return [one, two, three], []
     if failed[0] is not None:
         raise Refused(f"Step 1 failed. Check {one} before retrying.", failed[0])
-    if failed[1] is None and failed[2] is None:
-        return one, two, three
+    again = [three] if failed[1] is None else [two, three]
     _check_expiry(rpc, expiry)
-    check_fee_funds(fee_balance(rpc, payer.pubkey()), retry_cost)
+    balance = fee_balance(rpc, payer.pubkey())
+    if balance < reserve + len(again) * fee:
+        raise ValueError(f"Add {reserve + 3 * fee - balance:,} lamports to the fee address, "
+                         "then run the command again.")
+    progress(f"Sending step {'3' if len(again) == 1 else '2 and 3'} again, "
+             f"{len(again) * fee:,} lamports more in fees")
     if failed[1] is not None:
         two = _send_step(rpc, "step 2", second, payer, 0, receipt=receipt)
         _confirmed(rpc, two, "step 2")
-    return one, two, submit(rpc, "step 3", third, payer)
+    return [one, two, submit(rpc, "step 3", third, payer)], again
 
 
 def relay(rpc, program, wallet, payer, build, sign, approve, progress, *, price=0,
@@ -495,8 +500,10 @@ def relay(rpc, program, wallet, payer, build, sign, approve, progress, *, price=
         ]))
     first.extend(_receipt_setup(program, signer, address, seed, owned, existing, top_up))
     quote = _fee_quote(rpc, signer, 3, price)
+    burst = BURST and not price and not owned
     cost = {**quote, "receipt_refund": existing + top_up, "receipt_top_up": top_up,
-            "vault_rent": vault_rent, "vault_top_up": vault_top_up, "new_account_rent": new_account_rent}
+            "vault_rent": vault_rent, "vault_top_up": vault_top_up, "new_account_rent": new_account_rent,
+            "retry_fees": 2 * (quote["fees"] // 3) if burst else 0}
     context = WALLET_CONTEXT.encode("ascii")
     seed_bytes = seed.encode("ascii")
     accounts = [payer_meta, AccountMeta(address, False, True)]
@@ -524,15 +531,23 @@ def relay(rpc, program, wallet, payer, build, sign, approve, progress, *, price=
     binding = hashlib.sha256(b"\x00" + bytes([len(context)]) + context + digest).digest()
     expected_receipt = (address, b"\x06" + wallet.key + binding)
     retry_cost = quote["fee_reserve"] + 2 * (quote["fees"] + quote["priority_max"]) // 3 + new_account_rent
-    if BURST and not price:
-        one, two, signature = _burst(rpc, first, second, third, payer, progress, expected_receipt, expires,
-                                     retry_cost)
-    else:
-        one, two = _steps_one_two(rpc, first, second, payer, price, progress, expected_receipt, expires, retry_cost)
-        _check_expiry(rpc, expires)
-        progress("3/3 Completing the send")
-        signature = submit(rpc, "step 3", third, payer, price)
-    return {"signature": signature, "transactions": [one, two, signature],
+    resent = []
+    try:
+        if burst:
+            (one, two, signature), resent = _burst(rpc, first, second, third, payer, progress, expected_receipt,
+                                                   expires, quote["fee_reserve"] + new_account_rent,
+                                                   quote["fees"] // 3)
+        else:
+            one, two = _steps_one_two(rpc, first, second, payer, price, progress, expected_receipt, expires,
+                                      retry_cost)
+            _check_expiry(rpc, expires)
+            progress("3/3 Completing the send")
+            signature = submit(rpc, "step 3", third, payer, price)
+    except ValueError as error:
+        error.args = (f"{error.args[0]} This request cannot complete after slot {expires}. To take back its "
+                      f"deposit: reclaim {wallet.address} {wallet.nonce}.", *error.args[1:])
+        raise
+    return {"signature": signature, "transactions": [one, two, signature], "failed_transactions": resent,
             "receipt": str(address), "nonce": wallet.nonce + 1, "expiry_slot": expires, "cost": cost}
 
 

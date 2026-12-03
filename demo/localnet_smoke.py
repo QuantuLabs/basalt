@@ -522,7 +522,8 @@ def smoke(state, elf, fixture, prefund_key):
                    mode="observe" if path == "burst" else path)
             bench[path].append(label)
     retry = action("burst_retry", bench_key, "send", bench_recipient, "0.001", "--yes", mode="burst-retry")
-    require(len(retry["signatures"]) == 5, "the burst fixture did not resend steps 2 and 3")
+    require(len(retry["signatures"]) == 5 and retry["signatures"][1:3] == retry["result"]["failed_transactions"],
+            "the burst fixture did not resend steps 2 and 3")
     require(account(bench_recipient, CONFIRMED)[1] == 32_000_000, "benchmark sends did not all deliver SOL")
     print("Confirmed ten sends in each timing mode. Waiting for finalization", file=sys.stderr, flush=True)
 
