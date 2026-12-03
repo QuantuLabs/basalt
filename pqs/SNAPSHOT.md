@@ -13,3 +13,19 @@ the signed legacy verifier transaction with its signature already staged.
 The wallet binds this program's local fixture address in its withdrawal
 intent. A public deployment requires the deployment address and executable
 to be pinned through an independently reviewed release.
+
+To reproduce the verifier benchmark, run the commands below from `pqs/`.
+Use the versions in the wallet quickstart. Generate the OpenSSL and NIST corpus
+with [the conformance instructions](tests/CONFORMANCE.md). The optional
+[published positive](tests/OFFICIAL_POSITIVE.md) adds an independent signature.
+
+```sh
+cargo fetch --locked --manifest-path bench/Cargo.toml
+bash scripts/build-sbf.sh
+bash scripts/benchmark.sh .work/vectors/conformance-new.tsv
+bash scripts/check-host.sh .work/vectors/conformance-new.tsv
+```
+
+The measured min, median, nearest-rank p95 and max over the 128 OpenSSL
+cases were 318,612, 352,700, 368,775 and 389,164 CU in signed verifier-only
+transactions. [Raw verifier logs](bench/measurements/slh-verifier.jsonl)
