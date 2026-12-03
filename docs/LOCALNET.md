@@ -69,12 +69,11 @@ amount 1. `fees` as a SOL recipient sends to the fee address.
 ```sh
 ./basalt --local send RECIPIENT 2.5 --token MINT
 ./basalt --local send RECIPIENT 1 --token NFT_MINT
-./basalt --local send RECIPIENT --asset ASSET --collection COLLECTION
+./basalt --local send RECIPIENT --asset ASSET
 ./basalt --local send fees 0.001
 ```
 
-Provide `--collection` for Core assets that belong to a collection. The
-client quotes the recipient token account's rent when it needs to open
+The client finds the collection of a Core asset by itself. It quotes the recipient token account's rent when it needs to open
 one. Supported Token-2022 fee mints bind the quoted fee in the transfer.
 Transfers that require hooks or account settings the client cannot support
 are refused. Use `--yes` for scripts. Use `--verbose` for transaction and
@@ -134,16 +133,16 @@ account reserve, for a starting balance of 2,444,040 lamports. The first
 send needs a 1,454,640-lamport wallet reserve, which a prior SOL deposit can
 cover. An initialized wallet keeps that reserve in its displayed total.
 
-The first SOL send used 3,491, 3,753 and 1,760 bytes and totaled 337,945 CU.
-The command returned at confirmation after 0.679 seconds, key signing
-included. Finalization was observed at 10.181 seconds. The 32-account execute
+The first SOL send used 3,491, 3,753 and 1,760 bytes and totaled 344,767 CU.
+The command returned at confirmation after 0.457 seconds, key signing
+included. Finalization was observed at 8.376 seconds. The 32-account execute
 sample used 2,818 bytes for the last step.
 
 | Scheduling, slots of about 240 ms | Finalized sends | Median (s) | Min (s) | Max (s) |
 | --- | ---: | ---: | ---: | ---: |
-| Wait for each confirmation | 10 | 1.097 | 0.978 | 1.234 |
-| Allow step 2 from processed state | 10 | 1.099 | 0.977 | 1.490 |
-| Three steps back to back (default) | 10 | 0.557 | 0.445 | 0.852 |
+| Wait for each confirmation | 10 | 0.971 | 0.879 | 1.400 |
+| Allow step 2 from processed state | 10 | 0.976 | 0.970 | 1.076 |
+| Three steps back to back (default) | 10 | 0.458 | 0.454 | 0.567 |
 
 Each time is the whole command, from start to confirmation. The ten
 back-to-back sends each landed in one block.

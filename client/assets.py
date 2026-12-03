@@ -84,8 +84,10 @@ def _token_account(account, program, mint, owner, amount=0):
     if any(int.from_bytes(raw[offset:offset + 4], 'little') not in (0, 1)
            for offset in (72, 109, 129)):
         raise ValueError('invalid token account option tag')
+    if raw[108] == 2:
+        raise ValueError('This token account is frozen, so its token cannot be sent.')
     if raw[108] != 1:
-        raise ValueError('token account must be initialized and unfrozen')
+        raise ValueError('token account must be initialized')
     if int.from_bytes(raw[64:72], 'little') < amount:
         raise ValueError('insufficient token balance')
     return extensions
@@ -204,8 +206,10 @@ def prepare_core(rpc, read_account, vault, sponsor, asset, recipient, collection
     if len(raw) < pos:
         raise ValueError('truncated Core update authority')
     expected = Pubkey.from_bytes(raw[34:66]) if authority == 2 else None
-    if collection != expected:
-        raise ValueError('supply the matching --collection for collected Core assets only')
+    if collection is None:
+        collection = expected
+    elif collection != expected:
+        raise ValueError('This asset is not in that collection. Leave --collection out.')
     # Validate the variable-length base fields before accepting the asset type.
     for _ in range(2):
         if len(raw) < pos + 4:

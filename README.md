@@ -71,29 +71,32 @@ waits for each step. A step that fails is signed and sent again.
 
 | Action, local validator | Bytes | Compute units | Fees |
 | --- | ---: | ---: | ---: |
-| First SOL send, opens the wallet | 3,491 + 3,753 + 1,760 | 337,945 | 15,000 lamports |
-| Later SOL send | 3,387 + 3,753 + 1,760 | 336,546 | 15,000 lamports |
-| SPL token to an existing account | 3,387 + 3,753 + 1,866 | 347,669 | 15,000 lamports |
-| Token-2022 to a new account | 3,387 + 3,753 + 1,973 | 361,152 | 15,000 lamports |
-| Metaplex Core asset | 3,387 + 3,753 + 1,862 | 366,375 | 15,000 lamports |
+| First SOL send, opens the wallet | 3,491 + 3,753 + 1,760 | 344,767 | 15,000 lamports |
+| Later SOL send | 3,387 + 3,753 + 1,760 | 350,294 | 15,000 lamports |
+| SPL token to an existing account | 3,387 + 3,753 + 1,866 | 350,016 | 15,000 lamports |
+| Token-2022 to a new account | 3,387 + 3,753 + 1,973 | 354,260 | 15,000 lamports |
+| Metaplex Core asset | 3,387 + 3,753 + 1,862 | 354,958 | 15,000 lamports |
 | Payment of a plan signed earlier | 297 | 2,644 | 5,000 lamports |
 
 During a send the receipt holds the rent minimum of 93 bytes, returned when
 the third transaction succeeds: 569,075 lamports on devnet. Compute units vary
-with the signature: 343,417 to 354,814 for the SOL sends measured on devnet.
+with the signature: 331,962 to 354,806 for the SOL sends measured on devnet.
 
 | Where | To confirmation | To finalization |
 | --- | ---: | ---: |
-| Local validator, slots of about 240 ms, ten SOL sends | 0.56 s median | 10.2 s for the first send |
-| Devnet, public RPC, six SOL sends | 1.84 s median (1.46 to 1.95) | 1.90 s median (1.52 to 2.02) |
+| Local validator, slots of about 240 ms, ten SOL sends | 0.46 s median | 8.4 s for the first send |
+| Devnet, public RPC, six SOL sends | 1.76 s median (1.44 to 1.87) | 1.82 s median (1.51 to 1.94) |
 
 Each time is the whole command: reads, signing, three sends, then the wait. On
 devnet the three transactions of each of these sends landed in order in one
-block, and no step had to be signed again. A Metaplex NFT (Token Metadata,
-master edition) and a Metaplex Core asset left the devnet wallet the same way,
-for 358,909 and 345,820 compute units. The public RPC was limiting requests
-during those two: the client submitted the same bytes again and the commands
-took 13.1 s and 8.5 s. Records:
+block or two consecutive ones, and no step had to be signed again.
+
+NFTs left the devnet wallet the same way: a Metaplex NFT (Token Metadata,
+master edition), a Metaplex Core asset alone and one in a collection, and a
+Token-2022 NFT that carries its metadata, for 350,129 to 371,819 compute
+units. The commands took 1.4 to 4.4 s, and 10.7 s for one that met the request
+limit of the public RPC and submitted the same bytes again. A frozen token
+account is refused before any fee. Records:
 [local validator](demo/localnet.json), [devnet](demo/devnet.json), and the
 [program test suite](demo/measurements.jsonl) with the cost of each
 instruction.
@@ -145,8 +148,9 @@ account model is compared with the Pinocchio entry code by reading.
 - **Tokens keep their own rules.** A token delegate, a freeze authority, a
   Token-2022 permanent delegate or a Core plugin keeps the powers its program
   gives it.
-- **Not sent yet.** Programmable NFTs, compressed NFTs and Token-2022 tokens
-  with a transfer hook need calls this client does not build.
+- **Not sent yet.** Programmable NFTs (kept in a frozen account), compressed
+  NFTs and Token-2022 tokens with a transfer hook need calls this client does
+  not build.
 - **The chain itself.** Solana validators and fee payers sign with Ed25519.
   Basalt protects the authorization of what leaves a wallet, not the network.
 
