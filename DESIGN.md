@@ -2,7 +2,7 @@
 
 Basalt is one Solana program. It holds the vaults and verifies
 SLH-DSA-SHA2-128s signatures. A 7,856-byte signature crosses in the data of
-three transactions and is never stored: the program keeps a 93-byte receipt of
+three transactions and no account stores it: the program keeps a 93-byte receipt of
 the verification in progress. A vault obeys one key: the 32-byte SLH-DSA public
 key its address is derived from. The fee sponsor's Ed25519 key pays and
 transports. It holds no authority over a vault.
@@ -48,8 +48,9 @@ list.
 | 6 | `advance` | sponsor (signer), receipt (writable) | seed, one or more whole layers (704 bytes each) |
 | 7 | `close` | sponsor (signer, writable), receipt (writable) | seed |
 
-`initialize` needs no authorization: the state it writes is fixed by the
-domain and the key, and the bump it stores is the canonical one.
+`initialize` needs no signature from the wallet key, only a payer: the state it
+writes is fixed by the domain and the key, and the bump it stores is the
+canonical one.
 
 ## Signed messages
 
@@ -79,13 +80,15 @@ rent minimum of its size. A withdrawal clears any payment plan.
 
 ## Execute
 
-`execute` makes one call to another program with the vault as signer. The
+`execute` makes one call to another program, with the vault as signer when the
+signed call flags it. The
 signature covers the target program, each account address with its writable
 and signer flags, and the call data, so the sponsor chooses nothing. When
 the signed call flags the vault as a signer, the target program receives the
 vault's signature and can pass it to any program it calls with the signed
 accounts: sign calls to programs whose behaviour is known. This one
-instruction sends SPL Token and Token-2022 tokens (`TransferChecked`), NFTs,
+instruction sends SPL Token and Token-2022 tokens (`TransferChecked`, or
+`TransferCheckedWithFee` for a mint with a transfer fee), NFTs,
 and Metaplex Core assets (`TransferV1`), and closes token accounts.
 
 Each call-account byte holds an index into the instruction's account list in
@@ -111,7 +114,7 @@ The client builds a SHA-256 chain from the last payment to the first. Each link
 commits to the scope, one recipient, one amount, its nonce, the plan's expiry
 and the hash of its successor.
 The last successor is 32 zero bytes. `authorize` stores the head under one
-signature. Each `claim` then needs no signature: the link recomputed from its
+signature. Each `claim` then needs no signature from the wallet key: the link recomputed from its
 fields must equal the stored head, which becomes the successor. The first claim
 uses the authorization nonce plus one.
 
@@ -140,8 +143,9 @@ digest, as the wallet does.
 | 65 to 80 | Current node |
 | 81 to 88, 89 to 92 | Tree index, leaf index (little-endian) |
 
-A direct withdrawal is three transactions signed by the sponsor alone: create
-the receipt and `begin`; `advance`; then `advance`, `withdraw` and `close`.
+The client makes a direct withdrawal in three transactions signed by the
+sponsor alone: create the receipt and `begin`; `advance`; then `advance`,
+`withdraw` and `close`. Any other split into whole layers is valid.
 Only the sponsor whose address derives the receipt can start it, advance it or
 close it, and closing returns all its lamports to that sponsor.
 
@@ -166,10 +170,13 @@ relies on receipts relies on the upgrade authority of Basalt. See the
 
 ## Verification scope
 
-The decisions and arithmetic of every instruction, the message encoders and
-the vault byte codec live in the dependency-free crate [core](core/src/lib.rs).
-The verifier and the receipt live in the crate [slh](slh/src/lib.rs), in safe
-Rust. The Lean proofs are stated on those Rust sources, extracted with Aeneas:
+The decisions and arithmetic of `withdraw`, `authorize`, `claim` and `execute`,
+the message encoders and the vault byte codec live in the dependency-free
+crate [core](core/src/lib.rs). The verifier and the receipt live in the crate
+[slh](slh/src/lib.rs), in safe Rust. The Lean proofs are stated on those Rust
+sources, extracted with Aeneas. Initialization and the account effects of
+every instruction are proved on a Lean model read against the program entry
+code:
 wallet [theorems](proofs/THEOREMS.md) and [assumptions](proofs/TRUST.md),
 verifier [theorems](slh/proofs/THEOREMS.md) and
 [assumptions](slh/proofs/TRUST.md).

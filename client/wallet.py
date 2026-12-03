@@ -650,6 +650,8 @@ def command_parser():
 
 def run(args, profile, key_path, fee_path):
     from localnet import _open, _vault_state, fee_budget, read_fee_key, reclaim
+    import localnet
+    localnet.RECLAIM = command_text(args, "reclaim")
     from assets import list_tokens
 
     network_label = f"{'Local network' if args.local else 'Devnet'} for test SOL."

@@ -31,7 +31,7 @@ bash scripts/local-validator.sh --ticks-per-slot 32
 
 The validator binds to loopback and puts test SOL in the named fee key's
 address. Extra arguments go to the validator: `--ticks-per-slot 32` gives
-slots of about 240 ms, close to devnet and mainnet. Its default is 400 ms. In a second terminal, set the same program, ledger, fee key and port
+slots of about 240 ms. Its default is 400 ms. In a second terminal, set the same program, ledger, fee key and port
 variables. Copy the hash produced by the ledger tool to `PQS_LOCAL_GENESIS`.
 The client checks it before any onchain operation.
 
@@ -96,7 +96,8 @@ clears the remaining payments. `sign` constructs and signs a complete
 withdrawal offline. `plan --request NUMBER --expires SLOT` produces an
 offline plan. See the [authorization contract](../DESIGN.md).
 
-Repeat an interrupted send to reuse its temporary receipt. To recover the
+Once the printed signatures show that an interrupted send did not complete,
+repeat it to reuse its temporary receipt. To recover the
 deposit without completing the send, run `reclaim` with the original fee
 key. `reclaim WALLET REQUEST` targets an earlier request if the wallet has
 since moved on. If a submission outcome is unknown, check the printed
@@ -111,14 +112,13 @@ carries five signature layers. The third carries two layers, performs the
 action and closes the receipt.
 
 The client sends the three back to back on one blockhash. The first has a
-simulated CU limit, the second 450,000 and the third 700,000. In every
-measured send the validator ran the smaller limit first and the three landed
-in order, in one block. If the second or third fails, the client
+simulated CU limit, the second 450,000 and the third 700,000, so that the
+smaller limit runs first. If the second or third fails, the client
 checks the expiry and the fee balance, then sends it again after a
 simulation, for one more fee per step sent again. A send that reuses an
 existing receipt waits for each step. While it waits, the client submits
-again any transaction the network has not seen, and it retries a busy RPC
-after a short pause. `--priority-fee` prices the work in micro-lamports per CU and
+again the same bytes of any transaction whose status the network does not
+report, and it retries a busy RPC after a short pause. `--priority-fee` prices the work in micro-lamports per CU and
 defaults to zero. With a priority fee, each step waits for the previous one
 and carries its simulated limit.
 
@@ -134,16 +134,16 @@ account reserve, for a starting balance of 2,444,040 lamports. The first
 send needs a 1,454,640-lamport wallet reserve, which a prior SOL deposit can
 cover. An initialized wallet keeps that reserve in its displayed total.
 
-The first SOL send used 3,491, 3,753 and 1,760 bytes and totaled 352,318 CU.
-The command returned at confirmation after 0.740 seconds, key signing
-included. Finalization was observed at 8.904 seconds. The 32-account execute
+The first SOL send used 3,491, 3,753 and 1,760 bytes and totaled 337,945 CU.
+The command returned at confirmation after 0.679 seconds, key signing
+included. Finalization was observed at 10.181 seconds. The 32-account execute
 sample used 2,818 bytes for the last step.
 
 | Scheduling, slots of about 240 ms | Finalized sends | Median (s) | Min (s) | Max (s) |
 | --- | ---: | ---: | ---: | ---: |
-| Wait for each confirmation | 10 | 1.024 | 0.962 | 1.177 |
-| Start step 2 from processed state | 10 | 1.065 | 0.861 | 1.243 |
-| Three steps back to back (default) | 10 | 0.530 | 0.430 | 0.666 |
+| Wait for each confirmation | 10 | 1.097 | 0.978 | 1.234 |
+| Allow step 2 from processed state | 10 | 1.099 | 0.977 | 1.490 |
+| Three steps back to back (default) | 10 | 0.557 | 0.445 | 0.852 |
 
 Each time is the whole command, from start to confirmation. The ten
 back-to-back sends each landed in one block.

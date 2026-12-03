@@ -61,4 +61,3 @@ theorem initial_reachable : Reachable (world withdrawBytes) unchangedCallee init
   exact Reachable.system genesis a
 
 end Basalt.Shell.Fixture
-

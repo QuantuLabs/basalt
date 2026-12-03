@@ -71,6 +71,7 @@ def _connection(profile: Profile, timeout: float):
 
 
 _CONNECTIONS = {}
+_POSTS = [0]
 
 
 def _exchange(profile: Profile, request: str, limit: int, timeout: float) -> tuple[int, bytes]:
@@ -82,6 +83,7 @@ def _exchange(profile: Profile, request: str, limit: int, timeout: float) -> tup
         elif connection.sock is not None:
             connection.sock.settimeout(timeout)
         try:
+            _POSTS[0] += 1
             connection.request("POST", "/", request, {"Content-Type": "application/json"})
             with connection.getresponse() as response:
                 status, body = response.status, response.read(limit + 1)
@@ -98,13 +100,11 @@ def _exchange(profile: Profile, request: str, limit: int, timeout: float) -> tup
 def _rpc(profile: Profile, method: str, params: list[Any], timeout: float = RPC_TIMEOUT) -> Any:
     request = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
     limit = 8 * 1024 * 1024 if method == "getTokenAccountsByOwner" else 65536
+    _POSTS[0] = 0
     for pause in (*BUSY_PAUSES, None):
         try:
             status, body = _exchange(profile, request, limit, timeout)
-            busy = status == 429 and pause is not None
-            if not busy and status != 200:
-                raise ValueError(f"HTTP {status}")
-            if not busy:
+            if status == 200:
                 reply = json.loads(body)
                 if (not isinstance(reply, dict) or reply.get("jsonrpc") != "2.0"
                         or type(reply.get("id")) is not int or reply["id"] != 1):
@@ -112,6 +112,8 @@ def _rpc(profile: Profile, method: str, params: list[Any], timeout: float = RPC_
                 if reply.get("error") is not None:
                     raise RPCError(method, reply["error"])
                 return reply["result"]
+            if status != 429 or pause is None or pause > timeout:
+                raise ValueError(f"HTTP {status}")
         except RPCError:
             raise
         except (OSError, http.client.HTTPException, ValueError, KeyError) as error:
@@ -229,15 +231,28 @@ def _broadcast(rpc, tx, label, options):
     try:
         options = {**options, "preflightCommitment": options["commitment"], "encoding": "base64", "maxRetries": 0}
         del options["commitment"]
-        sent = rpc("sendTransaction", [_encode(bytes(tx)), options])
-        if sent != signature:
+        wire = _encode(bytes(tx))
+        if rpc("sendTransaction", [wire, options]) != signature:
             raise ValueError("RPC returned an unexpected signature")
-        _SENT[signature] = _encode(bytes(tx))
+        _SENT[signature] = wire
     except RPCError as error:
-        if error.code == -32002 and isinstance(error.data, dict) and "err" in error.data:
-            raise Refused(f"The network refused {label} before submission. Try again.", error.data["err"]) from error
-        if error.code == -32016 and "minContextSlot" in options:
-            raise Refused(f"The network was behind during {label}. Try again.", _RECEIPT_RACE) from error
+        repeated = _POSTS[0] > 1
+        refused = error.code == -32002 and isinstance(error.data, dict) and "err" in error.data
+        behind = error.code == -32016 and "minContextSlot" in options
+        if refused or behind:
+            # An earlier copy of this request may have been delivered: its outcome decides.
+            try:
+                seen = rpc("getSignatureStatuses", [[signature]])["value"][0] is not None
+            except (ValueError, KeyError, TypeError, IndexError):
+                raise _unknown(label, [signature]) from error
+            if seen:
+                _SENT[signature] = _encode(bytes(tx))
+                return signature
+            if refused and not repeated:
+                raise Refused(f"The network refused {label} before submission. Try again.",
+                              error.data["err"]) from error
+            if behind and not repeated:
+                raise Refused(f"The network was behind during {label}. Try again.", _RECEIPT_RACE) from error
         raise _unknown(label, [signature]) from error
     except (ValueError, KeyError, TypeError, KeyboardInterrupt) as error:
         raise _unknown(label, [signature]) from error
@@ -247,13 +262,15 @@ def _broadcast(rpc, tx, label, options):
 _SENT = {}
 
 
-def _resend(rpc, signatures):
+def _resend(rpc, signatures, deadline):
     """Submit again, in order, the transactions the network has not seen. The same bytes cannot run twice."""
     for signature in signatures:
-        if signature in _SENT:
+        remaining = deadline - time.monotonic()
+        if signature in _SENT and remaining > RESEND_INTERVAL:
             try:
                 rpc("sendTransaction", [_SENT[signature], {"skipPreflight": True, "preflightCommitment": "confirmed",
-                                                           "encoding": "base64", "maxRetries": 0}])
+                                                           "encoding": "base64", "maxRetries": 0}],
+                    min(RPC_TIMEOUT, remaining - RESEND_INTERVAL))
             except ValueError:
                 pass
 
@@ -301,7 +318,7 @@ def _wait(rpc, signatures, *, processed=False):
             if all(value is not None and value["confirmationStatus"] in ready for value in values):
                 return values
             if time.monotonic() >= resend:
-                _resend(rpc, [signature for signature, value in zip(signatures, values) if value is None])
+                _resend(rpc, [signature for signature, value in zip(signatures, values) if value is None], deadline)
                 resend = time.monotonic() + RESEND_INTERVAL
             time.sleep(min(interval, max(0, deadline - time.monotonic())))
         raise ValueError("confirmation timed out")
@@ -480,6 +497,7 @@ def _steps_one_two(rpc, first, second, payer, price, progress, receipt, expiry, 
         _confirmed(rpc, one, "step 1")
     progress("2/3 Checking the send")
     fast = PIPELINE and state["confirmationStatus"] == "processed"
+    two = None
     try:
         two = _send_step(rpc, "step 2", second, payer, price, receipt=receipt,
                          commitment="processed" if fast else "confirmed",
@@ -495,12 +513,17 @@ def _steps_one_two(rpc, first, second, payer, price, progress, receipt, expiry, 
         _confirmed(rpc, one, "step 1")
         _check_expiry(rpc, expiry)
         check_fee_funds(fee_balance(rpc, payer.pubkey()), retry_cost)
+        failed = [two] if two else []
+        if failed:
+            progress("Sending step 2 again")
         two = _send_step(rpc, "step 2", second, payer, price, receipt=receipt)
         _confirmed(rpc, two, "step 2")
-    return one, two
+        return one, two, failed
+    return one, two, []
 
 
 BURST = True
+RECLAIM = "./basalt reclaim"
 BURST_LIMITS = (450_000, 700_000)
 
 
@@ -552,7 +575,8 @@ def relay(rpc, program, wallet, payer, build, sign, approve, progress, *, price=
     burst = BURST and not price and not owned
     cost = {**quote, "receipt_refund": existing + top_up, "receipt_top_up": top_up,
             "vault_rent": vault_rent, "vault_top_up": vault_top_up, "new_account_rent": new_account_rent,
-            "retry_fees": 2 * (quote["fees"] // 3) if burst else 0}
+            "retry_fees": 2 * (quote["fees"] // 3) if burst
+            else (quote["fees"] + quote["priority_max"]) // 3 if PIPELINE else 0}
     context = WALLET_CONTEXT.encode("ascii")
     seed_bytes = seed.encode("ascii")
     accounts = [payer_meta, AccountMeta(address, False, True)]
@@ -587,14 +611,20 @@ def relay(rpc, program, wallet, payer, build, sign, approve, progress, *, price=
                                                    expires, quote["fee_reserve"] + new_account_rent,
                                                    quote["fees"] // 3)
         else:
-            one, two = _steps_one_two(rpc, first, second, payer, price, progress, expected_receipt, expires,
-                                      retry_cost)
+            one, two, resent = _steps_one_two(rpc, first, second, payer, price, progress, expected_receipt,
+                                              expires, retry_cost)
             _check_expiry(rpc, expires)
             progress("3/3 Completing the send")
             signature = submit(rpc, "step 3", third, payer, price)
-    except ValueError as error:
-        error.args = (f"{error.args[0]} This request cannot complete after slot {expires}. To take back its "
-                      f"deposit: reclaim {wallet.address} {wallet.nonce}.", *error.args[1:])
+    except (ValueError, KeyError, TypeError, KeyboardInterrupt) as error:
+        recover = (f"This request cannot complete after slot {expires}. To take back its deposit: "
+                   f"{RECLAIM} {wallet.address} {wallet.nonce}")
+        text = str(error.args[0]) if isinstance(error, ValueError) and error.args else ""
+        if isinstance(error, KeyboardInterrupt):
+            raise ValueError(f"Stopped. Check the last send before trying again. {recover}") from error
+        if not text or text.startswith("Solana RPC"):
+            raise ValueError(f"Could not read the network response. {recover}") from error
+        error.args = (f"{text} {recover}", *error.args[1:])
         raise
     return {"signature": signature, "transactions": [one, two, signature], "failed_transactions": resent,
             "receipt": str(address), "nonce": wallet.nonce + 1, "expiry_slot": expires, "cost": cost}

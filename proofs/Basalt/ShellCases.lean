@@ -498,8 +498,3 @@ theorem execute_preimage (x : Executed world identityCallee planned 90#u64
   simpa only [x.header_eq, WP.spec_ok] using h
 
 end Basalt.Shell.Cases
-
-
-
-
-

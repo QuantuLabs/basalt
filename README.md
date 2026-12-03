@@ -3,8 +3,8 @@
 **A Solana wallet whose withdrawals need a post-quantum signature.** A Basalt
 wallet is a program-derived address that obeys one SLH-DSA-SHA2-128s key
 (NIST FIPS 205, hash-based). SOL, tokens and NFTs arrive by ordinary transfers.
-They leave only under a signature from that key, checked onchain by one
-program. The Ed25519 key that pays the fees only carries the request: it cannot
+The program lets them out only under a signature from that key, or as a
+payment of a plan that key signed. The Ed25519 key that pays the fees only carries the request: it cannot
 choose a recipient, an amount or an asset, and holding it gives no access to
 the wallet.
 
@@ -19,12 +19,12 @@ sequenceDiagram
     CLI->>Program: 1. Signature head, opens a 93-byte receipt
     CLI->>Program: 2. Five signature layers
     CLI->>Program: 3. Last two layers, the payment, closes the receipt
-    Note over Program: Top node equals the wallet key,<br/>request number is current, not expired
+    Note over Program: Top node equals the root in the wallet key,<br/>request number is current, not expired
     Program->>Recipient: Exactly the signed amount
     Program-->>CLI: Receipt deposit back to the fee key
 ```
 
-The 7,856-byte signature is never stored. It crosses in the data of three
+No account stores the 7,856-byte signature. It crosses in the data of three
 transactions, and the program keeps 93 bytes of verification state between
 them. The request number advances in the same instruction as the payment, so a
 settled request cannot be replayed. The full rules are in the
@@ -36,7 +36,8 @@ You need Python 3.12 and OpenSSL 3.5 or later with SLH-DSA-SHA2-128s. Set
 `PQS_OPENSSL` to the OpenSSL executable if it is not the default one.
 
 ```sh
-python3.12 -m pip install -r client/requirements.txt
+python3.12 -m venv .venv && . .venv/bin/activate
+python3 -m pip install -r client/requirements.txt
 ./basalt new                              # creates ~/.basalt/key.pem and a fee key, prints both addresses
 ./basalt assets                           # after funding both addresses with devnet SOL
 ./basalt send RECIPIENT 0.01              # SOL
@@ -64,32 +65,35 @@ validator.
 
 ## Measured
 
-Every send is three transactions with one fee-key signature each. The client
-sends them back to back.
+A send is three transactions with one fee-key signature each, sent back to
+back. With a priority fee, or when it resumes an interrupted send, the client
+waits for each step. A step that fails is signed and sent again.
 
 | Action, local validator | Bytes | Compute units | Fees |
 | --- | ---: | ---: | ---: |
-| First SOL send, opens the wallet | 3,491 + 3,753 + 1,760 | 352,318 | 15,000 lamports |
-| Later SOL send | 3,387 + 3,753 + 1,760 | 354,809 | 15,000 lamports |
-| SPL token to an existing account | 3,387 + 3,753 + 1,866 | 361,339 | 15,000 lamports |
-| Token-2022 to a new account | 3,387 + 3,753 + 1,973 | 370,193 | 15,000 lamports |
-| Metaplex Core asset | 3,387 + 3,753 + 1,862 | 373,221 | 15,000 lamports |
+| First SOL send, opens the wallet | 3,491 + 3,753 + 1,760 | 337,945 | 15,000 lamports |
+| Later SOL send | 3,387 + 3,753 + 1,760 | 336,546 | 15,000 lamports |
+| SPL token to an existing account | 3,387 + 3,753 + 1,866 | 347,669 | 15,000 lamports |
+| Token-2022 to a new account | 3,387 + 3,753 + 1,973 | 361,152 | 15,000 lamports |
+| Metaplex Core asset | 3,387 + 3,753 + 1,862 | 366,375 | 15,000 lamports |
 | Payment of a plan signed earlier | 297 | 2,644 | 5,000 lamports |
 
-During a send the receipt holds the rent minimum of 93 bytes, returned in the
-third transaction: 569,075 lamports on devnet. Compute units vary by a few
-percent with the signature.
+During a send the receipt holds the rent minimum of 93 bytes, returned when
+the third transaction succeeds: 569,075 lamports on devnet. Compute units vary
+with the signature: 343,417 to 354,814 for the SOL sends measured on devnet.
 
 | Where | To confirmation | To finalization |
 | --- | ---: | ---: |
-| Local validator, slots of about 240 ms, ten SOL sends | 0.53 s median | 8.9 s for the first send |
-| Devnet, public RPC, six SOL sends | 1.84 s median (1.55 to 2.13) | 1.91 s median (1.62 to 2.20) |
+| Local validator, slots of about 240 ms, ten SOL sends | 0.56 s median | 10.2 s for the first send |
+| Devnet, public RPC, six SOL sends | 1.84 s median (1.46 to 1.95) | 1.90 s median (1.52 to 2.02) |
 
 Each time is the whole command: reads, signing, three sends, then the wait. On
-devnet the three transactions of every measured send landed in order in one
-block or two consecutive ones, and no step had to be sent again. A Metaplex
-NFT (Token Metadata, master edition) and a Metaplex Core asset left the devnet
-wallet the same way, for 348,989 and 364,063 compute units. Records:
+devnet the three transactions of each of these sends landed in order in one
+block, and no step had to be signed again. A Metaplex NFT (Token Metadata,
+master edition) and a Metaplex Core asset left the devnet wallet the same way,
+for 358,909 and 345,820 compute units. The public RPC was limiting requests
+during those two: the client submitted the same bytes again and the commands
+took 13.1 s and 8.5 s. Records:
 [local validator](demo/localnet.json), [devnet](demo/devnet.json), and the
 [program test suite](demo/measurements.jsonl) with the cost of each
 instruction.
@@ -97,8 +101,8 @@ instruction.
 ## For other programs
 
 A program accepts a Basalt signature by reading a verified receipt: an owner
-check, a length check and three comparisons, 203 compute units, no call into
-Basalt. The [integration guide](docs/INTEGRATION.md) gives the layout, the
+check, a length check, the hash of its own message and three comparisons, with
+no call into Basalt. The check took 203 compute units in the example. The [integration guide](docs/INTEGRATION.md) gives the layout, the
 checklist and a working [example](examples/session).
 
 ## What is checked
@@ -106,14 +110,17 @@ checklist and a working [example](examples/session).
 - **Lean 4, on the Rust that ships.** The wallet decisions, message encoders
   and vault codec ([core](core/src/lib.rs)) and the verifier with its receipt
   ([slh](slh/src/lib.rs)) are extracted with Aeneas. The extracted `verify`
-  returns the result of FIPS 205 verification on every input, and any grouping
-  of the seven layers gives the same result as the whole signature. A verified
-  receipt implies a valid signature for its key, context and message.
+  returns the result of FIPS 205 SHA2-128s verification for every key,
+  signature, context up to 255 bytes and message up to 256 bytes, and every
+  split of the seven layers into consecutive groups gives the same result as
+  the whole signature. A verified receipt reached through the program's steps
+  implies a valid signature for its key, context and message.
   [Verifier theorems](slh/proofs/THEOREMS.md) and
   [assumptions](slh/proofs/TRUST.md).
 - **Account level.** A Lean model of the eight instructions calls those
-  extracted functions: an existing vault changes, pays or lends its signature
-  only under a receipt for exactly that request, or a plan link it stored.
+  extracted functions: an existing vault changes its data, pays or lends its
+  signature only under a receipt for exactly that request, or a plan link it
+  stored.
   [Wallet theorems](proofs/THEOREMS.md) and [assumptions](proofs/TRUST.md).
 - **No shortcuts.** 6,574 declarations, each audited down to the kernel for
   the three standard axioms. `bash proofs/scripts/check.sh` re-extracts the
@@ -123,8 +130,10 @@ checklist and a working [example](examples/session).
   200,000 verdicts compared with an independent C implementation.
 
 The proofs assume SHA-256 as computed by the Solana syscall, the Rust-to-Lean
-translation, the compilation to SBF and the Solana runtime. The account model
-is compared with the Pinocchio entry code by reading.
+translation, the compilation to SBF and the Solana runtime. The security of
+SLH-DSA and the collision resistance of SHA-256 are cryptographic assumptions,
+and the Lean transcription of FIPS 205 is read against the standard. The
+account model is compared with the Pinocchio entry code by reading.
 
 ## Limits
 
