@@ -6,10 +6,16 @@ version = 4
 name = "basalt"
 version = "0.1.0"
 dependencies = [
+ "basalt-core",
  "pinocchio",
  "pinocchio-system",
+ "pqs-svm",
  "solana-sha256-hasher",
 ]
+
+[[package]]
+name = "basalt-core"
+version = "0.1.0"
 
 [[package]]
 name = "five8"
@@ -57,6 +63,10 @@ dependencies = [
  "pinocchio",
  "solana-address",
 ]
+
+[[package]]
+name = "pqs-svm"
+version = "0.1.0"
 
 [[package]]
 name = "solana-account-view"
