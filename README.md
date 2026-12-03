@@ -1,9 +1,11 @@
 # Basalt
 
-From a fresh clone, install Python dependencies from [client/requirements.txt](client/requirements.txt)
-(`solders==0.29.0`) and use OpenSSL **3.5 or later** with
-`SLH-DSA-SHA2-128s` enabled. **Do not deposit on mainnet.** This
-source-only alpha uses fixture program IDs and fictitious local SOL.
+Basalt is a command-line Solana wallet with a Pinocchio vault and hash-based
+post-quantum withdrawal signatures. One local key gives you a deposit address.
+This alpha runs on a local validator with fictitious SOL.
+
+Use Python 3.12 and OpenSSL 3.5 or later with SLH-DSA-SHA2-128s enabled.
+Install the pinned Python dependencies in a virtual environment.
 
 ```sh
 python3 -m venv .work/venv
@@ -41,11 +43,9 @@ solana-keygen new --config /dev/null --no-bip39-passphrase --silent --outfile "$
 bash scripts/local-validator.sh
 ```
 
-The foreground launcher binds to `127.0.0.1`, starts with a fresh
-`.work/local-ledger`, and loads the three built programs at genesis. It uses
-the sponsor's public key as the genesis mint recipient and refuses to reuse
-an existing ledger. To repeat from genesis, stop the validator and move the
-old ledger aside before starting again. The RPC port defaults to 8899.
+The client connects to `127.0.0.1`. Run the test validator on a development machine with private RPC access. Its first run
+creates `.work/local-ledger`, loads the three programs at genesis and gives
+the sponsor fictitious SOL. Restarting resumes that ledger. The RPC port defaults to 8899.
 Set `PQS_LOCAL_PORT` in both terminals to use a different loopback port.
 
 ## Fund and spend
@@ -81,7 +81,8 @@ packet initializes the prefunded vault and begins staging the signature.
 The last packet completes staging, verifies and executes the withdrawal,
 and refunds the staging rent. Keep the explicit expendable sponsor
 funded for fees and temporary staging rent. The sponsor has no custody
-authority. The enrolled SLH-DSA key signs the exact recipient, amount,
+authority. An interrupted upload can be reclaimed by its sponsor as described
+in the [authorization contract](DESIGN.md). The enrolled SLH-DSA key signs the exact recipient, amount,
 nonce and expiry locally.
 [PQS verifier source snapshot](pqs/SNAPSHOT.md)
 
@@ -103,7 +104,16 @@ and the verifier and hash assumptions described in the contract.
 ## Local measurements
 
 See [validator results](demo/localnet.json) for the actual loopback CLI run,
-including packet sizes, fees, balances and timing where recorded.
+including packet sizes, fees, rent refunds and final balances. To repeat the
+complete journey against the running validator with a fresh test key, run
+`python3 demo/localnet_smoke.py` with `PQS_LOCAL_FEE_PAYER` set.
+In the published Agave 4.2.1 run, a standard 0.01 SOL deposit funded a
+fresh address. A 0.002 SOL withdrawal used three packets of 3,808, 3,882
+and 1,406 bytes, totaling 353,271 CU and 30,000 lamports in fees. The CLI
+reported confirmation after 1.57 seconds. The 55,568,640 lamports temporarily
+held for staging returned to the sponsor. Compute and timing vary by signature
+and runtime.
+
 The figures below are from the earlier **LiteSVM** scenario using fictitious
 balances and generated test keys. Reproduce that scenario with
 `bash scripts/demo.sh > demo-results.jsonl`.
