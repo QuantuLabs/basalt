@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Manage a Basalt key, receive local SOL and authorize exact payments."""
+"""Create a Basalt address and authorize SOL withdrawals."""
 
 import argparse
 import hashlib
@@ -129,7 +129,7 @@ def payment_plan(args, key):
     payments = args.pay or []
     if args.nonce + 1 + len(payments) >= 1 << 64:
         raise ValueError("nonce exhausted before the plan could finish")
-    scope = args.domain + args.program + args.vault + key + PQS_ID
+    scope = args.domain + args.program + args.vault + key + getattr(args, "verifier", PQS_ID)
     deadline = struct.pack("<Q", args.expiry_slot)
     head = bytes(32)
     claims = []
@@ -150,10 +150,10 @@ def payment_plan(args, key):
                     "payments": list(reversed(claims))}
 
 
-def withdrawal_digest(domain, program, vault, key, recipient, amount, nonce, expiry):
+def withdrawal_digest(domain, program, vault, key, recipient, amount, nonce, expiry, verifier=PQS_ID):
     fields = struct.pack("<QQQ", amount, nonce, expiry)
     return hashlib.sha256(
-        b"QuantuKeep/withdraw/1" + domain + program + vault + key + recipient + PQS_ID + fields
+        b"QuantuKeep/withdraw/1" + domain + program + vault + key + recipient + verifier + fields
     ).digest()
 
 
@@ -173,7 +173,7 @@ def sign(args):
         if not args.amount:
             raise ValueError("amount must be nonzero")
         digest = withdrawal_digest(args.domain, args.program, vault, key, args.recipient,
-                                   args.amount, args.nonce, args.expiry_slot)
+                                   args.amount, args.nonce, args.expiry_slot, getattr(args, "verifier", PQS_ID))
     return {"public_key": key.hex(), "digest": digest.hex(), "signature": sign_digest(pem, digest).hex(), **extra}
 
 
@@ -194,27 +194,32 @@ def sign_digest(pem, digest):
     return signature
 
 
-def send_funds(args):
+def send_funds(args, *, _profile=None, _transport=None):
     from localnet import send
+    from network import LOCAL
+
+    profile = _profile or getattr(args, "profile", LOCAL)
 
     pem = read_key(args.key)
     key = public_key(pem)
-    vault = bytes(vault_address(key))
+    vault = bytes(vault_address(key, profile.domain, profile.wallet))
 
     def authorize(nonce, expiry):
-        digest = withdrawal_digest(DEMO_DOMAIN, DEMO_PROGRAM, vault, key, args.recipient,
-                                   args.amount, nonce, expiry)
+        digest = withdrawal_digest(profile.domain, profile.wallet, vault, key, args.recipient,
+                                   args.amount, nonce, expiry, profile.verifier)
         return sign_digest(pem, digest)
 
-    return send(vault, key, args.recipient, args.amount, authorize)
+    return send(vault, key, args.recipient, args.amount, authorize,
+                _profile=profile, _transport=_transport)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--devnet", action="store_true", help="use pinned public devnet (TEST SOL only)")
     commands = parser.add_subparsers(dest="command", required=True)
     for name in ("keygen", "new", "address"):
         commands.add_parser(name, allow_abbrev=False).add_argument("key", metavar="KEY.pem")
-    send = commands.add_parser("send", help="send local SOL from the vault", allow_abbrev=False)
+    send = commands.add_parser("send", help="send test SOL from the vault", allow_abbrev=False)
     send.add_argument("key", metavar="KEY.pem")
     send.add_argument("recipient", type=recipient_address, metavar="RECIPIENT")
     send.add_argument("amount", type=uint64, metavar="LAMPORTS")
@@ -225,8 +230,8 @@ def main():
     plan = commands.add_parser("plan", allow_abbrev=False)
     for command in (single, plan):
         command.add_argument("key", metavar="KEY.pem")
-        command.add_argument("--domain", default=DEMO_DOMAIN, type=hex32, help="defaults to the local demo domain")
-        command.add_argument("--program", default=DEMO_PROGRAM, type=hex32, help="defaults to the local demo program")
+        command.add_argument("--domain", default=None, type=hex32, help="defaults to the selected network domain")
+        command.add_argument("--program", default=None, type=hex32, help="defaults to the selected wallet program")
         command.add_argument("--vault", type=hex32, help="defaults to the PDA derived from the key and context")
         for field in ("nonce", "expiry-slot"):
             command.add_argument(f"--{field}", required=True, type=uint64)
@@ -238,19 +243,36 @@ def main():
     choice.add_argument("--cancel", action="store_true", help="sign revocation of the active plan")
     args = parser.parse_args()
     try:
+        # Import profiles lazily so the original keygen CLI remains dependency-free.
+        if args.devnet:
+            from network import DEVNET
+            args.profile = DEVNET
+            for field, expected in (("domain", DEVNET.domain), ("program", DEVNET.wallet)):
+                value = getattr(args, field, None)
+                if value is not None and value != expected:
+                    raise ValueError(f"--devnet conflicts with --{field}")
+            args.domain, args.program, args.verifier = DEVNET.domain, DEVNET.wallet, DEVNET.verifier
+            print("Solana devnet — TEST SOL only", file=sys.stderr)
+        else:
+            args.domain = getattr(args, "domain", None) or DEMO_DOMAIN
+            args.program = getattr(args, "program", None) or DEMO_PROGRAM
+            args.verifier = PQS_ID
+            if args.command not in ("new", "address", "keygen"):
+                print("Local alpha fixture (fictitious SOL only)", file=sys.stderr)
         if args.command in ("new", "address"):
             if args.command == "new":
-                result = create_key(args.key, vault_address)
+                result = create_key(args.key, lambda key: vault_address(key, args.domain, args.program))
             else:
-                result = vault_address(public_key(read_key(args.key)))
-            print("Local alpha fixture (fictitious SOL only)", file=sys.stderr)
+                result = vault_address(public_key(read_key(args.key)), args.domain, args.program)
+            if not args.devnet:
+                print("Local alpha fixture (fictitious SOL only)", file=sys.stderr)
             print(result)
             return
         if args.command == "send":
             result = send_funds(args)
         elif args.command == "reclaim-staging":
             from localnet import reclaim
-            result = reclaim(args.vault, args.nonce)
+            result = reclaim(args.vault, args.nonce, **({"_profile": args.profile} if args.devnet else {}))
         elif args.command == "keygen":
             result = keygen(args.key)
         else:
