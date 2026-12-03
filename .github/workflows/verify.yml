@@ -1,0 +1,40 @@
+name: Basalt verification
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify Basalt
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - name: Install pinned Lean
+        working-directory: proofs
+        shell: bash
+        run: |
+          toolchain=$(cat lean-toolchain)
+          [[ "$toolchain" =~ ^leanprover/lean4:(v[0-9]+\.[0-9]+\.[0-9]+)$ ]]
+          version=${BASH_REMATCH[1]}
+          release="lean-${version#v}-linux"
+          mkdir -p "$RUNNER_TEMP/lean"
+          curl --fail --silent --show-error --location \
+            "https://github.com/leanprover/lean4/releases/download/$version/$release.tar.zst" |
+            tar --zstd -x --strip-components=1 -C "$RUNNER_TEMP/lean"
+          printf '%s\n' "$RUNNER_TEMP/lean/bin" >> "$GITHUB_PATH"
+
+      - name: Check wallet proofs
+        working-directory: proofs
+        run: lean -DwarningAsError=true Wallet.lean
+
+      - name: Check Python client syntax
+        run: python3 -m py_compile client/*.py
