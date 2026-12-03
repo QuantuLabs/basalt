@@ -65,7 +65,7 @@ impl SlhKey {
             }
         }
         let signature = openssl(&args)?;
-        equal(signature.len(), logic::SIGNATURE_LEN)?;
+        equal(signature.len(), basalt_slh::HEAD_LEN + 7 * basalt_slh::LAYER_LEN)?;
         Ok(signature)
     }
 

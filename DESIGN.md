@@ -14,12 +14,17 @@ transports. It holds no authority over a vault.
 | Vault | PDA of `quantu-keep-v1`, the 32-byte deployment domain and the 32-byte public key | 81 bytes: `QKEEPV01`, domain, key, nonce (u64), bump. 121 bytes once a payment plan was installed: plus head (32) and expiry (u64). |
 | Receipt | `SHA-256(sponsor ∥ seed ∥ program id)`, the address `CreateAccountWithSeed` gives the sponsor for a 16-byte seed | 93 bytes: stage, key (32), binding (32), node (16), tree index (u64), leaf index (u32) |
 
-Integers are unsigned 64-bit little-endian. The deployment domain is the
-genesis hash of the cluster, and each cluster has its own program id.
+Integers are unsigned 64-bit little-endian. Clients use the genesis hash of
+the cluster as the deployment domain, and each cluster has its own program id.
+The program accepts any nonzero domain: a vault under another domain has
+another address and obeys the same key.
 
 SOL, tokens and NFTs are received without any Basalt instruction. An ordinary
 System transfer funds the vault address before or after initialization. Token
-accounts and Metaplex Core assets name the vault address as their owner.
+accounts and Metaplex Core assets name the vault address as their owner. The
+runtime keeps every account at or above its rent minimum, so the first deposit
+to an empty vault address, and a payment to an empty recipient, are at least
+the rent minimum of an empty account.
 
 A vault and a receipt cannot stand in for each other. Their lengths differ, a
 vault is re-derived from its stored bump on every use, and a receipt is written
@@ -27,8 +32,9 @@ only through the sponsor that signs the instruction.
 
 ## Instructions
 
-The first data byte selects the instruction. Account counts are exact and an
-account appears once in the list.
+The first data byte selects the instruction. Account counts are exact, except
+the 0 to 32 call accounts of `execute`, and an account appears once in the
+list.
 
 | Op | Name | Accounts | Data |
 | --- | --- | --- | --- |
@@ -61,7 +67,9 @@ decoding a complete wallet request. `scope` is domain ∥ program id ∥ vault a
 
 The nonce must equal the vault's nonce. The expiry is a slot, nonzero, valid
 through that slot inclusive. A signed success advances the nonce by one in the
-same instruction as its effect, so a settled request fails when replayed.
+same instruction as its effect, so a settled request fails when replayed. A
+request that passes every other check and lacks a matching receipt fails with
+custom error 1.
 
 ## Withdraw
 
@@ -72,7 +80,10 @@ rent minimum of its size. A withdrawal clears any payment plan.
 
 `execute` makes one call to another program with the vault as signer. The
 signature covers the target program, each account address with its writable
-and signer flags, and the call data, so the sponsor chooses nothing. This one
+and signer flags, and the call data, so the sponsor chooses nothing. The
+vault's signature goes to the target program, and through it to any program
+the target calls with the signed accounts: sign calls to programs whose
+behaviour is known. This one
 instruction sends SPL Token and Token-2022 tokens (`TransferChecked`), NFTs,
 and Metaplex Core assets (`TransferV1`), and closes token accounts.
 
@@ -96,15 +107,18 @@ transaction lends that signature to the target.
 ## Ordered payments
 
 The client builds a SHA-256 chain from the last payment to the first. Each link
-commits to one recipient, one amount, its nonce and the hash of its successor.
+commits to the scope, one recipient, one amount, its nonce, the plan's expiry
+and the hash of its successor.
 The last successor is 32 zero bytes. `authorize` stores the head under one
 signature. Each `claim` then needs no signature: the link recomputed from its
 fields must equal the stored head, which becomes the successor. The first claim
 uses the authorization nonce plus one.
 
 The first plan extends the vault from 81 to 121 bytes, and the balance must
-cover the rent of 121 bytes. A zero head cancels. A new `authorize` at the
-current nonce replaces the plan. Claims stop at the signed expiry.
+cover the rent of 121 bytes. The vault stays at 121 bytes afterwards and keeps
+that rent minimum. A zero head cancels. A new `authorize` at the current nonce
+replaces the plan. A cancellation or replacement applies to the links not yet
+claimed: a claim that lands first is paid. Claims stop at the signed expiry.
 
 ## Receipt
 
@@ -139,7 +153,9 @@ Basalt. It checks that the account is owned by the Basalt program id, is 93
 bytes long, is at stage 8, and carries the expected key and the binding of its
 own context and message. The context is its own string, never the wallet
 context. Its message binds its program id, accounts, action, amount, nonce and
-expiry, and it consumes its nonce itself. A program that relies on receipts
+expiry, and it consumes its nonce itself. It reads the receipt in the
+instruction that acts: a receipt is not consumed by being read, anyone may pass
+it, and its sponsor may restart or close it afterwards. A program that relies on receipts
 relies on the upgrade authority of Basalt. See the
 [integration guide](docs/INTEGRATION.md).
 

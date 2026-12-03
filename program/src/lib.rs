@@ -73,7 +73,6 @@ fn refuse(refusal: Refusal) -> ProgramError {
         Refusal::NonceExhausted | Refusal::Overflow => ProgramError::ArithmeticOverflow,
         Refusal::Funds => ProgramError::InsufficientFunds,
         Refusal::Signature => ProgramError::Custom(INVALID_SIGNATURE),
-        Refusal::Range => ProgramError::InvalidInstructionData,
     }
 }
 
@@ -173,9 +172,6 @@ fn load(program_id: &Address, account: &AccountView) -> Result<Loaded, ProgramEr
         return Err(ProgramError::InvalidAccountData);
     }
     let record = logic::decode(&account.try_borrow()?).ok_or(ProgramError::InvalidAccountData)?;
-    if record.domain == [0; 32] || record.key == [0; 32] {
-        return Err(ProgramError::InvalidArgument);
-    }
     // Initialization stores the canonical bump. Only the nonce and plan can change.
     let bump = [record.bump];
     let derived =

@@ -3,7 +3,6 @@
 //! check, and applies the values these functions return.
 #![no_std]
 
-pub const SIGNATURE_LEN: usize = 7_856;
 pub const VAULT_LEN: usize = 81;
 pub const PLAN_VAULT_LEN: usize = 121;
 pub const MAX_CPI_ACCOUNTS: usize = 32;
@@ -32,7 +31,6 @@ pub enum Refusal {
     Overflow,
     Signature,
     Plan,
-    Range,
     Meta,
 }
 
@@ -119,7 +117,13 @@ pub fn withdraw(
         return Err(Refusal::Signature);
     }
     Ok(Paid {
-        vault: Vault { lamports, nonce, extended: vault.extended, head: [0; 32], expiry: 0 },
+        vault: Vault {
+            lamports,
+            nonce,
+            extended: vault.extended,
+            head: [0; 32],
+            expiry: 0,
+        },
         recipient_lamports,
     })
 }
@@ -194,7 +198,13 @@ pub fn execute(
     if !signed {
         return Err(Refusal::Signature);
     }
-    Ok(Vault { lamports: vault.lamports, nonce, extended: vault.extended, head: [0; 32], expiry: 0 })
+    Ok(Vault {
+        lamports: vault.lamports,
+        nonce,
+        extended: vault.extended,
+        head: [0; 32],
+        expiry: 0,
+    })
 }
 
 /// Opcode 4, after the signed call: the callee may credit the vault, never debit it.
@@ -218,7 +228,11 @@ pub fn meta(byte: u8, accounts: usize) -> Result<Meta, Refusal> {
     if index >= accounts {
         return Err(Refusal::Meta);
     }
-    Ok(Meta { index, writable: byte & 0x40 != 0, signer: byte & 0x80 != 0 })
+    Ok(Meta {
+        index,
+        writable: byte & 0x40 != 0,
+        signer: byte & 0x80 != 0,
+    })
 }
 
 /// The flag byte hashed after each address of the execute message.
@@ -249,18 +263,9 @@ pub fn uniform(metas: &[u8]) -> bool {
     true
 }
 
-/// Opcode 6: the byte range a fragment occupies in the signature buffer.
-pub fn write_range(offset: u16, len: usize) -> Result<(usize, usize), Refusal> {
-    let start = offset as usize;
-    if len == 0 || len > SIGNATURE_LEN || start > SIGNATURE_LEN - len {
-        return Err(Refusal::Range);
-    }
-    Ok((start, start + len))
-}
-
-/// Opcode 7: the sponsor's balance after taking back the whole buffer.
-pub fn refund(sponsor_lamports: u64, buffer_lamports: u64) -> Result<u64, Refusal> {
-    match sponsor_lamports.checked_add(buffer_lamports) {
+/// Opcode 7: the sponsor's balance after taking back the receipt's lamports.
+pub fn refund(sponsor_lamports: u64, receipt_lamports: u64) -> Result<u64, Refusal> {
+    match sponsor_lamports.checked_add(receipt_lamports) {
         Some(total) => Ok(total),
         None => Err(Refusal::Overflow),
     }
@@ -304,8 +309,16 @@ pub fn decode(state: &[u8]) -> Option<Record> {
         nonce: word(state, 72),
         bump: state[80],
         extended,
-        head: if extended { array(state, VAULT_LEN) } else { [0; 32] },
-        expiry: if extended { word(state, VAULT_LEN + 32) } else { 0 },
+        head: if extended {
+            array(state, VAULT_LEN)
+        } else {
+            [0; 32]
+        },
+        expiry: if extended {
+            word(state, VAULT_LEN + 32)
+        } else {
+            0
+        },
     })
 }
 
@@ -410,56 +423,183 @@ pub fn execute_header(
 mod tests {
     use super::*;
 
-    const BASE: Vault = Vault { lamports: 1_000, nonce: 5, extended: false, head: [0; 32], expiry: 0 };
-    const PAY: Payment = Payment { amount: 300, nonce: 5, recipient_lamports: 40, rent_floor: 700 };
+    const BASE: Vault = Vault {
+        lamports: 1_000,
+        nonce: 5,
+        extended: false,
+        head: [0; 32],
+        expiry: 0,
+    };
+    const PAY: Payment = Payment {
+        amount: 300,
+        nonce: 5,
+        recipient_lamports: 40,
+        rent_floor: 700,
+    };
 
     #[test]
     fn withdraw_moves_exact_amount_and_clears_plan() {
-        let planned = Vault { extended: true, head: [9; 32], expiry: 90, ..BASE };
+        let planned = Vault {
+            extended: true,
+            head: [9; 32],
+            expiry: 90,
+            ..BASE
+        };
         let paid = withdraw(&planned, &PAY, 90, 90, true).unwrap();
         assert_eq!(paid.recipient_lamports, 340);
-        assert_eq!(paid.vault, Vault { lamports: 700, nonce: 6, extended: true, head: [0; 32], expiry: 0 });
+        assert_eq!(
+            paid.vault,
+            Vault {
+                lamports: 700,
+                nonce: 6,
+                extended: true,
+                head: [0; 32],
+                expiry: 0
+            }
+        );
     }
 
     #[test]
     fn withdraw_refusals() {
         assert_eq!(withdraw(&BASE, &PAY, 89, 90, true), Err(Refusal::Expired));
         assert_eq!(withdraw(&BASE, &PAY, 0, 0, true), Err(Refusal::Expired));
-        assert_eq!(withdraw(&BASE, &PAY, 90, 90, false), Err(Refusal::Signature));
-        assert_eq!(withdraw(&BASE, &Payment { amount: 0, ..PAY }, 90, 90, true), Err(Refusal::Amount));
-        assert_eq!(withdraw(&BASE, &Payment { nonce: 4, ..PAY }, 90, 90, true), Err(Refusal::Nonce));
-        assert_eq!(withdraw(&BASE, &Payment { amount: 301, ..PAY }, 90, 90, true), Err(Refusal::Funds));
-        assert_eq!(withdraw(&BASE, &Payment { amount: 1_001, ..PAY }, 90, 90, true), Err(Refusal::Funds));
-        let full = Payment { recipient_lamports: u64::MAX, ..PAY };
+        assert_eq!(
+            withdraw(&BASE, &PAY, 90, 90, false),
+            Err(Refusal::Signature)
+        );
+        assert_eq!(
+            withdraw(&BASE, &Payment { amount: 0, ..PAY }, 90, 90, true),
+            Err(Refusal::Amount)
+        );
+        assert_eq!(
+            withdraw(&BASE, &Payment { nonce: 4, ..PAY }, 90, 90, true),
+            Err(Refusal::Nonce)
+        );
+        assert_eq!(
+            withdraw(&BASE, &Payment { amount: 301, ..PAY }, 90, 90, true),
+            Err(Refusal::Funds)
+        );
+        assert_eq!(
+            withdraw(
+                &BASE,
+                &Payment {
+                    amount: 1_001,
+                    ..PAY
+                },
+                90,
+                90,
+                true
+            ),
+            Err(Refusal::Funds)
+        );
+        let full = Payment {
+            recipient_lamports: u64::MAX,
+            ..PAY
+        };
         assert_eq!(withdraw(&BASE, &full, 90, 90, true), Err(Refusal::Overflow));
-        let last = Vault { nonce: u64::MAX, ..BASE };
-        assert_eq!(withdraw(&last, &Payment { nonce: u64::MAX, ..PAY }, 90, 90, true), Err(Refusal::NonceExhausted));
+        let last = Vault {
+            nonce: u64::MAX,
+            ..BASE
+        };
+        assert_eq!(
+            withdraw(
+                &last,
+                &Payment {
+                    nonce: u64::MAX,
+                    ..PAY
+                },
+                90,
+                90,
+                true
+            ),
+            Err(Refusal::NonceExhausted)
+        );
     }
 
     #[test]
     fn plan_lifecycle() {
         let head = [7; 32];
-        assert_eq!(authorize(&BASE, 5, 90, &head, 10, 1_001, true), Err(Refusal::Funds));
+        assert_eq!(
+            authorize(&BASE, 5, 90, &head, 10, 1_001, true),
+            Err(Refusal::Funds)
+        );
         let planned = authorize(&BASE, 5, 90, &head, 10, 900, true).unwrap();
-        assert_eq!(planned, Vault { lamports: 1_000, nonce: 6, extended: true, head, expiry: 90 });
+        assert_eq!(
+            planned,
+            Vault {
+                lamports: 1_000,
+                nonce: 6,
+                extended: true,
+                head,
+                expiry: 90
+            }
+        );
         let pay = Payment { nonce: 6, ..PAY };
-        assert_eq!(claim(&planned, &pay, &[0; 32], 10, &[8; 32]), Err(Refusal::Plan));
-        assert_eq!(claim(&planned, &pay, &[0; 32], 91, &head), Err(Refusal::Expired));
+        assert_eq!(
+            claim(&planned, &pay, &[0; 32], 10, &[8; 32]),
+            Err(Refusal::Plan)
+        );
+        assert_eq!(
+            claim(&planned, &pay, &[0; 32], 91, &head),
+            Err(Refusal::Expired)
+        );
         let paid = claim(&planned, &pay, &[0; 32], 90, &head).unwrap();
-        assert_eq!(paid.vault, Vault { lamports: 700, nonce: 7, extended: true, head: [0; 32], expiry: 0 });
-        assert_eq!(claim(&paid.vault, &Payment { nonce: 7, ..PAY }, &[0; 32], 10, &[0; 32]), Err(Refusal::Plan));
-        assert_eq!(claim(&BASE, &PAY, &[0; 32], 10, &[0; 32]), Err(Refusal::Plan));
+        assert_eq!(
+            paid.vault,
+            Vault {
+                lamports: 700,
+                nonce: 7,
+                extended: true,
+                head: [0; 32],
+                expiry: 0
+            }
+        );
+        assert_eq!(
+            claim(
+                &paid.vault,
+                &Payment { nonce: 7, ..PAY },
+                &[0; 32],
+                10,
+                &[0; 32]
+            ),
+            Err(Refusal::Plan)
+        );
+        assert_eq!(
+            claim(&BASE, &PAY, &[0; 32], 10, &[0; 32]),
+            Err(Refusal::Plan)
+        );
         let cancelled = authorize(&planned, 6, 90, &[0; 32], 10, 900, true).unwrap();
-        assert_eq!(cancelled, Vault { nonce: 7, head: [0; 32], expiry: 0, ..planned });
+        assert_eq!(
+            cancelled,
+            Vault {
+                nonce: 7,
+                head: [0; 32],
+                expiry: 0,
+                ..planned
+            }
+        );
         let untouched = authorize(&BASE, 5, 90, &[0; 32], 10, u64::MAX, true).unwrap();
         assert_eq!(untouched, Vault { nonce: 6, ..BASE });
     }
 
     #[test]
     fn execute_advances_and_clears() {
-        let planned = Vault { extended: true, head: [9; 32], expiry: 90, ..BASE };
+        let planned = Vault {
+            extended: true,
+            head: [9; 32],
+            expiry: 90,
+            ..BASE
+        };
         let after = execute(&planned, 5, 90, 90, true).unwrap();
-        assert_eq!(after, Vault { nonce: 6, head: [0; 32], expiry: 0, ..planned });
+        assert_eq!(
+            after,
+            Vault {
+                nonce: 6,
+                head: [0; 32],
+                expiry: 0,
+                ..planned
+            }
+        );
         assert_eq!(execute(&planned, 5, 90, 90, false), Err(Refusal::Signature));
         assert_eq!(execute(&planned, 5, 0, 0, true), Err(Refusal::Expired));
         assert_eq!(execute(&planned, 6, 90, 90, true), Err(Refusal::Nonce));
@@ -468,15 +608,24 @@ mod tests {
     }
 
     #[test]
-    fn meta_and_ranges() {
-        assert_eq!(meta(0xc3, 4), Ok(Meta { index: 3, writable: true, signer: true }));
+    fn meta_bits() {
+        assert_eq!(
+            meta(0xc3, 4),
+            Ok(Meta {
+                index: 3,
+                writable: true,
+                signer: true
+            })
+        );
         assert_eq!(meta(0x04, 4), Err(Refusal::Meta));
-        assert_eq!(meta_flags(&Meta { index: 0, writable: false, signer: true }), 2);
-        assert_eq!(write_range(0, SIGNATURE_LEN), Ok((0, SIGNATURE_LEN)));
-        assert_eq!(write_range(1, SIGNATURE_LEN), Err(Refusal::Range));
-        assert_eq!(write_range(7_855, 1), Ok((7_855, 7_856)));
-        assert_eq!(write_range(7_856, 1), Err(Refusal::Range));
-        assert_eq!(write_range(0, 0), Err(Refusal::Range));
+        assert_eq!(
+            meta_flags(&Meta {
+                index: 0,
+                writable: false,
+                signer: true
+            }),
+            2
+        );
         assert_eq!(refund(u64::MAX, 1), Err(Refusal::Overflow));
         assert_eq!(refund(5, 7), Ok(12));
     }
@@ -521,24 +670,54 @@ mod tests {
         state[8..40].fill(1);
         state[40..72].fill(2);
         state[80] = 254;
-        let vault = Vault { lamports: 9, nonce: 7, extended: true, head: [3; 32], expiry: 11 };
+        let vault = Vault {
+            lamports: 9,
+            nonce: 7,
+            extended: true,
+            head: [3; 32],
+            expiry: 11,
+        };
         assert!(encode(&mut state, &vault));
         let record = decode(&state).unwrap();
-        assert_eq!(record, Record { domain: [1; 32], key: [2; 32], nonce: 7, bump: 254, extended: true, head: [3; 32], expiry: 11 });
+        assert_eq!(
+            record,
+            Record {
+                domain: [1; 32],
+                key: [2; 32],
+                nonce: 7,
+                bump: 254,
+                extended: true,
+                head: [3; 32],
+                expiry: 11
+            }
+        );
         assert!(!encode(&mut state[..VAULT_LEN], &vault));
-        let base = Vault { extended: false, head: [0; 32], expiry: 0, ..vault };
+        let base = Vault {
+            extended: false,
+            head: [0; 32],
+            expiry: 0,
+            ..vault
+        };
         assert!(encode(&mut state[..VAULT_LEN], &Vault { nonce: 8, ..base }));
         let record = decode(&state[..VAULT_LEN]).unwrap();
-        assert_eq!((record.nonce, record.extended, record.head, record.expiry), (8, false, [0; 32], 0));
+        assert_eq!(
+            (record.nonce, record.extended, record.head, record.expiry),
+            (8, false, [0; 32], 0)
+        );
         assert_eq!(decode(&state[..80]), None);
-        assert_eq!(decode(&[0; SIGNATURE_LEN]), None);
+        assert_eq!(decode(&[0; 93]), None);
         state[0] ^= 1;
         assert_eq!(decode(&state), None);
     }
 
     #[test]
     fn messages_are_field_concatenations() {
-        let scope = Scope { domain: &[1; 32], program: &[2; 32], vault: &[3; 32], key: &[4; 32] };
+        let scope = Scope {
+            domain: &[1; 32],
+            program: &[2; 32],
+            vault: &[3; 32],
+            key: &[4; 32],
+        };
         let message = withdraw_message(&scope, &[5; 32], 6, 7, 8);
         assert_eq!(&message[..17], b"Basalt/withdraw/2");
         assert_eq!(&message[17..49], &[1; 32]);
