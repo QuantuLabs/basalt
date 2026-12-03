@@ -76,7 +76,7 @@ def _layout(raw, program, base, account_type):
 
 def _token_account(account, program, mint, owner, amount=0):
     if account is None or account[0] != str(program):
-        raise ValueError('token account missing or wrong program owner')
+        raise ValueError('No token account holds this token at that address. Check the mint with ./basalt assets.')
     raw = account[1]
     extensions = _layout(raw, program, 165, 2)
     if raw[:32] != bytes(mint) or raw[32:64] != bytes(owner):

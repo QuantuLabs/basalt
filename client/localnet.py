@@ -40,6 +40,8 @@ HEAD_LEN = 2928
 LAYER_LEN = 704
 MAX_CU = 1_400_000
 POLL_INTERVAL = 0.1
+REMOTE_POLL_INTERVAL = 0.3
+BUSY_PAUSES = (0.5, 1.0, 2.0, 4.0)
 
 
 class RPCError(ValueError):
@@ -55,40 +57,65 @@ class Refused(ValueError):
         self.failure = failure
 
 
-def _rpc(profile: Profile, method: str, params: list[Any], timeout: float = RPC_TIMEOUT) -> Any:
+def _connection(profile: Profile, timeout: float):
     if profile.endpoint is None:
-        connection = http.client.HTTPConnection("127.0.0.1", _local_port(), timeout=timeout)
-    else:
-        if profile.endpoint != DEVNET.endpoint:
-            raise ValueError("unknown Basalt RPC endpoint")
-        tls = ssl.create_default_context()
-        # The python.org macOS installer may omit its OpenSSL CA bundle.
-        if sys.platform == "darwin" and not ssl.get_default_verify_paths().cafile and os.path.isfile("/etc/ssl/cert.pem"):
-            tls.load_verify_locations("/etc/ssl/cert.pem")
-        connection = http.client.HTTPSConnection("api.devnet.solana.com", timeout=timeout, context=tls)
+        return http.client.HTTPConnection("127.0.0.1", _local_port(), timeout=timeout)
+    if profile.endpoint != DEVNET.endpoint:
+        raise ValueError("unknown Basalt RPC endpoint")
+    tls = ssl.create_default_context()
+    # The python.org macOS installer may omit its OpenSSL CA bundle.
+    if sys.platform == "darwin" and not ssl.get_default_verify_paths().cafile and os.path.isfile("/etc/ssl/cert.pem"):
+        tls.load_verify_locations("/etc/ssl/cert.pem")
+    return http.client.HTTPSConnection("api.devnet.solana.com", timeout=timeout, context=tls)
+
+
+_CONNECTIONS = {}
+
+
+def _exchange(profile: Profile, request: str, limit: int, timeout: float) -> tuple[int, bytes]:
+    """One POST on the kept connection. A connection that fails is replaced once."""
+    for last in (False, True):
+        connection = _CONNECTIONS.get(profile)
+        if connection is None:
+            connection = _CONNECTIONS[profile] = _connection(profile, timeout)
+        elif connection.sock is not None:
+            connection.sock.settimeout(timeout)
+        try:
+            connection.request("POST", "/", request, {"Content-Type": "application/json"})
+            with connection.getresponse() as response:
+                status, body = response.status, response.read(limit + 1)
+            if len(body) > limit:
+                raise http.client.HTTPException(f"response exceeds {limit} bytes")
+            return status, body
+        except (OSError, http.client.HTTPException):
+            connection.close()
+            del _CONNECTIONS[profile]
+            if last:
+                raise
+
+
+def _rpc(profile: Profile, method: str, params: list[Any], timeout: float = RPC_TIMEOUT) -> Any:
     request = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
     limit = 8 * 1024 * 1024 if method == "getTokenAccountsByOwner" else 65536
-    try:
-        connection.request("POST", "/", request, {"Content-Type": "application/json"})
-        with connection.getresponse() as response:
-            if response.status != 200:
-                raise ValueError(f"HTTP {response.status}")
-            body = response.read(limit + 1)
-        if len(body) > limit:
-            raise ValueError(f"response exceeds {limit} bytes")
-        reply = json.loads(body)
-        if (not isinstance(reply, dict) or reply.get("jsonrpc") != "2.0"
-                or type(reply.get("id")) is not int or reply["id"] != 1):
-            raise ValueError("invalid JSON-RPC response")
-        if reply.get("error") is not None:
-            raise RPCError(method, reply["error"])
-        return reply["result"]
-    except RPCError:
-        raise
-    except (OSError, http.client.HTTPException, ValueError, KeyError) as error:
-        raise ValueError(f"Solana RPC {method}: {error}") from error
-    finally:
-        connection.close()
+    for pause in (*BUSY_PAUSES, None):
+        try:
+            status, body = _exchange(profile, request, limit, timeout)
+            busy = status == 429 and pause is not None
+            if not busy and status != 200:
+                raise ValueError(f"HTTP {status}")
+            if not busy:
+                reply = json.loads(body)
+                if (not isinstance(reply, dict) or reply.get("jsonrpc") != "2.0"
+                        or type(reply.get("id")) is not int or reply["id"] != 1):
+                    raise ValueError("invalid JSON-RPC response")
+                if reply.get("error") is not None:
+                    raise RPCError(method, reply["error"])
+                return reply["result"]
+        except RPCError:
+            raise
+        except (OSError, http.client.HTTPException, ValueError, KeyError) as error:
+            raise ValueError(f"Solana RPC {method}: {error}") from error
+        time.sleep(pause)
 
 
 def read_account(rpc, address: Pubkey) -> tuple[str, bytes, int] | None:
@@ -241,6 +268,8 @@ def _send_step(rpc, label, instructions, payer, price, *, commitment="confirmed"
 
 def _wait(rpc, signatures, *, processed=False):
     deadline = time.monotonic() + CONFIRM_TIMEOUT
+    local = getattr(rpc, "args", (LOCAL,))[0].endpoint is None
+    interval = POLL_INTERVAL if local else REMOTE_POLL_INTERVAL
     ready = ("processed", "confirmed", "finalized") if processed else ("confirmed", "finalized")
     try:
         while (remaining := deadline - time.monotonic()) > 0:
@@ -254,7 +283,7 @@ def _wait(rpc, signatures, *, processed=False):
                     raise ValueError("invalid RPC signature status")
             if all(value is not None and value["confirmationStatus"] in ready for value in values):
                 return values
-            time.sleep(min(POLL_INTERVAL, max(0, deadline - time.monotonic())))
+            time.sleep(min(interval, max(0, deadline - time.monotonic())))
         raise ValueError("confirmation timed out")
     except (ValueError, KeyError, TypeError, KeyboardInterrupt) as error:
         raise _unknown("submission", signatures) from error
