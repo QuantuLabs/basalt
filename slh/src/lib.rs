@@ -103,7 +103,8 @@ fn fors_pk(block: &mut Block, sig: &[u8], digest: &[u8; 32], tree: u64, leaf: u3
         roots[i * 16..i * 16 + 16].copy_from_slice(&root);
         i += 1;
     }
-    address(block, 0, tree, 4, leaf);
+    block[73] = 4;
+    block[78..86].fill(0);
     block[86..310].copy_from_slice(&roots);
     truncate(&sha256(&block[..310]))
 }
@@ -154,10 +155,12 @@ fn xmss_pk(block: &mut Block, sig: &[u8], message: &Node, layer: u8, tree: u64, 
         endpoints[start..start + 16].copy_from_slice(&block[86..102]);
         i += 1;
     }
-    address(block, layer, tree, 1, leaf);
+    block[73] = 1;
+    block[78..86].fill(0);
     block[86..646].copy_from_slice(&endpoints);
     let node = truncate(&sha256(block));
-    address(block, layer, tree, 2, 0);
+    block[73] = 2;
+    block[74..86].fill(0);
     ascend(block, node, &sig[560..704], leaf, 9)
 }
 

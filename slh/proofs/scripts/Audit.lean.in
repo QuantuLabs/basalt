@@ -1,0 +1,20 @@
+open Lean Elab Command in
+run_cmd do
+  let env := (← getEnv).setExporting false
+  let owned := "@MODULES@".splitOn " " |>.map String.toName
+  for mod in owned do
+    unless env.header.moduleNames.contains mod do
+      throwError "module missing from the environment: {mod}"
+  let mut counts : Std.HashMap Name Nat := {}
+  for (decl, info) in env.constants.toList do
+    let some idx := env.getModuleIdxFor? decl | continue
+    let mod := env.header.moduleNames[idx.toNat]!
+    if owned.contains mod then
+      if let .axiomInfo _ := info then
+        throwError "unproved declaration: {decl}"
+      for dependency in ← Lean.collectAxioms decl do
+        unless [``propext, ``Classical.choice, ``Quot.sound].contains dependency do
+          throwError "{decl} depends on {dependency}"
+      counts := counts.insert mod (counts.getD mod 0 + 1)
+  for mod in owned do
+    logInfo m!"{mod}: {counts.getD mod 0} declarations"

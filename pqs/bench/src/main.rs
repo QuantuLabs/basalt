@@ -19,10 +19,11 @@ use std::{
     process::ExitCode,
 };
 
-const PROGRAM: Address = Address::new_from_array([0x50; 32]);
+const PROGRAM: Address = Address::new_from_array([0x60; 32]);
 const FIXTURE: Address = Address::new_from_array([0x51; 32]);
 const PK_BYTES: usize = 32;
 const SIG_BYTES: usize = 7_856;
+const MAX_CONTEXT_BYTES: usize = 255;
 const MAX_MESSAGE_BYTES: usize = 256;
 const MAX_TRANSACTION_BYTES: usize = 1_232;
 const DEFAULT_COMPUTE_LIMIT: u32 = 1_400_000;
@@ -225,8 +226,14 @@ fn run() -> Result<bool> {
     for (offset, line) in corpus.lines().enumerate() {
         let line_number = offset + 1;
         let fields: Vec<_> = line.split('\t').collect();
-        let [label, expected, pk, msg, sig] = fields.as_slice() else {
-            return Err(format!("corpus line {line_number}: expected five TSV fields").into());
+        let (label, expected, pk, context, msg, sig) = match fields.as_slice() {
+            &[label, expected, pk, msg, sig] => (label, expected, pk, "", msg, sig),
+            &[label, expected, pk, context, msg, sig] => (label, expected, pk, context, msg, sig),
+            _ => {
+                return Err(
+                    format!("corpus line {line_number}: expected five or six TSV fields").into(),
+                );
+            }
         };
         let (source, counts) = if label.starts_with("openssl-") {
             ("openssl", &mut openssl)
@@ -235,7 +242,7 @@ fn run() -> Result<bool> {
         } else {
             return Err(format!("corpus line {line_number}: unknown case prefix").into());
         };
-        let expected_valid = match *expected {
+        let expected_valid = match expected {
             "valid" => true,
             "invalid" => false,
             _ => {
@@ -244,35 +251,41 @@ fn run() -> Result<bool> {
         };
         let decode =
             |hex| decode_hex(hex).map_err(|err| format!("corpus line {line_number}: {err}"));
-        let (pk, msg, sig) = (decode(pk)?, decode(msg)?, decode(sig)?);
-        if expected_valid
-            && (pk.len() != PK_BYTES || msg.len() > MAX_MESSAGE_BYTES || sig.len() != SIG_BYTES)
-        {
+        let (pk, context, msg, sig) = (decode(pk)?, decode(context)?, decode(msg)?, decode(sig)?);
+        if pk.len() != PK_BYTES || context.len() > MAX_CONTEXT_BYTES {
+            return Err(
+                format!("corpus line {line_number}: key or context cannot be encoded").into(),
+            );
+        }
+        if expected_valid && (msg.len() > MAX_MESSAGE_BYTES || sig.len() != SIG_BYTES) {
             return Err(format!(
                 "corpus line {line_number}: invalid ABI shape for a positive case"
             )
             .into());
         }
-        let mut data = vec![0];
+        let mut data = vec![5];
         data.extend_from_slice(&pk);
+        data.push(context.len() as u8);
+        data.extend_from_slice(&context);
         data.extend_from_slice(&msg);
         let expected_error = if expected_valid {
             None
+        } else if msg.len() > MAX_MESSAGE_BYTES {
+            Some(InstructionError::InvalidInstructionData)
         } else if sig.len() != SIG_BYTES {
             Some(InstructionError::InvalidAccountData)
-        } else if !(1 + PK_BYTES..=1 + PK_BYTES + MAX_MESSAGE_BYTES).contains(&data.len()) {
-            Some(InstructionError::InvalidInstructionData)
         } else {
             Some(InstructionError::Custom(1))
         };
-        let fixture_candidate = (expected_valid && parser_fixture.is_none())
-            .then(|| (data.clone(), sig.clone(), msg.len()));
+        let fixture_candidate =
+            (expected_valid && parser_fixture.is_none()).then(|| (data.clone(), sig.clone()));
         let mut result = bench.run_case(data, sig, expected_error)?;
         result["kind"] = json!("case");
         result["line"] = json!(line_number);
         result["label"] = json!(label);
         result["source"] = json!(source);
         result["expected"] = json!(expected);
+        result["context_bytes"] = json!(context.len());
         result["message_bytes"] = json!(msg.len());
         result["pk_bytes"] = json!(pk.len());
         writeln!(output, "{result}")?;
@@ -288,18 +301,29 @@ fn run() -> Result<bool> {
         all_passed &= passed;
     }
 
-    // ABI gate: a verified fixture with only its opcode changed must return InvalidInstructionData.
-    let parser_passed = if let Some((mut data, sig, message_bytes)) = parser_fixture {
-        data[0] = 1;
-        let mut result =
-            bench.run_case(data, sig, Some(InstructionError::InvalidInstructionData))?;
-        result["kind"] = json!("parser_check");
-        result["label"] = json!("wrong-discriminator");
-        result["expected"] = json!("invalid");
-        result["message_bytes"] = json!(message_bytes);
-        result["pk_bytes"] = json!(PK_BYTES);
-        writeln!(output, "{result}")?;
-        result["passed"] == true
+    let parser_passed = if let Some((mut data, sig)) = parser_fixture {
+        let mut wrong_opcode = data.clone();
+        wrong_opcode[0] = 255;
+        data.truncate(1 + PK_BYTES);
+        let missing_len = data.clone();
+        data.push(1);
+        let mut passed = true;
+        for (label, payload) in [
+            ("wrong-discriminator", wrong_opcode),
+            ("missing-context-length", missing_len),
+            ("truncated-context", data),
+        ] {
+            let mut result = bench.run_case(
+                payload,
+                sig.clone(),
+                Some(InstructionError::InvalidInstructionData),
+            )?;
+            result["kind"] = json!("parser_check");
+            result["label"] = json!(label);
+            writeln!(output, "{result}")?;
+            passed &= result["passed"] == true;
+        }
+        passed
     } else {
         writeln!(
             output,

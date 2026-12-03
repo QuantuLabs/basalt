@@ -49,7 +49,7 @@ def main():
             "-inkey", pub, "-in", msg_file, "-sigfile", sig_file,
             "-pkeyopt", "message-encoding:1",
         ], check=True, stdout=subprocess.DEVNULL)
-    print(LABEL, "valid", pk, message, signature, sep="\t")
+    print(LABEL, "valid", pk, "", message, signature, sep="\t")
 
 
 if __name__ == "__main__":

@@ -11,11 +11,55 @@ PREFIX = bytes.fromhex('3030300b0609608648016503040314032100')
 class Stats(C.Structure):
     _fields_ = [('calls', C.c_uint64), ('bytes', C.c_uint64), ('half_byte_charge', C.c_uint64)]
 
+def read_cases(path):
+    with path.open(encoding="ascii") as corpus:
+        for number, line in enumerate(corpus, 1):
+            fields = line.rstrip("\n").split("\t")
+            if len(fields) == 5:
+                fields.insert(3, "")
+            if len(fields) != 6 or fields[1] not in ("valid", "invalid"):
+                raise ValueError(f"{path}:{number}: invalid TSV row")
+            label, expect, *blobs = fields
+            yield (label, expect == "valid", *map(bytes.fromhex, blobs))
+
+
+def load_verify(library):
+    verify = C.CDLL(str(library.resolve())).qsign_verify_ctx
+    verify.argtypes = [C.c_char_p, C.c_size_t] * 4 + [C.POINTER(Stats)]
+    verify.restype = C.c_int
+    return verify
+
+
+def verify_case(verify, pk, context, message, signature):
+    stats = Stats()
+    verdict = verify(pk, len(pk), context, len(context), message, len(message),
+                     signature, len(signature), C.byref(stats))
+    return verdict, stats
+
+
 def run(*args, **kw):
     return subprocess.run(args, check=True, **kw)
 
 def main():
-    ap=argparse.ArgumentParser(); ap.add_argument('--samples', type=int, default=8); args=ap.parse_args()
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--samples", type=int, default=8)
+    ap.add_argument("--corpus", nargs="+", type=pathlib.Path)
+    ap.add_argument("--library", type=pathlib.Path)
+    args = ap.parse_args()
+    if args.corpus:
+        if not args.library:
+            ap.error("--corpus requires --library")
+        verify = load_verify(args.library)
+        accepted = rejected = 0
+        for path in args.corpus:
+            for label, valid, *inputs in read_cases(path):
+                verdict, _ = verify_case(verify, *inputs)
+                if verdict != valid:
+                    raise AssertionError(f"{label}: expected {valid}, got {verdict}")
+                accepted += valid
+                rejected += not valid
+        print(json.dumps({"valid_passed": accepted, "invalid_rejected": rejected}), flush=True)
+        return
     if args.samples < 1: ap.error('samples must be positive')
     rng=random.Random(205)
     results=[]; negatives=0

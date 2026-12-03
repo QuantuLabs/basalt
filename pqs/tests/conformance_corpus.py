@@ -2,7 +2,6 @@
 """Build a no-header TSV and check it against OpenSSL and the C host verifier."""
 import argparse
 from collections import Counter
-import ctypes
 import hashlib
 import json
 import os
@@ -10,6 +9,7 @@ from pathlib import Path
 import random
 import subprocess
 import tempfile
+from host_test import load_verify, verify_case
 
 ROOT = Path(__file__).resolve().parents[1]
 ALGORITHM = "SLH-DSA-SHA2-128s"
@@ -49,10 +49,10 @@ def acvp_cases(directory):
             )
             gid, tid = group["tgId"], test["tcId"]
             verdict = expected_by_id[gid, tid]
-            if len(pk) == 32 and len(msg) <= 256 and not context:
+            if len(pk) == 32 and len(msg) <= 256 and len(context) <= 255:
                 if verdict and len(sig) != 7856:
                     raise ValueError(f"ACVP valid case {gid}/{tid} has wrong signature size")
-                yield f"acvp-{ACVP_COMMIT[:8]}-g{gid}-t{tid}", verdict, pk, msg, sig
+                yield f"acvp-{ACVP_COMMIT[:8]}-g{gid}-t{tid}", verdict, pk, context, msg, sig
 
 
 def write_corpus(output, cases):
@@ -61,9 +61,9 @@ def write_corpus(output, cases):
         raise ValueError("Empty corpus or duplicate labels")
     # Publish a complete file exclusively. A concurrent reader keeps its cohort.
     with tempfile.NamedTemporaryFile(mode="w", encoding="ascii", dir=output.parent) as staged:
-        for label, valid, pk, msg, sig in cases:
+        for label, valid, pk, context, msg, sig in cases:
             expect = "valid" if valid else "invalid"
-            staged.write(f"{label}\t{expect}\t{pk.hex()}\t{msg.hex()}\t{sig.hex()}\n")
+            staged.write(f"{label}\t{expect}\t{pk.hex()}\t{context.hex()}\t{msg.hex()}\t{sig.hex()}\n")
         staged.flush()
         os.link(staged.name, output)
 
@@ -91,26 +91,29 @@ def openssl_cases(args, temp, official):
         der = cli("pkey", "-pubout", "-outform", "DER", data=private)
         return private, der
 
-    def sign(private, message, options=()):
+    def context_options(context):
+        return ("-pkeyopt", "context-string:" + context.decode("ascii")) if context else ()
+
+    def sign(private, message, context=b""):
         if not message:
-            if options:
+            if context:
                 raise ValueError("Empty EVP helper supports pure empty context")
             return subprocess.run([empty], input=private, capture_output=True, check=True).stdout
         message_file.write_bytes(message)
         return cli("pkeyutl", "-sign", "-rawin", "-inkey", "/dev/stdin",
-                   "-in", str(message_file), *options, data=private)
+                   "-in", str(message_file), *context_options(context), data=private)
 
-    def verify(case, der=None, options=()):
-        label, valid, pk, message, signature = case
+    def verify(case, der=None):
+        label, valid, pk, context, message, signature = case
         pub_file.write_bytes(PREFIX + pk if der is None else der)
         sig_file.write_bytes(signature)
         if message:
             message_file.write_bytes(message)
             command = [args.openssl, "pkeyutl", "-verify", "-rawin", "-pubin",
                        "-keyform", "DER", "-inkey", pub_file, "-in", message_file,
-                       "-sigfile", sig_file, *options]
+                       "-sigfile", sig_file, *context_options(context)]
         else:
-            if options or len(signature) > 7856:
+            if context or len(signature) > 7856:
                 raise ValueError(f"{label}: outside empty EVP helper scope")
             command = [empty, pub_file, sig_file]
         result = subprocess.run(command, capture_output=True)
@@ -127,6 +130,28 @@ def openssl_cases(args, temp, official):
     rng = random.Random(205)
     lengths = (0, 1, 2, 15, 16, 31, 32, 63, 64, 65, 127, 128, 129, 254, 255, 256)
     cases = []
+    if args.contexts:
+        private, der = key(ALGORITHM)
+        if not der.startswith(PREFIX) or len(der) != len(PREFIX) + 32:
+            raise ValueError("Unexpected SHA2-128s public key DER")
+        pk = der[len(PREFIX):]
+        for label, context, message in (
+            ("one", b"x", b"\0"),
+            ("wallet", b"Basalt/wallet/2", bytes(range(32))),
+            ("max", b"x" * 255, bytes(range(256))),
+        ):
+            signature = sign(private, message, context)
+            cases.extend([
+                (f"openssl-ctx-{label}", True, pk, context, message, signature),
+                (f"openssl-ctx-{label}-empty", False, pk, b"", message, signature),
+                (f"openssl-ctx-{label}-changed", False, pk, b"y" + context[1:], message, signature),
+            ])
+        for case in cases:
+            verify(case)
+    if not args.samples:
+        print(json.dumps({"openssl_verified": dict(checked)}), flush=True)
+        return cases, []
+
     messages = set()
     signatures = set()
     primary = None
@@ -145,7 +170,7 @@ def openssl_cases(args, temp, official):
             raise ValueError(f"OpenSSL sample {i}: invalid size or duplicate data")
         messages.add(message)
         signatures.add(signature)
-        case = f"openssl-valid-{i:03d}-len{size}", True, pk, message, signature
+        case = f"openssl-valid-{i:03d}-len{size}", True, pk, b"", message, signature
         verify(case)
         cases.append(case)
         if i == 15:
@@ -155,10 +180,10 @@ def openssl_cases(args, temp, official):
     if primary is None:
         message = bytes(range(256))
         signature = sign(private, message)
-        primary = "openssl-valid-mutation-base", True, pk, message, signature
+        primary = "openssl-valid-mutation-base", True, pk, b"", message, signature
         verify(primary)
         cases.append(primary)
-    _, _, pk, message, signature = primary
+    _, _, pk, _, message, signature = primary
 
     def flip(data, offset):
         return data[:offset] + bytes([data[offset] ^ 1]) + data[offset + 1:]
@@ -177,11 +202,11 @@ def openssl_cases(args, temp, official):
                          ("wots", 2928), ("tree-auth", 3488), ("top-auth", 7855)]:
         mutations.append((name, pk, message, flip(signature, offset)))
 
-    context = ("-pkeyopt", "context-string:corpus")
+    context = b"corpus"
     context_msg = b"SLH-DSA context separation"
     context_sig = sign(private, context_msg, context)
     current_pk = der[len(PREFIX):]
-    verify(("openssl-context-source", True, current_pk, context_msg, context_sig), options=context)
+    verify(("openssl-context-source", True, current_pk, context, context_msg, context_sig))
     mutations.append(("wrong-context", current_pk, context_msg, context_sig))
 
     variant_private, variant_der = key("SLH-DSA-SHAKE-128s")
@@ -190,20 +215,20 @@ def openssl_cases(args, temp, official):
         raise ValueError("Unexpected SHAKE-128s public key DER")
     variant_pk = variant_der[len(variant_prefix):]
     variant_sig = sign(variant_private, context_msg)
-    verify(("openssl-variant-source", True, variant_pk, context_msg, variant_sig), der=variant_der)
+    verify(("openssl-variant-source", True, variant_pk, b"", context_msg, variant_sig), der=variant_der)
     mutations.append(("wrong-variant-shake-128s", variant_pk, context_msg, variant_sig))
 
     for name, bad_pk, bad_msg, bad_sig in mutations:
-        case = f"openssl-invalid-{name}", False, bad_pk, bad_msg, bad_sig
+        case = f"openssl-invalid-{name}", False, bad_pk, b"", bad_msg, bad_sig
         verify(case)
         cases.append(case)
     too_long = bytes(range(256)) + b"\0"
     long_sig = sign(private, too_long)
-    verify(("openssl-long-message-source", True, current_pk, too_long, long_sig))
+    verify(("openssl-long-message-source", True, current_pk, b"", too_long, long_sig))
     # OpenSSL accepts this authentic signature; the program caps messages at 256.
-    cases.append(("openssl-invalid-msg-257", False, current_pk, too_long, long_sig))
+    cases.append(("openssl-invalid-msg-257", False, current_pk, b"", too_long, long_sig))
     host_only = [
-        ("openssl-host-pk-short", False, pk[:-1], message, signature),
+        ("openssl-host-pk-short", False, pk[:-1], b"", message, signature),
         ("openssl-host-pk-long", False, pk + b"\0", message, signature),
     ]
     print(json.dumps({"openssl_version": cli("version").decode().strip(),
@@ -214,17 +239,13 @@ def openssl_cases(args, temp, official):
 
 
 def verify_host(args, temp, cases):
-    from host_test import Stats
-
     library = temp / "qsign-host.so"
     build(args, library, ROOT / "src/qsign.c", ROOT / "src/host_sha.c", flags=("-fPIC", "-shared"))
-    verify = ctypes.CDLL(str(library)).qsign_verify
-    verify.argtypes = [ctypes.c_char_p, ctypes.c_size_t] * 3 + [ctypes.POINTER(Stats)]
-    verify.restype = ctypes.c_int
+    verify = load_verify(library)
     totals = Counter()
     mismatches = []
-    for label, valid, pk, message, signature in cases:
-        got = verify(pk, len(pk), message, len(message), signature, len(signature), ctypes.byref(Stats()))
+    for label, valid, *inputs in cases:
+        got, _ = verify_case(verify, *inputs)
         if got != int(valid):
             mismatches.append({"label": label, "expected": int(valid), "received": got})
         else:
@@ -238,7 +259,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--acvp-dir", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
-    parser.add_argument("--samples", type=int, default=128, help="0 generates only ACVP cases")
+    parser.add_argument("--samples", type=int, default=128, help="number of empty-context positives")
+    parser.add_argument("--contexts", action="store_true", help="include OpenSSL nonempty-context cases")
     parser.add_argument("--openssl", default="/opt/homebrew/opt/openssl@3/bin/openssl")
     parser.add_argument("--openssl-prefix", type=Path, default=Path("/opt/homebrew/opt/openssl@3"))
     args = parser.parse_args()
@@ -247,14 +269,13 @@ def main():
     if args.output.exists():
         parser.error("--output already exists")
     cases = list(acvp_cases(args.acvp_dir))
-    with tempfile.TemporaryDirectory() as temp:
+    with tempfile.TemporaryDirectory(dir=args.output.parent) as temp:
         host_only = []
-        if args.samples:
+        if args.samples or args.contexts:
             openssl, host_only = openssl_cases(args, Path(temp), cases)
             cases.extend(openssl)
         write_corpus(args.output, cases)
-        if args.samples:
-            verify_host(args, Path(temp), cases + host_only)
+        verify_host(args, Path(temp), cases + host_only)
     print(json.dumps({
         "rows": len(cases),
         "counts": dict(Counter(f"{label.split('-')[0]}_{'valid' if valid else 'invalid'}"

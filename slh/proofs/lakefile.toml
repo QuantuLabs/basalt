@@ -1,0 +1,18 @@
+name = "basalt-slh-proofs"
+defaultTargets = ["Slh", "BasaltSlh", "slh_vectors"]
+moreLeanArgs = ["-DwarningAsError=true", "-M8192", "-j1"]
+
+[[require]]
+name = "aeneas"
+path = "vendor/aeneas-lean"
+
+[[lean_lib]]
+name = "BasaltSlh"
+
+[[lean_lib]]
+name = "Slh"
+globs = ["Slh.+"]
+
+[[lean_exe]]
+name = "slh_vectors"
+root = "RunVectors"
