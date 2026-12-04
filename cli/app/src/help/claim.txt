@@ -1,6 +1,7 @@
 usage: basalt claim [-h] [--local] [--devnet] [--verbose] [--key PATH]
-                    [--fees PATH] [--yes] [--priority-fee MICROLAMPORTS]
-                    --request NUMBER --next CODE [--wallet ADDRESS]
+                    [--fees PATH] [--network NAME] [--rpc URL] [--yes]
+                    [--priority-fee MICROLAMPORTS] --request NUMBER --next
+                    CODE [--wallet ADDRESS]
                     recipient LAMPORTS
 
 positional arguments:
@@ -14,6 +15,8 @@ options:
   --verbose
   --key PATH
   --fees PATH
+  --network NAME
+  --rpc URL
   --yes                 confirm without a prompt
   --priority-fee MICROLAMPORTS
                         extra price per unit of work

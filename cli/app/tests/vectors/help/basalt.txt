@@ -1,4 +1,5 @@
 usage: basalt [-h] [--local] [--devnet] [--verbose] [--key PATH] [--fees PATH]
+              [--network NAME] [--rpc URL]
               {new,address,assets,keygen,send,reclaim,close-token,sign,plan,claim}
               ...
 
@@ -24,3 +25,5 @@ options:
   --verbose
   --key PATH
   --fees PATH
+  --network NAME
+  --rpc URL

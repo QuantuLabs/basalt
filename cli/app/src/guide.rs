@@ -11,25 +11,27 @@ pub fn default_key() -> std::path::PathBuf {
     }
 }
 
-fn command(name: &str, local: bool) -> Args {
-    let mut args = Args {
-        command: name.into(),
-        ..Args::default()
-    };
-    if local {
-        args.values.insert("local", Value::Flag);
-    }
-    args
+fn command(name: &str, options: &[String]) -> Result<Args, crate::Fail> {
+    crate::session::command(&[name.to_string()], options).map_err(|text| crate::Fail {
+        text: text.trim().to_string(),
+        detail: text,
+    })
 }
 
 /// `basalt` alone without a terminal: shows the wallet with example commands, or how to create one.
-pub fn start(local: bool) -> i32 {
-    let key = default_key();
-    if std::fs::symlink_metadata(&key).is_ok() {
-        return show_wallet(local);
+pub fn start(options: Vec<String>) -> i32 {
+    let new = match command("new", &options) {
+        Ok(args) => args,
+        Err(fail) => {
+            crate::show_error(&fail);
+            return 2;
+        }
+    };
+    if std::fs::symlink_metadata(default_key()).is_ok() {
+        return show_wallet(&options);
     }
-    println!("{}\n", crate::fit(&intro(&key)));
-    let new = crate::commands::command_text(&command("new", local), "new", None, true);
+    println!("{}\n", crate::fit(&intro(&default_key())));
+    let new = crate::commands::command_text(&new, "new", None, true);
     println!("Run {new} to create your wallet.");
     0
 }
@@ -42,31 +44,38 @@ pub fn intro(key: &std::path::Path) -> String {
     )
 }
 
-fn show_wallet(local: bool) -> i32 {
-    if let Err(fail) = resume(local) {
-        eprintln!("Error. {}", fail.text.replace("./basalt", "basalt"));
-        return 2;
-    }
-    let code = run_main(command("assets", local));
+fn show_wallet(options: &[String]) -> i32 {
+    let notice = match resume(options) {
+        Ok(notice) => notice,
+        Err(fail) => {
+            eprintln!("Error. {}", fail.text.replace("./basalt", "basalt"));
+            return 2;
+        }
+    };
+    let code = match command("assets", options) {
+        Ok(args) => run_main(args),
+        Err(fail) => crate::report(Err(fail), false),
+    };
     if code == 0 {
         println!("\n{}", examples());
+        if let Some(notice) = notice {
+            println!("\n{}", crate::fit(&notice));
+        }
     }
     code
 }
 
 /// Prints one line when an interrupted send of the default wallet left a deposit; sends nothing.
-fn resume(local: bool) -> Result<(), crate::Fail> {
-    let profile = if local {
-        basalt_net::local()
-    } else {
-        basalt_net::devnet()
-    };
-    let args = command("assets", local);
+/// Returns why sends are refused on this network, when they are.
+fn resume(options: &[String]) -> Result<Option<String>, crate::Fail> {
+    let args = command("assets", options)?;
+    let profile = crate::profile(&args)?;
+    let notice = crate::commands::send_notice(&profile)?;
     let (Some(key_path), fee_path) = crate::key_paths(&args, &profile)? else {
-        return Ok(());
+        return Ok(notice);
     };
-    if std::fs::symlink_metadata(&fee_path).is_err() {
-        return Ok(());
+    if std::fs::symlink_metadata(&fee_path).is_err() || notice.is_some() {
+        return Ok(notice);
     }
     let (_, key, address) = crate::commands::wallet_key(&key_path, &profile)?;
     let (rpc, program) = basalt_net::open(&profile)?;
@@ -76,7 +85,7 @@ fn resume(local: bool) -> Result<(), crate::Fail> {
         let reclaim = crate::commands::command_text(&args, "reclaim", None, true);
         println!("{}\n", crate::fit(&waiting_line(lamports, &reclaim)));
     }
-    Ok(())
+    Ok(None)
 }
 
 /// The waiting deposit of this wallet and fee key; 0 when the fee key file is missing.

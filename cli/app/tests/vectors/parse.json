@@ -2,7 +2,7 @@
  {
   "argv": [],
   "stdout": "",
-  "stderr": "usage: basalt [-h] [--local] [--devnet] [--verbose] [--key PATH] [--fees PATH]\n              {new,address,assets,keygen,send,reclaim,close-token,sign,plan,claim}\n              ...\nbasalt: error: the following arguments are required: command\n",
+  "stderr": "usage: basalt [-h] [--local] [--devnet] [--verbose] [--key PATH] [--fees PATH]\n              [--network NAME] [--rpc URL]\n              {new,address,assets,keygen,send,reclaim,close-token,sign,plan,claim}\n              ...\nbasalt: error: the following arguments are required: command\n",
   "exit_code": 2
  },
  {
@@ -10,7 +10,7 @@
    "bogus"
   ],
   "stdout": "",
-  "stderr": "usage: basalt [-h] [--local] [--devnet] [--verbose] [--key PATH] [--fees PATH]\n              {new,address,assets,keygen,send,reclaim,close-token,sign,plan,claim}\n              ...\nbasalt: error: argument command: invalid choice: 'bogus' (choose from new, address, assets, keygen, send, reclaim, close-token, sign, plan, claim)\n",
+  "stderr": "usage: basalt [-h] [--local] [--devnet] [--verbose] [--key PATH] [--fees PATH]\n              [--network NAME] [--rpc URL]\n              {new,address,assets,keygen,send,reclaim,close-token,sign,plan,claim}\n              ...\nbasalt: error: argument command: invalid choice: 'bogus' (choose from new, address, assets, keygen, send, reclaim, close-token, sign, plan, claim)\n",
   "exit_code": 2
  },
  {
@@ -18,7 +18,7 @@
    "send"
   ],
   "stdout": "",
-  "stderr": "usage: basalt send [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--yes] [--priority-fee MICROLAMPORTS]\n                   [--token MINT | --asset ASSET] [--collection ADDRESS]\n                   [--raw]\n                   RECIPIENT [AMOUNT]\nbasalt send: error: the following arguments are required: RECIPIENT\n",
+  "stderr": "usage: basalt send [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS]\n                   [--token MINT | --asset ASSET] [--collection ADDRESS]\n                   [--raw]\n                   RECIPIENT [AMOUNT]\nbasalt send: error: the following arguments are required: RECIPIENT\n",
   "exit_code": 2
  },
  {
@@ -27,7 +27,7 @@
    "send"
   ],
   "stdout": "",
-  "stderr": "usage: basalt send [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--yes] [--priority-fee MICROLAMPORTS]\n                   [--token MINT | --asset ASSET] [--collection ADDRESS]\n                   [--raw]\n                   RECIPIENT [AMOUNT]\nbasalt send: error: the following arguments are required: RECIPIENT\n",
+  "stderr": "usage: basalt send [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS]\n                   [--token MINT | --asset ASSET] [--collection ADDRESS]\n                   [--raw]\n                   RECIPIENT [AMOUNT]\nbasalt send: error: the following arguments are required: RECIPIENT\n",
   "exit_code": 2
  },
  {
@@ -36,7 +36,7 @@
    "--key"
   ],
   "stdout": "",
-  "stderr": "usage: basalt send [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--yes] [--priority-fee MICROLAMPORTS]\n                   [--token MINT | --asset ASSET] [--collection ADDRESS]\n                   [--raw]\n                   RECIPIENT [AMOUNT]\nbasalt send: error: argument --key: expected one argument\n",
+  "stderr": "usage: basalt send [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS]\n                   [--token MINT | --asset ASSET] [--collection ADDRESS]\n                   [--raw]\n                   RECIPIENT [AMOUNT]\nbasalt send: error: argument --key: expected one argument\n",
   "exit_code": 2
  },
  {
@@ -44,7 +44,7 @@
    "sign"
   ],
   "stdout": "",
-  "stderr": "usage: basalt sign [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] --request NUMBER --expires SLOT --recipient\n                   RECIPIENT --amount LAMPORTS\nbasalt sign: error: the following arguments are required: --request/--nonce, --expires/--expiry-slot, --recipient, --amount\n",
+  "stderr": "usage: basalt sign [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] --request NUMBER\n                   --expires SLOT --recipient RECIPIENT --amount LAMPORTS\nbasalt sign: error: the following arguments are required: --request/--nonce, --expires/--expiry-slot, --recipient, --amount\n",
   "exit_code": 2
  },
  {
@@ -52,7 +52,7 @@
    "plan"
   ],
   "stdout": "",
-  "stderr": "usage: basalt plan [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--yes] [--priority-fee MICROLAMPORTS]\n                   [--request NUMBER] [--expires SLOT]\n                   (--pay RECIPIENT:LAMPORTS | --cancel)\nbasalt plan: error: one of the arguments --pay --cancel is required\n",
+  "stderr": "usage: basalt plan [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS] [--request NUMBER]\n                   [--expires SLOT] (--pay RECIPIENT:LAMPORTS | --cancel)\nbasalt plan: error: one of the arguments --pay --cancel is required\n",
   "exit_code": 2
  },
  {
@@ -60,7 +60,7 @@
    "claim"
   ],
   "stdout": "",
-  "stderr": "usage: basalt claim [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                    [--fees PATH] [--yes] [--priority-fee MICROLAMPORTS]\n                    --request NUMBER --next CODE [--wallet ADDRESS]\n                    recipient LAMPORTS\nbasalt claim: error: the following arguments are required: recipient, LAMPORTS, --request, --next\n",
+  "stderr": "usage: basalt claim [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                    [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                    [--priority-fee MICROLAMPORTS] --request NUMBER --next\n                    CODE [--wallet ADDRESS]\n                    recipient LAMPORTS\nbasalt claim: error: the following arguments are required: recipient, LAMPORTS, --request, --next\n",
   "exit_code": 2
  },
  {
@@ -73,7 +73,7 @@
    "US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx"
   ],
   "stdout": "",
-  "stderr": "usage: basalt send [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--yes] [--priority-fee MICROLAMPORTS]\n                   [--token MINT | --asset ASSET] [--collection ADDRESS]\n                   [--raw]\n                   RECIPIENT [AMOUNT]\nbasalt send: error: argument --asset: not allowed with argument --token\n",
+  "stderr": "usage: basalt send [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS]\n                   [--token MINT | --asset ASSET] [--collection ADDRESS]\n                   [--raw]\n                   RECIPIENT [AMOUNT]\nbasalt send: error: argument --asset: not allowed with argument --token\n",
   "exit_code": 2
  },
  {
@@ -83,7 +83,7 @@
    "US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx"
   ],
   "stdout": "",
-  "stderr": "usage: basalt send [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--yes] [--priority-fee MICROLAMPORTS]\n                   [--token MINT | --asset ASSET] [--collection ADDRESS]\n                   [--raw]\n                   RECIPIENT [AMOUNT]\nbasalt send: error: argument --raw: ignored explicit argument '1'\n",
+  "stderr": "usage: basalt send [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS]\n                   [--token MINT | --asset ASSET] [--collection ADDRESS]\n                   [--raw]\n                   RECIPIENT [AMOUNT]\nbasalt send: error: argument --raw: ignored explicit argument '1'\n",
   "exit_code": 2
  },
  {
@@ -93,7 +93,7 @@
    "address"
   ],
   "stdout": "",
-  "stderr": "usage: basalt [-h] [--local] [--devnet] [--verbose] [--key PATH] [--fees PATH]\n              {new,address,assets,keygen,send,reclaim,close-token,sign,plan,claim}\n              ...\nbasalt: error: unrecognized arguments: --keyx\n",
+  "stderr": "usage: basalt [-h] [--local] [--devnet] [--verbose] [--key PATH] [--fees PATH]\n              [--network NAME] [--rpc URL]\n              {new,address,assets,keygen,send,reclaim,close-token,sign,plan,claim}\n              ...\nbasalt: error: unrecognized arguments: --keyx\n",
   "exit_code": 2
  },
  {
@@ -102,7 +102,7 @@
    "abc"
   ],
   "stdout": "",
-  "stderr": "usage: basalt reclaim [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                      [--fees PATH] [--yes] [--priority-fee MICROLAMPORTS]\n                      [WALLET] [REQUEST]\nbasalt reclaim: error: argument WALLET: String is the wrong size\n",
+  "stderr": "usage: basalt reclaim [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                      [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                      [--priority-fee MICROLAMPORTS]\n                      [WALLET] [REQUEST]\nbasalt reclaim: error: argument WALLET: String is the wrong size\n",
   "exit_code": 2
  },
  {
@@ -116,7 +116,7 @@
    "0000000000000000000000000000000000000000000000000000000000000000"
   ],
   "stdout": "",
-  "stderr": "usage: basalt claim [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                    [--fees PATH] [--yes] [--priority-fee MICROLAMPORTS]\n                    --request NUMBER --next CODE [--wallet ADDRESS]\n                    recipient LAMPORTS\nbasalt claim: error: argument recipient: String is the wrong size\n",
+  "stderr": "usage: basalt claim [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                    [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                    [--priority-fee MICROLAMPORTS] --request NUMBER --next\n                    CODE [--wallet ADDRESS]\n                    recipient LAMPORTS\nbasalt claim: error: argument recipient: String is the wrong size\n",
   "exit_code": 2
  },
  {
@@ -126,7 +126,7 @@
    "--zz"
   ],
   "stdout": "",
-  "stderr": "usage: basalt [-h] [--local] [--devnet] [--verbose] [--key PATH] [--fees PATH]\n              {new,address,assets,keygen,send,reclaim,close-token,sign,plan,claim}\n              ...\nbasalt: error: unrecognized arguments: extra --zz\n",
+  "stderr": "usage: basalt [-h] [--local] [--devnet] [--verbose] [--key PATH] [--fees PATH]\n              [--network NAME] [--rpc URL]\n              {new,address,assets,keygen,send,reclaim,close-token,sign,plan,claim}\n              ...\nbasalt: error: unrecognized arguments: extra --zz\n",
   "exit_code": 2
  },
  {
@@ -137,7 +137,7 @@
    "--cancel"
   ],
   "stdout": "",
-  "stderr": "usage: basalt plan [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--yes] [--priority-fee MICROLAMPORTS]\n                   [--request NUMBER] [--expires SLOT]\n                   (--pay RECIPIENT:LAMPORTS | --cancel)\nbasalt plan: error: argument --pay: expected an unsigned 64-bit decimal integer\n",
+  "stderr": "usage: basalt plan [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS] [--request NUMBER]\n                   [--expires SLOT] (--pay RECIPIENT:LAMPORTS | --cancel)\nbasalt plan: error: argument --pay: expected an unsigned 64-bit decimal integer\n",
   "exit_code": 2
  },
  {
@@ -148,7 +148,7 @@
    "US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx:5"
   ],
   "stdout": "",
-  "stderr": "usage: basalt plan [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--yes] [--priority-fee MICROLAMPORTS]\n                   [--request NUMBER] [--expires SLOT]\n                   (--pay RECIPIENT:LAMPORTS | --cancel)\nbasalt plan: error: argument --pay: not allowed with argument --cancel\n",
+  "stderr": "usage: basalt plan [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS] [--request NUMBER]\n                   [--expires SLOT] (--pay RECIPIENT:LAMPORTS | --cancel)\nbasalt plan: error: argument --pay: not allowed with argument --cancel\n",
   "exit_code": 2
  },
  {
@@ -159,7 +159,7 @@
    "2"
   ],
   "stdout": "",
-  "stderr": "usage: basalt [-h] [--local] [--devnet] [--verbose] [--key PATH] [--fees PATH]\n              {new,address,assets,keygen,send,reclaim,close-token,sign,plan,claim}\n              ...\nbasalt: error: unrecognized arguments: 2\n",
+  "stderr": "usage: basalt [-h] [--local] [--devnet] [--verbose] [--key PATH] [--fees PATH]\n              [--network NAME] [--rpc URL]\n              {new,address,assets,keygen,send,reclaim,close-token,sign,plan,claim}\n              ...\nbasalt: error: unrecognized arguments: 2\n",
   "exit_code": 2
  },
  {
@@ -170,7 +170,7 @@
    "x"
   ],
   "stdout": "",
-  "stderr": "usage: basalt send [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--yes] [--priority-fee MICROLAMPORTS]\n                   [--token MINT | --asset ASSET] [--collection ADDRESS]\n                   [--raw]\n                   RECIPIENT [AMOUNT]\nbasalt send: error: argument --priority-fee: expected an unsigned 64-bit decimal integer\n",
+  "stderr": "usage: basalt send [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS]\n                   [--token MINT | --asset ASSET] [--collection ADDRESS]\n                   [--raw]\n                   RECIPIENT [AMOUNT]\nbasalt send: error: argument --priority-fee: expected an unsigned 64-bit decimal integer\n",
   "exit_code": 2
  },
  {
@@ -181,7 +181,7 @@
    "99999999999999999999999"
   ],
   "stdout": "",
-  "stderr": "usage: basalt send [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--yes] [--priority-fee MICROLAMPORTS]\n                   [--token MINT | --asset ASSET] [--collection ADDRESS]\n                   [--raw]\n                   RECIPIENT [AMOUNT]\nbasalt send: error: argument --priority-fee: value exceeds unsigned 64-bit range\n",
+  "stderr": "usage: basalt send [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS]\n                   [--token MINT | --asset ASSET] [--collection ADDRESS]\n                   [--raw]\n                   RECIPIENT [AMOUNT]\nbasalt send: error: argument --priority-fee: value exceeds unsigned 64-bit range\n",
   "exit_code": 2
  },
  {
@@ -192,7 +192,7 @@
    "000000000000000000000000000000000000000000000"
   ],
   "stdout": "",
-  "stderr": "usage: basalt send [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--yes] [--priority-fee MICROLAMPORTS]\n                   [--token MINT | --asset ASSET] [--collection ADDRESS]\n                   [--raw]\n                   RECIPIENT [AMOUNT]\nbasalt send: error: argument --token: String is the wrong size\n",
+  "stderr": "usage: basalt send [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS]\n                   [--token MINT | --asset ASSET] [--collection ADDRESS]\n                   [--raw]\n                   RECIPIENT [AMOUNT]\nbasalt send: error: argument --token: String is the wrong size\n",
   "exit_code": 2
  },
  {
@@ -203,7 +203,7 @@
    "0OIl"
   ],
   "stdout": "",
-  "stderr": "usage: basalt send [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--yes] [--priority-fee MICROLAMPORTS]\n                   [--token MINT | --asset ASSET] [--collection ADDRESS]\n                   [--raw]\n                   RECIPIENT [AMOUNT]\nbasalt send: error: argument --token: Invalid Base58 string\n",
+  "stderr": "usage: basalt send [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS]\n                   [--token MINT | --asset ASSET] [--collection ADDRESS]\n                   [--raw]\n                   RECIPIENT [AMOUNT]\nbasalt send: error: argument --token: Invalid Base58 string\n",
   "exit_code": 2
  },
  {
@@ -213,7 +213,7 @@
    "--collection"
   ],
   "stdout": "",
-  "stderr": "usage: basalt send [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--yes] [--priority-fee MICROLAMPORTS]\n                   [--token MINT | --asset ASSET] [--collection ADDRESS]\n                   [--raw]\n                   RECIPIENT [AMOUNT]\nbasalt send: error: argument --collection: expected one argument\n",
+  "stderr": "usage: basalt send [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS]\n                   [--token MINT | --asset ASSET] [--collection ADDRESS]\n                   [--raw]\n                   RECIPIENT [AMOUNT]\nbasalt send: error: argument --collection: expected one argument\n",
   "exit_code": 2
  },
  {
@@ -227,7 +227,7 @@
    "0000000000000000000000000000000000000000000000000000000000000000"
   ],
   "stdout": "",
-  "stderr": "usage: basalt claim [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                    [--fees PATH] [--yes] [--priority-fee MICROLAMPORTS]\n                    --request NUMBER --next CODE [--wallet ADDRESS]\n                    recipient LAMPORTS\nbasalt claim: error: argument LAMPORTS: amount must be positive\n",
+  "stderr": "usage: basalt claim [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                    [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                    [--priority-fee MICROLAMPORTS] --request NUMBER --next\n                    CODE [--wallet ADDRESS]\n                    recipient LAMPORTS\nbasalt claim: error: argument LAMPORTS: amount must be positive\n",
   "exit_code": 2
  },
  {
@@ -241,7 +241,7 @@
    "zz"
   ],
   "stdout": "",
-  "stderr": "usage: basalt claim [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                    [--fees PATH] [--yes] [--priority-fee MICROLAMPORTS]\n                    --request NUMBER --next CODE [--wallet ADDRESS]\n                    recipient LAMPORTS\nbasalt claim: error: argument --next: expected exactly 64 hex digits\n",
+  "stderr": "usage: basalt claim [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                    [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                    [--priority-fee MICROLAMPORTS] --request NUMBER --next\n                    CODE [--wallet ADDRESS]\n                    recipient LAMPORTS\nbasalt claim: error: argument --next: expected exactly 64 hex digits\n",
   "exit_code": 2
  },
  {
@@ -251,7 +251,7 @@
    "5"
   ],
   "stdout": "",
-  "stderr": "usage: basalt claim [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                    [--fees PATH] [--yes] [--priority-fee MICROLAMPORTS]\n                    --request NUMBER --next CODE [--wallet ADDRESS]\n                    recipient LAMPORTS\nbasalt claim: error: the following arguments are required: --request, --next\n",
+  "stderr": "usage: basalt claim [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                    [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                    [--priority-fee MICROLAMPORTS] --request NUMBER --next\n                    CODE [--wallet ADDRESS]\n                    recipient LAMPORTS\nbasalt claim: error: the following arguments are required: --request, --next\n",
   "exit_code": 2
  },
  {
@@ -263,7 +263,7 @@
    "1"
   ],
   "stdout": "",
-  "stderr": "usage: basalt claim [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                    [--fees PATH] [--yes] [--priority-fee MICROLAMPORTS]\n                    --request NUMBER --next CODE [--wallet ADDRESS]\n                    recipient LAMPORTS\nbasalt claim: error: the following arguments are required: --next\n",
+  "stderr": "usage: basalt claim [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                    [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                    [--priority-fee MICROLAMPORTS] --request NUMBER --next\n                    CODE [--wallet ADDRESS]\n                    recipient LAMPORTS\nbasalt claim: error: the following arguments are required: --next\n",
   "exit_code": 2
  },
  {
@@ -277,7 +277,7 @@
    "US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx"
   ],
   "stdout": "",
-  "stderr": "usage: basalt sign [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] --request NUMBER --expires SLOT --recipient\n                   RECIPIENT --amount LAMPORTS\nbasalt sign: error: the following arguments are required: --amount\n",
+  "stderr": "usage: basalt sign [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] --request NUMBER\n                   --expires SLOT --recipient RECIPIENT --amount LAMPORTS\nbasalt sign: error: the following arguments are required: --amount\n",
   "exit_code": 2
  },
  {
@@ -287,7 +287,7 @@
    "0"
   ],
   "stdout": "",
-  "stderr": "usage: basalt sign [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] --request NUMBER --expires SLOT --recipient\n                   RECIPIENT --amount LAMPORTS\nbasalt sign: error: argument --amount: amount must be positive\n",
+  "stderr": "usage: basalt sign [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] --request NUMBER\n                   --expires SLOT --recipient RECIPIENT --amount LAMPORTS\nbasalt sign: error: argument --amount: amount must be positive\n",
   "exit_code": 2
  },
  {
@@ -297,7 +297,7 @@
    "abc"
   ],
   "stdout": "",
-  "stderr": "usage: basalt plan [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--yes] [--priority-fee MICROLAMPORTS]\n                   [--request NUMBER] [--expires SLOT]\n                   (--pay RECIPIENT:LAMPORTS | --cancel)\nbasalt plan: error: argument --pay: expected RECIPIENT:LAMPORTS\n",
+  "stderr": "usage: basalt plan [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS] [--request NUMBER]\n                   [--expires SLOT] (--pay RECIPIENT:LAMPORTS | --cancel)\nbasalt plan: error: argument --pay: expected RECIPIENT:LAMPORTS\n",
   "exit_code": 2
  },
  {
@@ -307,7 +307,7 @@
    "US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx:0"
   ],
   "stdout": "",
-  "stderr": "usage: basalt plan [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--yes] [--priority-fee MICROLAMPORTS]\n                   [--request NUMBER] [--expires SLOT]\n                   (--pay RECIPIENT:LAMPORTS | --cancel)\nbasalt plan: error: argument --pay: payment amount must be positive\n",
+  "stderr": "usage: basalt plan [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS] [--request NUMBER]\n                   [--expires SLOT] (--pay RECIPIENT:LAMPORTS | --cancel)\nbasalt plan: error: argument --pay: payment amount must be positive\n",
   "exit_code": 2
  },
  {
@@ -317,7 +317,7 @@
    "12"
   ],
   "stdout": "",
-  "stderr": "usage: basalt plan [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--yes] [--priority-fee MICROLAMPORTS]\n                   [--request NUMBER] [--expires SLOT]\n                   (--pay RECIPIENT:LAMPORTS | --cancel)\nbasalt plan: error: argument --domain: expected exactly 64 hex digits\n",
+  "stderr": "usage: basalt plan [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS] [--request NUMBER]\n                   [--expires SLOT] (--pay RECIPIENT:LAMPORTS | --cancel)\nbasalt plan: error: argument --domain: expected exactly 64 hex digits\n",
   "exit_code": 2
  },
  {
@@ -327,7 +327,7 @@
    "-1"
   ],
   "stdout": "",
-  "stderr": "usage: basalt reclaim [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                      [--fees PATH] [--yes] [--priority-fee MICROLAMPORTS]\n                      [WALLET] [REQUEST]\nbasalt reclaim: error: argument REQUEST: expected an unsigned 64-bit decimal integer\n",
+  "stderr": "usage: basalt reclaim [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                      [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                      [--priority-fee MICROLAMPORTS]\n                      [WALLET] [REQUEST]\nbasalt reclaim: error: argument REQUEST: expected an unsigned 64-bit decimal integer\n",
   "exit_code": 2
  },
  {
@@ -338,7 +338,7 @@
    "2"
   ],
   "stdout": "",
-  "stderr": "usage: basalt [-h] [--local] [--devnet] [--verbose] [--key PATH] [--fees PATH]\n              {new,address,assets,keygen,send,reclaim,close-token,sign,plan,claim}\n              ...\nbasalt: error: unrecognized arguments: 2\n",
+  "stderr": "usage: basalt [-h] [--local] [--devnet] [--verbose] [--key PATH] [--fees PATH]\n              [--network NAME] [--rpc URL]\n              {new,address,assets,keygen,send,reclaim,close-token,sign,plan,claim}\n              ...\nbasalt: error: unrecognized arguments: 2\n",
   "exit_code": 2
  },
  {
@@ -346,7 +346,7 @@
    "close-token"
   ],
   "stdout": "",
-  "stderr": "usage: basalt close-token [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                          [--fees PATH] [--yes] [--priority-fee MICROLAMPORTS]\n                          MINT\nbasalt close-token: error: the following arguments are required: MINT\n",
+  "stderr": "usage: basalt close-token [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                          [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                          [--priority-fee MICROLAMPORTS]\n                          MINT\nbasalt close-token: error: the following arguments are required: MINT\n",
   "exit_code": 2
  },
  {
@@ -357,7 +357,7 @@
    "x"
   ],
   "stdout": "",
-  "stderr": "usage: basalt [-h] [--local] [--devnet] [--verbose] [--key PATH] [--fees PATH]\n              {new,address,assets,keygen,send,reclaim,close-token,sign,plan,claim}\n              ...\nbasalt: error: unrecognized arguments: x\n",
+  "stderr": "usage: basalt [-h] [--local] [--devnet] [--verbose] [--key PATH] [--fees PATH]\n              [--network NAME] [--rpc URL]\n              {new,address,assets,keygen,send,reclaim,close-token,sign,plan,claim}\n              ...\nbasalt: error: unrecognized arguments: x\n",
   "exit_code": 2
  },
  {
@@ -366,7 +366,7 @@
    "--asset"
   ],
   "stdout": "",
-  "stderr": "usage: basalt send [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--yes] [--priority-fee MICROLAMPORTS]\n                   [--token MINT | --asset ASSET] [--collection ADDRESS]\n                   [--raw]\n                   RECIPIENT [AMOUNT]\nbasalt send: error: argument --asset: expected one argument\n",
+  "stderr": "usage: basalt send [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS]\n                   [--token MINT | --asset ASSET] [--collection ADDRESS]\n                   [--raw]\n                   RECIPIENT [AMOUNT]\nbasalt send: error: argument --asset: expected one argument\n",
   "exit_code": 2
  },
  {
@@ -375,7 +375,7 @@
    "--fees"
   ],
   "stdout": "",
-  "stderr": "usage: basalt [-h] [--local] [--devnet] [--verbose] [--key PATH] [--fees PATH]\n              {new,address,assets,keygen,send,reclaim,close-token,sign,plan,claim}\n              ...\nbasalt: error: argument --fees: expected one argument\n",
+  "stderr": "usage: basalt [-h] [--local] [--devnet] [--verbose] [--key PATH] [--fees PATH]\n              [--network NAME] [--rpc URL]\n              {new,address,assets,keygen,send,reclaim,close-token,sign,plan,claim}\n              ...\nbasalt: error: argument --fees: expected one argument\n",
   "exit_code": 2
  },
  {
@@ -386,7 +386,7 @@
    "5"
   ],
   "stdout": "",
-  "stderr": "Error. Could not open /nonexistent-basalt-home/.basalt/key.pem. Check the path or run ./basalt new.\n",
+  "stderr": "Error. Basalt is not on mainnet yet. Use basalt --network devnet for test SOL.\n",
   "exit_code": 2
  },
  {
@@ -397,7 +397,7 @@
    "1"
   ],
   "stdout": "",
-  "stderr": "usage: basalt [-h] [--local] [--devnet] [--verbose] [--key PATH] [--fees PATH]\n              {new,address,assets,keygen,send,reclaim,close-token,sign,plan,claim}\n              ...\nbasalt: error: unrecognized arguments: --nonce\n",
+  "stderr": "usage: basalt [-h] [--local] [--devnet] [--verbose] [--key PATH] [--fees PATH]\n              [--network NAME] [--rpc URL]\n              {new,address,assets,keygen,send,reclaim,close-token,sign,plan,claim}\n              ...\nbasalt: error: unrecognized arguments: --nonce\n",
   "exit_code": 2
  },
  {
@@ -407,7 +407,7 @@
    "x"
   ],
   "stdout": "",
-  "stderr": "usage: basalt sign [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] --request NUMBER --expires SLOT --recipient\n                   RECIPIENT --amount LAMPORTS\nbasalt sign: error: argument --request/--nonce: expected an unsigned 64-bit decimal integer\n",
+  "stderr": "usage: basalt sign [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] --request NUMBER\n                   --expires SLOT --recipient RECIPIENT --amount LAMPORTS\nbasalt sign: error: argument --request/--nonce: expected an unsigned 64-bit decimal integer\n",
   "exit_code": 2
  },
  {
@@ -417,7 +417,7 @@
    "bad"
   ],
   "stdout": "",
-  "stderr": "usage: basalt claim [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                    [--fees PATH] [--yes] [--priority-fee MICROLAMPORTS]\n                    --request NUMBER --next CODE [--wallet ADDRESS]\n                    recipient LAMPORTS\nbasalt claim: error: argument --wallet: String is the wrong size\n",
+  "stderr": "usage: basalt claim [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                    [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                    [--priority-fee MICROLAMPORTS] --request NUMBER --next\n                    CODE [--wallet ADDRESS]\n                    recipient LAMPORTS\nbasalt claim: error: argument --wallet: String is the wrong size\n",
   "exit_code": 2
  },
  {
@@ -425,7 +425,7 @@
    "-x"
   ],
   "stdout": "",
-  "stderr": "usage: basalt [-h] [--local] [--devnet] [--verbose] [--key PATH] [--fees PATH]\n              {new,address,assets,keygen,send,reclaim,close-token,sign,plan,claim}\n              ...\nbasalt: error: the following arguments are required: command\n",
+  "stderr": "usage: basalt [-h] [--local] [--devnet] [--verbose] [--key PATH] [--fees PATH]\n              [--network NAME] [--rpc URL]\n              {new,address,assets,keygen,send,reclaim,close-token,sign,plan,claim}\n              ...\nbasalt: error: the following arguments are required: command\n",
   "exit_code": 2
  },
  {
@@ -433,7 +433,7 @@
    "--help",
    "bogus"
   ],
-  "stdout": "usage: basalt [-h] [--local] [--devnet] [--verbose] [--key PATH] [--fees PATH]\n              {new,address,assets,keygen,send,reclaim,close-token,sign,plan,claim}\n              ...\n\nCreate a Basalt address and manage its assets.\n\npositional arguments:\n  {new,address,assets,keygen,send,reclaim,close-token,sign,plan,claim}\n    new                 create your wallet\n    address             show where to receive funds\n    assets              show balances\n    keygen              create a wallet key for offline use\n    send                send SOL, a token or a Core asset\n    reclaim             return the deposit from an interrupted send\n    close-token         return the deposit from an empty token account\n    sign                sign a specific SOL payment offline\n    plan                install or cancel an ordered payment plan\n    claim               send the next payment in an installed plan\n\noptions:\n  -h, --help            show this help message and exit\n  --local\n  --devnet\n  --verbose\n  --key PATH\n  --fees PATH\n",
+  "stdout": "usage: basalt [-h] [--local] [--devnet] [--verbose] [--key PATH] [--fees PATH]\n              [--network NAME] [--rpc URL]\n              {new,address,assets,keygen,send,reclaim,close-token,sign,plan,claim}\n              ...\n\nCreate a Basalt address and manage its assets.\n\npositional arguments:\n  {new,address,assets,keygen,send,reclaim,close-token,sign,plan,claim}\n    new                 create your wallet\n    address             show where to receive funds\n    assets              show balances\n    keygen              create a wallet key for offline use\n    send                send SOL, a token or a Core asset\n    reclaim             return the deposit from an interrupted send\n    close-token         return the deposit from an empty token account\n    sign                sign a specific SOL payment offline\n    plan                install or cancel an ordered payment plan\n    claim               send the next payment in an installed plan\n\noptions:\n  -h, --help            show this help message and exit\n  --local\n  --devnet\n  --verbose\n  --key PATH\n  --fees PATH\n  --network NAME\n  --rpc URL\n",
   "stderr": "",
   "exit_code": 0
  }

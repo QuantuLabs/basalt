@@ -9,8 +9,6 @@ use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-const DEVNET_HOST: &str = "api.devnet.solana.com";
-
 const HEADER_BYTES: usize = 65536;
 const HEADER_COUNT: usize = 100;
 
@@ -70,6 +68,7 @@ type Connection = BufReader<Box<dyn Stream>>;
 pub struct Rpc {
     /// The network this client talks to.
     pub profile: Profile,
+    checked: std::cell::Cell<bool>,
     connection: RefCell<Option<Connection>>,
     pub(crate) sent: RefCell<HashMap<String, String>>,
 }
@@ -327,40 +326,49 @@ impl Rpc {
     pub fn new(profile: Profile) -> Self {
         Rpc {
             profile,
+            checked: std::cell::Cell::new(false),
             connection: RefCell::new(None),
             sent: RefCell::new(HashMap::new()),
         }
     }
 
     fn open(&self, deadline: Instant) -> Result<Result<Connection, Failure>, Failure> {
-        let stream: Box<dyn Stream> = match self.profile.endpoint {
-            None => {
-                let port = local_port()?;
-                match connect("127.0.0.1", port, deadline) {
-                    Ok(sock) => Box::new(Timed { sock, deadline }),
-                    Err(error) => return Ok(Err(io(error))),
-                }
-            }
-            Some("https://api.devnet.solana.com") => {
-                let stream = match connect(DEVNET_HOST, 443, deadline) {
-                    Ok(sock) => Timed { sock, deadline },
-                    Err(error) => return Ok(Err(io(error))),
-                };
-                let name = DEVNET_HOST.try_into().expect("host name");
-                let session = ClientConnection::new(tls(), name)
-                    .map_err(|error| Failure::Setup(error.to_string()))?;
-                Box::new(StreamOwned::new(session, stream))
-            }
-            Some(_) => return Err(Failure::Setup("unknown Basalt RPC endpoint".into())),
+        let (tls_on, host, port, _) = self.target()?;
+        let sock = match connect(&host, port, deadline) {
+            Ok(sock) => Timed { sock, deadline },
+            Err(error) => return Ok(Err(io(error))),
+        };
+        let stream: Box<dyn Stream> = if tls_on {
+            let name = host
+                .try_into()
+                .map_err(|_| Failure::Setup("invalid endpoint host".into()))?;
+            let session = ClientConnection::new(tls(), name)
+                .map_err(|error| Failure::Setup(error.to_string()))?;
+            Box::new(StreamOwned::new(session, sock))
+        } else {
+            Box::new(sock)
         };
         Ok(Ok(BufReader::new(stream)))
     }
 
-    fn host(&self) -> Result<String, Failure> {
-        Ok(match self.profile.endpoint {
-            None => format!("127.0.0.1:{}", local_port()?),
-            Some(_) => DEVNET_HOST.into(),
-        })
+    /// TLS on, host, port and request path of this client's endpoint.
+    fn target(&self) -> Result<(bool, String, u16, String), Failure> {
+        match &self.profile.endpoint {
+            None => Ok((false, "127.0.0.1".into(), local_port()?, "/".into())),
+            Some(url) => {
+                crate::endpoint_parts(url).map_err(|error| Failure::Setup(error.to_string()))
+            }
+        }
+    }
+
+    fn host(&self) -> Result<(String, String), Failure> {
+        let (tls_on, host, port, path) = self.target()?;
+        let shown = if port == if tls_on { 443 } else { 80 } && self.profile.endpoint.is_some() {
+            host
+        } else {
+            format!("{host}:{port}")
+        };
+        Ok((shown, path))
     }
 
     /// One POST on the kept connection, cut off at the deadline. A connection that fails is replaced once.
@@ -378,7 +386,7 @@ impl Rpc {
             }
             let attempt = Instant::now() + remaining.min(Duration::from_secs_f64(RPC_TIMEOUT));
             let held = self.connection.borrow_mut().take();
-            let host = self.host()?;
+            let (host, path) = self.host()?;
             *sent += 1;
             let result = (|| {
                 let mut connection = match held {
@@ -387,7 +395,7 @@ impl Rpc {
                 };
                 connection.get_mut().timed().deadline = attempt;
                 let request = format!(
-                    "POST / HTTP/1.1\r\nHost: {host}\r\nAccept-Encoding: identity\r\nContent-Length: {}\r\nContent-Type: application/json\r\n\r\n{body}",
+                    "POST {path} HTTP/1.1\r\nHost: {host}\r\nAccept-Encoding: identity\r\nContent-Length: {}\r\nContent-Type: application/json\r\n\r\n{body}",
                     body.len()
                 );
                 connection
@@ -419,6 +427,20 @@ impl Rpc {
 
     /// Calls a JSON-RPC method within `timeout` seconds, pausing quietly on HTTP 429.
     pub fn call(&self, method: &str, params: Value, timeout: f64) -> Result<Value, Fault> {
+        if let Some(genesis) = self.profile.genesis.filter(|_| !self.checked.get()) {
+            let found = self.call_once("getGenesisHash", json!([]), timeout)?;
+            if found != json!(genesis) {
+                return Err(Error::Invalid(crate::not_this_network(&self.profile)).into());
+            }
+            self.checked.set(true);
+            if method == "getGenesisHash" {
+                return Ok(found);
+            }
+        }
+        self.call_once(method, params, timeout)
+    }
+
+    fn call_once(&self, method: &str, params: Value, timeout: f64) -> Result<Value, Fault> {
         let request =
             py_json(&json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}));
         let limit = if method == "getTokenAccountsByOwner" {
@@ -495,18 +517,64 @@ mod tests {
     use super::*;
 
     #[test]
-    fn builds_tls_and_refuses_other_endpoints() {
+    fn builds_tls_and_reads_endpoints() {
         tls();
-        let profile = Profile {
-            endpoint: Some("https://example.invalid"),
-            ..crate::devnet()
-        };
-        let error = Rpc::new(profile).send("getSlot", json!([])).unwrap_err();
+        let parts = |url: &str| crate::endpoint_parts(url).map_err(|e| e.to_string());
         assert_eq!(
-            error.to_string(),
-            "Solana RPC getSlot: unknown Basalt RPC endpoint"
+            parts("https://Rpc.Example.com/v2/k?x=1"),
+            Ok((true, "rpc.example.com".into(), 443, "/v2/k?x=1".into()))
         );
+        assert_eq!(
+            parts("http://localhost:8899"),
+            Ok((false, "localhost".into(), 8899, "/".into()))
+        );
+        let refused = "Use an https:// endpoint (http:// only for 127.0.0.1 or localhost).";
+        for url in [
+            "http://rpc.example.com/key",
+            "ftp://x",
+            "https://user@host",
+            "https://",
+            "https://h:0",
+            "rpc.example.com",
+        ] {
+            assert_eq!(parts(url), Err(refused.into()), "{url}");
+        }
+        let profile = crate::mainnet()
+            .with_endpoint("https://rpc.example.com/secret")
+            .unwrap();
+        assert_eq!(profile.custom_host().as_deref(), Some("rpc.example.com"));
+        assert_eq!(crate::mainnet().custom_host(), None);
     }
+
+    #[test]
+    fn checks_genesis_before_any_other_call() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut sock, _) = listener.accept().unwrap();
+            let mut buf = vec![0u8; 4096];
+            let n = sock.read(&mut buf).unwrap();
+            let body = br#"{"jsonrpc":"2.0","id":1,"result":"EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG"}"#;
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            sock.write_all(head.as_bytes()).unwrap();
+            sock.write_all(body).unwrap();
+            String::from_utf8_lossy(&buf[..n]).to_string()
+        });
+        let url = format!("http://127.0.0.1:{port}/k?secret=1");
+        let rpc = Rpc::new(crate::mainnet().with_endpoint(&url).unwrap());
+        let error = rpc.send("getBalance", json!([])).unwrap_err();
+        assert_eq!(error.to_string(), "This endpoint is not mainnet.");
+        let request = server.join().unwrap();
+        assert!(
+            request.starts_with("POST /k?secret=1 HTTP/1.1\r\n"),
+            "{request}"
+        );
+        assert!(request.contains("getGenesisHash") && !request.contains("getBalance"));
+    }
+
     fn serve(reply: Vec<u8>, pause: Duration) -> (Connection, std::thread::JoinHandle<()>) {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();

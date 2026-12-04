@@ -1,7 +1,10 @@
 """Network identities used by the wallet and the relay."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+import base64
+import hashlib
 import os
+import re
 
 from solders.pubkey import Pubkey
 
@@ -10,6 +13,7 @@ from keep import DEMO_DOMAIN, DEMO_PROGRAM
 
 @dataclass(frozen=True)
 class Profile:
+    name: str
     domain: bytes
     program: bytes
     payer_env: str
@@ -17,15 +21,84 @@ class Profile:
     endpoint: str | None = None
 
 
-LOCAL = Profile(DEMO_DOMAIN, DEMO_PROGRAM, 'PQS_LOCAL_FEE_PAYER')
+LOCAL = Profile('local', DEMO_DOMAIN, DEMO_PROGRAM, 'PQS_LOCAL_FEE_PAYER')
 DEVNET_GENESIS = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG'
+PROGRAM = bytes(Pubkey.from_string('ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u'))
 DEVNET = Profile(
-    bytes(Pubkey.from_string(DEVNET_GENESIS)),
-    bytes(Pubkey.from_string('ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u')),
+    'devnet', bytes(Pubkey.from_string(DEVNET_GENESIS)), PROGRAM,
     'BASALT_DEVNET_FEE_PAYER', DEVNET_GENESIS,
     'https://api.devnet.solana.com',
 )
+MAINNET_GENESIS = '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d'
+MAINNET = Profile(
+    'mainnet', bytes(Pubkey.from_string(MAINNET_GENESIS)), PROGRAM,
+    'BASALT_MAINNET_FEE_PAYER', MAINNET_GENESIS,
+    'https://api.mainnet-beta.solana.com',
+)
+ACCEPTED = (('1ff4557ff6b1942ae4fe881c431d87863ef8179eab9399dc61a838e4b676cca8', 35_712),)
+MAINNET_ABSENT = "Basalt is not on mainnet yet. Use basalt --network devnet for test SOL."
+MAINNET_OTHER = "The Basalt program on mainnet is not the one this version knows. Update Basalt before sending."
+ENDPOINT_REFUSED = "Use an https:// endpoint (http:// only for 127.0.0.1 or localhost)."
 UPGRADEABLE_LOADER = 'BPFLoaderUpgradeab1e11111111111111111111111'
+
+
+def endpoint_parts(url):
+    """TLS on, host, port and path of an endpoint URL; refused with a text that never repeats the URL."""
+    if url.startswith("https://"):
+        tls, rest = True, url[8:]
+    elif url.startswith("http://"):
+        tls, rest = False, url[7:]
+    else:
+        raise ValueError(ENDPOINT_REFUSED)
+    cut = min([i for i in (rest.find("/"), rest.find("?")) if i >= 0], default=len(rest))
+    authority, path = rest[:cut], rest[cut:]
+    path = "/" if not path else "/" + path if path.startswith("?") else path
+    host, colon, port = authority.rpartition(":")
+    if not colon:
+        host, port = authority, 443 if tls else 80
+    elif not port.isascii() or not port.isdigit() or not 0 < int(port) < 65536:
+        raise ValueError(ENDPOINT_REFUSED)
+    if (not re.fullmatch(r"[A-Za-z0-9.-]+", host) or re.search(r"[\s\x00-\x1f\x7f]", path)
+            or (not tls and host not in ("127.0.0.1", "localhost"))):
+        raise ValueError(ENDPOINT_REFUSED)
+    return tls, host.lower(), int(port), path
+
+
+def with_endpoint(profile, url):
+    endpoint_parts(url)
+    return replace(profile, endpoint=url)
+
+
+def not_this_network(profile):
+    if profile.genesis:
+        return f"This endpoint is not {profile.name}."
+    return "Connected to a different network than expected. Check --local or --devnet."
+
+
+def accepted(program):
+    return any(len(program) >= size and not any(program[size:])
+               and hashlib.sha256(program[:size]).hexdigest() == digest for digest, size in ACCEPTED)
+
+
+def _raw_account(rpc, address):
+    account = rpc("getAccountInfo", [address, {"commitment": "confirmed", "encoding": "base64"}])["value"]
+    if account is None:
+        return None
+    return account["owner"], base64.b64decode(account["data"][0])
+
+
+def program_check(rpc, profile):
+    """On mainnet, refuse a send unless the program exists with accepted bytes."""
+    if profile.name != "mainnet":
+        return
+    program = _raw_account(rpc, str(Pubkey.from_bytes(profile.program)))
+    if program is None or program[0] != UPGRADEABLE_LOADER or len(program[1]) < 36 or program[1][:4] != b"\x02\0\0\0":
+        raise ValueError(MAINNET_ABSENT)
+    data = _raw_account(rpc, str(Pubkey.from_bytes(program[1][4:36])))
+    if data is None or data[0] != UPGRADEABLE_LOADER or len(data[1]) < 45:
+        raise ValueError(MAINNET_ABSENT)
+    if not accepted(data[1][45:]):
+        raise ValueError(MAINNET_OTHER)
 
 
 def verify_genesis(rpc, profile):
@@ -33,12 +106,14 @@ def verify_genesis(rpc, profile):
     if not genesis:
         raise ValueError("Set PQS_LOCAL_GENESIS to your local validator's genesis hash.")
     if rpc("getGenesisHash", []) != genesis:
-        raise ValueError("Connected to a different network than expected. Check --local or --devnet.")
+        raise ValueError(not_this_network(profile))
 
 
 def verify(rpc, profile):
     """Check the cluster and executable identities before signing."""
     verify_genesis(rpc, profile)
+    if profile.name == "mainnet":
+        return
     address = str(Pubkey.from_bytes(profile.program))
     config = {"commitment": "confirmed", "encoding": "base64", "dataSlice": {"offset": 0, "length": 0}}
     result = rpc("getAccountInfo", [address, config])

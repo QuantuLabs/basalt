@@ -65,7 +65,7 @@ fn argument_errors_match_the_python_client() {
 fn version_and_guided_start_without_a_terminal() {
     assert_eq!(
         run(&["--version".into()]),
-        ("basalt 0.1.0\n".into(), String::new(), 0)
+        ("basalt 1.0.0\n".into(), String::new(), 0)
     );
     let (out, _, code) = run(&[]);
     assert!(

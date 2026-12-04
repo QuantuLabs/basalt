@@ -1,0 +1,33 @@
+{
+ "name": "endpoint_wrong_genesis",
+ "argv": [
+  "--network",
+  "devnet",
+  "--rpc",
+  "{RPC}",
+  "assets",
+  "--key",
+  "key.pem",
+  "--fees",
+  "fees.json"
+ ],
+ "files": {
+  "fees.json": "[9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,253,23,36,56,90,160,199,91,100,251,120,205,96,47,161,217,145,253,235,247,107,19,197,142,215,2,234,200,53,233,246,24]",
+  "key.pem": "-----BEGIN PRIVATE KEY-----\nMFICAQAwCwYJYIZIAWUDBAMUBEDzbR5DxHuK5VprOzxUyKqLDXsoT6IjlCk2p1XQ\nqkoI0w/JCOr4Fc27kcpcwwMG1rp3bbGlehorvE5+2mjIXcgu\n-----END PRIVATE KEY-----\n"
+ },
+ "genpkey": null,
+ "feekey": null,
+ "signatures": [],
+ "exchanges": [
+  {
+   "method": "getGenesisHash",
+   "params": [],
+   "status": 200,
+   "result": "4uhcVJyU9pJkvQyS88uRDiswHXSCkY3zQawwpjk2NsNY"
+  }
+ ],
+ "transactions": [],
+ "stdout": "",
+ "stderr": "Error. This endpoint is not devnet.\n",
+ "exit_code": 2
+}
