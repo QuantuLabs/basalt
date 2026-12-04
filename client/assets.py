@@ -185,8 +185,7 @@ def prepare_close(rpc, read_account, vault, mint):
         account = read_account(rpc, address)
         if account is not None and account[0] == str(program):
             try:
-                return (*_close_account(account, address, program, mint, vault),
-                        int.from_bytes(account[1][109:113], 'little') != 0)
+                return _close_account(account, address, program, mint, vault)
             except ValueError as error:
                 refusal = refusal or error
     if refusal:
@@ -197,7 +196,8 @@ def prepare_close(rpc, read_account, vault, mint):
 def _close_account(account, address, program, mint, vault):
     extensions = _token_account(account, program, mint, vault, frozen=True)
     raw = account[1]
-    if int.from_bytes(raw[109:113], 'little') == 0 and int.from_bytes(raw[64:72], 'little') != 0:
+    native = int.from_bytes(raw[109:113], 'little') != 0
+    if not native and int.from_bytes(raw[64:72], 'little') != 0:
         raise ValueError('only an empty token account can be closed')
     if int.from_bytes(raw[129:133], 'little') and raw[133:165] != bytes(vault):
         raise ValueError('token account close authority must match vault')
@@ -212,7 +212,7 @@ def _close_account(account, address, program, mint, vault):
     return Instruction(program, b'\x09', [
         AccountMeta(address, False, True), AccountMeta(vault, True, True),
         AccountMeta(vault, True, True),
-    ]), address, lamports
+    ]), address, lamports, native
 
 
 def prepare_core(rpc, read_account, vault, sponsor, asset, recipient, collection):

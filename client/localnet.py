@@ -98,8 +98,9 @@ def _exchange(profile: Profile, request: str, limit: int, deadline: float, sent:
             connection.sock.settimeout(timeout)
         held = []
         cut = threading.Timer(deadline - time.monotonic(), _cut, (connection, held))
-        cut.start()
+        cut.daemon = True
         try:
+            cut.start()
             sent.append(None)
             connection.request("POST", "/", request, {"Content-Type": "application/json"})
             held.append(connection.sock)
@@ -439,9 +440,10 @@ def settled(rpc, signature, account, fee_payer=False):
     try:
         tx = rpc("getTransaction", [signature, {**COMMITMENT, "encoding": "json", "maxSupportedTransactionVersion": 1}])
         meta, before, after = tx["meta"], tx["meta"]["preBalances"], tx["meta"]["postBalances"]
-        keys = [str(Pubkey.from_string(key)) for key in tx["transaction"]["message"]["accountKeys"]]
-        if (tx["transaction"]["signatures"][0] != signature or meta["err"] is not None
-                or len(set(keys)) != len(keys) or type(before) is not list or type(after) is not list
+        listed = tx["transaction"]["message"]["accountKeys"]
+        keys = [str(Pubkey.from_string(key)) for key in listed]
+        if (tx["transaction"]["signatures"][:1] != [signature] or meta["err"] is not None
+                or type(listed) is not list or len(set(keys)) != len(keys) or type(before) is not list or type(after) is not list
                 or not len(before) == len(after) >= len(keys)
                 or not all(type(value) is int and 0 <= value < U64_LIMIT for value in (*before, *after, meta["fee"]))):
             raise ValueError("not a well-formed record of the requested transaction")
