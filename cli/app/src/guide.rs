@@ -102,13 +102,26 @@ fn resume(local: bool) -> Result<(), crate::Fail> {
     }
     let (_, key, address) = crate::commands::wallet_key(&key_path, &profile)?;
     let (rpc, program) = basalt_net::open(&profile)?;
-    let payer = basalt_keys::read_fee_key(&fee_path)?;
     let wallet = basalt_flow::vault_state(&rpc, &program, &profile.domain, &key, &address)?;
-    let lamports = crate::commands::waiting_deposit(&rpc, &program, &wallet, &payer)?;
+    let lamports = deposit(&rpc, &program, &wallet, &fee_path)?;
     if lamports > 0 {
         println!("{}", waiting_line(lamports));
     }
     Ok(())
+}
+
+/// The waiting deposit of this wallet and fee key; 0 when the fee key file is missing.
+pub fn deposit(
+    rpc: &basalt_net::Rpc,
+    program: &basalt_base::Pubkey,
+    wallet: &basalt_flow::Vault,
+    fee_path: &std::path::Path,
+) -> Result<u64, crate::Fail> {
+    if std::fs::symlink_metadata(fee_path).is_err() {
+        return Ok(0);
+    }
+    let payer = basalt_keys::read_fee_key(fee_path)?;
+    crate::commands::waiting_deposit(rpc, program, wallet, &payer)
 }
 
 /// The line shown when a deposit from an interrupted send is waiting.
@@ -124,7 +137,7 @@ pub fn examples() -> &'static str {
     "Receive: basalt address\nSend:    basalt send 0.1 SOL <recipient>\nHelp:    basalt --help"
 }
 
-fn amount_like(text: &str) -> bool {
+pub fn amount_like(text: &str) -> bool {
     let (whole, fraction) = text.split_once('.').unwrap_or((text, ""));
     let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
     !text.is_empty() && text != "." && digits(whole) && digits(fraction)

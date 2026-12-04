@@ -71,6 +71,8 @@ def prepare(work, fixture):
         with open(path, "w") as file:
             file.write(fixture["genpkey"])
         env["BASALT_TEST_GENPKEY"] = os.path.abspath(path)
+    if fixture.get("stdin") is not None:
+        env["BASALT_TEST_SESSION"] = "1"
     if fixture.get("feekey"):
         path = os.path.join(work, "..", "feekey.json")
         with open(path, "w") as file:
@@ -80,10 +82,10 @@ def prepare(work, fixture):
     return env
 
 
-def run_client(command, argv, env, port, cwd):
+def run_client(command, argv, env, port, cwd, stdin=None):
     env = {**env, "PQS_LOCAL_PORT": str(port)}
-    done = subprocess.run([*command, *argv], cwd=cwd, env=env, stdin=subprocess.DEVNULL,
-                          capture_output=True, timeout=120)
+    done = subprocess.run([*command, *argv], cwd=cwd, env=env, input=stdin.encode() if stdin else None,
+                          stdin=None if stdin else subprocess.DEVNULL, capture_output=True, timeout=120)
     return done.stdout.decode(), done.stderr.decode(), done.returncode
 
 

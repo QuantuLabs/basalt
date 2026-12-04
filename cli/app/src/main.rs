@@ -3,6 +3,7 @@
 mod args;
 mod commands;
 mod guide;
+mod session;
 
 use args::{parse, Args, Parsed};
 use basalt_base::Error;
@@ -148,6 +149,9 @@ pub fn key_paths(args: &Args, profile: &Profile) -> Result<(Option<PathBuf>, Pat
 
 fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(options) = session::options(&argv).filter(|_| session::wanted()) {
+        std::process::exit(session::run(options));
+    }
     if argv.is_empty() || argv == ["--local"] {
         std::process::exit(guide::start(!argv.is_empty()));
     }
@@ -183,14 +187,7 @@ fn main() {
 pub fn run_main(mut args: Args) -> i32 {
     let verbose = args.flag("verbose");
     let result = (|| {
-        if args.flag("local") && args.flag("devnet") {
-            return refuse("Choose one network with --local or --devnet.");
-        }
-        let profile = if args.flag("local") {
-            basalt_net::local()
-        } else {
-            basalt_net::devnet()
-        };
+        let profile = profile(&args)?;
         let (key_path, fee_path) = key_paths(&args, &profile)?;
         args.values
             .entry("priority_fee")
@@ -205,11 +202,28 @@ pub fn run_main(mut args: Args) -> i32 {
             0
         }
         Err(fail) => {
-            eprintln!("Error. {}", fail.text.replace("./basalt", "basalt"));
+            show_error(&fail);
             if verbose {
                 eprintln!("Details {}", fail.detail.replace("./basalt", "basalt"));
             }
             2
         }
     }
+}
+
+/// The network chosen by `--local` or `--devnet`.
+pub fn profile(args: &Args) -> Result<Profile, Fail> {
+    if args.flag("local") && args.flag("devnet") {
+        return refuse("Choose one network with --local or --devnet.");
+    }
+    Ok(if args.flag("local") {
+        basalt_net::local()
+    } else {
+        basalt_net::devnet()
+    })
+}
+
+/// Prints a failure as `Error. <text>`.
+pub fn show_error(fail: &Fail) {
+    eprintln!("Error. {}", fail.text.replace("./basalt", "basalt"));
 }

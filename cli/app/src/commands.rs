@@ -167,7 +167,7 @@ pub fn confirm(args: &Args) -> Result<(), Error> {
     if args.flag("yes") {
         return Ok(());
     }
-    if !std::io::stdin().is_terminal() {
+    if !crate::session::terminal_input() {
         return Err(Error::Refused(
             "Add --yes to run this command without a prompt.".into(),
         ));

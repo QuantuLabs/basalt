@@ -64,7 +64,7 @@ def replay(command, fixture, python):
         env["BASALT_TEST_SIGNATURES"] = path
     stub = Stub(respond)
     try:
-        stdout, stderr, code = run_client(command, fixture["argv"], env, stub.port, work)
+        stdout, stderr, code = run_client(command, fixture["argv"], env, stub.port, work, fixture.get("stdin"))
     finally:
         stub.close()
     if not differences and position[0] < len(expected):

@@ -295,21 +295,27 @@ BASALT_ONLY = {
                         {"key.pem": PEM}),
 }
 
-BORROWED = {"fee_key_created": "send_sol_later", "send_guided_spl": "send_spl_existing"}
+BASALT_ONLY["session_first_start"] = (["--local"], World(), {".basalt/fees.json": PAYER.to_json()}, "\n\nq\n")
+BASALT_ONLY["session_send_sol"] = (["--local", *KEY_ARGS], World([opened(), recipient()]),
+                                   {"key.pem": PEM, "fees.json": PAYER.to_json()}, f"1\n0.25\n{RECIPIENT}\ny\n\nq\n")
+
+BORROWED = {"fee_key_created": "send_sol_later", "send_guided_spl": "send_spl_existing",
+            "session_send_sol": "send_sol_later"}
 
 
 def record(name):
     if name in BASALT_ONLY:
-        argv, world, files = BASALT_ONLY[name]
+        argv, world, files, *stdin = BASALT_ONLY[name]
         client = os.environ["BASALT_CLIENT"].split()
     else:
         argv, world, has_key = SCENARIOS[name]
+        stdin = []
         files = {"fees.json": PAYER.to_json()}
         if has_key:
             files["key.pem"] = PEM
         client = PYCLIENT
-    fixture = {"name": name, "argv": argv, "files": files, "genpkey": NEW_PEM if name == "new" else None,
-               "feekey": PAYER.to_json() if name == "fee_key_created" else None, "signatures": []}
+    fixture = {"name": name, "argv": argv, "files": files, "genpkey": NEW_PEM if name in ("new", "session_first_start") else None,
+               "feekey": PAYER.to_json() if name == "fee_key_created" else None, "signatures": [], **({"stdin": stdin[0]} if stdin else {})}
     if name in BASALT_ONLY:
         fixture["reference"] = "basalt"
     work = os.path.join(STATE, "run", "work")
@@ -325,7 +331,7 @@ def record(name):
             file.write("\n".join(fixture["signatures"]) + "\n")
     stub = Stub(world)
     try:
-        stdout, stderr, code = run_client(client, argv, {**env, "BASALT_TEST_SIGNATURE_LOG": log}, stub.port, work)
+        stdout, stderr, code = run_client(client, argv, {**env, "BASALT_TEST_SIGNATURE_LOG": log}, stub.port, work, fixture.get("stdin"))
     finally:
         stub.close()
     if os.path.exists(log) and client is PYCLIENT:
