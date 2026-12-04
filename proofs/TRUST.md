@@ -1,28 +1,116 @@
-# What the wallet proofs model
+# Wallet trust boundary
 
-Charon and Aeneas translate the wallet decisions, message builders and vault byte codec from `core/src/lib.rs` and the production instruction tree from `program/src/entry.rs`. The sibling verifier project translates `slh/src` with the same toolchain. The public core functions have totality results on their Rust input types. A Rust refusal is a normal return in Aeneas.
+## Scope and correspondence
 
-## From Rust instructions to Lean ledgers
+The wallet model covers the decisions, message encodings and vault codec in
+`core/src/lib.rs`, the instruction handlers in `program/src/entry.rs`, and the linked
+verifier in `slh/src`. The public core functions return on their Rust input types.
+A domain refusal is a normal return.
 
-`Basalt.EntryLedger.handler_results` proves the eight handler equalities under `Basalt.EntryLedger.runtime`. `Basalt.EntryLedger.raw_eq_dispatch` identifies the result of the extracted dispatcher and its handlers with the ledger transitions on every representable input under that interpretation.
+`Basalt.EntryLedger.handler_results` identifies the results of all eight translated
+handlers under `Basalt.EntryLedger.runtime`. For every representable account slice and
+instruction slice, `Basalt.EntryLedger.raw_eq_dispatch` equates the translated entry
+with `Basalt.Shell.dispatch`, including the refusal class or the entire successful
+exit ledger. Both sides use the same world, ledger, slot and permitted callee oracle.
+Applying this equality to a deployed program requires the source, adapter and runtime
+correspondences. [Deployment boundary](../proofs-runtime/TRUST.md#deployment-boundary)
 
-A ledger is a finite map represented by an injective array of address keys and a cell at each key. `accountAt` pairs the key with its owner, lamports, data slice and executable flag. Instruction account references select entries in that map and carry the invocation's writable and signer flags. The common entry checks the account count and rejects duplicate addresses before reading the opcode. Account borrowing, validated instruction context access, clock and rent reads are modeled on their normal runtime return. Runtime failures at these boundaries can refuse the instruction. `commit` models atomic rollback of the failed instruction's application-account effects. Transaction fees, logs, compute and earlier transactions have separate runtime effects. The ledger can retain zero-lamport cells that Solana removes, and `Basalt.Shell.Initialized.vault_persists` proves that a successfully enrolled vault holds at least one lamport at every committed prefix, even when its initial balance and rent are both zero.
+## Finite account model
 
-| Boundary | Interpretation |
-| --- | --- |
-| Rust translation | The pinned Charon, Aeneas and Lean backend implement the Rust semantics used by the core and the instruction tree. The fresh extraction check includes private callees and byte layouts. |
-| Pinocchio adapter | The entry in `program/src/adapter.rs` calls `entry::dispatch`. Application onchain assumes that the loader supplies the ordered account views, duplicate markers, program id and instruction bytes, and that the adapter implements the stated account, borrow, sysvar, PDA, hash, verifier and CPI operations of `basalt.entry.Runtime`. |
-| Receipt calls | `Crypto.start`, `step`, `proves` and `binding` represent the calls in `slh/src/receipt.rs`. `ReceiptLayout` names the 93-byte result and acceptance lengths, unique proved binding for a key, rejection of a blank receipt, refusal to advance a blank receipt and the bounded FIPS input framing. Reachability records actual successful start/step equations. `Basalt.Link` adapts byte lists to Rust slices with a checked platform length, preserves the three verifier faults and proves all named layout facts from the extracted calls. |
-| FIPS 205 | `ReceiptSound` is one conditional statement. On a start/step-reachable state, a successful `proves state key b` yields a context, message and signature accepted by `slhVerify` for that key, with binding `b`. The linked instantiation uses the verifier’s mathematical SLH-DSA-SHA2-128s predicate. Its proof uses `Slh.Correctness.receipt_sound`, including the context, message and reconstructed signature under the recorded key. Inferring control of a signing key from signature validity also relies on cryptographic unforgeability. |
-| SHA-256 | One hash parameter covers the request digest, FIPS binding and seeded receipt address. Interpreting it onchain assumes the hash implementation and syscall compute SHA-256 on the specified concatenation. Theorems exhibit the particular distinct inputs in their collision alternatives. Ruling out an exhibited collision is the cryptographic interpretation. |
-| Vault PDA | `World.findPda` denotes the canonical Solana search for the fixed seed, domain and key under a program id. `World.derivePda` uses the stored bump. `Canonical` requires agreement of the two syscalls and maximality of the returned bump. `PdaUniqueAt` expresses uniqueness of the successful seed tuple at one address. Only the independent seed-tuple comparison uses local injectivity. Account effects and signature scope rely on the explicit address comparisons. |
-| System operations | Initialization conditionally tops up the vault to at least `max 1 (rent 81)` before the signed Allocate and Assign calls. The model checks the resulting owner, length and rent before writing enrollment bytes. The external System allocation/assignment step abstracts the zero-filled result on an empty System account. Its creation history overapproximates signer, funding and rent eligibility. The nominal receipt meets its rent floor explicitly. The concrete rent function and slot are runtime inputs. |
-| Signed CPI | The execute model passes the target, actual ordered account references and flags, call bytes and PDA seeds. A callee is an arbitrary relation. Its oracle can return a permitted successor or a runtime error. A permitted invocation, with every call the target makes in turn, respects signer/writable privileges, confines changes to writable passed accounts and balances lamports. The runtime refuses to re-enter a program from another one, and `execute` requires a target other than Basalt. During the call, accounts owned by Basalt therefore keep their owner and bytes and are not debited, and an account that ends the call newly owned by Basalt holds zeroed data. Every other account may change as its owner program decides. The vault's final balance bound is proved independently from the extracted `held` call. |
-| Refusals | The ledger records refusal classes and classifies an interrupted computation as `runtime`. An underfunded System top-up returns custom 1 and has class `funds` during initialization. `Basalt.EntryLedger.receipt_fault_result` relates the verifier’s three faults to `InvalidAccountData`, `InvalidInstructionData` and custom 1. The ledger uses the normal returns of account borrows, sysvar reads, vault growth and receipt closure. Runtime failures at these operations can also refuse an instruction. |
-| Machine and runtime | The Rust/SBF compiler and execution of its output are trusted. The runtime bridge proves close and payment effects under ABI v1, copied account memory and the program-trace premises `PerformsClose` and `PerformsPayment`. Application onchain assumes that the ELF produces those traces and Agave implements the selected account privileges, CPI, re-entry and rollback rules. [Runtime trust](../proofs-runtime/TRUST.md) |
+The ledger assigns a distinct address to each of finitely many cells. A cell contains
+its owner, lamports, logical data and executable flag. An instruction reference selects
+a cell and supplies signer and writable flags for this invocation. The entry checks the
+account count and rejects duplicate addresses before reading the opcode. `commit` rolls
+back a failed instruction's application-account effects. Fees, logs, compute and earlier
+transactions have separate effects. [Runtime inputs](../proofs-runtime/TRUST.md#accounts-and-runtime-inputs)
 
-A Basalt vault in an account-level creation theorem is a Basalt-owned account with decodable bytes. Other owners may store identical public-format bytes. Incoming transfers can credit both vaults and receipts. Receipt isolation protects verification data, ownership and the prescribed close refund. The signer flag is supplied by the invocation; any claim about which PDA can be an outer signing sponsor additionally needs runtime signer provenance.
+The ledger can retain zero-lamport cells. Initialization tops up the vault by the
+saturating difference between `max 1 (rent 81)` and its current balance, calls signed
+Allocate and Assign, then checks the owner, length and balance before writing the
+enrollment bytes. `Basalt.EntryLedger.initialize_rent_floor` identifies the translated
+floor. After successful enrollment, `Basalt.Shell.Initialized.vault_persists` proves
+that every finite committed prefix ends with a positive, Basalt-owned vault that decodes
+with the enrolled key, including when initial balance and rent are both zero. Bank
+presence also depends on the bank's save rule. [Bank storage](../proofs-runtime/TRUST.md#bank-storage)
 
-The `Basalt.Sequence` ledger is a projection of the four extracted wallet operations onto one vault and finitely many recipients. Its closed balance proof and its caller-supplied verification Boolean have that narrower scope.
+Reachability starts with no Basalt-owned accounts and includes committed instructions,
+refusals and external System allocation and assignment. That external step produces
+zero-filled data on an empty, nonexecutable System account and overapproximates signer,
+funding and rent eligibility. In the nominal receipt fixture, the allocated account
+already covers its modeled rent minimum.
+An account-level vault is Basalt-owned and decodes as a vault. Other owners may store
+the same public-format bytes. Incoming transfers may credit vaults and receipts.
+Receipt isolation protects verification bytes, ownership and the prescribed close
+refund. A claim that a PDA can sign as an outer sponsor also requires top-level signer
+provenance. [Invocation privileges](../proofs-runtime/TRUST.md#deployment-boundary)
 
-The wallet gate regenerates the core, instruction and verifier translations and checks the transitive kernel dependencies of every wallet and verifier declaration, including private declarations, against `propext`, `Classical.choice` and `Quot.sound`. The runtime bridge gate then compiles and audits every declaration-bearing bridge and vendored runtime module with the same allowed axioms. The pinned inputs and reproduction commands are in [CHECKING.md](CHECKING.md). The property and witness index is in [THEOREMS.md](THEOREMS.md).
+`Basalt.Sequence` models four core wallet operations on one vault and finitely many
+recipients with distinct addresses separate from the vault. Its caller supplies the
+hash and verification functions. `Basalt.Sequence.runs_total` preserves the projected balance
+before external CPI effects. Rent safety and positive balance each propagate from the
+corresponding initial condition. Unsolicited deposits,
+fees, initialization, buffers, account validation, hashing syscalls and runtime
+rollback lie outside this projection.
+
+## Linked receipts and cryptographic interpretation
+
+`Crypto.start`, `step`, `proves` and `binding` represent the calls in `slh/src/receipt.rs`.
+`ReceiptReach` records successful start and step calls. `ReceiptLayout` fixes the
+length of successful and accepting receipts at 93 bytes, gives at most one accepted
+binding for each state and key, and rules out accepting or advancing a blank receipt.
+Binding hashes the framed input for contexts of at most 255 bytes and messages of
+at most 256 bytes. The link checks platform slice lengths and preserves the three
+verifier faults. `Basalt.EntryLedger.receipt_fault_result` maps State, Input and
+Signature to `InvalidAccountData`, `InvalidInstructionData` and custom 1, respectively.
+
+`ReceiptSound` requires an accepting, reachable receipt to have a context, message
+and signature valid for the recorded key and binding. Under a shared `Slh.HashModel`,
+`Basalt.Link.linked_receipt_layout` and `Basalt.Link.linked_receipt_sound` establish
+these contracts for the linked calls. `Slh.Correctness.receipt_sound` reconstructs
+the signature from the original head and the consecutive groups actually supplied.
+`Slh.Whole.verify_eq_spec` equates whole verification with `Slh.Spec.slhVerify` for
+typed keys and signatures and arbitrary context and message slices under that hash
+function. Identification of the mathematical specification with pure SLH-DSA-SHA2-128s
+in FIPS 205, subject to the 256-byte message cap, is an external assumption.
+
+`Basalt.EntryLedger.linked_raw_authorization` applies these contracts to a successful
+non-init instruction on a reachable linked ledger. If its execution changes a
+previously Basalt-owned, decodable vault's bytes, reduces its balance or lends its
+signer privilege, the theorem identifies that vault as active and establishes the
+authority for the original opcode and fields. For withdrawal, authorization and execute,
+`Basalt.Shell.Success.authority` gives canonical request bytes and either a wallet-context
+signature for their digest or evidence of a collision between distinct framed inputs. For
+a claim, the stored head is nonzero and equals the canonical payment hash at the loaded expiry.
+
+One hash parameter covers the request digest, FIPS binding and seeded receipt address.
+The collision alternatives exhibit distinct inputs with equal digests. Treating such
+a collision as computationally infeasible relies on SHA-256 collision resistance.
+Inferring signing-key control from signature validity relies on SLH-DSA unforgeability.
+The verified binding concerns the accepting receipt and its request. Claiming a unique
+message for an independently reprocessed raw signature requires an additional
+cryptographic assumption. `Basalt.Link.fips_sha256_receipt_sound` specializes receipt
+soundness to `Slh.Sha256.hash`. [Hash implementation](../proofs-runtime/TRUST.md#primitives-and-pda)
+
+## PDA and callee contracts
+
+`World.findPda` searches with the fixed `quantu-keep-v1` seed, domain and key under a
+program id. `World.derivePda` uses a supplied bump, including the bump stored in a vault.
+`Canonical` requires the returned bump to derive the returned address and to be the
+greatest successful bump. `PdaUniqueAt` separately assumes that only one successful
+program/domain/key/bump tuple derives a given address. Only the independent seed-tuple
+comparison uses this assumption. Account effects and signature scope use explicit address
+comparisons. [Runtime PDA search](../proofs-runtime/TRUST.md#primitives-and-pda)
+
+Execute passes the target, ordered account references and flags, call bytes and vault
+PDA seeds to an arbitrary callee relation. Its oracle may return a permitted successor
+or a runtime error. `Permitted` requires signer and writable privilege bounds, valid
+vault PDA derivation, changes confined to writable passed accounts and conservation
+of total lamports. Execute requires a target different from Basalt. For such a call,
+every Basalt-owned account must retain its owner and bytes and may only gain or keep
+lamports. An account newly assigned to Basalt must contain zero-filled data. Other
+accounts may change within the same privilege, write and balance constraints. These
+conditions cover nested calls. `Basalt.Shell.Executed.owned_nondecrease` uses the callee
+contract. `Basalt.Shell.Executed.nondecrease` independently obtains the vault balance
+bound from the successful post-call `held` check. [Runtime CPI and re-entry](../proofs-runtime/TRUST.md#deployment-boundary)
+
+[Wallet theorem index](THEOREMS.md) · [Reproduction and dependencies](CHECKING.md)
