@@ -17,6 +17,8 @@ mkdir -p .lake/audit
 python3 scripts/scan.py --modules > .lake/audit/modules.txt
 targets=()
 while IFS= read -r mod; do targets+=("+$mod:olean"); done < .lake/audit/modules.txt
+while IFS= read -r mod; do targets+=("+$mod:olean"); done < <(
+  grep -rhoE '^import Mathlib\.[A-Za-z0-9_.]+' ../proofs-runtime/RuntimeBridge | cut -d' ' -f2 | sort -u)
 [[ ${#targets[@]} -gt 0 ]]
 lake --no-cache --fail-fast -KerrorOnBuild="Expected the pinned ProofWidgets assets" build "${targets[@]}"
 bash scripts/axioms.sh

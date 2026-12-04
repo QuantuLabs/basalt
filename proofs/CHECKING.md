@@ -6,7 +6,7 @@ With the pinned inputs installed, run the wallet gate followed by the runtime br
 bash proofs/scripts/check.sh && bash proofs-runtime/scripts/check.sh
 ```
 
-Both gates run offline. The wallet gate builds the products consumed by the runtime bridge gate. It checks the dependency revisions, regenerates the core, instruction and verifier translations, builds the wallet and verifier modules with warnings as errors, and reports the transitive axioms of every declaration in both projects. The `../slh/proofs` Lake path uses the verifier sources in the same checkout and shares the pinned Aeneas and Mathlib dependencies.
+Both gates run offline. The wallet gate builds the products consumed by the runtime bridge gate, including the Mathlib modules the bridge imports directly. It checks the dependency revisions, regenerates the core, instruction and verifier translations, builds the wallet and verifier modules with warnings as errors, and reports the transitive axioms of every declaration in both projects. The `../slh/proofs` Lake path uses the verifier sources in the same checkout and shares the pinned Aeneas and Mathlib dependencies.
 
 The source digests in `scripts/shell.sha256` identify the entrypoint, instruction handlers, Pinocchio adapter, core and receipt layout. The verifier project pins its entire Rust source, including its hashing internals, in its own extraction manifest. The link proves the instruction-head and receipt length constants against that extraction.
 
