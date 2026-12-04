@@ -72,21 +72,21 @@ waits for each step. A step that fails is signed and sent again.
 
 | Action, local validator | Bytes | Compute units | Fees |
 | --- | ---: | ---: | ---: |
-| First SOL send, opens the wallet | 3,491 + 3,753 + 1,760 | 331,885 | 15,000 lamports |
-| Later SOL send | 3,387 + 3,753 + 1,760 | 336,529 | 15,000 lamports |
-| SPL token to an existing account | 3,387 + 3,753 + 1,866 | 336,245 | 15,000 lamports |
-| Token-2022 to a new account | 3,387 + 3,753 + 1,973 | 367,916 | 15,000 lamports |
-| Metaplex Core asset | 3,387 + 3,753 + 1,862 | 366,372 | 15,000 lamports |
+| First SOL send, opens the wallet | 3,491 + 3,753 + 1,760 | 352,386 | 15,000 lamports |
+| Later SOL send | 3,387 + 3,753 + 1,760 | 361,652 | 15,000 lamports |
+| SPL token to an existing account | 3,387 + 3,753 + 1,973 | 343,003 | 15,000 lamports |
+| Token-2022 to a new account | 3,387 + 3,753 + 1,973 | 348,153 | 15,000 lamports |
+| Metaplex Core asset | 3,387 + 3,753 + 1,862 | 359,521 | 15,000 lamports |
 | Payment of a plan signed earlier | 297 | 2,644 | 5,000 lamports |
 
 During a send the receipt holds the rent minimum of 93 bytes, returned when
 the third transaction succeeds: 569,075 lamports on devnet. Compute units vary
-with the signature: 331,962 to 354,806 for the SOL sends measured on devnet.
+with the signature: 318,312 to 354,800 for the SOL sends measured on devnet.
 
 | Where | To confirmation | To finalization |
 | --- | ---: | ---: |
-| Local validator, slots of about 240 ms, ten SOL sends | 0.49 s median | 8.1 s for the first send |
-| Devnet, public RPC, six SOL sends | 1.76 s median (1.44 to 1.87) | 1.82 s median (1.51 to 1.94) |
+| Local validator, slots of about 240 ms, ten SOL sends | 0.55 s median | 9.5 s for the first send |
+| Devnet, public RPC, six SOL sends | 1.70 s median (1.38 to 2.00) | 1.77 s median (1.45 to 2.07) |
 
 Each time is the whole command: reads, signing, three sends, then the wait. On
 devnet the three transactions of each of these sends landed in order in one
@@ -135,10 +135,10 @@ checklist and a working [example](examples/session).
   signature only under a receipt for exactly that request, or a plan link it
   stored.
   [Wallet theorems](proofs/THEOREMS.md) and [assumptions](proofs/TRUST.md).
-- **No shortcuts.** 6,574 declarations, each audited down to the kernel for
+- **No shortcuts.** 6,573 declarations, each audited down to the kernel for
   the three standard axioms. `bash proofs/scripts/check.sh` re-extracts the
   Rust and rebuilds everything ([how](proofs/CHECKING.md)).
-- **Tests.** 351 program cases in LiteSVM, 221 finalized transactions on a
+- **Tests.** 351 program cases in LiteSVM, 229 finalized transactions on a
   local validator, signatures made by OpenSSL in every grouping of layers, and
   200,000 verdicts compared with an independent C implementation.
 

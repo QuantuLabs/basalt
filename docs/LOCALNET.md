@@ -75,7 +75,12 @@ amount 1. `fees` as a SOL recipient sends to the fee address.
 ```
 
 The client finds the collection of a Core asset by itself. It quotes the recipient token account's rent when it needs to open
-one. Supported Token-2022 fee mints bind the quoted fee in the transfer.
+one, and every token send rechecks in its last transaction that the
+recipient's token account belongs to the recipient and to the mint. Supported
+Token-2022 fee mints bind the quoted fee in the transfer. `assets` shows the
+token account behind each balance. `send --token` and `close-token` use the
+wallet's associated token account, and name any other account that holds the
+token when they refuse.
 Before it asks, the client runs the token or asset transfer as its program
 will see it, without signing or paying: a frozen asset or any other refusal
 stops there. Transfers that require hooks or account settings the client
@@ -92,9 +97,20 @@ cost details.
 
 The plan installs one authorization. Run the three `claim` commands it
 prints in order. The amounts supplied to `plan` and `claim` are lamports.
-Each claim needs a fee key signature. The original wallet signature covers
-the ordered list, and a claim uses a hash chain link. `plan --cancel`
-clears the remaining payments. `sign` constructs and signs a complete
+Each claim needs a fee key signature and the wallet address
+(`--wallet ADDRESS`), not the wallet key. The original wallet signature covers
+the ordered list, and a claim uses a hash chain link. Before it asks, `plan`
+checks each recipient as `send` does and shows the last slot at which a
+payment can run: 1,500 slots ahead, about ten minutes, unless `--expires`
+names another. It prints the payment items before it sends, valid once the
+plan is installed. `plan --cancel` clears the remaining payments, and so does
+a `send` or a `close-token`, which says so before it asks.
+
+`close-token` closes an empty token account of either token program, frozen
+or not, and a wrapped SOL account with its lamports. It refuses an account
+with another close authority, withheld transfer fees or a pending
+confidential balance. `close-token` and `reclaim` report the amount the
+confirmed transaction returned. `sign` constructs and signs a complete
 withdrawal offline. `plan --request NUMBER --expires SLOT` produces an
 offline plan. See the [authorization contract](../DESIGN.md).
 
@@ -103,7 +119,11 @@ repeat it to reuse its temporary receipt. To recover the
 deposit without completing the send, run `reclaim` with the original fee
 key. `reclaim WALLET REQUEST` targets an earlier request if the wallet has
 since moved on. If a submission outcome is unknown, check the printed
-signatures before retrying.
+signatures before retrying. An error after a send has started ends with the
+last slot of the request, the `reclaim` command for its deposit with the fee
+key it needs, and the signature of any earlier attempt that paid a fee. Each
+RPC call has one time limit that covers its retries and its pauses when the
+RPC is busy.
 
 ## Transaction costs and proof
 
@@ -136,16 +156,16 @@ account reserve, for a starting balance of 2,444,040 lamports. The first
 send needs a 1,454,640-lamport wallet reserve, which a prior SOL deposit can
 cover. An initialized wallet keeps that reserve in its displayed total.
 
-The first SOL send used 3,491, 3,753 and 1,760 bytes and totaled 331,885 CU.
-The command returned at confirmation after 0.466 seconds, key signing
-included. Finalization was observed at 8.096 seconds. The 32-account execute
-sample used 2,818 bytes for the last step.
+The first SOL send used 3,491, 3,753 and 1,760 bytes and totaled 352,386 CU.
+The command returned at confirmation after 0.585 seconds, key signing
+included. Finalization was observed at 9.498 seconds. The 32-account execute
+sample used 2,925 bytes for the last step.
 
 | Scheduling, slots of about 240 ms | Finalized sends | Median (s) | Min (s) | Max (s) |
 | --- | ---: | ---: | ---: | ---: |
-| Wait for each confirmation | 10 | 1.018 | 0.888 | 1.219 |
-| Allow step 2 from processed state | 10 | 1.015 | 0.993 | 1.118 |
-| Three steps back to back (default) | 10 | 0.494 | 0.472 | 0.585 |
+| Wait for each confirmation | 10 | 1.129 | 1.018 | 1.237 |
+| Allow step 2 from processed state | 10 | 1.125 | 1.010 | 1.224 |
+| Three steps back to back (default) | 10 | 0.546 | 0.461 | 0.696 |
 
 Each time is the whole command, from start to confirmation. The ten
 back-to-back sends each landed in one block.
@@ -156,7 +176,9 @@ receipt rent. The sample's empty SPL Token account returned 2,039,280
 lamports to the wallet.
 
 To repeat all checks, set `BASALT_MPL_CORE_ELF` to the local Metaplex Core
-fixture before starting the validator. Its SHA-256 should be
+fixture before starting the validator: the deployed program
+`CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d`, written by
+`solana program dump`. Its SHA-256 should be
 `51d41542456639a01820c747e72b9d3b4ca258930a5bbb7e78db0cda133dc209`.
 `BASALT_MPL_TOKEN_METADATA_ELF` adds the Metaplex NFT check, with the Token
 Metadata program dumped from devnet (`bb0842f6d5740eabe8f9fb3b723b9ecd89cadf9f48ef9ad6a9dc6cfa8a9658e4`).

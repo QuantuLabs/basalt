@@ -74,7 +74,7 @@ def _layout(raw, program, base, account_type):
     return extensions
 
 
-def _token_account(account, program, mint, owner, amount=0):
+def _token_account(account, program, mint, owner, amount=0, frozen=False):
     if account is None or account[0] != str(program):
         raise ValueError('No token account holds this token at that address. Check the mint with ./basalt assets.')
     raw = account[1]
@@ -84,9 +84,9 @@ def _token_account(account, program, mint, owner, amount=0):
     if any(int.from_bytes(raw[offset:offset + 4], 'little') not in (0, 1)
            for offset in (72, 109, 129)):
         raise ValueError('invalid token account option tag')
-    if raw[108] == 2:
+    if raw[108] == 2 and not frozen:
         raise ValueError('This token account is frozen, so its token cannot be sent.')
-    if raw[108] != 1:
+    if raw[108] not in (1, 2):
         raise ValueError('token account must be initialized')
     if int.from_bytes(raw[64:72], 'little') < amount:
         raise ValueError('insufficient token balance')
@@ -129,7 +129,10 @@ def prepare_token(rpc, read_account, vault, sponsor, mint, recipient, amount, de
     destination = associated_address(recipient, mint, program)
     if source == destination:
         raise ValueError('recipient must differ from vault')
-    source_extensions = _token_account(read_account(rpc, source), program, mint, vault, amount)
+    source_account = read_account(rpc, source)
+    if source_account is None:
+        _held_elsewhere(rpc, vault, mint)
+    source_extensions = _token_account(source_account, program, mint, vault, amount)
     if 13 in source_extensions:
         raise ValueError('Token-2022 nontransferable tokens cannot be transferred')
     if 15 in source_extensions:
@@ -165,16 +168,27 @@ def prepare_token(rpc, read_account, vault, sponsor, mint, recipient, amount, de
         AccountMeta(source, False, True), AccountMeta(mint, False, False),
         AccountMeta(destination, False, True), AccountMeta(vault, True, False),
     ])
-    return (create_ata(sponsor, recipient, mint, program) if missing else None), transfer, fee
+    return create_ata(sponsor, recipient, mint, program), transfer, fee, missing
 
 
-def prepare_close(rpc, read_account, vault, mint, details):
-    program = details[0]
-    address = associated_address(vault, mint, program)
-    account = read_account(rpc, address)
-    extensions = _token_account(account, program, mint, vault)
+def _held_elsewhere(rpc, vault, mint):
+    for token in list_tokens(rpc, vault):
+        if token['mint'] == str(mint) and not token['associated']:
+            raise ValueError(f"This token is held in a token account that this command does not send from: {token['address']}.")
+    raise ValueError('No token account holds this token at that address. Check the mint with ./basalt assets.')
+
+
+def prepare_close(rpc, read_account, vault, mint):
+    for program in (TOKEN, TOKEN_2022):
+        address = associated_address(vault, mint, program)
+        account = read_account(rpc, address)
+        if account is not None and account[0] == str(program):
+            break
+    else:
+        _held_elsewhere(rpc, vault, mint)
+    extensions = _token_account(account, program, mint, vault, frozen=True)
     raw = account[1]
-    if int.from_bytes(raw[64:72], 'little') != 0:
+    if int.from_bytes(raw[109:113], 'little') == 0 and int.from_bytes(raw[64:72], 'little') != 0:
         raise ValueError('only an empty token account can be closed')
     if int.from_bytes(raw[129:133], 'little') and raw[133:165] != bytes(vault):
         raise ValueError('token account close authority must match vault')
@@ -271,6 +285,7 @@ def list_tokens(rpc, vault):
             except (KeyError, TypeError, ValueError) as exc:
                 raise ValueError('invalid parsed token account listing') from exc
             seen.add(address)
-            result.append(dict(address=address, token_program=str(program), mint=mint,
+            associated = address == str(associated_address(vault, Pubkey.from_string(mint), program))
+            result.append(dict(address=address, token_program=str(program), mint=mint, associated=associated,
                                amount=int(amount), decimals=decimals, ui_amount=ui))
     return result

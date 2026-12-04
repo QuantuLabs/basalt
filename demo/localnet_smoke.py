@@ -351,7 +351,8 @@ def smoke(state, elf, fixture, prefund_key):
                 "interrupted send did not leave the expected receipt")
         if reclaim_first:
             result = action("reclaim", key, "reclaim", "--yes")["result"]
-            require(result["refunded_lamports"] == rent["receipt"] and result["receipt"] == str(receipt)
+            require(result["refunded_lamports"] == rent["receipt"] and result["settled"]
+                    and result["receipt"] == str(receipt)
                     and account(receipt, CONFIRMED) is None, "reclaim failed to clear the original receipt")
         retried = action(f"{label}_retry", key, "send", payee, "0.002", "--yes")["result"]
         require(retried["receipt"] == str(receipt)
@@ -440,7 +441,7 @@ def smoke(state, elf, fixture, prefund_key):
     source = associated_address(token_vault, legacy, TOKEN)
     before = account(token_vault, CONFIRMED)[1]
     closed = action("close_token", token_pem, "close-token", legacy, "--yes")["result"]
-    require(closed["returned_lamports"] == rent["token"] and account(source, CONFIRMED) is None
+    require(closed["returned_lamports"] == rent["token"] and closed["settled"] and account(source, CONFIRMED) is None
             and account(token_vault, CONFIRMED)[1] == before + rent["token"], "token account rent was not returned")
 
     nft, _ = token_fixture("nft", TOKEN, 0, 1)
@@ -461,6 +462,12 @@ def smoke(state, elf, fixture, prefund_key):
     spl("receive_frozen", TOKEN, "transfer", cold, "1", token_vault, *receive)
     spl("freeze_account", TOKEN, "freeze", associated_address(token_vault, cold, TOKEN))
     cli("send", token_recipient, "1", "--token", cold, "--key", token_pem, "--yes", error="frozen")
+    idle, _ = token_fixture("idle", TOKEN, 0, 1, "--enable-freeze")
+    unused = associated_address(token_vault, idle, TOKEN)
+    spl("idle_account", TOKEN, "create-account", idle, "--owner", token_vault)
+    spl("freeze_idle_account", TOKEN, "freeze", unused)
+    action("close_frozen_token", token_pem, "close-token", idle, "--yes")
+    require(account(unused, CONFIRMED) is None, "the frozen empty token account was not closed")
     metaplex_nft = None
     if os.environ.get("BASALT_MPL_TOKEN_METADATA_ELF"):
         # A Metaplex NFT: supply 1, metadata and master edition, held by the wallet.
@@ -556,12 +563,15 @@ def smoke(state, elf, fixture, prefund_key):
     fund("fund_plan_wallet", plan_vault)
     payees = [(Keypair().pubkey(), amount) for amount in (1_100_000, 1_300_000, 1_700_000)]
     pay_flags = [piece for address, amount in payees for piece in ("--pay", f"{address}:{amount}")]
-    cli("plan", "--key", plan_pem, *pay_flags, "--expires", 1, "--yes", error="expired")
+    cli("plan", "--key", plan_pem, *pay_flags, "--expires", 1, "--yes", error="can no longer land")
+    cli("plan", "--key", plan_pem, "--pay", f"{Keypair().pubkey()}:1", "--yes", error="Send at least")
     plan = action("install_plan", plan_pem, "plan", *pay_flags, "--yes")["result"]
     require(vault_state(plan_vault, CONFIRMED)["data_bytes"] == 121, "plan did not extend the wallet")
     for number, (item, (payee, amount)) in enumerate(zip(plan["payments"], payees, strict=True), 1):
-        action(f"plan_payment_{number}", plan_pem, "claim", item["recipient"], item["amount"],
-               "--request", item["nonce"], "--next", item["next"], "--yes")
+        # The second payment runs from the wallet address alone, without the wallet key.
+        action(f"plan_payment_{number}", work / "absent.pem" if number == 2 else plan_pem, "claim",
+               item["recipient"], item["amount"], "--request", item["nonce"], "--next", item["next"], "--yes",
+               *(("--wallet", plan_vault) if number == 2 else ()))
         require(account(payee, CONFIRMED) == (str(SYSTEM), amount, b""), "plan paid an incorrect amount")
     require(vault_state(plan_vault, CONFIRMED)["nonce"] == 4 and account(plan_vault, CONFIRMED)[2][81:113] == bytes(32),
             "plan did not complete all three payments")

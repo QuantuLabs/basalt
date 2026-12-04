@@ -273,17 +273,18 @@ def key_paths(args, profile):
     return key, fees
 
 
-def command_text(args, verb):
+def command_text(args, verb, fees=None, key=True):
     import shlex
 
     parts = ["./basalt"]
     if args.local:
         parts.append("--local")
     parts.append(verb)
-    for name in ("key", "fees"):
-        path = getattr(args, name, None)
-        if path:
-            parts.extend((f"--{name}", path))
+    if key and getattr(args, "key", None):
+        parts.extend(("--key", args.key))
+    fees = fees or getattr(args, "fees", None)
+    if fees and fees != os.path.expanduser("~/.basalt/fees.json"):
+        parts.extend(("--fees", fees))
     return shlex.join(parts)
 
 
@@ -444,7 +445,8 @@ def send(args, rpc, program, wallet, payer, sign):
         collection = pubkey(args.collection) if args.collection is not None else None
         call = prepare_core(rpc, read_account, wallet.address, fee_address, asset, recipient, collection)
         dry_run(rpc, fee_address, [call])
-        description = f"Send one Core asset {asset} to {recipient}."
+        description = (f"Send one Core asset {asset} to {recipient}."
+                       "\nThe fee address is the payer named to the Core program.")
         build = execute_builder(wallet, program, fee_address, call)
     elif args.amount is None:
         raise ValueError("Enter the amount to send.")
@@ -455,20 +457,20 @@ def send(args, rpc, program, wallet, payer, sign):
         details = mint_details(rpc, read_account, mint)
         _, decimals, space, _ = details
         amount = send_amount(args.amount, decimals, args.raw)
-        setup, call, token_fee = prepare_token(rpc, read_account, wallet.address, fee_address, mint,
-                                               recipient, amount, details)
-        dry_run(rpc, fee_address, [call] if setup is None else [setup, call])
+        setup, call, token_fee, missing = prepare_token(rpc, read_account, wallet.address, fee_address, mint,
+                                                        recipient, amount, details)
+        dry_run(rpc, fee_address, [setup, call])
         description = f"Send {describe_token(amount, decimals)} of token {mint} to {recipient}."
         if token_fee:
             description += (f"\nThe token charges {describe_token(token_fee, decimals)}. "
                             f"The recipient gets {describe_token(amount - token_fee, decimals)}.")
-        if setup is not None:
+        if missing:
             account = read_account(rpc, setup.accounts[1].pubkey)
             rent = _minimum_balance(rpc, space)
             extra_rent = max(0, rent - (account[2] if account else 0))
             description += (f"\nThe recipient needs a token account. It keeps {rent:,} lamports, "
                             f"with {extra_rent:,} from the fee address.")
-        build = execute_builder(wallet, program, fee_address, call, [setup] if setup is not None else [])
+        build = execute_builder(wallet, program, fee_address, call, [setup])
         token_addresses = (("Wallet", call.accounts[0].pubkey, decimals),
                            ("Recipient", call.accounts[2].pubkey, decimals))
     else:
@@ -488,11 +490,13 @@ def send(args, rpc, program, wallet, payer, sign):
             ])
             return [ix], withdraw_message(wallet.scope(program), bytes(recipient), amount, wallet.nonce, expiry)
 
+    if any(wallet.head):
+        description += "\nThis also cancels the remaining payments of the current plan."
     result = relay(rpc, program, wallet, payer, build, sign, lambda cost: approve(args, description, cost),
                    lambda line: print(line, flush=True), price=args.priority_fee, new_account_rent=extra_rent)
     show_result(rpc, program, wallet, fee_address, args.profile, result, token_addresses)
     if args.asset is not None:
-        print(f"Core asset owner {recipient}.")
+        print(f"Core asset {asset} was transferred to {recipient}.")
     return result
 
 
@@ -501,13 +505,20 @@ def install_plan(args, rpc, program, wallet, payer, sign):
     from localnet import _minimum_balance, current_slot, relay
 
     payments = args.pay or []
-    expires = args.expires if args.expires is not None else current_slot(rpc) + 1500
+    slot = current_slot(rpc)
+    expires = args.expires if args.expires is not None else slot + 1500
     scope = wallet.scope(program)
     request, details = payment_plan(scope, wallet.nonce, expires, payments)
     description = "Cancel the current payment plan."
     if payments:
         check_spendable(rpc, wallet, sum(amount for _, amount in payments), 121)
+        opened = set()
+        for recipient, amount in payments:
+            if recipient not in opened:
+                payee_cost(rpc, wallet.address, program, solana_pubkey().from_bytes(recipient), amount)
+                opened.add(recipient)
         description = "Install this payment plan. Run each payment when it is due."
+        description += f"\nPayments can run until slot {expires} (about {max(0, expires - slot) // 150} minutes)."
         for item in details["payments"]:
             description += f"\nPay {describe_sol(item['amount'])} to {item['recipient']}."
         if wallet.size < 121:
@@ -520,12 +531,19 @@ def install_plan(args, rpc, program, wallet, payer, sign):
         ])
         return [ix], request
 
-    result = relay(rpc, program, wallet, payer, build, sign, lambda cost: approve(args, description, cost),
+    def confirm(cost):
+        approve(args, description, cost)
+        if details["payments"]:
+            print("Payments, valid once the plan is installed:", flush=True)
+        for item in details["payments"]:
+            print(json.dumps({name: item[name] for name in ("recipient", "amount", "nonce", "next")}), flush=True)
+
+    result = relay(rpc, program, wallet, payer, build, sign, confirm,
                    lambda line: print(line, flush=True), price=args.priority_fee, expiry=expires)
     show_result(rpc, program, wallet, payer.pubkey(), args.profile, result)
     for item in details["payments"]:
-        print(f"{command_text(args, 'claim')} {item['recipient']} {item['amount']} "
-              f"--request {item['nonce']} --next {item['next']}")
+        print(f"{command_text(args, 'claim', key=False)} {item['recipient']} {item['amount']} "
+              f"--request {item['nonce']} --next {item['next']} --wallet {wallet.address}")
     return {**result, **details}
 
 
@@ -558,18 +576,24 @@ def claim(args, rpc, program, wallet, payer):
 
 
 def close_token(args, rpc, program, wallet, payer, sign):
-    from assets import mint_details, prepare_close
-    from localnet import dry_run, read_account, relay
+    from assets import prepare_close
+    from localnet import dry_run, read_account, relay, settled
 
     mint = solana_pubkey().from_bytes(args.token)
-    call, address, rent = prepare_close(rpc, read_account, wallet.address, mint, mint_details(rpc, read_account, mint))
+    call, address, rent = prepare_close(rpc, read_account, wallet.address, mint)
     dry_run(rpc, payer.pubkey(), [call])
     description = f"Close empty token account {address} and return {rent:,} lamports to {wallet.address}."
+    if any(wallet.head):
+        description += "\nThis also cancels the remaining payments of the current plan."
     build = execute_builder(wallet, program, payer.pubkey(), call)
     result = relay(rpc, program, wallet, payer, build, sign, lambda cost: approve(args, description, cost),
                    lambda line: print(line, flush=True), price=args.priority_fee)
     show_result(rpc, program, wallet, payer.pubkey(), args.profile, result)
-    return {**result, "closed_account": str(address), "returned_lamports": rent}
+    returned = settled(rpc, result["signature"], wallet.address)
+    print(f"Returned {'about ' if returned is None else ''}{rent if returned is None else returned:,} lamports "
+          f"to {wallet.address}.")
+    return {**result, "closed_account": str(address), "returned_lamports": rent if returned is None else returned,
+            "settled": returned is not None}
 
 
 def offline(args, pem, key, profile):
@@ -648,13 +672,14 @@ def command_parser():
     payment_cmd.add_argument("amount", type=positive_amount, metavar="LAMPORTS")
     payment_cmd.add_argument("--request", required=True, type=uint64, metavar="NUMBER")
     payment_cmd.add_argument("--next", required=True, type=hex32, metavar="CODE")
+    payment_cmd.add_argument("--wallet", type=recipient_address, metavar="ADDRESS")
     return parser
 
 
 def run(args, profile, key_path, fee_path):
-    from localnet import _open, _vault_state, fee_budget, read_fee_key, reclaim
+    from localnet import _open, _vault_state, fee_budget, read_fee_key, reclaim, stored_vault
     import localnet
-    localnet.RECLAIM = command_text(args, "reclaim")
+    localnet.RECLAIM = command_text(args, "reclaim", fee_path)
     from assets import list_tokens
 
     network_label = f"{'Local network' if args.local else 'Devnet'} for test SOL."
@@ -666,8 +691,9 @@ def run(args, profile, key_path, fee_path):
         print(json.dumps({"public_key": create_key(key_path).hex()}))
         return
     explicit_reclaim = args.command == "reclaim" and args.wallet is not None
+    explicit_claim = args.command == "claim" and args.wallet is not None
     address = key = pem = None
-    if not explicit_reclaim:
+    if not (explicit_reclaim or explicit_claim):
         pem = read_key(key_path)
         key = public_key(pem)
         address = vault_address(key, profile.domain, profile.program)
@@ -684,12 +710,17 @@ def run(args, profile, key_path, fee_path):
     rpc, program = _open(profile)
     payer = read_fee_key(fee_path)
     print(network_label, flush=True)
-    wallet = None if explicit_reclaim else _vault_state(rpc, program, profile.domain, key, address)
+    if explicit_claim:
+        wallet = stored_vault(rpc, program, solana_pubkey().from_bytes(args.wallet))
+    else:
+        wallet = None if explicit_reclaim else _vault_state(rpc, program, profile.domain, key, address)
     if args.command == "assets":
         balances = print_sol(rpc, wallet, payer.pubkey())
         tokens = list_tokens(rpc, wallet.address)
         for token in tokens:
-            print(f"Token {token['mint']} has {token['ui_amount']} ({token['amount']:,} base units).")
+            print(f"Token {token['mint']} has {token['ui_amount']} ({token['amount']:,} base units) "
+                  f"in {token['address']}" + ("." if token["associated"] else
+                                              ", a token account that send and close-token do not use."))
         print_fee_budget(fee_budget(rpc, payer.pubkey()))
         return {"wallet": str(wallet.address), "tokens": tokens, **balances}
     if args.command == "reclaim":
@@ -702,7 +733,8 @@ def run(args, profile, key_path, fee_path):
                          args.priority_fee)
         if result["refunded_lamports"]:
             print(f"Confirmed {result['signature']}")
-            print(f"Returned {result['refunded_lamports']:,} lamports to {payer.pubkey()}.")
+            print(f"Returned {'' if result['settled'] else 'about '}{result['refunded_lamports']:,} lamports "
+                  f"to {payer.pubkey()}.")
         else:
             print("No send deposit to return.")
         return result
@@ -733,12 +765,12 @@ def main(argv=None):
         result = run(args, args.profile, key_path, fee_path)
         if verbose and result is not None:
             print(json.dumps(result))
-    except (OSError, ValueError, argparse.ArgumentTypeError, KeyError, TypeError,
+    except (OSError, ValueError, argparse.ArgumentTypeError, LookupError, TypeError,
             ImportError, EOFError, KeyboardInterrupt) as error:
         text = str(error)
         if isinstance(error, FileNotFoundError):
             text = f"Could not open {error.filename}. Check the path or run ./basalt new."
-        elif isinstance(error, (KeyError, TypeError)) or text.startswith("Solana RPC"):
+        elif isinstance(error, (LookupError, TypeError)) or text.startswith("Solana RPC"):
             text = "Could not read the network response. Check the network and try again."
         elif isinstance(error, ImportError):
             text = SOLDERS_REQUIRED

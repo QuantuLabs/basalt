@@ -71,7 +71,8 @@ The nonce must equal the vault's nonce. The expiry is a slot, nonzero, valid
 through that slot inclusive. A signed success advances the nonce by one in the
 same instruction as its effect, so a settled request fails when replayed. A
 request that passes every other check and lacks a matching receipt fails with
-custom error 1.
+custom error 1. `initialize` carries no signed request. A payer that cannot
+cover its top-up fails there with the System program's own custom error 1.
 
 ## Withdraw
 
@@ -90,6 +91,14 @@ accounts: sign calls to programs whose behaviour is known. This one
 instruction sends SPL Token and Token-2022 tokens (`TransferChecked`, or
 `TransferCheckedWithFee` for a mint with a transfer fee), NFTs,
 and Metaplex Core assets (`TransferV1`), and closes token accounts.
+
+A token transfer is signed for the recipient's token account address. In the
+same transaction, before the transfer, the client's fee key runs the
+associated token program's idempotent creation for that address, which checks
+that the account belongs to the recipient's wallet and to the mint. That check
+comes from the sponsor, not from the signed request: a sponsor who relays
+someone else's request decides whether to keep it. For a Core asset the signed
+call names the fee address as the payer the Core program asks for.
 
 Each call-account byte holds an index into the instruction's account list in
 bits 0 to 5 (0 is the vault, 1 the receipt, 2 the target, 3 onward the further
@@ -123,6 +132,13 @@ cover the rent of 121 bytes. The vault stays at 121 bytes afterwards and keeps
 that rent minimum. A zero head cancels. A new `authorize` at the current nonce
 replaces the plan. A cancellation or replacement applies to the links not yet
 claimed: a claim that lands first is paid. Claims stop at the signed expiry.
+A withdrawal or an `execute` also clears the plan, and the client says so
+before it asks. A claim needs the vault address and a fee key, not the wallet
+key.
+
+The program accepts a request through its expiry slot. The client stops
+submitting once the current slot has reached it, since the transaction would
+land later.
 
 ## Receipt
 
