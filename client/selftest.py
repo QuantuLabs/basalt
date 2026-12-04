@@ -141,6 +141,8 @@ if __name__ == "__main__":
     for actual, expected in [
         (text(lambda: wallet.send_amount("0", 9, False)), "Enter a positive amount, such as 0.25."),
         (text(lambda: wallet.recipient_address("notanaddress")), "notanaddress is not a Solana address."),
+        (text(lambda: wallet.recipient_address("a\x1b[2Jb")), "a?[2Jb is not a Solana address."),
+        (text(lambda: wallet.recipient_address("x" * 5000)), "x" * 61 + "... is not a Solana address."),
         (text(lambda: wallet.on_network(lambda: assets.mint_details(refusing, owned, mint), named)),
          f"{mint} is not a token mint on mainnet. Check the mint with ./basalt assets."),
         (text(lambda: wallet.on_network(lambda: assets.prepare_close(refusing, owned, others[0], mint), named)),
