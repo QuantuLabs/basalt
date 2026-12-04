@@ -111,6 +111,10 @@ impl std::error::Error for Error {}
 pub trait Reader {
     fn account(&self, address: &Pubkey) -> Result<Option<Account>, Error>;
     fn rpc(&self, method: &str, params: serde_json::Value) -> Result<serde_json::Value, Error>;
+    /// A read that always goes to the endpoint, never served from recent answers.
+    fn fresh(&self, method: &str, params: serde_json::Value) -> Result<serde_json::Value, Error> {
+        self.rpc(method, params)
+    }
 }
 
 #[cfg(test)]

@@ -31,6 +31,8 @@ const PICK: &str = "  > ";
 const NOT_ADDRESS: &str = "  This is not a Solana address.";
 const NOT_AMOUNT: &str = "  Type an amount such as 0.5.";
 const NOT_CHOICE: &str = "  Type one of the numbers shown.";
+const MORE_MINT: &str =
+    "  No row has this number. To choose by mint, type more characters of the mint.";
 const MORE: &str = "More";
 const CLOSE_TOKEN: &str = "Close an empty token account";
 const HELP: &str = "Command-line help";
@@ -205,6 +207,19 @@ pub fn by_prefix(tokens: &[TokenEntry], text: &str) -> Result<usize, String> {
             ),
             |out, &at| out + &format!("  {}\n", tokens[at].mint),
         )),
+    }
+}
+
+/// The Send list entry typed: a shown row number (0 for SOL), else a mint prefix with a non-digit or a full mint.
+pub fn token_choice(
+    tokens: &[TokenEntry],
+    line: &str,
+    shown: (usize, usize),
+) -> Result<usize, String> {
+    match pick(line, tokens.len() + 1) {
+        Some(at) if at == 0 || (shown.0..shown.1).contains(&(at - 1)) => Ok(at),
+        _ if line.trim().bytes().all(|b| b.is_ascii_digit()) => Err(MORE_MINT.into()),
+        _ => by_prefix(tokens, line).map(|at| at + 1),
     }
 }
 
@@ -841,7 +856,7 @@ impl Session {
     /// Saves one setting beside the keys; says why when it cannot.
     fn save(&self, name: &str, value: Option<&str>) -> bool {
         let saved = self.args().map(|args| {
-            let path = crate::settings_path(&args);
+            let path = crate::settings_checked(&args).map_err(|f| f.text)?;
             let mut settings = crate::read_settings(&path).map_err(|f| f.text)?;
             match value {
                 Some(value) => settings.insert(name.into(), value.into()),
@@ -1024,15 +1039,14 @@ impl Session {
             match line.trim().to_lowercase().as_str() {
                 "n" if end < tokens.len() => page += 1,
                 "p" if start > 0 => page -= 1,
-                _ => match pick(&line, tokens.len() + 1) {
-                    Some(at) if at == 0 || (start..end).contains(&(at - 1)) => return Some(at),
-                    _ => match by_prefix(tokens, &line) {
-                        Ok(at) => {
-                            self.describe(std::slice::from_mut(&mut tokens[at])).ok()?;
-                            return Some(at + 1);
-                        }
-                        Err(text) => println!("{text}"),
-                    },
+                _ => match token_choice(tokens, &line, (start, end)) {
+                    Ok(0) => return Some(0),
+                    Ok(at) => {
+                        self.describe(std::slice::from_mut(&mut tokens[at - 1]))
+                            .ok()?;
+                        return Some(at);
+                    }
+                    Err(text) => println!("{text}"),
                 },
             }
         }
@@ -1381,6 +1395,15 @@ mod tests {
         ];
         assert_eq!(short_labels(&close), ["So111…1112", "So111…2112"]);
         assert_eq!(by_prefix(&list, "zz"), Err(NOT_CHOICE.into()));
+        let usdc = "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU";
+        let rows = vec![
+            token(usdc, 1, 0, false),
+            token(M, 1, 0, false),
+            token(A, 1, 0, false),
+        ];
+        assert_eq!(token_choice(&rows, "4", (0, 3)), Ok(3));
+        assert_eq!(token_choice(&rows, "5", (0, 3)), Err(MORE_MINT.into()));
+        assert_eq!(token_choice(&rows, "4z", (0, 3)), Ok(1));
         assert_eq!(choice("n", false), Choice::Next);
         assert_eq!(choice("p", false), Choice::Previous);
     }

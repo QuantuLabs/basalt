@@ -58,7 +58,7 @@ fn counted(times: &VecDeque<f64>, boundary: f64, at: f64) -> f64 {
 
 impl Window {
     fn drop_old(&mut self, now: f64) {
-        let recent = |time: f64| time > now - 2.0 * WINDOW && time <= now + 2.0 * WINDOW;
+        let recent = |time: f64| time > now - 2.0 * WINDOW && time <= now + 1.0;
         self.times.values_mut().for_each(|times| {
             times.retain(|time| recent(*time));
         });
@@ -102,10 +102,10 @@ impl Window {
         boundaries
             .iter()
             .map(|boundary| {
-                let others = last
-                    .filter(|(at, _)| now - at < WINDOW)
-                    .map_or(0.0, |(at, count)| count - counted(times, *boundary, *at));
                 let fits = |wait: f64| {
+                    let others = last
+                        .filter(|(at, _)| now + wait - at < WINDOW)
+                        .map_or(0.0, |(at, count)| count - counted(times, *boundary, *at));
                     counted(times, *boundary, now + wait) + others.max(0.0) + 1.0
                         <= allowance as f64
                 };
@@ -176,6 +176,7 @@ impl Window {
                 counts.pop_front();
             }
         };
+        let own = own.filter(|(limit, left)| *left <= *limit as i64);
         if let Some((limit, left)) = own {
             count(method, (limit as i64).saturating_sub(left));
         }
@@ -250,43 +251,78 @@ impl Window {
     }
 }
 
+/// The content at `path`: `Ok(None)` when absent, `Ok(Some(..))` for a window written by this code, `Err` for
+/// anything else. The opened file itself is checked before it is read.
+fn read(path: &Path) -> Result<Option<Value>, ()> {
+    use std::io::Read;
+    let mut file = match std::fs::File::open(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        opened => opened.map_err(drop)?,
+    };
+    let found = file.metadata().map_err(drop)?;
+    if !found.is_file() || found.len() > FILE_BYTES {
+        return Err(());
+    }
+    let mut bytes = Vec::new();
+    (&mut file)
+        .take(FILE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(drop)?;
+    let value: Value = serde_json::from_slice(&bytes).map_err(drop)?;
+    (bytes.len() as u64 <= FILE_BYTES && Window::ours(&value))
+        .then_some(Some(value))
+        .ok_or(())
+}
+
 /// Reads the window kept at `path` and whether the file may be replaced: only when it is absent or holds a
 /// window written by this code. A large or malformed window, or other content, gives an empty one.
 pub fn load(path: &Path, now: f64) -> (Window, bool) {
-    let read = || -> Option<Value> {
-        use std::io::Read;
-        let found = std::fs::symlink_metadata(path).ok()?;
-        if !found.is_file() || found.len() > FILE_BYTES {
-            return None;
-        }
-        let mut bytes = Vec::new();
-        std::fs::File::open(path)
-            .ok()?
-            .take(FILE_BYTES)
-            .read_to_end(&mut bytes)
-            .ok()?;
-        serde_json::from_slice(&bytes).ok()
-    };
-    let absent = matches!(std::fs::symlink_metadata(path), Err(error) if error.kind() == std::io::ErrorKind::NotFound);
-    let value = read().filter(Window::ours);
-    let writable = absent || value.is_some();
-    let mut window = value
+    let found = read(path);
+    let writable = found.is_ok();
+    let mut window = found
+        .ok()
+        .flatten()
         .and_then(|value| Window::from_json(&value, now))
         .unwrap_or_default();
     window.drop_old(now);
     (window, writable)
 }
 
-/// Writes the window to `path` through a new file beside it.
+/// Writes the window to `path` through a new file in the same folder, when `path` is absent or holds a window.
 pub fn save(path: &Path, window: &Window) {
     use std::io::Write;
-    let staged = path.with_extension(format!("{}.tmp", std::process::id()));
-    let _ = std::fs::remove_file(&staged);
-    let written = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&staged)
-        .and_then(|mut file| file.write_all(window.to_json().to_string().as_bytes()));
+    static STAGED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
+        return;
+    };
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(false);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    if !folder.is_dir() && builder.create(folder).is_err() || read(path).is_err() {
+        return;
+    }
+    let file = (0..8).find_map(|_| {
+        let number = STAGED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let staged = folder.join(format!(
+            ".{}.{}.{number}.tmp",
+            name.to_string_lossy(),
+            std::process::id()
+        ));
+        let opened = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&staged);
+        match opened {
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => None,
+            opened => Some(opened.map(|file| (file, staged))),
+        }
+    });
+    let Some(Ok((mut file, staged))) = file else {
+        return;
+    };
+    let written = file.write_all(window.to_json().to_string().as_bytes());
+    drop(file);
     if written.is_err() || std::fs::rename(&staged, path).is_err() {
         let _ = std::fs::remove_file(&staged);
     }
@@ -311,7 +347,7 @@ fn path(endpoint: &str) -> Option<PathBuf> {
             }
         })
         .collect();
-    Some(FOLDER.get()?.join(format!("requests-{name}.json")))
+    Some(FOLDER.get()?.join("requests").join(format!("{name}.json")))
 }
 
 /// Seconds since the Unix epoch.
@@ -438,6 +474,37 @@ mod tests {
     }
 
     #[test]
+    fn samples_after_now_do_not_delay_the_next_request() {
+        let mut window = Window::default();
+        window.record("getAccountInfo", 105.0);
+        window.learn(
+            "getAccountInfo",
+            None,
+            Some(true),
+            Some(TOTAL as i64),
+            105.0,
+        );
+        assert_eq!(window.wait("getAccountInfo", 100.0, true), 0.0);
+    }
+
+    #[test]
+    fn a_remaining_count_above_its_limit_is_not_learned() {
+        let mut window = Window::default();
+        window.learn("getSlot", Some((10, 11)), None, None, 5.0);
+        assert_eq!(window, Window::default());
+        window.learn("getSlot", Some((10, -2)), None, None, 5.0);
+        assert_eq!(window.counts["getSlot"], VecDeque::from([(5.0, 12.0)]));
+    }
+
+    #[test]
+    fn a_full_count_ages_while_waiting() {
+        let mut window = Window::default();
+        window.learn("getBalance", None, Some(true), Some(TOTAL as i64), 100.0);
+        let wait = window.wait("getBalance", 109.9, true);
+        assert!(wait > 0.0 && wait <= 0.2, "{wait}");
+    }
+
+    #[test]
     fn an_announced_limit_replaces_the_assumed_one() {
         let mut window = Window::default();
         window.learn("getTokenAccountsByOwner", Some((30, 30)), None, None, 5.0);
@@ -526,6 +593,51 @@ mod tests {
         let (read, writable) = load(&path, 52.0);
         assert!(writable && read.limits["a"] == 3);
         std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn the_window_lives_in_its_own_folder_and_other_entries_stay() {
+        let base = std::env::temp_dir().join(format!("basalt-pace-folder-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir(&base).unwrap();
+        let path = base.join("requests").join("h-443.json");
+        let mut window = Window::default();
+        window.learn("getSlot", Some((5, 4)), Some(true), None, 50.0);
+        save(&path, &window);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(base.join("requests"))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o700);
+        }
+        assert_eq!(load(&path, 52.0), (window.clone(), true));
+        let name = |n: u64| {
+            base.join("requests")
+                .join(format!(".h-443.json.{}.{n}.tmp", std::process::id()))
+        };
+        for n in 0..4 {
+            std::fs::write(name(n), "kept").unwrap();
+        }
+        window.record("getSlot", 51.0);
+        save(&path, &window);
+        assert_eq!(load(&path, 52.0).0, window);
+        for n in 0..4 {
+            assert_eq!(std::fs::read_to_string(name(n)).unwrap(), "kept");
+        }
+        std::fs::write(&path, "key text").unwrap();
+        save(&path, &Window::default());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "key text");
+        let mut entries: Vec<_> = std::fs::read_dir(&base)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        entries.sort();
+        assert_eq!(entries, ["requests"]);
+        assert_eq!(std::fs::read_dir(base.join("requests")).unwrap().count(), 5);
+        std::fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]

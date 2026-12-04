@@ -411,6 +411,13 @@ pub fn wait(rpc: &Rpc, signatures: &[String], processed: bool) -> Result<Vec<Val
                     .iter()
                     .any(|name| value["confirmationStatus"] == *name)
             }) {
+                if let Some(slot) = values
+                    .iter()
+                    .filter_map(|value| value["slot"].as_u64())
+                    .max()
+                {
+                    rpc.confirmed_in(slot);
+                }
                 return Ok(values);
             }
             if Instant::now() >= resend_at {

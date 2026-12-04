@@ -258,7 +258,7 @@ fn raw_account<R: Reader + ?Sized>(
 ) -> Result<Option<(String, bool, Vec<u8>)>, Error> {
     use base64::{engine::general_purpose::STANDARD, Engine};
     let options = json!({"commitment": "confirmed", "encoding": "base64"});
-    let reply = rpc.rpc("getAccountInfo", json!([address.to_string(), options]))?;
+    let reply = rpc.fresh("getAccountInfo", json!([address.to_string(), options]))?;
     let account = at(&reply, "value")?;
     if account.is_null() {
         return Ok(None);
