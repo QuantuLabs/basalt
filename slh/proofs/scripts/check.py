@@ -69,7 +69,7 @@ def main():
     print(f"Source scan passed for {len(sources)} modules.", flush=True)
     with Path(".lake/slh-check.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        subprocess.run(["zsh", "scripts/link-aeneas.sh", "--check"], check=True)
+        subprocess.run(["bash", "scripts/link-aeneas.sh", "--check"], check=True)
         with tempfile.TemporaryDirectory(dir=scratch) as fresh:
             subprocess.run(["bash", "scripts/extract.sh", "--check", fresh], check=True)
         modules = sorted(sources)

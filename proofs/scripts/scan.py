@@ -81,7 +81,7 @@ def dependencies():
             if dirty:
                 raise ValueError('modified dependency sources: ' + pkg['name'])
         elif pkg['type'] == 'path' and pkg['name'] == 'aeneas':
-            subprocess.run(['zsh', str(ROOT / 'scripts/link-aeneas.sh'), str((ROOT / pkg['dir']).resolve())], check=True)
+            subprocess.run(['bash', str(ROOT / 'scripts/link-aeneas.sh'), str((ROOT / pkg['dir']).resolve())], check=True)
         elif (pkg['type'] == 'path' and pkg['name'] == '«basalt-slh-proofs»'
               and (ROOT / pkg['dir']).resolve() == VERIFIER.resolve()):
             if not (VERIFIER / 'Slh' / 'Correctness.lean').is_file():
