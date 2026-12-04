@@ -145,6 +145,13 @@ pub fn key_paths(args: &Args, profile: &Profile) -> Result<(Option<PathBuf>, Pat
     );
     let uses_fees = !matches!(args.command.as_str(), "address" | "keygen" | "sign")
         && !(args.command == "plan" && args.number("request").is_some());
+    let settings = real(&settings_path(args));
+    for path in key.iter().chain([&fees]) {
+        let path = real(path);
+        if settings_name(&path) && path.parent() == settings.parent() {
+            return refuse("Choose a key path other than the settings file beside the keys.");
+        }
+    }
     if let Some(key) = &key {
         if uses_fees && real(key) == real(&fees) {
             return refuse("Choose different paths for the wallet key and fee key.");
@@ -377,14 +384,42 @@ pub fn settings_path(args: &Args) -> PathBuf {
     key.parent().unwrap_or(&key).join("settings")
 }
 
-/// The saved settings; a missing or unreadable file gives none.
-pub fn read_settings(path: &Path) -> std::collections::BTreeMap<String, String> {
-    let text = std::fs::read_to_string(path).unwrap_or_default();
-    text.lines()
-        .filter_map(|line| line.split_once('='))
-        .filter(|(name, _)| matches!(*name, "network" | "rpc.mainnet" | "rpc.devnet"))
-        .map(|(name, value)| (name.to_string(), value.trim().to_string()))
-        .collect()
+/// The saved settings; none when the file is missing, refused when it is not a plain file under 64 KiB or a value is invalid.
+pub fn read_settings(path: &Path) -> Result<std::collections::BTreeMap<String, String>, Fail> {
+    let unreadable =
+        |reason: &str| refuse(format!("The settings file {} {reason}", path.display()));
+    let text = match std::fs::symlink_metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Default::default()),
+        Ok(meta) if meta.is_file() && meta.len() < 65536 => match std::fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(_) => return unreadable("cannot be read."),
+        },
+        _ => return unreadable("must be a plain file under 64 KiB."),
+    };
+    let mut settings = std::collections::BTreeMap::new();
+    for (at, line) in text.lines().enumerate() {
+        let Some((name, value)) = line.split_once('=') else {
+            continue;
+        };
+        let value = value.trim();
+        let valid = match name {
+            "network" => matches!(value, "mainnet" | "devnet"),
+            "rpc.mainnet" | "rpc.devnet" => basalt_net::endpoint_parts(value).is_ok(),
+            _ => continue,
+        };
+        if !valid {
+            return unreadable(&format!("has an invalid value on line {}: {name}.", at + 1));
+        }
+        settings.insert(name.to_string(), value.to_string());
+    }
+    Ok(settings)
+}
+
+/// True for the settings file and its staging files beside the keys.
+pub fn settings_name(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name == "settings" || name.starts_with(".settings"))
 }
 
 /// Writes the settings atomically, readable by the owner only.
@@ -397,15 +432,23 @@ pub fn write_settings(
         .iter()
         .map(|(name, value)| format!("{name}={value}\n"))
         .collect();
-    let temporary = path.with_file_name(".settings.tmp");
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let temporary = path.with_file_name(format!(".settings.{}.{stamp}", std::process::id()));
     let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
+    options.write(true).create_new(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     let mut file = options.open(&temporary)?;
-    file.write_all(text.as_bytes())?;
-    file.sync_all()?;
-    std::fs::rename(&temporary, path)
+    let written = file
+        .write_all(text.as_bytes())
+        .and_then(|()| file.sync_all())
+        .and_then(|()| std::fs::rename(&temporary, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    written
 }
 
 /// The base profile of a network name.
@@ -428,7 +471,7 @@ pub fn profile(args: &Args) -> Result<Profile, Fail> {
     if args.flag("local") {
         return Ok(basalt_net::local());
     }
-    let saved = read_settings(&settings_path(args));
+    let saved = read_settings(&settings_path(args))?;
     let name = match network_given(args) {
         Some(name) => name,
         None => saved
@@ -438,6 +481,9 @@ pub fn profile(args: &Args) -> Result<Profile, Fail> {
             .unwrap_or("mainnet".into()),
     };
     let profile = named(&name)?;
+    if args.text("rpc") == Some("") {
+        return refuse("Choose an endpoint URL with --rpc.");
+    }
     let rpc = chosen(&[
         args.text("rpc").map(str::to_string),
         std::env::var("BASALT_RPC").ok(),
@@ -469,6 +515,66 @@ mod tests {
             Path::new(&home).join(".basalt/key.pem")
         );
         assert_eq!(expand("~x/k.pem"), PathBuf::from("~x/k.pem"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn settings_file_rules() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = std::env::temp_dir().join(format!("basalt-settings-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("settings");
+        assert!(read_settings(&path).unwrap().is_empty());
+        for (text, line) in [
+            ("network=moon\n", 1),
+            ("network=devnet\nrpc.devnet=ftp://x\n", 2),
+        ] {
+            std::fs::write(&path, text).unwrap();
+            let fail = read_settings(&path).unwrap_err();
+            assert!(
+                fail.text.contains(&path.display().to_string()),
+                "{}",
+                fail.text
+            );
+            assert!(fail.text.contains(&format!("line {line}")), "{}", fail.text);
+        }
+        let mut args = Args::default();
+        args.values
+            .insert("network", args::Value::Text("devnet".into()));
+        args.values
+            .insert("key", args::Value::Text(path.display().to_string()));
+        assert!(profile(&args).is_err());
+        std::fs::remove_file(&path).unwrap();
+        let staging = folder.join(".settings.tmp");
+        std::fs::write(&staging, "x").unwrap();
+        let saved = [("network".to_string(), "devnet".to_string())].into();
+        write_settings(&path, &saved).unwrap();
+        write_settings(&path, &saved).unwrap();
+        assert_eq!(std::fs::read_to_string(&staging).unwrap(), "x");
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        assert_eq!(read_settings(&path).unwrap(), saved);
+        args.command = "assets".into();
+        for name in ["settings", ".settings.tmp"] {
+            let key = folder.join(name).display().to_string();
+            args.values.insert("key", args::Value::Text(key.clone()));
+            let fail = key_paths(&args, &basalt_net::devnet()).unwrap_err();
+            assert_eq!(
+                fail.text,
+                "Choose a key path other than the settings file beside the keys."
+            );
+            args.values.insert(
+                "key",
+                args::Value::Text(folder.join("k.pem").display().to_string()),
+            );
+            args.values.insert("fees", args::Value::Text(key));
+            assert!(key_paths(&args, &basalt_net::devnet()).is_err());
+            args.values.remove("fees");
+        }
+        std::fs::remove_file(&path).unwrap();
+        std::os::unix::fs::symlink(&staging, &path).unwrap();
+        assert!(read_settings(&path).is_err());
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]

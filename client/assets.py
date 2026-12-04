@@ -330,8 +330,10 @@ def _mint_kinds(raw):
     return kinds
 
 
-def describe(rpc, tokens):
-    """Reads the mints of these tokens, at most 100 per call, and fills decimals and scaling."""
+def describe(rpc, tokens, listing=False):
+    """Reads the mints of these tokens, at most 100 per call, and fills decimals and scaling.
+
+    A read-only listing marks a token whose mint is missing with `unread` instead of refusing."""
     mints = sorted({token['mint'] for token in tokens}, key=lambda mint: bytes(Pubkey.from_string(mint)))
     facts = {}
     for at in range(0, len(mints), 100):
@@ -341,6 +343,8 @@ def describe(rpc, tokens):
         if not isinstance(values, list) or len(values) != len(group):
             raise ValueError('invalid mint accounts response')
         for mint, value in zip(group, values):
+            if listing and value is None:
+                continue
             try:
                 encoded, encoding = value['data']
                 if encoding != 'base64' or value['executable'] is not False:
@@ -354,6 +358,9 @@ def describe(rpc, tokens):
             kinds = _mint_kinds(raw)
             facts[mint] = (str(owner), raw[44], 10 in kinds or 25 in kinds)
     for token in tokens:
+        if token['mint'] not in facts:
+            token['unread'] = True
+            continue
         owner, token['decimals'], token['scaled'] = facts[token['mint']]
         if owner != token['token_program']:
             raise ValueError('mint owned by another token program')

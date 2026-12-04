@@ -627,6 +627,8 @@ pub struct TokenEntry {
     pub decimals: u8,
     /// True when the mint carries the scaled amount or interest extension.
     pub scaled: bool,
+    /// True when a listing could not read the mint: decimals and scaling are unknown.
+    pub unread: bool,
 }
 
 /// Most token accounts one listing call can return.
@@ -671,6 +673,7 @@ fn parse_entry(entry: &Value, program: &Pubkey, vault: &Pubkey) -> Option<TokenE
         amount: u64::from_le_bytes(raw[64..72].try_into().unwrap()),
         decimals: 0,
         scaled: false,
+        unread: false,
     })
 }
 
@@ -729,6 +732,15 @@ fn mint_kinds(raw: &[u8]) -> Vec<u16> {
 
 /// Reads the mints of these tokens, at most 100 per call, and fills their decimals and scaling.
 pub fn describe(reader: &dyn Reader, tokens: &mut [TokenEntry]) -> Result<(), Error> {
+    read_mints(reader, tokens, false)
+}
+
+/// As `describe` for a read-only list: a token whose mint cannot be read is marked `unread`.
+pub fn describe_listing(reader: &dyn Reader, tokens: &mut [TokenEntry]) -> Result<(), Error> {
+    read_mints(reader, tokens, true)
+}
+
+fn read_mints(reader: &dyn Reader, tokens: &mut [TokenEntry], listing: bool) -> Result<(), Error> {
     use base64::{engine::general_purpose::STANDARD, Engine};
     let mints: Vec<Pubkey> = tokens
         .iter()
@@ -749,6 +761,9 @@ pub fn describe(reader: &dyn Reader, tokens: &mut [TokenEntry]) -> Result<(), Er
             .filter(|values| values.len() == group.len())
             .ok_or_else(|| refused("invalid mint accounts response"))?;
         for (mint, value) in group.iter().zip(values) {
+            if listing && value.is_null() {
+                continue;
+            }
             let read = || -> Option<(Pubkey, Vec<u8>)> {
                 let data = value.get("data")?.as_array()?;
                 (data.len() == 2
@@ -768,7 +783,10 @@ pub fn describe(reader: &dyn Reader, tokens: &mut [TokenEntry]) -> Result<(), Er
         }
     }
     for token in tokens {
-        let (owner, decimals, scaled) = facts[&token.mint];
+        let Some(&(owner, decimals, scaled)) = facts.get(&token.mint) else {
+            token.unread = true;
+            continue;
+        };
         if owner != token.token_program {
             return Err(refused("mint owned by another token program"));
         }
@@ -826,6 +844,26 @@ mod tests {
             .all(|w| (w[0].mint, w[0].address) < (w[1].mint, w[1].address)));
         assert_eq!(listing, list_tokens(&Many(1_000, vault), &vault).unwrap());
         assert_eq!(listing.over, None);
+    }
+
+    struct NoMint;
+
+    impl Reader for NoMint {
+        fn account(&self, _: &Pubkey) -> Result<Option<basalt_base::Account>, Error> {
+            unreachable!()
+        }
+        fn rpc(&self, _: &str, _: Value) -> Result<Value, Error> {
+            Ok(json!({"value": [null]}))
+        }
+    }
+
+    #[test]
+    fn listing_keeps_a_token_whose_mint_is_missing() {
+        let vault = Pubkey([9; 32]);
+        let mut tokens = list_tokens(&Many(1, vault), &vault).unwrap().empty;
+        assert!(describe(&NoMint, &mut tokens).is_err());
+        describe_listing(&NoMint, &mut tokens).unwrap();
+        assert!(tokens[0].unread && tokens[0].decimals == 0);
     }
 
     #[test]

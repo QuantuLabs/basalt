@@ -21,9 +21,9 @@ positional arguments:
 options:
   -h, --help            show this help message and exit
   --local
-  --devnet
+  --devnet              same as --network devnet
   --verbose
   --key PATH
   --fees PATH
-  --network NAME
+  --network NAME        mainnet (the default) or devnet
   --rpc URL

@@ -142,6 +142,8 @@ def display_amount(amount, decimals):
 
 
 def token_units(token):
+    if token.get("unread"):
+        return f"{token['amount']:,} base units, mint not readable"
     computed = display_amount(token["amount"], token["decimals"])
     return f"{computed} (unscaled)" if token["scaled"] else computed
 
@@ -286,24 +288,25 @@ EARLIER = 16
 def command_text(args, verb, fees=None, key=True):
     import shlex
 
+    profile = choose_profile(args)
     parts = ["./basalt"]
-    if args.local:
+    if profile.name == "local":
         parts.append("--local")
-    elif network_given(args) not in (None, "mainnet"):
-        parts.extend(("--network", network_given(args)))
+    else:
+        parts.extend(("--network", profile.name))
     parts.append(verb)
-    if key and getattr(args, "key", None):
-        parts.extend(("--key", args.key))
+    if key and (getattr(args, "key", None) or os.environ.get("BASALT_KEY")):
+        parts.extend(("--key", getattr(args, "key", None) or os.environ["BASALT_KEY"]))
+    fees = fees or getattr(args, "fees", None) or os.environ.get("BASALT_FEES") or os.environ.get(profile.payer_env)
     if fees:
         parts.extend(("--fees", fees))
-    elif getattr(args, "fees", None) or os.environ.get("BASALT_FEES"):
-        parts.extend(("--fees", getattr(args, "fees", None) or os.environ["BASALT_FEES"]))
     return shlex.join(parts)
 
 
 def rpc_note(args):
     """The sentence that follows a printed command when a custom endpoint is in use."""
-    return " Use the same --rpc." if getattr(args, "rpc", None) is not None else ""
+    custom = not args.local and os.environ.get("BASALT_RPC")
+    return " Use the same --rpc." if getattr(args, "rpc", None) is not None or custom else ""
 
 
 def network_given(args):
@@ -319,15 +322,18 @@ def choose_profile(args):
     from network import DEVNET, LOCAL, MAINNET, with_endpoint
 
     devnet = getattr(args, "devnet", False)
-    option = getattr(args, "network", None) or ("devnet" if devnet else None)
+    option = network_given(args) if getattr(args, "network", None) is not None or devnet else None
     if args.local and option is not None or devnet and getattr(args, "network", "devnet") != "devnet":
         raise ValueError("Choose one network with --local or --devnet.")
     if args.local:
         return LOCAL
-    name = network_given(args) or "mainnet"
+    name = network_given(args)
+    name = "mainnet" if name is None else name
     profiles = {"mainnet": MAINNET, "devnet": DEVNET}
     if name not in profiles:
         raise ValueError("Choose the network mainnet or devnet.")
+    if getattr(args, "rpc", None) == "":
+        raise ValueError("Choose an endpoint URL with --rpc.")
     rpc = getattr(args, "rpc", None) or os.environ.get("BASALT_RPC")
     return with_endpoint(profiles[name], rpc) if rpc else profiles[name]
 
@@ -689,6 +695,11 @@ def offline(args, pem, key, profile):
     program = args.program or profile.program
     if profile.endpoint is not None and (domain, program) != (profile.domain, profile.program):
         raise ValueError(f"The chosen wallet program does not match {profile.name}. Use --local for a test deployment.")
+    from network import DEVNET, MAINNET
+
+    for public in (MAINNET, DEVNET):
+        if profile.name == "local" and (domain, program) == (public.domain, public.program):
+            raise ValueError(f"This wallet program is the one of {public.name}. Use --network {public.name}.")
     address = bytes(vault_address(key, domain, program))
     if args.vault is not None and args.vault != address:
         raise ValueError("The wallet address does not match this key and network.")
@@ -705,16 +716,18 @@ def offline(args, pem, key, profile):
 
 
 def command_parser():
-    def shared(parser):
+    def shared(parser, top=False):
         for name in ("local", "devnet", "verbose"):
-            parser.add_argument(f"--{name}", action="store_true", default=argparse.SUPPRESS)
+            parser.add_argument(f"--{name}", action="store_true", default=argparse.SUPPRESS,
+                                help="same as --network devnet" if top and name == "devnet" else None)
         parser.add_argument("--key", metavar="PATH", default=argparse.SUPPRESS)
         parser.add_argument("--fees", metavar="PATH", default=argparse.SUPPRESS)
-        parser.add_argument("--network", metavar="NAME", default=argparse.SUPPRESS)
+        parser.add_argument("--network", metavar="NAME", default=argparse.SUPPRESS,
+                            help="mainnet (the default) or devnet" if top else None)
         parser.add_argument("--rpc", metavar="URL", default=argparse.SUPPRESS)
 
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    shared(parser)
+    shared(parser, top=True)
     commands = parser.add_subparsers(dest="command", required=True)
 
     def command(name, help, *, sends=False):
@@ -818,14 +831,16 @@ def run(args, profile, key_path, fee_path):
         if args.all or getattr(args, "verbose", False):
             tokens = sorted(tokens + empty, key=lambda t: (bytes(solana_pubkey().from_string(t['mint'])),
                                                           bytes(solana_pubkey().from_string(t['address']))))
-        describe(rpc, tokens)
+        describe(rpc, tokens, listing=True)
         print()
         if over is not None:
             print(fit(over_limit_text(over)))
         for token in tokens:
             if not (args.all or token["amount"]):
                 continue
-            print(f"Token {token['mint']} has {token_units(token)} ({token['amount']:,} base units) "
+            units = token_units(token) if token.get("unread") else (
+                f"{token_units(token)} ({token['amount']:,} base units)")
+            print(f"Token {token['mint']} has {units} "
                   f"in {token['address']}" + ("." if token["associated"] else
                                               ", a token account that send and close-token do not use."))
         if empty and not args.all:

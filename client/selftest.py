@@ -56,9 +56,9 @@ if __name__ == "__main__":
     assert [wallet.token_units({**token, "scaled": scaled}) for scaled in (True, False)] == ["1 (unscaled)", "1"]
     default = os.path.expanduser("~/.basalt/fees.json")
     given = argparse.Namespace(local=False, fees=default)
-    assert wallet.command_text(given, "reclaim", key=False) == f"./basalt reclaim --fees {default}"
+    assert wallet.command_text(given, "reclaim", key=False) == f"./basalt --network mainnet reclaim --fees {default}"
     os.environ["BASALT_FEES"] = default
-    assert wallet.command_text(argparse.Namespace(local=False), "reclaim", key=False) == f"./basalt reclaim --fees {default}"
+    assert wallet.command_text(argparse.Namespace(local=False), "reclaim", key=False) == f"./basalt --network mainnet reclaim --fees {default}"
     del os.environ["BASALT_FEES"]
     assert positive_amount("18446744073709551615") == (1 << 64) - 1
     assert recipient_address(str(vault)) == bytes(vault)
@@ -105,4 +105,21 @@ if __name__ == "__main__":
     endpoint = argparse.Namespace(local=False, network="devnet", rpc="https://rpc.example")
     assert wallet.command_text(endpoint, "claim", key=False) == "./basalt --network devnet claim"
     assert wallet.rpc_note(endpoint) == " Use the same --rpc."
+    import localnet
+    assert [localnet.reply_limit(m) for m in ("getMultipleAccounts", "getTokenAccountsByOwner", "getSlot")] == [
+        8 << 20, 8 << 20, 65536]
+    from network import DEVNET, LOCAL, MAINNET
+    for public in (MAINNET, DEVNET):
+        scoped = argparse.Namespace(domain=public.domain, program=public.program, vault=None, expires=9)
+        try:
+            wallet.offline(scoped, None, bytes(32), LOCAL)
+            raise AssertionError("signed a public scope under --local")
+        except ValueError as error:
+            assert str(error) == f"This wallet program is the one of {public.name}. Use --network {public.name}."
+    for empty in (dict(network=""), dict(rpc="")):
+        try:
+            wallet.choose_profile(argparse.Namespace(local=False, **empty))
+            raise AssertionError("accepted an empty choice")
+        except ValueError:
+            pass
     print("Basalt client self-test passed")
