@@ -4,7 +4,7 @@ use sol::{domain, put};
 const TOKEN: Address = address!("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
 const TOKEN_2022: Address = address!("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb");
 const ATA: Address = address!("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
-const CORE: Address = address!("CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d");
+pub(super) const CORE: Address = address!("CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d");
 const W: u8 = 0x40;
 const S: u8 = 0x80;
 
@@ -105,14 +105,8 @@ impl Ctx<'_> {
     }
 }
 
-pub(super) fn run(demo: &mut Demo, key: &SlhKey, other: &SlhKey, core: Option<&Path>, probe: bool) {
-    let core = core.filter(|p| p.exists()).and_then(|p| fs::read(p).ok());
-    if let Some(elf) = &core {
-        if let Err(e) = demo.svm.add_program(CORE, elf) {
-            eprintln!("core load: {e:?}");
-        }
-    }
-    demo.group("E_execute", |demo| tokens(demo, key, core.is_some()));
+pub(super) fn run(demo: &mut Demo, key: &SlhKey, other: &SlhKey, core: bool, probe: bool) {
+    demo.group("E_execute", |demo| tokens(demo, key, core));
     demo.group("E_refusals", |demo| refusals(demo, key, other, probe));
     demo.group("G_domains", |demo| domains(demo, key));
 }
@@ -278,6 +272,24 @@ fn refusals(demo: &mut Demo, key: &SlhKey, other: &SlhKey, probe: bool) -> Resul
     let mut over = wide.clone();
     over.extra.extend_from_slice(&extra[..3]);
     demo.reject_ix("E_refuse_62_extra_accounts", over.ix(&wallet, r, 2, EXPIRY), InvalidArgument, &[v, r])?;
+
+    let mut extra = extra;
+    extra[0].is_writable = true;
+    let mut metas: Vec<u8> = (3..62).collect();
+    metas[0] |= W;
+    metas.extend([3 | W, 4]);
+    let seen: Vec<u8> = metas.iter().flat_map(|&m| [extra[usize::from(m & 0x3f) - 3].pubkey.as_ref(), &[m >> 6 & 1 | (m >> 7) << 1]].concat()).collect();
+    let full = Call { target: PROBE, metas, data: [&[2u8][..], &hash(&seen)].concat(), extra };
+    let fix = full.ix(&wallet, r, 2, EXPIRY);
+    ctx.verify(demo, "E_sig_61_entries", wallet.execute_digest(&fix))?;
+    demo.accept("E_61_entries", Tx::v1(&[fix]), |demo, _| {
+        equal(wallet.nonce(demo)?, 3).map(|_| Value::Null)
+    })?;
+    let mut count = full.clone();
+    count.metas.push(5);
+    let cix = count.ix(&wallet, r, 3, EXPIRY);
+    ctx.verify(demo, "E_sig_count_62", wallet.execute_digest(&cix))?;
+    demo.reject_ix("E_refuse_count_62", cix, InvalidInstructionData, &[v, r])?;
     Ok(())
 }
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if ! { (( $# == 0 )) || (( $# == 2 )) && [[ $1 == --check ]]; }; then
+if ! { (( $# == 0 )) || { (( $# == 2 )) && [[ $1 == --check ]]; }; }; then
   echo "Usage: $0 [--check FILE]" >&2
   exit 2
 fi

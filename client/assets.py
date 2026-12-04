@@ -113,6 +113,8 @@ def mint_details(rpc, read_account, mint):
         required.add(2)  # TransferFeeAmount
     if 9 in extensions:
         required.update((13, 7))  # NonTransferableAccount, ImmutableOwner
+    if 14 in extensions:
+        required.add(15)  # TransferHookAccount
     space = 166 + sum(4 + _EXTENSIONS[kind][1] for kind in required) if required else 165
     if space == 355:
         space += 2  # Avoid the multisig layout collision, as in Rust.
@@ -135,8 +137,6 @@ def prepare_token(rpc, read_account, vault, sponsor, mint, recipient, amount, de
     source_extensions = _token_account(source_account, program, mint, vault, amount)
     if 13 in source_extensions:
         raise ValueError('Token-2022 nontransferable tokens cannot be transferred')
-    if 15 in source_extensions:
-        raise ValueError('This token needs an extra approval to transfer. Choose another token.')
     if any(source_extensions.get(11, b'')):
         raise ValueError('Token-2022 CPI Guard blocks vault-authorized transfers')
     existing = read_account(rpc, destination)
@@ -149,7 +149,7 @@ def prepare_token(rpc, read_account, vault, sponsor, mint, recipient, amount, de
             raise ValueError('Token-2022 destination requires a memo; unsupported by this transfer API')
         if 5 in destination_extensions and not destination_extensions[5][262]:
             raise ValueError('Token-2022 destination disables non-confidential transfers')
-        if any(kind in destination_extensions for kind in (13, 15)):
+        if 13 in destination_extensions:
             raise ValueError('This recipient cannot accept a regular transfer of this token.')
     fee = 0
     data = struct.pack('<BQB', 12, amount, decimals)

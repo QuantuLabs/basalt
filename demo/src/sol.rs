@@ -166,7 +166,12 @@ fn rent_minimum(demo: &mut Demo, key: &SlhKey) -> Result<()> {
         demo.reject_ix("B_withdraw_whole_balance_zero_rent", wallet.withdraw(r.address, recipient, rent, 1, EXPIRY), InsufficientFunds, &t)?;
         wallet.check(demo, rent, 1, None)?;
         demo.reject("B_claim_whole_balance_zero_rent", Tx::legacy(&claims), InsufficientFunds, &[plan.address, recipient])?;
-        plan.check(demo, DEPOSIT, 1, Some((head, EXPIRY)))
+        plan.check(demo, DEPOSIT, 1, Some((head, EXPIRY)))?;
+        let fresh = Wallet::new(domain(0xB4), key.public);
+        demo.accept("B_initialize_zero_rent", Tx::v1(&[fresh.initialize(payer)]), |demo, _| {
+            fresh.check(demo, 1, 0, None)?;
+            equal(demo.svm.get_account(&fresh.address).map(|a| a.data.len()), Some(81)).map(|_| Value::Null)
+        })
     })();
     demo.svm.set_account(sysvar, normal).map_err(|e| format!("{e:?}"))?;
     result
