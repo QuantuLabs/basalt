@@ -170,7 +170,9 @@ fn sol(lamports: u64) -> String {
 
 /// A path with `~` for the home directory.
 pub fn tilde(path: &std::path::Path) -> String {
-    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    let home = std::env::var_os("HOME")
+        .filter(|_| cfg!(unix))
+        .map(std::path::PathBuf::from);
     match home.as_deref().and_then(|h| path.strip_prefix(h).ok()) {
         Some(rest) if !rest.as_os_str().is_empty() => format!("~/{}", rest.display()),
         _ => path.display().to_string(),
@@ -669,9 +671,12 @@ mod tests {
             keys_block("~/.basalt/key.pem", "~/.basalt/fees.json", false),
             format!("  Wallet key   ~/.basalt/key.pem     needed to spend\n  Fee key      ~/.basalt/fees.json   pays network fees and returns an interrupted deposit\n  {SAFE}\n")
         );
-        let home = std::path::PathBuf::from(std::env::var_os("HOME").unwrap());
-        assert_eq!(tilde(&home.join(".basalt/key.pem")), "~/.basalt/key.pem");
-        assert_eq!(tilde(std::path::Path::new("/k.pem")), "/k.pem");
+        #[cfg(unix)]
+        {
+            let home = std::path::PathBuf::from(std::env::var_os("HOME").unwrap());
+            assert_eq!(tilde(&home.join(".basalt/key.pem")), "~/.basalt/key.pem");
+            assert_eq!(tilde(std::path::Path::new("/k.pem")), "/k.pem");
+        }
         assert_eq!(more_entries(true), vec![CLOSE_TOKEN, BACKUP_TITLE, HELP]);
         assert_eq!(more_entries(false), vec![BACKUP_TITLE, HELP]);
     }
