@@ -44,8 +44,14 @@ case "$version" in
 esac
 
 base=${BASALT_DOWNLOAD_URL:-https://github.com/$repo/releases/download/v$version}
+case "$base" in
+  https://* | http://127.0.0.1:* | http://127.0.0.1/*) ;;
+  *) fail "refusing download base '$base': only https:// is accepted" ;;
+esac
 file=basalt-$version-$target
-tmp=$(mktemp -d)
+mkdir -p "$dir"
+dir=$(cd "$dir" && pwd -P)
+tmp=$(mktemp -d "$dir/.basalt-install.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 
 echo "Downloading basalt $version for $target"
@@ -57,13 +63,20 @@ want=$(awk -v f="$file" '$2 == f || $2 == "*" f { print $1 }' "$tmp/SHA256SUMS")
 got=$(sha256 "$tmp/$file")
 [ "$got" = "$want" ] || fail "checksum mismatch for $file (expected $want, got $got); nothing installed"
 
-mkdir -p "$dir"
+[ ! -e "$dir/basalt" ] || [ -f "$dir/basalt" ] || fail "$dir/basalt exists and is not a regular file; nothing installed"
 chmod 755 "$tmp/$file"
-mv "$tmp/$file" "$dir/basalt"
+mv -f "$tmp/$file" "$dir/basalt" || fail "cannot replace $dir/basalt; the previous file is unchanged"
 echo "Installed $dir/basalt (sha256 $got)"
 
+found=$(command -v basalt 2>/dev/null || true)
 case ":$PATH:" in
-  *":$dir:"*) ;;
+  *":$dir:"*)
+    if [ -n "$found" ] && [ "$found" != "$dir/basalt" ]; then
+      echo "Note: 'basalt' on your PATH is $found, not $dir/basalt."
+      echo "Put $dir first in your shell profile:"
+      echo "  export PATH=\"$dir:\$PATH\""
+    fi ;;
   *) echo "Note: $dir is not on your PATH. Add this line to your shell profile:"
-     echo "  export PATH=\"$dir:\$PATH\"" ;;
+     echo "  export PATH=\"$dir:\$PATH\""
+     [ -z "$found" ] || echo "Until then, 'basalt' runs $found." ;;
 esac

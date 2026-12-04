@@ -41,6 +41,113 @@ jobs:
         if: steps.changed.outputs.run == 'true'
         working-directory: cli
         run: cargo fmt --all --check
+  client-platforms:
+    name: Client executable ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-14, target: aarch64-apple-darwin, test: true, install: true }
+          - { os: macos-14, target: x86_64-apple-darwin, test: false, install: false }
+          - { os: ubuntu-24.04, target: x86_64-unknown-linux-musl, test: false, install: true }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, test: false, install: true }
+          - { os: windows-2022, target: x86_64-pc-windows-msvc, test: true, install: true, ext: .exe }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check whether the client, its installers or this workflow changed
+        id: changed
+        shell: bash
+        env:
+          BEFORE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          if [ -z "$BEFORE" ] || [ "$BEFORE" = 0000000000000000000000000000000000000000 ] \
+            || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null \
+            || [ -n "$(git diff --name-only "$BEFORE" "$AFTER" -- cli slh scripts .github/workflows)" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Install musl tools
+        if: steps.changed.outputs.run == 'true' && contains(matrix.target, 'musl')
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Build
+        if: steps.changed.outputs.run == 'true'
+        shell: bash
+        working-directory: cli
+        env:
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+        run: |
+          rustup target add ${{ matrix.target }}
+          cargo build --release --locked -p basalt --target ${{ matrix.target }}
+      - name: Tests
+        if: steps.changed.outputs.run == 'true' && matrix.test
+        working-directory: cli
+        run: cargo test --workspace --locked -- --test-threads=2
+      - name: Stage the binary as a release would publish it
+        if: steps.changed.outputs.run == 'true'
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' cli/app/Cargo.toml | head -n 1)
+          mkdir -p "$RUNNER_TEMP/rel"
+          cp "cli/target/${{ matrix.target }}/release/basalt${{ matrix.ext }}" \
+            "$RUNNER_TEMP/rel/basalt-$version-${{ matrix.target }}${{ matrix.ext }}"
+          cd "$RUNNER_TEMP/rel"
+          if command -v sha256sum >/dev/null; then sha256sum basalt-* > SHA256SUMS; else shasum -a 256 basalt-* > SHA256SUMS; fi
+          echo "BASALT_VERSION=$version" >> "$GITHUB_ENV"
+          echo "BASALT_DOWNLOAD_URL=http://127.0.0.1:8765" >> "$GITHUB_ENV"
+      - name: Run the binary
+        if: steps.changed.outputs.run == 'true' && !matrix.install
+        shell: bash
+        run: |
+          "$RUNNER_TEMP"/rel/basalt-* --version
+      - name: Install with install.sh and use the installed command
+        if: steps.changed.outputs.run == 'true' && matrix.install && runner.os != 'Windows'
+        shell: bash
+        run: |
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory "$RUNNER_TEMP/rel" >/dev/null 2>&1 &
+          server=$!
+          trap 'kill $server' EXIT
+          sleep 2
+          export BASALT_INSTALL_DIR="$RUNNER_TEMP/bin" HOME="$RUNNER_TEMP/home"
+          mkdir -p "$HOME"
+          sh scripts/install.sh
+          "$BASALT_INSTALL_DIR/basalt" --version
+          "$BASALT_INSTALL_DIR/basalt" keygen --key "$RUNNER_TEMP/key.pem"
+          "$BASALT_INSTALL_DIR/basalt" address --key "$RUNNER_TEMP/key.pem"
+          echo "0000000000000000000000000000000000000000000000000000000000000000  $(cd "$RUNNER_TEMP/rel" && ls basalt-*)" > "$RUNNER_TEMP/rel/SHA256SUMS"
+          if sh scripts/install.sh; then echo "a wrong checksum was accepted" >&2; exit 1; fi
+          "$BASALT_INSTALL_DIR/basalt" --version
+      - name: Install with install.ps1 and use the installed command
+        if: steps.changed.outputs.run == 'true' && matrix.install && runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $rel = Join-Path $env:RUNNER_TEMP 'rel'
+          $server = Start-Process python -ArgumentList '-m', 'http.server', '8765', '--bind', '127.0.0.1', '--directory', $rel -PassThru -WindowStyle Hidden
+          try {
+            Start-Sleep -Seconds 3
+            $env:BASALT_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'bin'
+            & ./scripts/install.ps1
+            $basalt = Join-Path $env:BASALT_INSTALL_DIR 'basalt.exe'
+            & $basalt --version; if ($LASTEXITCODE -ne 0) { throw 'version failed' }
+            $key = Join-Path $env:RUNNER_TEMP 'key.pem'
+            & $basalt keygen --key $key; if ($LASTEXITCODE -ne 0) { throw 'keygen failed' }
+            & $basalt address --key $key; if ($LASTEXITCODE -ne 0) { throw 'address failed' }
+            $name = (Get-ChildItem $rel -Filter 'basalt-*').Name
+            Set-Content -Path (Join-Path $rel 'SHA256SUMS') -Value ('0' * 64 + '  ' + $name)
+            $refused = $false
+            try { & ./scripts/install.ps1 } catch { $refused = $true }
+            if (-not $refused) { throw 'a wrong checksum was accepted' }
+            & $basalt --version; if ($LASTEXITCODE -ne 0) { throw 'the previous binary is gone' }
+          } finally {
+            Stop-Process -Id $server.Id -Force
+          }
   wallet-elf:
     name: Reproducible wallet ELF
     runs-on: ubuntu-24.04

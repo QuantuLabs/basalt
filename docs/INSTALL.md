@@ -16,7 +16,19 @@ Windows (PowerShell):
 irm https://raw.githubusercontent.com/QuantuLabs/basalt/main/scripts/install.ps1 | iex
 ```
 
-The script downloads the binary for your platform from the latest GitHub release, checks its SHA-256 against the release's `SHA256SUMS`, and refuses to install on a mismatch. It installs to `~/.local/bin/basalt` (Windows: `%LOCALAPPDATA%\Programs\basalt\basalt.exe`) and tells you if that directory is not on your `PATH`. It never uses `sudo`.
+To run the installer of a given release instead of the one on `main`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/QuantuLabs/basalt/v0.1.0/scripts/install.sh | sh
+```
+
+```powershell
+irm https://raw.githubusercontent.com/QuantuLabs/basalt/v0.1.0/scripts/install.ps1 | iex
+```
+
+The script downloads the binary for your platform from the latest GitHub release, checks its SHA-256 against the release's `SHA256SUMS`, and refuses to install on a mismatch. It downloads into the install directory and moves the file into place only after the check, so a failed install keeps the previous `basalt`. It installs to `~/.local/bin/basalt` (Windows: `%LOCALAPPDATA%\Programs\basalt\basalt.exe`), prints the full path it installed, and tells you if that directory is not on your `PATH` or if another `basalt` comes first on it. It never uses `sudo`.
+
+`BASALT_DOWNLOAD_URL` sets another download location; it must start with `https://`.
 
 Set `BASALT_VERSION=0.1.0` to install a given release, or `BASALT_INSTALL_DIR` to install somewhere else.
 
@@ -36,6 +48,20 @@ Get-FileHash .\basalt-<version>-x86_64-pc-windows-msvc.exe -Algorithm SHA256
 ```
 
 On Windows, compare the printed hash with the matching line of `SHA256SUMS`. The release binaries are built by the public workflow `.github/workflows/release.yml` from the tagged commit.
+
+## Check where a binary comes from
+
+Each binary and `SHA256SUMS` carry a GitHub build provenance attestation made by the release workflow. With the [GitHub CLI](https://cli.github.com):
+
+```sh
+gh attestation verify basalt-<version>-<target> --repo QuantuLabs/basalt
+```
+
+It shows the workflow, commit and tag that built the file.
+
+## What the client checks about the network
+
+`basalt` checks the genesis hash of the network and that the wallet program account is executable and owned by the upgradeable loader. It takes balances, rent, simulation results and the program bytes from the RPC endpoint you give it. On devnet the program's upgrade authority can still upgrade the program.
 
 ## Build it yourself
 
@@ -57,4 +83,4 @@ Versions go 0.1.0, 0.1.1 … 0.1.9, then 0.2.0.
 2. Commit: `git commit -am "Release 0.1.1"` and push to `main`.
 3. Tag and push the tag: `git tag v0.1.1 && git push origin v0.1.1`.
 
-The release workflow runs only on such a tag. It fails if the tag differs from the `Cargo.toml` version or if any platform fails to build. Otherwise it creates a draft release with the five binaries, `SHA256SUMS` and generated notes; publish the draft by hand on GitHub.
+The release workflow runs only on such a tag. It fails if the tag differs from the `Cargo.toml` version, if the tagged commit is not on `main`, if the client tests fail, or if any platform fails to build. Otherwise it creates a draft release with the five binaries, `SHA256SUMS` and generated notes; publish the draft by hand on GitHub.

@@ -182,6 +182,13 @@ instruction that acts: a receipt is not consumed by being read, anyone may pass
 it, and its sponsor may restart or close it afterwards. See the
 [integration guide](docs/INTEGRATION.md).
 
+## Network trust
+
+The client checks the genesis hash of the cluster and that the wallet program
+account is executable and owned by the upgradeable loader. It takes balances,
+rent, simulation results and the program bytes from the RPC endpoint it is
+given. On devnet the program's upgrade authority can upgrade the program.
+
 ## Verification scope
 
 The decisions and arithmetic of `withdraw`, `authorize`, `claim` and `execute`,

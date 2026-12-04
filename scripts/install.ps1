@@ -17,8 +17,14 @@ $version = $version -replace '^v', ''
 if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "basalt install: cannot read a release version from '$version'" }
 
 $base = if ($env:BASALT_DOWNLOAD_URL) { $env:BASALT_DOWNLOAD_URL } else { "https://github.com/$repo/releases/download/v$version" }
+if ($base -notmatch '^https://' -and $base -notmatch '^http://127\.0\.0\.1[:/]') {
+    throw "basalt install: refusing download base '$base': only https:// is accepted"
+}
 $file = "basalt-$version-$target.exe"
-$tmp = Join-Path ([System.IO.Path]::GetTempPath()) ([System.IO.Path]::GetRandomFileName())
+New-Item -ItemType Directory -Force -Path $dir | Out-Null
+$dir = (Resolve-Path -LiteralPath $dir).ProviderPath
+$dest = Join-Path $dir 'basalt.exe'
+$tmp = Join-Path $dir ('.basalt-install.' + [System.IO.Path]::GetRandomFileName())
 New-Item -ItemType Directory -Path $tmp | Out-Null
 try {
     Write-Host "Downloading basalt $version for $target"
@@ -34,11 +40,18 @@ try {
     $got = (Get-FileHash (Join-Path $tmp $file) -Algorithm SHA256).Hash.ToLower()
     if ($got -ne $want) { throw "basalt install: checksum mismatch for $file (expected $want, got $got); nothing installed" }
 
-    New-Item -ItemType Directory -Force -Path $dir | Out-Null
-    Move-Item -Force (Join-Path $tmp $file) (Join-Path $dir 'basalt.exe')
-    Write-Host "Installed $dir\basalt.exe (sha256 $got)"
+    if ((Test-Path -LiteralPath $dest) -and -not (Test-Path -LiteralPath $dest -PathType Leaf)) {
+        throw "basalt install: $dest exists and is not a file; nothing installed"
+    }
+    Move-Item -Force -LiteralPath (Join-Path $tmp $file) -Destination $dest
+    Write-Host "Installed $dest (sha256 $got)"
 } finally {
-    Remove-Item -Recurse -Force $tmp
+    Remove-Item -Recurse -Force -LiteralPath $tmp
+}
+
+$found = Get-Command basalt -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($found -and $found.Source -ne $dest) {
+    Write-Host "Note: 'basalt' on your PATH is $($found.Source), not $dest. Put $dir before its folder in your user Path."
 }
 
 $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
