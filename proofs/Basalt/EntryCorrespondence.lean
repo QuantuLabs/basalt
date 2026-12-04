@@ -127,6 +127,65 @@ theorem raw_authorization
   rw [wire] at accepted
   exact reachable_instruction_authorization history layout sound accepted nonzero i vault effect
 
+-- The verifier takes its hash interpretation as a local instance.
+set_option linter.concreteInstances false in
+/-- On a reachable ledger with the linked verifier, an effective non-init instruction identifies
+the active vault and the authority for its change, debit or signer privilege. -/
+theorem linked_raw_authorization [Slh.HashModel] {o : Oracle (Link.linkedWorld w) c}
+    {tag : U8} {fields : Bytes} (wire : data.val = tag :: fields) (nonzero : tag.val ≠ 0)
+    (history : Reachable (Link.linkedWorld w) c l)
+    (first : raw (Link.linkedWorld w) o l slot accounts data = .ok out) :
+    ∃ x : Success (Link.linkedWorld w) c l slot,
+      Shell.run (Link.linkedWorld w) c o l slot accounts.val data.val = .ok x ∧ x.ledger = out ∧
+      ∀ i, OwnedVault (Link.linkedWorld w) l i →
+        ((out i).data ≠ (l i).data ∨ (out i).lamports.val < (l i).lamports.val ∨ x.lends i) →
+        x.opcode = tag.val ∧ x.fieldBytes = fields ∧ x.active = some i ∧ x.authority :=
+  raw_authorization wire nonzero history Link.linked_receipt_layout Link.linked_receipt_sound first
+
+/-- After a successful wallet opcode and any intervening committed trace, the active vault retains
+its consumed nonce floor and the extracted entry refuses the same accounts and bytes. -/
+theorem raw_replay_refused {tag : U8} {fields : Bytes} (wire : data.val = tag :: fields)
+    (wallet : tag.val ∈ [1, 2, 3, 4]) (first : raw w o l slot accounts data = .ok out)
+    {later : Ledger n} (between : CommittedTrace w c out later) (laterOracle : Oracle w c)
+    (laterSlot : U64) :
+    (∃ (x : Success w c l slot) (i : Fin n) (before : basalt_core.Record),
+      Shell.run w c o l slot accounts.val data.val = .ok x ∧ x.ledger = out ∧
+      x.active = some i ∧ basalt_core.decode (l i).data = .ok (some before) ∧
+      VaultPersists w (l i) (later i) before.key (before.nonce.val + 1)) ∧
+    ∃ e, raw w laterOracle later laterSlot accounts data = .error e := by
+  obtain ⟨x, accepted, rfl⟩ := raw_success first
+  have envelope := accepted
+  rw [wire] at envelope
+  obtain ⟨i, active⟩ := x.active_iff_wallet_opcode.mpr ((run_envelope envelope).1 ▸ wallet)
+  obtain ⟨⟨before, read, persists⟩, refusal⟩ :=
+    Shell.raw_replay_refused (laterOracle := laterOracle) (laterSlot := laterSlot)
+      accepted active between
+  exact ⟨⟨x, i, before, accepted, rfl, active, read, persists⟩,
+    raw_eq_dispatch w laterOracle later laterSlot accounts data ▸ refusal⟩
+
+open ShellPlan ShellHistory in
+/-- A successful extracted authorize installs a plan whose annotated ledger history conforms to
+the intended payment list or contains distinct encoded payments with the same digest. -/
+theorem raw_plan_history_conforms_or_collision {fields : Bytes} (wire : data.val = 2#u8 :: fields)
+    (first : raw w o l slot accounts data = .ok out) :
+    ∃ (v receipt : Ref n) (a : Authorized w l slot v receipt),
+      Shell.run w c o l slot accounts.val data.val = .ok (.authorize a) ∧ a.ledger = out ∧
+      ∀ payments : List Pay, a.head = root a.loaded.scope w.crypto.sha256 a.expiry payments →
+        ∀ {last final} (history : History w c a.loaded.scope v.idx out
+          (some ⟨a.expiry, payments⟩) last final),
+          (State w a.loaded.scope v.idx last final ∧ Conforms history) ∨
+            (HasCollision history ∧ CollisionEvidence w c a.loaded.scope v.idx) := by
+  obtain ⟨x, accepted, rfl⟩ := raw_success first
+  have envelope := accepted
+  rw [wire] at envelope
+  have tag : x.opcode = 2 := (run_envelope envelope).1
+  cases x with
+  | authorize a =>
+    exact ⟨_, _, a, accepted, rfl, fun payments head {_ _} history =>
+      ShellHistory.R2 a accepted payments head history⟩
+  | receipt _ a => cases kind : a.kind <;> simp [Success.opcode, kind] at tag
+  | init | withdraw | claim | execute => simp [Success.opcode] at tag
+
 private theorem execute_fits : (4#u8 :: Cases.executeFields).length ≤ Usize.max := by
   simp [Cases.executeFields, Basalt.leBytes, BitVec.toLEBytes_length]
   scalar_tac
