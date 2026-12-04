@@ -92,9 +92,9 @@ Also sent from the devnet wallet: Metaplex NFTs (Token Metadata with a master
 edition, Core assets alone, in a collection, with royalties and with a
 transfer delegate), Token-2022 tokens and NFTs, plain and with a transfer fee,
 a payment plan with its replacement and cancellation, an interrupted send
-resumed and one reclaimed, empty token accounts closed, and a call with 32
-accounts. A frozen token account, a frozen Core asset and a transfer-hook
-token are refused before any fee. On the local validator, a Metaplex NFT that
+resumed and one reclaimed, empty token accounts closed, and a call with 48
+accounts. A frozen token account, a frozen Core asset and a token with an
+active transfer hook are refused before any fee. On the local validator, a Metaplex NFT that
 is a verified member of a collection and a printed edition left the wallet as
 well. Records: [local validator](demo/localnet.json),
 [devnet](demo/devnet.json), and the [program test suite](demo/measurements.jsonl)
@@ -138,8 +138,8 @@ working [example](examples/session) that opens a trading session.
 - **Devnet.** The program stays upgradeable until its final release, which
   removes the upgrade authority.
 - **Assets.** SOL, SPL Token and Token-2022 tokens, Metaplex NFTs and Core
-  assets. Programmable NFTs, compressed NFTs and transfer-hook tokens need
-  calls the client does not build yet.
+  assets. Programmable NFTs, compressed NFTs and tokens with an active transfer
+  hook need calls the client does not build yet.
 - **Token rules.** A delegate, a freeze authority or a Core plugin set on a
   token keeps the powers its program gives it.
 - **Signatures.** Withdrawals are authorized with SLH-DSA-SHA2-128s, NIST

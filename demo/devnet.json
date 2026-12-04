@@ -1125,5 +1125,60 @@
     ]
    }
   }
+ },
+ "upgrade": {
+  "note": "The program was upgraded in place. The runs below are on this build; every other run in this file is on the previous build.",
+  "previous_elf_sha256": "8dd7dfa73ade498fbc63d293c236691998025d86c2fc4a2a7b6e516ae633a9a4",
+  "previous_elf_bytes": 38528,
+  "previous_deployed_in_slot": 529162071,
+  "elf_sha256": "1ca2923c223d6b7d457905085c6debaff00f5afaee484e5956bf736595f7f545",
+  "elf_bytes": 37312,
+  "deployed_in_slot": 529332951,
+  "deploy_signature": "4rjYLFr65XpGdpdJem7Dm5UsqLHbPaYbiRHZxTp8CTEqCb8UdU1cPKqESxtCaJRzXU4xU7JQejsmtc7FjZZAf5ED",
+  "runs": [
+   {
+    "label": "sol_send",
+    "signature": "2rsjZuHx7W1dfrfYukGaJqWy2YyMtS3vpQUsgwciGj62qtCjiZK5Zjh52oM3TUZyeLLMzoZs3jrXcDW9g2MNavyo",
+    "transactions": [
+     "2YEFnTey39b2aGxrHA1yojRyWPF2Vxq6Kx5KaFkt5kSognt66iSNDvwHSZjzev4FbusuCazUFFNeXi1neBY5xRsV",
+     "2ngKSpuKuCaaJTxTACo58rcYS3gCdmByD8bR2oTono6G7Pj7dJ7Bp54314paaNoM39KAESXJySMVozPs7AVW2THD",
+     "2rsjZuHx7W1dfrfYukGaJqWy2YyMtS3vpQUsgwciGj62qtCjiZK5Zjh52oM3TUZyeLLMzoZs3jrXcDW9g2MNavyo"
+    ]
+   },
+   {
+    "label": "spl_token_send",
+    "signature": "317LW6a7NazEvSFRsBHPuMvgPRKWTaqWdGKpBPFR2xvtna71hJPPitzMtQWX11oeAkwkjpTgPPv14Jnv6ReYUgD7",
+    "transactions": [
+     "JG4iWejsPbebHfnH7jWw1BQDH8xtuxN2iR52SYZCo811JFm22u8h6dTUNYxHKYgiSdZJ279XEViCLvkvrTh6ARL",
+     "2AcQrCcUtfWLLybmkcGwENb1d1ma2sFbskh4voNtrBLdZh2t2dk1jRFhkgZ8ABpgQqMv9FPwUMy7HFRhuFW6LFAQ",
+     "317LW6a7NazEvSFRsBHPuMvgPRKWTaqWdGKpBPFR2xvtna71hJPPitzMtQWX11oeAkwkjpTgPPv14Jnv6ReYUgD7"
+    ]
+   },
+   {
+    "label": "token_2022_nft_hook_without_program",
+    "signature": "5xW2xer4PCy9EjE5w9vnqVkFVJU41w3H3mDKGd6QfDqgwmUXtcEqT5LTd4MyjKtXv71LRXCfmW9oRajBb1LuQP26",
+    "transactions": [
+     "29m3YfSVNC3116J2caKnmv4RwTVMn7k4hKDZctreAMHyHyShoeoRogRXa59FPKnTxGhGugPErSRm9ZE59egv1jn2",
+     "29pbYQEzSYVdkZw1EJSfN8DYq7EMaMDgVq2KNdYY2PZGjyjKrUTkBqAvM9mziWbT1eXk3mbzTmahc4n6okUHZKuJ",
+     "5xW2xer4PCy9EjE5w9vnqVkFVJU41w3H3mDKGd6QfDqgwmUXtcEqT5LTd4MyjKtXv71LRXCfmW9oRajBb1LuQP26"
+    ]
+   },
+   {
+    "label": "execute_48_accounts",
+    "signature": "3v4ADsRKMfR7w3f4jYiHBv5ViYQnn1baFTVNiGHK1K89jinneGBNRjKM3tgd5aaQggAo6DLLPW5BgZiNyFHjDgCH",
+    "transactions": [
+     "54piwpFidV3mMtfDaANiq2gnc2GgUQnzVRJXny1TdoJNVoJWJYeJjNxYsKmgkm7fVGKFHw9xDJ72wXY2DqwidVAT",
+     "4erUGGDQY18CoPyfzjBwrRNCkUP8y9VYweMTVkQUhiN9NcUpogz334B1k8ns2zRSDyJoG5ZKSq94iBUXdbzdSPau",
+     "3v4ADsRKMfR7w3f4jYiHBv5ViYQnn1baFTVNiGHK1K89jinneGBNRjKM3tgd5aaQggAo6DLLPW5BgZiNyFHjDgCH"
+    ]
+   },
+   {
+    "label": "token_2022_active_transfer_hook",
+    "mint": "9eaPkTH57sziTCGitpoBGQFRakpMiNP4QvXn1TVmzDnt",
+    "refused": "This token needs an extra approval to transfer. Choose another token.",
+    "fee_address_lamports_before": 162550965,
+    "fee_address_lamports_after": 162550965
+   }
+  ]
  }
 }
