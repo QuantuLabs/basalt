@@ -1,6 +1,6 @@
 # Runtime bridge theorems
 
-Close, withdrawal, claim and initialization cover successful outer instructions under ABI v1 with copied account memory and their SDK event contracts. Initialization follows the conditional funding transfer, signed allocation and assignment, enrollment writes and loader return.
+Close, withdrawal, claim, initialization, authorization, receipt begin and receipt advance cover successful outer instructions under ABI v1 with copied account memory and their SDK event contracts. Initialization follows the conditional funding transfer, signed allocation and assignment, enrollment writes and loader return.
 
 ## General results
 
@@ -330,3 +330,28 @@ The close fixture uses a constant test digest.
 | `Basalt.RuntimeBridge.EnrollmentRunFixture.enrollment_execution` | A three-role, rent-funded empty vault runs both signed System CPIs and all five writes through the actual outer instruction and pop. |
 | `Basalt.RuntimeBridge.EnrollmentRunFixture.enrollment_adapter` | The concrete loaded program supplies the normalized primitive event contract for that successful instruction. |
 | `Basalt.RuntimeBridge.EnrollmentRunFixture.enrollment_correspondence` | The successful three-role runtime fixture instantiates the public initialization theorem and represents its same full post-pop ledger. |
+
+## Authorization and sponsored receipt updates
+
+| Lean name | Checked statement |
+| --- | --- |
+| `Basalt.RuntimeBridge.EnrollmentReadBack.serialized_room` | Every full ABI-v1 account record reserves its original bytes and the permitted growth region inside the serialized input. |
+| `Basalt.RuntimeBridge.UpdateBytes.inside` | An in-bounds write in the original serialized buffer induces precisely the same relative overwrite in the selected data slice. |
+| `Basalt.RuntimeBridge.UpdateBytes.Pair.marker` | A one-byte borrow-marker store at either account preserves both loader views and their capacity and separation. |
+| `Basalt.RuntimeBridge.UpdateBytes.Pair.patch` | Consecutive in-bounds source field stores replace just their addressed subrange of the target data and preserve the peer. |
+| `Basalt.RuntimeBridge.UpdateBytes.initial_resize_delta` | The four bytes at offset 4 of every original full ABI-v1 record encode a zero cumulative resize delta. |
+| `Basalt.RuntimeBridge.UpdateBytes.Pair.grow` | The SDK's length, delta and zero stores grow the original 81-byte account to 121 bytes with a forty-byte zero suffix and preserve the peer. |
+| `Basalt.RuntimeBridge.UpdateBytes.ordered_fields` | A successful ordered sequence of local patches, optional SDK growth and borrow-marker stores realizes the specified byte edits while retaining the complete peer image. |
+| `Basalt.RuntimeBridge.UpdateBytes.entry_pair` | The serializer supplies disjoint target and peer images, full layout membership and the growth reservation for either order of two distinct accounts. |
+| `Basalt.RuntimeBridge.UpdateBytes.proc_records` | A successful two-account instruction with an admitted edit schedule, copied buffer and coherent entry installs the target's computed data after pop and preserves every other full runtime record. |
+| `Basalt.RuntimeBridge.UpdateBytes.from_dispatch` | A successful public Shell dispatch fixes the raw ledger entry and the translated Rust dispatcher return with the identical ledger and input. |
+| `Basalt.RuntimeBridge.Authorization.encode_edits` | A successful extracted vault encoder determines the exact relative nonce write and, for an extended vault, the head and expiry writes. |
+| `Basalt.RuntimeBridge.Authorization.authorize_edits` | On successful extraction the SDK resize condition, forty new zeros and subsequent exact encoder stores produce the authorization result, including both no-growth layouts. |
+| `Basalt.RuntimeBridge.Authorization.complete` | The individual authorization parser, writable flag, loader, message, receipt, decision and encoder observations yield a successful public handler. |
+| `Basalt.RuntimeBridge.Authorization.proc_instruction` | Successful copied ABI-v1 authorization under its primitive event binding installs exactly the public and extracted authorization ledger, changing only the vault's data in the runtime table. |
+| `Basalt.RuntimeBridge.ReceiptUpdates.codec_parts` | The six stores of a canonical receipt contain its stage, key, binding, node, little-endian tree and little-endian leaf in source order. |
+| `Basalt.RuntimeBridge.ReceiptUpdates.receipt_edits` | The six receipt fields have widths 1, 32, 32, 16, 8 and 4 and overwrite exactly the 93-byte verifier result on any correctly sized input. |
+| `Basalt.RuntimeBridge.ReceiptUpdates.begin_proc_instruction` | A successful copied opcode-five instruction with the admitted sponsoring and linked verifier operations returns the public begin ledger, the normal translated entry return and the precise post-pop account table. |
+| `Basalt.RuntimeBridge.ReceiptUpdates.advance_proc_instruction` | A successful copied opcode-six instruction with the admitted sponsoring and linked verifier operations returns the public advance ledger, the normal translated entry return and the precise post-pop account table. |
+| `Basalt.RuntimeBridge.UpdateBytes.Pair.resize_possible` | Every reserved 81-byte view has an actual successful run of all three SDK resize stores, yielding the complete 121-byte view and preserving the peer. |
+| `Basalt.RuntimeBridge.Authorization.clear_base` | Clearing a base vault succeeds and advances its nonce while keeping its 81-byte allocation, even with a plan rent floor above its balance. |

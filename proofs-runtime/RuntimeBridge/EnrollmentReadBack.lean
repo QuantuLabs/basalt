@@ -34,7 +34,7 @@ private theorem guard_writes {c : InvCtx} {st out : InvState} {ops : List (Nat Ã
   rcases sep with left | right <;> omega
 
 /-- The actual ABI-v1 serialization reserves the entry data and 10 KiB ahead of later records. -/
-private theorem serialized_room (prof : Profile) (ts : TxState) (f : Frame) (j : Nat)
+theorem serialized_room (prof : Profile) (ts : TxState) (f : Frame) (j : Nat)
     (ia : InstrAcct) (hj : j < (records .v1 prof ts f).length)
     (rec : (records .v1 prof ts f)[j] = slotRecord .v1 prof ts (.acct ia)) :
     recordOffset .v1 prof ts f j + 88 + (ts.acct ia.txIdx).data.length +

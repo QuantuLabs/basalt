@@ -93,6 +93,26 @@ successful execution a matching Shell dispatch, represented post-pop accounts an
 positive, rent-covered vault. The runtime model executes the stores, checks the account
 setters and reads the buffers back through the loader.
 
+## Authorization and sponsored receipts
+
+The compiled SDK and selected program must meet the copied ABI-v1 event contract
+`Basalt.RuntimeBridge.UpdateBytes.Emits`. Account reads use the original two frame
+slots. Loads and pure syscalls carry their actual replies. Normalized source copies
+issue the specified input-region stores, with optional borrow-marker writes to either
+account. Event normalization and compilation to SBF remain external.
+
+`Basalt.RuntimeBridge.Authorization.proc_instruction` uses the parser, loaded vault,
+signed-message result, authorization decision and encoder observations for the bank
+clock and projected ledger. The runtime checks the stores and the loader setters.
+An extended result on an 81-byte entry grows to 121 bytes. Clearing a base vault
+retains its allocation. The translated dispatcher returns the same updated ledger.
+
+`Basalt.RuntimeBridge.ReceiptUpdates.begin_proc_instruction` and
+`Basalt.RuntimeBridge.ReceiptUpdates.advance_proc_instruction` require the actual
+field parse, sponsored-account checks and a successful result from the linked verifier.
+The normalized stores carry its six field payloads. Runtime read-back and pop install
+all 93 bytes and preserve every other complete record, including a writable sponsor.
+
 ## Initialization and external System operations
 
 The native System model gives separate results for the three operations used in
