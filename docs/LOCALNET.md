@@ -76,14 +76,17 @@ amount 1. `fees` as a SOL recipient sends to the fee address.
 
 The client finds the collection of a Core asset by itself. It quotes the recipient token account's rent when it needs to open
 one, and every token send rechecks in its last transaction that the
-recipient's token account belongs to the recipient and to the mint. Supported
+recipient's token account belongs to the recipient and to the mint. If the
+recipient closed that account in between, the same step reopens it from the
+fee address, and the approval gives the amount. Supported
 Token-2022 fee mints bind the quoted fee in the transfer. `assets` shows the
 token account behind each balance. `send --token` and `close-token` use the
-wallet's associated token account, and name any other account that holds the
-token when they refuse.
-Before it asks, the client runs the token or asset transfer as its program
-will see it, without signing or paying: a frozen asset or any other refusal
-stops there. Transfers that require hooks or account settings the client
+wallet's associated token account. When the wallet has none for that mint,
+the refusal names the other account that holds the token.
+Before it asks, the client simulates the token or asset call, unsigned, on
+the current state: a frozen asset, or any refusal the token or asset program
+gives at that moment, stops the command before anything is signed or paid.
+The send is checked again when its transactions run. Transfers that require hooks or account settings the client
 cannot support are refused. Use `--yes` for scripts. Use `--verbose` for transaction and
 cost details.
 
@@ -100,9 +103,9 @@ prints in order. The amounts supplied to `plan` and `claim` are lamports.
 Each claim needs a fee key signature and the wallet address
 (`--wallet ADDRESS`), not the wallet key. The original wallet signature covers
 the ordered list, and a claim uses a hash chain link. Before it asks, `plan`
-checks each recipient as `send` does and shows the last slot at which a
-payment can run: 1,500 slots ahead, about ten minutes, unless `--expires`
-names another. It prints the payment items before it sends, valid once the
+checks the first payment to each recipient as `send` does and shows the last
+slot through which a payment can run: 1,500 slots ahead, about ten minutes on
+devnet, unless `--expires` names another. It prints the payment items before it sends, valid once the
 plan is installed. `plan --cancel` clears the remaining payments, and so does
 a `send` or a `close-token`, which says so before it asks.
 
@@ -110,7 +113,8 @@ a `send` or a `close-token`, which says so before it asks.
 or not, and a wrapped SOL account with its lamports. It refuses an account
 with another close authority, withheld transfer fees or a pending
 confidential balance. `close-token` and `reclaim` report the amount the
-confirmed transaction returned. `sign` constructs and signs a complete
+confirmed transaction returned, or the amount read beforehand, marked
+"about", when the RPC does not serve that transaction. `sign` constructs and signs a complete
 withdrawal offline. `plan --request NUMBER --expires SLOT` produces an
 offline plan. See the [authorization contract](../DESIGN.md).
 
@@ -119,9 +123,10 @@ repeat it to reuse its temporary receipt. To recover the
 deposit without completing the send, run `reclaim` with the original fee
 key. `reclaim WALLET REQUEST` targets an earlier request if the wallet has
 since moved on. If a submission outcome is unknown, check the printed
-signatures before retrying. An error after a send has started ends with the
-last slot of the request, the `reclaim` command for its deposit with the fee
-key it needs, and the signature of any earlier attempt that paid a fee. Each
+signatures before retrying. An error raised while a deposit exists, or after a send has started, ends
+with the last slot of the request when one is set, the `reclaim` command for
+its deposit with the fee key it needs, and the signature of any earlier
+attempt known to have paid a fee. Each
 RPC call has one time limit that covers its retries and its pauses when the
 RPC is busy.
 
@@ -156,16 +161,16 @@ account reserve, for a starting balance of 2,444,040 lamports. The first
 send needs a 1,454,640-lamport wallet reserve, which a prior SOL deposit can
 cover. An initialized wallet keeps that reserve in its displayed total.
 
-The first SOL send used 3,491, 3,753 and 1,760 bytes and totaled 352,386 CU.
-The command returned at confirmation after 0.585 seconds, key signing
-included. Finalization was observed at 9.498 seconds. The 32-account execute
+The first SOL send used 3,491, 3,753 and 1,760 bytes and totaled 355,380 CU.
+The command returned at confirmation after 0.477 seconds, key signing
+included. Finalization was observed at 9.484 seconds. The 32-account execute
 sample used 2,925 bytes for the last step.
 
 | Scheduling, slots of about 240 ms | Finalized sends | Median (s) | Min (s) | Max (s) |
 | --- | ---: | ---: | ---: | ---: |
-| Wait for each confirmation | 10 | 1.129 | 1.018 | 1.237 |
-| Allow step 2 from processed state | 10 | 1.125 | 1.010 | 1.224 |
-| Three steps back to back (default) | 10 | 0.546 | 0.461 | 0.696 |
+| Wait for each confirmation | 10 | 1.148 | 1.019 | 1.417 |
+| Allow step 2 from processed state | 10 | 1.078 | 1.010 | 1.250 |
+| Three steps back to back (default) | 10 | 0.591 | 0.512 | 0.643 |
 
 Each time is the whole command, from start to confirmation. The ten
 back-to-back sends each landed in one block.

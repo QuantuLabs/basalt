@@ -95,7 +95,8 @@ and Metaplex Core assets (`TransferV1`), and closes token accounts.
 A token transfer is signed for the recipient's token account address. In the
 same transaction, before the transfer, the client's fee key runs the
 associated token program's idempotent creation for that address, which checks
-that the account belongs to the recipient's wallet and to the mint. That check
+that the account belongs to the recipient's wallet and to the mint, and
+reopens it at the sponsor's cost if its owner closed it in between. That check
 comes from the sponsor, not from the signed request: a sponsor who relays
 someone else's request decides whether to keep it. For a Core asset the signed
 call names the fee address as the payer the Core program asks for.
@@ -136,9 +137,11 @@ A withdrawal or an `execute` also clears the plan, and the client says so
 before it asks. A claim needs the vault address and a fee key, not the wallet
 key.
 
-The program accepts a request through its expiry slot. The client stops
-submitting once the current slot has reached it, since the transaction would
-land later.
+The program accepts a request through its expiry slot and enforces that
+bound. The client reads the slot before it signs and before each step it
+sends after a wait, and refuses once the slot has reached the expiry, since
+that step would land later. Steps sent back to back are not rechecked in
+between.
 
 ## Receipt
 

@@ -15,24 +15,24 @@
  "token_mint": "EXuj98vrXnDfxCQJvtQ1rSDeqXLvdi37FsnvCsXBQnJX",
  "rpc": "https://api.devnet.solana.com",
  "client_sha256": {
-  "client/assets.py": "4d49b5f4db9b73a702d46308a56b14b84115adda47ad8774ff5314cca2871849",
-  "client/keep.py": "ba676a020a2c573df30b1abd1b8ce6dc073656e57bbf6e9e108272e1dfbec1c8",
-  "client/localnet.py": "44f0d132b52c7d15cc5bbec1533a3c3d15f31e5fd35bfffbe1aaf6ac7c18622e",
+  "client/assets.py": "9b65797c6b63c65442e320b591da51e6735c3ef11aaadb2b0013f237971041e1",
+  "client/keep.py": "dfb75a400526052e95fa7186542eece646d9d7beb31921f30952339857b1ce63",
+  "client/localnet.py": "a42d8d9af0e01441b3187a306700abaf2e581b2d905c544ef397e02fbfefb9db",
   "client/network.py": "d54f9367bb8cd7be81c27917ba221b7af0f7e269c2fe69665050f1626943be85",
   "client/selftest.py": "d5eda9a5283b2d8fc0793da4a5630e8a7ea8bf4aa08650a85a55b32737f058e2",
-  "client/wallet.py": "ba676a020a2c573df30b1abd1b8ce6dc073656e57bbf6e9e108272e1dfbec1c8"
+  "client/wallet.py": "dfb75a400526052e95fa7186542eece646d9d7beb31921f30952339857b1ce63"
  },
  "timing_note": "Seconds are the whole command, from process start: reads, signing, three sends, then the named commitment. The public RPC limits request rates; a command that met its limit waited before retrying.",
  "sends": [
   {
    "label": "sol_1",
-   "command_to_confirmation_seconds": 1.744,
-   "command_to_finalization_seconds": 1.812,
+   "command_to_confirmation_seconds": 1.776,
+   "command_to_finalization_seconds": 1.841,
    "resent_steps": 0,
    "cost_preview": {
     "fees": 15000,
     "priority_max": 0,
-    "fee_balance": 35769690,
+    "fee_balance": 35664690,
     "fee_reserve": 329600,
     "receipt_refund": 569075,
     "receipt_top_up": 569075,
@@ -43,26 +43,26 @@
    },
    "transactions": [
     {
-     "signature": "2dSDqjqbkJHPwMWcRVKtifv8C5w2NGwKDCATVh5wSDuHAVMdS8dUikmMbsx8aqicdHY9FY3u5SVhvsyUf84gm2kz",
-     "slot": 529196894,
+     "signature": "8hK18YkBq2WCev9fD2MjUbYLyhjUPbPFF4fgj9BU3Sp2Xch6XLRnryyBdgyd3Lu7ZCDvJFjjhxE1yjsQLN9rnPh",
+     "slot": 529209138,
      "wire_bytes": 3387,
-     "compute_units": 35342,
+     "compute_units": 35378,
      "fee_lamports": 5000,
      "err": null
     },
     {
-     "signature": "2vpRh5nqrWsAJjeYqKUxXgY8neAN7uPD9FTjJqHEH15brbdYJPSYmsvkVX85mkKyJFLRpi8jXkbErqMkTk6rTXbY",
-     "slot": 529196894,
+     "signature": "3V6xacWBj3ZkGtTdSNuxZqhf4HZ3ZwPUKehKwpsq547Nhc6QqSeqdgvBVTQB79upPfN3SYNvzToVc1SoyoY5V55K",
+     "slot": 529209138,
      "wire_bytes": 3753,
-     "compute_units": 199691,
+     "compute_units": 215662,
      "fee_lamports": 5000,
      "err": null
     },
     {
-     "signature": "4TafVqHGwtZeffGQAETKhxnGQKGcKk6wve8yvTdyjFoPMJjujrSbXWcw9QcDX3KH3Q1RGFK2NZ1ht5XsyufCAKtT",
-     "slot": 529196894,
+     "signature": "3u8Rxza51D6uikSrBTh9np4ovLjTtZS4c7VQHLtuNaFNS3FqhWqkYx31kcGFKLPmA7ddzZ2ZhELyUWsJEd5r3EHs",
+     "slot": 529209138,
      "wire_bytes": 1760,
-     "compute_units": 96944,
+     "compute_units": 103801,
      "fee_lamports": 5000,
      "err": null
     }
@@ -70,13 +70,13 @@
   },
   {
    "label": "sol_2",
-   "command_to_confirmation_seconds": 2.002,
-   "command_to_finalization_seconds": 2.067,
+   "command_to_confirmation_seconds": 1.735,
+   "command_to_finalization_seconds": 1.789,
    "resent_steps": 0,
    "cost_preview": {
     "fees": 15000,
     "priority_max": 0,
-    "fee_balance": 35754690,
+    "fee_balance": 35649690,
     "fee_reserve": 329600,
     "receipt_refund": 569075,
     "receipt_top_up": 569075,
@@ -87,26 +87,26 @@
    },
    "transactions": [
     {
-     "signature": "5ujdJUskUA2YeBjSm3CnPyR6v4y7Gd5DyZREqjLyvVA7ukkLS2AUrP1R9D4w5d9vjxG6GfnhXh8n3MDohdsUPTJc",
-     "slot": 529196959,
+     "signature": "5ZDXkWXfWtSHuMpgaX5adZ9psR5yQsS8SAbYySBR4euM7gfe7pZoK58rSGfKuJwfHZDvFncfU5nCw9xQnLEQGdkC",
+     "slot": 529209204,
      "wire_bytes": 3387,
-     "compute_units": 35360,
+     "compute_units": 35354,
      "fee_lamports": 5000,
      "err": null
     },
     {
-     "signature": "28QRmmFQ7s4zsH936wF5BaZLjbypWyTXgterCg7gam3UyXe6bLnUnWnLmF8LPBkYxDkwVLCNhuJJ4rs2cdGtFyNj",
-     "slot": 529196959,
+     "signature": "yTn21fUGvkKRUFpWb3caQbCPFzjTkrNJLB3BqWP2w2oodSZaAEDwMzuejnnURuyRVxVSLo82ekGDLTQGCLLTHQn",
+     "slot": 529209204,
      "wire_bytes": 3753,
-     "compute_units": 231616,
+     "compute_units": 247600,
      "fee_lamports": 5000,
      "err": null
     },
     {
-     "signature": "3aqzqvHhNHdXxFoYvMfKQLxjcfR835mRnYniZhdYeMWNp6XngFCtWfCqukcXACTt4ighx9fFTSJZsRA2BHgztZMP",
-     "slot": 529196960,
+     "signature": "62j9TeYoMRQYfDyKZiG3cTge8viytQ3ehXP5mdYzHcucPncXBuK5hKyMV4ZSoJp7f72Lr694n3TxmmqtZ3VPz8k8",
+     "slot": 529209204,
      "wire_bytes": 1760,
-     "compute_units": 87824,
+     "compute_units": 80986,
      "fee_lamports": 5000,
      "err": null
     }
@@ -114,13 +114,13 @@
   },
   {
    "label": "sol_3",
-   "command_to_confirmation_seconds": 1.664,
-   "command_to_finalization_seconds": 1.723,
+   "command_to_confirmation_seconds": 1.756,
+   "command_to_finalization_seconds": 1.82,
    "resent_steps": 0,
    "cost_preview": {
     "fees": 15000,
     "priority_max": 0,
-    "fee_balance": 35739690,
+    "fee_balance": 35634690,
     "fee_reserve": 329600,
     "receipt_refund": 569075,
     "receipt_top_up": 569075,
@@ -131,26 +131,26 @@
    },
    "transactions": [
     {
-     "signature": "2cFzu2itxhbQNQLYdxAiBgSxQPJfGCXktAuP7yZEyh2rRC4eh3jBHxprACaLVfVRGCyHUDTKxzqPQfX8mXRGwZah",
-     "slot": 529197024,
+     "signature": "2X6XvCk2jiF5wEHk1gbaRw7hhgChp8KgENQUu98H4efEEYsnw5de8dzGu41TknRsK2grxSjVKibD314bS7276pH2",
+     "slot": 529209268,
      "wire_bytes": 3387,
-     "compute_units": 35381,
+     "compute_units": 35408,
      "fee_lamports": 5000,
      "err": null
     },
     {
-     "signature": "2K3kfwKwi8NhbqoVhKFVHBfmtZQJKFLFUaBtyRmtm9KXQcpGhVsYmiv2ACxNCgd9iKYtYHdwdayNih5Hyci9t4u3",
-     "slot": 529197024,
+     "signature": "voFKQf88tgWHkA7qd7zYKPmfrFiWiFYSVMENNXeofyFyLSQBAtyLrJ6aCWyfmerKftLPNhcgeq1wZMcbR6kDki7",
+     "slot": 529209268,
      "wire_bytes": 3753,
-     "compute_units": 211091,
+     "compute_units": 220212,
      "fee_lamports": 5000,
      "err": null
     },
     {
-     "signature": "3YAjww8vRuWbAbNzWpEyybQitEvAdHKtn5b6hTSQ6vpBVMxzBFbURT1Tnz1cv1atXwXzCE1GBfPZGrRauJjD5R4a",
-     "slot": 529197024,
+     "signature": "4Xz4pd3VhezVjRqPPCS2g23a2TYXFmU7yxNeLjxSKC6bKZ9tijztiPcrFFaHzVUQjqtfT9ddwZmvrVFWZBLL1dBe",
+     "slot": 529209268,
      "wire_bytes": 1760,
-     "compute_units": 92358,
+     "compute_units": 90109,
      "fee_lamports": 5000,
      "err": null
     }
@@ -158,13 +158,13 @@
   },
   {
    "label": "sol_4",
-   "command_to_confirmation_seconds": 1.38,
-   "command_to_finalization_seconds": 1.445,
+   "command_to_confirmation_seconds": 1.537,
+   "command_to_finalization_seconds": 1.601,
    "resent_steps": 0,
    "cost_preview": {
     "fees": 15000,
     "priority_max": 0,
-    "fee_balance": 35724690,
+    "fee_balance": 35619690,
     "fee_reserve": 329600,
     "receipt_refund": 569075,
     "receipt_top_up": 569075,
@@ -175,26 +175,26 @@
    },
    "transactions": [
     {
-     "signature": "2EHgfwb5ipfCbCS1xKhN8xi3ttPxmHeEFd3q1jajkPtm5WGECUPK5yHjdAnY9Ejj7wDeCKophT1zt59uwmmAPcRq",
-     "slot": 529197087,
+     "signature": "YnynHoENpNQ8iZV7ZaBuR6dUugoCih88iPj1y9aXZfWPVoNRBEtSVU3orEZYpD45gLRZHDtJWgU6bZE6aLx3jpM",
+     "slot": 529209335,
      "wire_bytes": 3387,
-     "compute_units": 35348,
+     "compute_units": 35399,
      "fee_lamports": 5000,
      "err": null
     },
     {
-     "signature": "5eUvVM1WMgxCGNWZKi1TjsCv3VRYTyHtdDmrwDfruaX4w2eSB6cUa5TSDhkXp9coKqGTVLHiCAnRsKH1JaTAKzCY",
-     "slot": 529197087,
+     "signature": "5rE36Lf62UCCxVDZU7vrTjC2owaXyCUkghGwxGW9Tqfec2Uwyp9DSYcGFQaSbE5RoQAVRxykEvUxLRqCxEYbYcTY",
+     "slot": 529209335,
      "wire_bytes": 3753,
-     "compute_units": 211084,
+     "compute_units": 208823,
      "fee_lamports": 5000,
      "err": null
     },
     {
-     "signature": "4zt5LhXPVm8noYEyMPktw9MxQKuJEphytYEtBwPNqHS5jpdzMURQv3PyAdmmVHndJSw18ipsqrAyfMrHEJe8Lhmg",
-     "slot": 529197087,
+     "signature": "gkUzvqNopjezPpyfxGPs7NuBcFa6CmZAG4FQ8WJiXdSdR6uh3pqtQs8VuK9UP5n275AUBuTqyL4PrszPQHwZGSc",
+     "slot": 529209335,
      "wire_bytes": 1760,
-     "compute_units": 80989,
+     "compute_units": 99220,
      "fee_lamports": 5000,
      "err": null
     }
@@ -202,13 +202,13 @@
   },
   {
    "label": "sol_5",
-   "command_to_confirmation_seconds": 1.745,
-   "command_to_finalization_seconds": 1.809,
+   "command_to_confirmation_seconds": 1.442,
+   "command_to_finalization_seconds": 1.509,
    "resent_steps": 0,
    "cost_preview": {
     "fees": 15000,
     "priority_max": 0,
-    "fee_balance": 35709690,
+    "fee_balance": 35604690,
     "fee_reserve": 329600,
     "receipt_refund": 569075,
     "receipt_top_up": 569075,
@@ -219,26 +219,26 @@
    },
    "transactions": [
     {
-     "signature": "3zhNEWV4ksB82g3xXFtohkxYjr23j7uR7XUZKaiPKg9HJYisyVY5PK3GJ1DbCTpa7yejUJoDqgzgd2AdZ8QUaSCJ",
-     "slot": 529197150,
+     "signature": "4VhQ9eDTUqWamuB4UR7CSLM6fnqBib7kbLBsA9zQfBmif6aeYvRhXcXrZFfyEj1cbfanwTzS2yZtbhwq9WLUFBf5",
+     "slot": 529209398,
      "wire_bytes": 3387,
-     "compute_units": 35363,
+     "compute_units": 35366,
      "fee_lamports": 5000,
      "err": null
     },
     {
-     "signature": "3YdYSXXLY7mSieaH8mVcExXQkqwsUMFraiBMhYGrPDxXiRTfbCho6sxtGCopfVXKE2CjgS5X1QfQy2mwNbFbYvJ7",
-     "slot": 529197150,
+     "signature": "5jzGTTE1xw7PeKZpkezS7SkVngmyivmJELp3knkspUKQrndxqRkfPSwxjGwRswdcvpendA8i8AjL6eY8jEfoBA2Z",
+     "slot": 529209398,
      "wire_bytes": 3753,
-     "compute_units": 217941,
+     "compute_units": 245285,
      "fee_lamports": 5000,
      "err": null
     },
     {
-     "signature": "5h2Qa8PhANz97wMXct3QozpDS5AV6fY9KPwLc2Ju1Hk14kczMdPd3Yr1hJfHHtkp8M2k18ibMHTcwURHrYS8nmC1",
-     "slot": 529197150,
+     "signature": "4a7VvNcSmB82Yxxo7n6en5eppJVYWW1oGAdKvDnmTSCgiQJ7gXTVsxvBD1xhsmF1bFY2N7QwAVD4wdh2Ryqtb4cf",
+     "slot": 529209398,
      "wire_bytes": 1760,
-     "compute_units": 90118,
+     "compute_units": 92389,
      "fee_lamports": 5000,
      "err": null
     }
@@ -246,13 +246,13 @@
   },
   {
    "label": "sol_6",
-   "command_to_confirmation_seconds": 1.419,
-   "command_to_finalization_seconds": 1.482,
+   "command_to_confirmation_seconds": 1.795,
+   "command_to_finalization_seconds": 1.855,
    "resent_steps": 0,
    "cost_preview": {
     "fees": 15000,
     "priority_max": 0,
-    "fee_balance": 35694690,
+    "fee_balance": 35589690,
     "fee_reserve": 329600,
     "receipt_refund": 569075,
     "receipt_top_up": 569075,
@@ -263,26 +263,26 @@
    },
    "transactions": [
     {
-     "signature": "3SczQK5nfQ9BDwTHJpTcPFrSK2AEffiMBYUGiKuCf54L1t215btAF6vreHmxdpV59zXHWAC99nFi6qEAoAxdkzGC",
-     "slot": 529197213,
+     "signature": "4HjxTNMhUvEF91GVrwd11FwzfQJswffSCqWrKNi6fRAEDPJ1P4VgksKB3LbRwyBTqVrsbF1b2ADhCHsXxcpmcxVb",
+     "slot": 529209463,
      "wire_bytes": 3387,
-     "compute_units": 35357,
+     "compute_units": 35363,
      "fee_lamports": 5000,
      "err": null
     },
     {
-     "signature": "8XzGDtSUHRJ9TNYaWJ7bLe5GLrYJUVvZVthh49oiwsBGKv75qYLfdAPcU12nwKzVLX9jXXduEDfKqcv3VU3HtBT",
-     "slot": 529197213,
+     "signature": "csGebcRbimgMuRmpkDwtE7U8RWByMJJ8VsDF8S7f9PCUedmP3ScMMEqZbisQ2CGeocgS4QnHyjb2LGcsaz5GZ5f",
+     "slot": 529209464,
      "wire_bytes": 3753,
-     "compute_units": 199693,
+     "compute_units": 208817,
      "fee_lamports": 5000,
      "err": null
     },
     {
-     "signature": "q5FZH6LTp2uZRTt5vkoH2e9zU2dtm2vJw62ctWijEYHJ4MX1vmzvNqeg3tTwXC4H91rojDcmbXonMWbS3ctRs1o",
-     "slot": 529197213,
+     "signature": "k4m6USn4K4PpSNuxru2UYsBJNiQzo2ec8DHbVoAJ5NwxPTBwV9MnstS1FaTZr9Wstn7k9r3GuEGEj6GiCh85hYL",
+     "slot": 529209464,
      "wire_bytes": 1760,
-     "compute_units": 83262,
+     "compute_units": 103793,
      "fee_lamports": 5000,
      "err": null
     }
@@ -290,13 +290,13 @@
   },
   {
    "label": "token",
-   "command_to_confirmation_seconds": 1.419,
-   "command_to_finalization_seconds": 1.484,
+   "command_to_confirmation_seconds": 1.57,
+   "command_to_finalization_seconds": 1.627,
    "resent_steps": 0,
    "cost_preview": {
     "fees": 15000,
     "priority_max": 0,
-    "fee_balance": 35679690,
+    "fee_balance": 35574690,
     "fee_reserve": 329600,
     "receipt_refund": 569075,
     "receipt_top_up": 569075,
@@ -307,26 +307,26 @@
    },
    "transactions": [
     {
-     "signature": "52hMrFjZALBVWNEbsmvfg3RmUg9JjEKZq5c9mekxHo6y1qYCSFv36KuN6tNGJN8pkNAmY3UbXhKmGJRTjrayJMF3",
-     "slot": 529197275,
+     "signature": "3CiQoEziVQNk1uSMzUnfFgmqdGqLLSBUzqbc72fzpBeW8idMDe3zffMcDsjkC4bNqV1G133Pq7ZPFR725DiZsjfN",
+     "slot": 529209529,
      "wire_bytes": 3387,
-     "compute_units": 35405,
+     "compute_units": 35354,
      "fee_lamports": 5000,
      "err": null
     },
     {
-     "signature": "4uV9rfHrSk5J22cGoyffXMDD7xThhGCrv4sw5s6hvBZuhfGnVWUBgWtBkb4hzrP9xyhjaKhDj7aF2vUJeZx2qcar",
-     "slot": 529197275,
+     "signature": "5Ro8j1c6VgCh3Wr598kU2CUxXvdr4FxSWf1G447Yih1Pm49mvDHynkhNDfwnEofpKRN6SwfHeG9xZTdALrEpCJvL",
+     "slot": 529209529,
      "wire_bytes": 3753,
-     "compute_units": 231624,
+     "compute_units": 215664,
      "fee_lamports": 5000,
      "err": null
     },
     {
-     "signature": "4hEKHLDatKx7fKPPkA6PK3v851gKY9QYq2ErnYLPPBZLWpZUG2kw6n6MY13k6vw5R9zgLqqgPQcZRNy6BbhD65Br",
-     "slot": 529197275,
+     "signature": "13QbLbDBTdcwSYro4NPPsVBWcW1WMjskJm5BFyZTkXGdmQ8go7QEWWN3GaXUW2zChSxtqTF3yg6Fuyx75GTEas2",
+     "slot": 529209529,
      "wire_bytes": 1973,
-     "compute_units": 98809,
+     "compute_units": 101097,
      "fee_lamports": 5000,
      "err": null
     }
@@ -335,8 +335,8 @@
  ],
  "summary": {
   "sol_sends": 6,
-  "median_command_to_confirmation_seconds": 1.704,
-  "median_command_to_finalization_seconds": 1.766,
+  "median_command_to_confirmation_seconds": 1.7455,
+  "median_command_to_finalization_seconds": 1.8045,
   "resent_steps": 0
  },
  "metaplex": {
@@ -520,6 +520,7 @@
   }
  },
  "scenarios": {
+  "note": "Run with the client at commit 66857dd, whose file hashes follow. The later client was rerun for sends and fix_checks.",
   "client_sha256": {
    "client/assets.py": "d0e06da2f6d434e0b97e94143d917ec2fd7ca2a9624167bb50d39aa8f3a16fca",
    "client/keep.py": "36ea01452a627189bed8c36abd10b4345ec1a4b6782956a75f4366af9524a548",
@@ -1024,102 +1025,105 @@
   }
  },
  "fix_checks": {
-  "plan_install": {
-   "seconds": 1.757,
-   "outcome": "confirmed",
-   "transactions": [
-    {
-     "signature": "4vwp12JjUh5iKKfC4pGNTYh3PVJo5h8opan5DjuHKyVAg9riYek8duDYn1obCyfvkW8JzoFthz8r9oS65ZRs55HY",
-     "slot": 529196786,
-     "wire_bytes": 3387,
-     "compute_units": 35360,
-     "fee_lamports": 5000,
-     "err": null
-    },
-    {
-     "signature": "5W2qZB1KoewAuc4aTEqkZSJaAfY7WPT11EP6fTJdUCMSjbQfJtfALkCrhSM4ZdjCobRGYyYpsPMBwpQReoPYjBwa",
-     "slot": 529196786,
-     "wire_bytes": 3753,
-     "compute_units": 229354,
-     "fee_lamports": 5000,
-     "err": null
-    },
-    {
-     "signature": "5vTUQJff54h5U5oJqUKeyLA9iq1xXL545gJ6unLHJPbyo595WTrPPa96gk6QwqzRYYMWFccPyMCzXsPNeV5r37pq",
-     "slot": 529196786,
-     "wire_bytes": 1751,
-     "compute_units": 99172,
-     "fee_lamports": 5000,
-     "err": null
-    }
-   ]
-  },
-  "plan_payment_without_wallet_key": {
-   "seconds": 1.99,
-   "outcome": "confirmed",
-   "signature": "rhUMss5EH3B8eL9ZE9FbefarQt5scNr2KzVwBxSg5tmX79gxGMQHfseYub7AELKMyeq1dR8o2KHF4y6ZngSsXN8"
-  },
-  "close_frozen_empty_token_account": {
-   "seconds": 1.817,
-   "outcome": "confirmed",
-   "transactions": [
-    {
-     "signature": "3K2yN74mTkWnpmiWh4ibyexFvj1znWZqFVy9xL7ebYxu34HHUFJbVRPSCEkpJE4wtVRaYJBMAHQpsyBeGR9sGTG2",
-     "slot": 529196460,
-     "wire_bytes": 3387,
-     "compute_units": 35372,
-     "fee_lamports": 5000,
-     "err": null
-    },
-    {
-     "signature": "2YsTQEdWq4xYD5122HK9EkHuqTKmfaseT4a3quhBdkK6obBenXr3YTJ9ME6Pg6NMXNJXD4CB2Xr3Fc6NX4caN15d",
-     "slot": 529196461,
-     "wire_bytes": 3753,
-     "compute_units": 213364,
-     "fee_lamports": 5000,
-     "err": null
-    },
-    {
-     "signature": "2JWuyGRpe5ycLeDY5qYY1SsMHsDWW2ucvy8gC7AuXm7Mw3yf1UmruRLZSmmzr9qQFNcF7eFn86AHECZSbLXF1SPg",
-     "slot": 529196461,
-     "wire_bytes": 1790,
-     "compute_units": 96436,
-     "fee_lamports": 5000,
-     "err": null
-    }
-   ],
-   "returned_lamports": 754475,
-   "settled": true
-  },
-  "token_to_existing_account": {
-   "seconds": 10.151,
-   "outcome": "confirmed",
-   "transactions": [
-    {
-     "signature": "3dGqcNLyFdYjJbnSL4ABTLxADMW25xCB1xKBh1fN9GYJkYwF3GGhPGA9jUPn1bP9Lxs2CgMN84rpBrU9WUvLbDeS",
-     "slot": 529196516,
-     "wire_bytes": 3387,
-     "compute_units": 35387,
-     "fee_lamports": 5000,
-     "err": null
-    },
-    {
-     "signature": "3vxQTQMeYN2DYaGRhTHX9gCWpz58rYr7dNGoNjJ3pbGuojVnXcgiy1XW47sKpEnBuideBjUBH66hW8b5zsD8DBfn",
-     "slot": 529196518,
-     "wire_bytes": 3753,
-     "compute_units": 229333,
-     "fee_lamports": 5000,
-     "err": null
-    },
-    {
-     "signature": "gv6UvwCRmVc1LvL1PJCS5njSLuZLBhDhvu2P7fcJnVfLTj4fNBc1uwqfJEyaxbSjBULKFRSZ83Y7XiqzMtmP3An",
-     "slot": 529196520,
-     "wire_bytes": 1973,
-     "compute_units": 91979,
-     "fee_lamports": 5000,
-     "err": null
-    }
-   ]
+  "note": "Run with the client at commit a2284eb.",
+  "runs": {
+   "plan_install": {
+    "seconds": 1.757,
+    "outcome": "confirmed",
+    "transactions": [
+     {
+      "signature": "4vwp12JjUh5iKKfC4pGNTYh3PVJo5h8opan5DjuHKyVAg9riYek8duDYn1obCyfvkW8JzoFthz8r9oS65ZRs55HY",
+      "slot": 529196786,
+      "wire_bytes": 3387,
+      "compute_units": 35360,
+      "fee_lamports": 5000,
+      "err": null
+     },
+     {
+      "signature": "5W2qZB1KoewAuc4aTEqkZSJaAfY7WPT11EP6fTJdUCMSjbQfJtfALkCrhSM4ZdjCobRGYyYpsPMBwpQReoPYjBwa",
+      "slot": 529196786,
+      "wire_bytes": 3753,
+      "compute_units": 229354,
+      "fee_lamports": 5000,
+      "err": null
+     },
+     {
+      "signature": "5vTUQJff54h5U5oJqUKeyLA9iq1xXL545gJ6unLHJPbyo595WTrPPa96gk6QwqzRYYMWFccPyMCzXsPNeV5r37pq",
+      "slot": 529196786,
+      "wire_bytes": 1751,
+      "compute_units": 99172,
+      "fee_lamports": 5000,
+      "err": null
+     }
+    ]
+   },
+   "plan_payment_without_wallet_key": {
+    "seconds": 1.99,
+    "outcome": "confirmed",
+    "signature": "rhUMss5EH3B8eL9ZE9FbefarQt5scNr2KzVwBxSg5tmX79gxGMQHfseYub7AELKMyeq1dR8o2KHF4y6ZngSsXN8"
+   },
+   "close_frozen_empty_token_account": {
+    "seconds": 1.817,
+    "outcome": "confirmed",
+    "transactions": [
+     {
+      "signature": "3K2yN74mTkWnpmiWh4ibyexFvj1znWZqFVy9xL7ebYxu34HHUFJbVRPSCEkpJE4wtVRaYJBMAHQpsyBeGR9sGTG2",
+      "slot": 529196460,
+      "wire_bytes": 3387,
+      "compute_units": 35372,
+      "fee_lamports": 5000,
+      "err": null
+     },
+     {
+      "signature": "2YsTQEdWq4xYD5122HK9EkHuqTKmfaseT4a3quhBdkK6obBenXr3YTJ9ME6Pg6NMXNJXD4CB2Xr3Fc6NX4caN15d",
+      "slot": 529196461,
+      "wire_bytes": 3753,
+      "compute_units": 213364,
+      "fee_lamports": 5000,
+      "err": null
+     },
+     {
+      "signature": "2JWuyGRpe5ycLeDY5qYY1SsMHsDWW2ucvy8gC7AuXm7Mw3yf1UmruRLZSmmzr9qQFNcF7eFn86AHECZSbLXF1SPg",
+      "slot": 529196461,
+      "wire_bytes": 1790,
+      "compute_units": 96436,
+      "fee_lamports": 5000,
+      "err": null
+     }
+    ],
+    "returned_lamports": 754475,
+    "settled": true
+   },
+   "token_to_existing_account": {
+    "seconds": 10.151,
+    "outcome": "confirmed",
+    "transactions": [
+     {
+      "signature": "3dGqcNLyFdYjJbnSL4ABTLxADMW25xCB1xKBh1fN9GYJkYwF3GGhPGA9jUPn1bP9Lxs2CgMN84rpBrU9WUvLbDeS",
+      "slot": 529196516,
+      "wire_bytes": 3387,
+      "compute_units": 35387,
+      "fee_lamports": 5000,
+      "err": null
+     },
+     {
+      "signature": "3vxQTQMeYN2DYaGRhTHX9gCWpz58rYr7dNGoNjJ3pbGuojVnXcgiy1XW47sKpEnBuideBjUBH66hW8b5zsD8DBfn",
+      "slot": 529196518,
+      "wire_bytes": 3753,
+      "compute_units": 229333,
+      "fee_lamports": 5000,
+      "err": null
+     },
+     {
+      "signature": "gv6UvwCRmVc1LvL1PJCS5njSLuZLBhDhvu2P7fcJnVfLTj4fNBc1uwqfJEyaxbSjBULKFRSZ83Y7XiqzMtmP3An",
+      "slot": 529196520,
+      "wire_bytes": 1973,
+      "compute_units": 91979,
+      "fee_lamports": 5000,
+      "err": null
+     }
+    ]
+   }
   }
  }
 }

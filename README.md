@@ -39,7 +39,7 @@ You need Python 3.12 and OpenSSL 3.5 or later with SLH-DSA-SHA2-128s. Set
 python3.12 -m venv .venv && . .venv/bin/activate
 python3 -m pip install -r client/requirements.txt
 ./basalt new                              # creates ~/.basalt/key.pem and a fee key, prints both addresses
-./basalt address                          # shows both addresses again
+./basalt address                          # shows the wallet address and the fee address
 ./basalt assets                           # after funding both addresses with devnet SOL
 ./basalt send RECIPIENT 0.01              # SOL
 ./basalt send RECIPIENT 2.5 --token MINT  # SPL Token or Token-2022, NFTs included
@@ -72,21 +72,21 @@ waits for each step. A step that fails is signed and sent again.
 
 | Action, local validator | Bytes | Compute units | Fees |
 | --- | ---: | ---: | ---: |
-| First SOL send, opens the wallet | 3,491 + 3,753 + 1,760 | 352,386 | 15,000 lamports |
-| Later SOL send | 3,387 + 3,753 + 1,760 | 361,652 | 15,000 lamports |
-| SPL token to an existing account | 3,387 + 3,753 + 1,973 | 343,003 | 15,000 lamports |
-| Token-2022 to a new account | 3,387 + 3,753 + 1,973 | 348,153 | 15,000 lamports |
-| Metaplex Core asset | 3,387 + 3,753 + 1,862 | 359,521 | 15,000 lamports |
+| First SOL send, opens the wallet | 3,491 + 3,753 + 1,760 | 355,380 | 15,000 lamports |
+| Later SOL send | 3,387 + 3,753 + 1,760 | 343,424 | 15,000 lamports |
+| SPL token to an existing account | 3,387 + 3,753 + 1,973 | 356,672 | 15,000 lamports |
+| Token-2022 to a new account | 3,387 + 3,753 + 1,973 | 372,497 | 15,000 lamports |
+| Metaplex Core asset | 3,387 + 3,753 + 1,862 | 352,682 | 15,000 lamports |
 | Payment of a plan signed earlier | 297 | 2,644 | 5,000 lamports |
 
 During a send the receipt holds the rent minimum of 93 bytes, returned when
 the third transaction succeeds: 569,075 lamports on devnet. Compute units vary
-with the signature: 318,312 to 354,800 for the SOL sends measured on devnet.
+with the signature: 343,442 to 373,040 for the SOL sends measured on devnet.
 
 | Where | To confirmation | To finalization |
 | --- | ---: | ---: |
-| Local validator, slots of about 240 ms, ten SOL sends | 0.55 s median | 9.5 s for the first send |
-| Devnet, public RPC, six SOL sends | 1.70 s median (1.38 to 2.00) | 1.77 s median (1.45 to 2.07) |
+| Local validator, slots of about 240 ms, ten SOL sends | 0.59 s median | 9.5 s for the first send |
+| Devnet, public RPC, six SOL sends | 1.75 s median (1.44 to 1.79) | 1.80 s median (1.51 to 1.85) |
 
 Each time is the whole command: reads, signing, three sends, then the wait. On
 devnet the three transactions of each of these sends landed in order in one
@@ -95,8 +95,7 @@ block or two consecutive ones, and no step had to be signed again.
 NFTs left the devnet wallet the same way: a Metaplex NFT (Token Metadata,
 master edition), a Metaplex Core asset alone and one in a collection, and a
 Token-2022 NFT that carries its metadata, for 350,129 to 371,819 compute
-units. The commands took 1.4 to 4.4 s, and 10.7 s for one that met the request
-limit of the public RPC and submitted the same bytes again.
+units. Three commands took 1.7 to 4.4 s and one took 10.7 s.
 
 The other paths ran on devnet as well: SOL to the fee address, to a new
 address and with a priority fee; Token-2022 tokens, plain and with a transfer
@@ -115,7 +114,7 @@ instruction.
 
 A program accepts a Basalt signature by reading a verified receipt: an owner
 check, a length check, the hash of its own message and three comparisons, with
-no call into Basalt. The check took 203 compute units in the example. The [integration guide](docs/INTEGRATION.md) gives the layout, the
+no call into Basalt. The check took 203 compute units in an instrumented run of the example. The [integration guide](docs/INTEGRATION.md) gives the layout, the
 checklist and a working [example](examples/session).
 
 ## What is checked
@@ -137,10 +136,12 @@ checklist and a working [example](examples/session).
   [Wallet theorems](proofs/THEOREMS.md) and [assumptions](proofs/TRUST.md).
 - **No shortcuts.** 6,573 declarations, each audited down to the kernel for
   the three standard axioms. `bash proofs/scripts/check.sh` re-extracts the
-  Rust and rebuilds everything ([how](proofs/CHECKING.md)).
-- **Tests.** 351 program cases in LiteSVM, 229 finalized transactions on a
-  local validator, signatures made by OpenSSL in every grouping of layers, and
-  200,000 verdicts compared with an independent C implementation.
+  Rust, rebuilds everything and prints the count for each module
+  ([how](proofs/CHECKING.md)).
+- **Tests.** 351 program cases in LiteSVM, counted by `scripts/demo.sh`, 229
+  finalized transactions on a local validator, signatures made by OpenSSL in
+  every grouping of layers, and 200,000 verdicts compared with an independent
+  C implementation by `pqs/tests/differential.py`.
 
 The proofs assume SHA-256 as computed by the Solana syscall, the Rust-to-Lean
 translation, the compilation to SBF and the Solana runtime. The security of

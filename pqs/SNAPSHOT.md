@@ -14,10 +14,12 @@ The wallet binds this program's local fixture address in its withdrawal
 intent. A public deployment requires the deployment address and executable
 to be pinned through an independently reviewed release.
 
-These figures are those of the standalone verifier at that revision. Its
-build script, `scripts/build-sbf.sh`, is not part of this repository: that
-line records how they were produced. The other commands run against the
-unified wallet program built by `scripts/build.sh`.
+These figures are those of the standalone verifier at that revision, and
+the commands below record how they were produced. Its build script,
+`scripts/build-sbf.sh`, is not part of this repository, and the benchmark
+speaks that verifier's interface: point `PQS_VERIFIER_ELF` at the standalone
+ELF, since the unified wallet program refuses its instruction. `check-host.sh`
+builds the C reference on the host and runs it on the corpus.
 Use the versions in the wallet quickstart. Generate the OpenSSL and NIST corpus
 with [the conformance instructions](tests/CONFORMANCE.md). The optional
 [published positive](tests/OFFICIAL_POSITIVE.md) adds an independent signature.
