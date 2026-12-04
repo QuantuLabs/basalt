@@ -1,0 +1,5 @@
+Solanalib runtime
+Repository: https://github.com/solana-foundation/leanprover-solanalib
+Commit: 8f3f5c6dcf4de6e175fecaefe6d589bdeb0b047e
+Sources: packages/solanalib-runtime/Solanalib (39 Lean modules, unchanged)
+License: upstream repository LICENSE (Apache-2.0)
