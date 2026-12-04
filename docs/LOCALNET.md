@@ -13,9 +13,11 @@ python3 -m pip install -r client/requirements.txt
 
 Use Agave 4.2.1, cargo-build-sbf 4.2.0, and platform-tools v1.57. The commands
 below assume the SBF toolchain and crate dependencies are installed. Run them
-from the repository root. The build is reproducible:
-`bash scripts/elf-digest.sh --check program/ELF.sha256` rebuilds the ELF and
-compares it with the tracked SHA-256 and size.
+from the repository root. The build is reproducible on Linux x86-64, the
+host the release is built on: `bash scripts/elf-digest.sh --check
+program/ELF.sha256` rebuilds the ELF there and compares it with the tracked
+SHA-256 and size. The build host is part of the digest, so another host gives
+the same program under another digest.
 
 ```sh
 export BASALT_LOCAL_ELF="$PWD/target/wallet/basalt.so"

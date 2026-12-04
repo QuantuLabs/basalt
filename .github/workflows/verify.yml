@@ -19,6 +19,13 @@ jobs:
         run: bash scripts/ci-sbf-setup.sh
       - name: Build the wallet ELF and compare its digest
         run: bash scripts/elf-digest.sh --check program/ELF.sha256
+      - name: Keep the wallet ELF
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: basalt-so
+          path: target/wallet/basalt.so
+          if-no-files-found: error
   verify:
     name: Wallet account and SLH-DSA proofs
     runs-on: ubuntu-24.04
@@ -43,3 +50,23 @@ jobs:
         run: bash proofs/scripts/check.sh
       - name: Check Python client syntax
         run: python3 -m py_compile client/*.py
+  runtime-bridge:
+    name: Runtime model and wallet bridge proofs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Free disposable hosted-runner tool space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+      - name: Install bootstrap utilities
+        run: sudo apt-get update && sudo apt-get install -y zstd
+      - name: Install verified tools and pinned dependency sources
+        run: bash proofs/scripts/ci-setup.sh
+      - name: Build and check wallet dependency proofs
+        env:
+          LEAN_NUM_THREADS: "1"
+        run: bash proofs/scripts/check.sh
+      - name: Check vendored runtime and wallet bridge declarations offline
+        run: bash proofs-runtime/scripts/check.sh
