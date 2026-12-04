@@ -161,12 +161,12 @@ compares its digest with [`program/ELF.sha256`](program/ELF.sha256).
 
 | Action, local validator | Compute units | Transactions | Fees |
 | --- | ---: | ---: | ---: |
-| First SOL send, opens the wallet | 363,036 | 3 | 15,000 lamports |
-| Later SOL send | 366,198 | 3 | 15,000 lamports |
-| SPL token to an existing account | 348,722 | 3 | 15,000 lamports |
-| Token-2022 to a new account | 395,739 | 3 | 15,000 lamports |
-| Metaplex Core asset | 351,583 | 3 | 15,000 lamports |
-| Payment of a plan signed earlier | 2,645 | 1 | 5,000 lamports |
+| First SOL send, opens the wallet | 370,400 | 3 | 15,000 lamports |
+| Later SOL send | 357,002 | 3 | 15,000 lamports |
+| SPL token to an existing account | 367,520 | 3 | 15,000 lamports |
+| Token-2022 token | 372,044 | 3 | 15,000 lamports |
+| Metaplex Core asset | 355,821 | 3 | 15,000 lamports |
+| Payment of a plan signed earlier | 2,615 | 1 | 5,000 lamports |
 
 Compute units vary with the signature: 334,273 to 357,095 for the SOL sends
 measured on devnet. A send confirms in 1.7 s on devnet through the public RPC
@@ -204,7 +204,7 @@ working [example](examples/session) that opens a trading session.
   the three standard axioms. `bash proofs/scripts/check.sh` re-extracts the
   Rust, rebuilds everything and prints the count for each module
   ([how](proofs/CHECKING.md)).
-- **Tests.** 351 program cases in LiteSVM, counted by `scripts/demo.sh`, 239
+- **Tests.** 375 program cases in LiteSVM, counted by `scripts/demo.sh`, 239
   finalized transactions on a local validator, signatures made by OpenSSL in
   every grouping of layers, and 200,000 verdicts compared with an independent
   C implementation by `pqs/tests/differential.py`.
