@@ -148,7 +148,7 @@ theorem ReceiptChange.vault_unchanged (change : ReceiptChange w l sponsor receip
     · subst i; simp [ReceiptChange.ledger, hr]
     · simp [ReceiptChange.ledger, hr, hs]
 
-/-- P5: exact pair balances. The instruction-wide account check supplies the distinct ledger positions. -/
+/-- A receipt operation has the stated sponsor and receipt balances. The instruction-wide account check supplies the distinct ledger positions. -/
 theorem ReceiptChange.balances (change : ReceiptChange w l sponsor receipt)
     (distinct : sponsor.idx ≠ receipt.idx) :
     match change.kind with
@@ -204,7 +204,7 @@ theorem ReceiptChange.integrity (change : ReceiptChange w l sponsor receipt)
           put_other _ _ _ _ hs] at owner size ⊢
         exact initial i owner size
 
-/-- P5: conservation over the complete finite ledger. -/
+/-- A receipt operation conserves the total balance of the ledger. -/
 theorem ReceiptChange.conservation (change : ReceiptChange w l sponsor receipt)
     (distinct : sponsor.idx ≠ receipt.idx) : total change.ledger = total l := by
   apply total_pair distinct
@@ -230,7 +230,7 @@ def ReceiptChange.sponsored (change : ReceiptChange w l sponsor receipt) :
   | .advance _ _ _ _ checks .. => checks
   | .close _ _ _ checks .. => checks
 
-private theorem receipt_bind_ok {α β : Type} {m : Res α} {f : α → Res β} {out : β}
+private theorem exists_ok_of_bind_ok {α β : Type} {m : Res α} {f : α → Res β} {out : β}
     (h : (m >>= f) = .ok out) : ∃ a, m = .ok a ∧ f a = .ok out := by
   cases hm : m with
   | error e => simp [hm, Bind.bind, Except.bind] at h
@@ -240,9 +240,9 @@ private theorem receipt_bind_ok {α β : Type} {m : Res α} {f : α → Res β} 
 theorem beginReceipt_kind (h : beginReceipt w l sponsor receipt fields = .ok change) :
     change.kind = .begin := by
   unfold beginReceipt at h
-  obtain ⟨p, _, h⟩ := receipt_bind_ok h
-  obtain ⟨checks, _, h⟩ := receipt_bind_ok h
-  obtain ⟨out, _, h⟩ := receipt_bind_ok h
+  obtain ⟨p, _, h⟩ := exists_ok_of_bind_ok h
+  obtain ⟨checks, _, h⟩ := exists_ok_of_bind_ok h
+  obtain ⟨out, _, h⟩ := exists_ok_of_bind_ok h
   have same : ReceiptChange.begin fields p.val p.property checks out.val out.property = change :=
     Except.ok.inj h
   rw [← same]
@@ -252,9 +252,9 @@ theorem beginReceipt_kind (h : beginReceipt w l sponsor receipt fields = .ok cha
 theorem advanceReceipt_kind (h : advanceReceipt w l sponsor receipt fields = .ok change) :
     change.kind = .advance := by
   unfold advanceReceipt at h
-  obtain ⟨p, _, h⟩ := receipt_bind_ok h
-  obtain ⟨checks, _, h⟩ := receipt_bind_ok h
-  obtain ⟨out, _, h⟩ := receipt_bind_ok h
+  obtain ⟨p, _, h⟩ := exists_ok_of_bind_ok h
+  obtain ⟨checks, _, h⟩ := exists_ok_of_bind_ok h
+  obtain ⟨out, _, h⟩ := exists_ok_of_bind_ok h
   have same : ReceiptChange.advance fields p.val.1 p.val.2 p.property checks out.val out.property =
       change := Except.ok.inj h
   rw [← same]
@@ -264,10 +264,10 @@ theorem advanceReceipt_kind (h : advanceReceipt w l sponsor receipt fields = .ok
 theorem closeReceipt_kind (h : closeReceipt w l sponsor receipt fields = .ok change) :
     change.kind = .close := by
   unfold closeReceipt at h
-  obtain ⟨seed, _, h⟩ := receipt_bind_ok h
-  obtain ⟨checks, _, h⟩ := receipt_bind_ok h
-  obtain ⟨hw, _, h⟩ := receipt_bind_ok h
-  obtain ⟨out, _, h⟩ := receipt_bind_ok h
+  obtain ⟨seed, _, h⟩ := exists_ok_of_bind_ok h
+  obtain ⟨checks, _, h⟩ := exists_ok_of_bind_ok h
+  obtain ⟨hw, _, h⟩ := exists_ok_of_bind_ok h
+  obtain ⟨out, _, h⟩ := exists_ok_of_bind_ok h
   have same : ReceiptChange.close fields seed.val seed.property checks hw.down out.val out.property =
       change := Except.ok.inj h
   rw [← same]

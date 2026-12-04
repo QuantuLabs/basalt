@@ -11,7 +11,7 @@ namespace Basalt.Shell
 variable {n : Nat} {w : World n} {c : Callee n} {o : Oracle w c}
   {l out : Ledger n} {slot laterSlot : U64} {refs : List (Ref n)} {data : Bytes}
 
-/-- P1 at instruction entry and exit, with receipt integrity derived from ledger history.
+/-- A reachable non-init instruction that affects an enrolled vault identifies its authority.
 The original envelope also identifies the opcode, fields and participating accounts. -/
 theorem reachable_instruction_authorization (history : Reachable w c l)
     (layout : ReceiptLayout w.crypto) (sound : ReceiptSound w.crypto)

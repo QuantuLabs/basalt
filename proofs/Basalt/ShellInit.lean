@@ -195,9 +195,9 @@ theorem initTransfer_zero (payer vault : Cell) (amount : U64) (zero : amount.val
       r.debit = payer.lamports ∧ r.credit = vault.lamports := by
   simp [initTransfer, zero, pure, Except.pure]
 
-/-- Initialization-specific P0: entry ownership and empty data, canonical find result,
+/-- Successful enrollment records entry ownership and empty data, the canonical find result,
 81-byte program state, exact decoded enrollment and nonce zero. Other transitions are separate. -/
-theorem Initialized.P0 (r : Initialized w l payer vault system) :
+theorem Initialized.enrollment_record (r : Initialized w l payer vault system) :
     (l vault.idx).owner = systemId ∧ (l vault.idx).data.length = 0 ∧
     w.findPda w.program r.domain r.key = some (w.addr vault.idx, r.bump) ∧
     (r.ledger vault.idx).owner = w.program ∧ (r.ledger vault.idx).data.length = 81 ∧

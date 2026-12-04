@@ -49,8 +49,8 @@ theorem Success.frame (x : Success w c l slot) (i : Fin n)
     exact away e.outer (x.callMetas.outer_mem he) same.symm
   | receipt d x => exact x.others i (away _ (by simp [Success.inputs])) (away _ (by simp [Success.inputs]))
 
-/-- R1 sums each participating account exactly once. -/
-theorem Success.R1 (x : Success w c l slot) :
+/-- The total balance of the distinct participating accounts is conserved. -/
+theorem Success.participating_lamports_eq (x : Success w c l slot) :
     (∑ i ∈ x.participants, (x.ledger i).lamports.val) =
       ∑ i ∈ x.participants, (l i).lamports.val := by
   have before := Finset.sum_add_sum_compl x.participants (fun i => (l i).lamports.val)
@@ -278,7 +278,7 @@ theorem Initialized.vault_persists {payer v system : Ref n} (x : Initialized w l
     {out : Ledger n} (trace : CommittedTrace w c x.ledger out) :
     0 < (out v.idx).lamports.val ∧ (out v.idx).owner = w.program ∧
       ∃ after, decode (out v.idx).data = .ok (some after) ∧ after.key = x.key := by
-  obtain ⟨_, _, _, owner, _, read⟩ := x.P0
+  obtain ⟨_, _, _, owner, _, read⟩ := x.enrollment_record
   have p := trace.vault_persists v.idx _ owner read
   obtain ⟨after, ra, key, _⟩ := p.record
   refine ⟨p.positive ?_, p.owned, after, ra, key⟩
@@ -310,14 +310,14 @@ theorem separated_replay (first : Success w c l slot) (i : Fin n)
   rw [decoded_unique rm rr, ← laterCurrent, sameNonce, consumed] at above
   omega
 
-/-- Raw-dispatch form of R1, summing distinct actual input accounts. -/
-theorem dispatch_R1 {o : Oracle w c} {refs : List (Ref n)} {data : Bytes} {out : Ledger n}
+/-- A successful dispatch preserves the sum over distinct input accounts. -/
+theorem dispatch_participating_lamports_eq {o : Oracle w c} {refs : List (Ref n)} {data : Bytes} {out : Ledger n}
     (h : dispatch w c o l slot refs data = .ok out) :
     (∑ i ∈ (refs.map Ref.idx).toFinset, (out i).lamports.val) =
       ∑ i ∈ (refs.map Ref.idx).toFinset, (l i).lamports.val := by
   obtain ⟨x, observed, rfl⟩ := dispatch_success h
   obtain ⟨_, _, _, actual, _⟩ := run_wire observed
-  simpa only [Success.participants, actual] using x.R1
+  simpa only [Success.participants, actual] using x.participating_lamports_eq
 
 /-- Concrete decoded-core conformance: 20/40 become 17/43, nonce 5 becomes 6,
 and another request retaining nonce 5 is refused. -/

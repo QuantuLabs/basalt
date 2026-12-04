@@ -94,7 +94,7 @@ theorem enrolled_vault_committed {c : Shell.Callee n} {out : Shell.Ledger n}
     (present : (old (pubkey (w.addr v.idx))).isSome ∨ savesAccount B tx post v.idx.val = true) :
     0 < (post.acct v.idx.val).lamports ∧
       (commitSuccess B tx old post (pubkey (w.addr v.idx))).isSome := by
-  obtain ⟨_, _, _, owner, _, decodes⟩ := x.P0
+  obtain ⟨_, _, _, owner, _, decodes⟩ := x.enrollment_record
   have funded : 0 < (x.ledger v.idx).lamports.val := by
     rw [x.vault_effect]
     refine Nat.lt_of_lt_of_le ?_ x.postcheck.2.2
@@ -114,7 +114,7 @@ theorem enrollment_bank_presence {c : Shell.Callee n} {out : Shell.Ledger n}
     0 < (post.acct v.idx.val).lamports ∧
       (commitSuccess B tx old post (pubkey (w.addr v.idx))).isSome := by
   have funded := (x.vault_persists (Shell.CommittedTrace.nil (w := w) (c := c))).1
-  obtain ⟨_, _, _, owner, _, decodes⟩ := x.P0
+  obtain ⟨_, _, _, owner, _, decodes⟩ := x.enrollment_record
   have kept := committed_vault_present trace rep v.idx _ owner decodes funded B tx old
     aligned unique present
   exact ⟨kept.1, kept.2.1⟩

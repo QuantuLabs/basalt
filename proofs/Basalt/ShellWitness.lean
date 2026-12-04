@@ -65,18 +65,18 @@ theorem observe_of_ok {m : Res α} {a : α} (h : m = .ok a) :
   cases h
   rfl
 
-@[simp] theorem initial_0 : initial 0 = ⟨systemId, 997#u64, empty, false⟩ := rfl
-@[simp] theorem initial_1 : initial 1 = ⟨systemId, 100#u64, empty, false⟩ := rfl
-@[simp] theorem initial_2 : initial 2 = ⟨systemId, 0#u64, empty, true⟩ := rfl
-@[simp] theorem initial_3 : initial 3 = ⟨systemId, 40#u64, empty, false⟩ := rfl
-@[simp] theorem initial_4 : initial 4 = ⟨program, 10#u64, blank, false⟩ := rfl
-@[simp] theorem initial_5 : initial 5 = ⟨systemId, 0#u64, empty, true⟩ := rfl
-@[simp] theorem address_0 : addresses 0 = address 1 := rfl
-@[simp] theorem address_1 : addresses 1 = address 2 := rfl
-@[simp] theorem address_2 : addresses 2 = systemId := rfl
-@[simp] theorem address_3 : addresses 3 = address 3 := rfl
-@[simp] theorem address_4 : addresses 4 = address 4 := rfl
-@[simp] theorem address_5 : addresses 5 = address 5 := rfl
+@[simp] theorem initial_payer : initial 0 = ⟨systemId, 997#u64, empty, false⟩ := rfl
+@[simp] theorem initial_vault : initial 1 = ⟨systemId, 100#u64, empty, false⟩ := rfl
+@[simp] theorem initial_system : initial 2 = ⟨systemId, 0#u64, empty, true⟩ := rfl
+@[simp] theorem initial_recipient : initial 3 = ⟨systemId, 40#u64, empty, false⟩ := rfl
+@[simp] theorem initial_receipt : initial 4 = ⟨program, 10#u64, blank, false⟩ := rfl
+@[simp] theorem initial_target : initial 5 = ⟨systemId, 0#u64, empty, true⟩ := rfl
+@[simp] theorem address_payer : addresses 0 = address 1 := rfl
+@[simp] theorem address_vault : addresses 1 = address 2 := rfl
+@[simp] theorem address_system : addresses 2 = systemId := rfl
+@[simp] theorem address_recipient : addresses 3 = address 3 := rfl
+@[simp] theorem address_receipt : addresses 4 = address 4 := rfl
+@[simp] theorem address_target : addresses 5 = address 5 := rfl
 
 @[simp] theorem four_ne_one : (4 : Fin 6) ≠ 1 := by decide
 @[simp] theorem zero_ne_one : (0 : Fin 6) ≠ 1 := by decide

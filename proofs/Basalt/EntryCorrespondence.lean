@@ -109,7 +109,7 @@ theorem raw_conservation
     (h : raw w o l slot accounts data = .ok out) :
     (∑ i ∈ (accounts.val.map Ref.idx).toFinset, (out i).lamports.val) =
       ∑ i ∈ (accounts.val.map Ref.idx).toFinset, (l i).lamports.val := by
-  exact Shell.dispatch_R1 ((raw_eq_dispatch w o l slot accounts data).symm.trans h)
+  exact Shell.dispatch_participating_lamports_eq ((raw_eq_dispatch w o l slot accounts data).symm.trans h)
 
 /-- On a reachable ledger, changing a vault or lending its signature identifies its authority. -/
 theorem raw_authorization
@@ -182,7 +182,7 @@ theorem raw_plan_history_conforms_or_collision {fields : Bytes} (wire : data.val
   cases x with
   | authorize a =>
     exact ⟨_, _, a, accepted, rfl, fun payments head {_ _} history =>
-      ShellHistory.R2 a accepted payments head history⟩
+      ShellHistory.plan_history_conforms_or_collision a accepted payments head history⟩
   | receipt _ a => cases kind : a.kind <;> simp [Success.opcode, kind] at tag
   | init | withdraw | claim | execute => simp [Success.opcode] at tag
 

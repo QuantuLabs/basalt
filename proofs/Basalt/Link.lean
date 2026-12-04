@@ -210,7 +210,7 @@ theorem linked_receipt_layout : ReceiptLayout linkedCrypto where
 /-- Use the linked verifier in an otherwise unchanged shell world. -/
 def linkedWorld (w : World n) : World n := {w with crypto := linkedCrypto}
 
-/-- P1 with the receipt calls and FIPS predicate instantiated. The shell's finite ledger,
+/-- A linked wallet instruction that affects an enrolled vault identifies its authority. The shell's finite ledger,
 slot, rent, PDA syscalls and permitted callee result remain explicit. -/
 theorem linked_account_authorization {w : World n} {c : Callee n}
     {o : Oracle (linkedWorld w) c} {l : Ledger n} {slot : U64}

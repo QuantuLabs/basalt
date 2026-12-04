@@ -64,7 +64,7 @@ theorem plan_history_examples :
   · let tr := ShellHistory.History.success (s := plan.loaded.scope) (i := vaultRef.idx)
       (t := some ⟨plan.expiry, [paymentIntent 4#u64]⟩) (ps := none) raw (by rfl)
       ShellHistory.History.nil
-    rcases ShellHistory.R2 plan authorize_run [paymentIntent 4#u64] (fold_at _) tr with yes | collision
+    rcases ShellHistory.plan_history_conforms_or_collision plan authorize_run [paymentIntent 4#u64] (fold_at _) tr with yes | collision
     · have h := (ShellHistory.matched_claim _ a yes.2.1)
       obtain ⟨p,_,list,_,different,_⟩ := h
       have value := congrArg Pay.amount (List.cons.inj list).1

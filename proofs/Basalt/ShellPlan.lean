@@ -146,7 +146,7 @@ inductive Runs (s : Scope) (hash : Hash) :
       (rest : Runs s hash mid u events out final) :
       Runs s hash v t ((t, event) :: events) out final
 
-/-- R2 induction: every claim peels the next intended payment, or a particular
+/-- Every claim consumes the next intended payment, or a particular
 successful claim exhibits distinct canonical preimages with equal hashes. -/
 theorem trace_conformance {s : Scope} {hash : Hash} {v out : Vault} {t final : Tracked}
     {events : List (Tracked × Event)} (run : Runs s hash v t events out final)
@@ -169,7 +169,7 @@ theorem trace_conformance {s : Scope} {hash : Hash} {v out : Vault} {t final : T
 
 /-- Public entry point roots the tracked chain in a successful extracted authorize.
 Receipt conformance, scope identity, rollback, account decoding and CPI are external. -/
-theorem R2 {s : Scope} {hash : Hash} {before start out : Vault}
+theorem trace_matches_or_collision {s : Scope} {hash : Hash} {before start out : Vault}
     {n e slot rent : U64} {ps : List Pay} {events : List (Tracked × Event)} {final : Tracked}
     (authorized : authorize before n e (root s hash e ps) slot rent true = .ok (.Ok start))
     (run : Runs s hash start ⟨e, ps⟩ events out final) :

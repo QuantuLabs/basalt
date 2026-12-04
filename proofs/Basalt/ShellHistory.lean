@@ -287,8 +287,8 @@ theorem refused_commit {o : Oracle w c} {refs data e}
     commit l (dispatch w c o l slot refs data) = l := by
   simp [dispatch, observed, commit, Bind.bind, Except.bind]
 
-/-- R2 begins with an observed raw authorize and covers every subsequent run result. -/
-theorem R2 {o : Oracle w c} {v receipt : Ref n} {refs : List (Ref n)} {data : Bytes}
+/-- An observed authorize starts a plan whose annotated history conforms or exhibits a collision. -/
+theorem plan_history_conforms_or_collision {o : Oracle w c} {v receipt : Ref n} {refs : List (Ref n)} {data : Bytes}
     (a : Authorized w l slot v receipt)
     (_observed : run w c o l slot refs data = .ok (.authorize a))
     (payments : List Pay)

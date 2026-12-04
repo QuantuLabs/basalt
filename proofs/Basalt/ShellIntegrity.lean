@@ -113,7 +113,7 @@ theorem Success.integrity (x : Success w c l slot) (layout : ReceiptLayout w.cry
     simp only [Success.ledger] at owner size ⊢
     by_cases hv : i = v.idx
     · subst i
-      have h := x.P0.2.2.2.2.1
+      have h := x.enrollment_record.2.2.2.2.1
       omega
     · by_cases hp : i = p.idx
       · subst i

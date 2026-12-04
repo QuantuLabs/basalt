@@ -91,7 +91,7 @@ def Success.terms : Success w c l slot → Option (U64 × U64)
   | .execute x => some (x.request.nonce,x.request.expiry)
   | .init .. | .receipt .. => none
 
-/-- P2/P4 on the actual entry and exit bytes. -/
+/-- An active wallet instruction consumes the current nonce under a live expiry. -/
 theorem Success.nonce_expiry (x : Success w c l slot) {i : Fin n} (active : x.active = some i) :
     ∃ before after nonce expiry, decode (l i).data = .ok (some before) ∧
       decode (x.ledger i).data = .ok (some after) ∧ x.terms = some (nonce,expiry) ∧
@@ -126,7 +126,7 @@ def SignedEvidence (crypto : Crypto) (key : Addr) (msg : Bytes) : Prop :=
   (∃ sig, crypto.slhVerify key WALLET_CONTEXT.val (crypto.sha256 msg).val sig = true) ∨
     AttestedCollision crypto key msg
 
-/-- P1 uses each actual encoder, enrolled key and receipt. The claim alternative uses the
+/-- Signed actions use the actual encoder, enrolled key and receipt. The claim alternative uses the
 active head and the actual canonical payment bytes, including the stored expiry. -/
 def Success.authority : Success w c l slot → Prop
   | .withdraw (r := r) _ x =>
@@ -157,7 +157,7 @@ theorem Success.active_authority (x : Success w c l slot) {i : Fin n}
     exact ⟨.execute x.header_eq _, signed_valid_or_collision integrity layout sound
       (by simpa only [List.append_assoc] using x.signed_invocation)⟩
 
-/-- R3 excludes initialization. A debit, a change to the vault data, or delegation of its
+/-- For an instruction following enrollment, a debit, a change to the vault data, or delegation of its
 PDA signature selects this vault's wallet operation. Foreign incoming credits are permitted. -/
 theorem account_authorization (x : Success w c l slot) (i : Fin n)
     (_walletOrReceipt : x.opcode ≠ 0) (owned : (l i).owner = w.program)

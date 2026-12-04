@@ -363,22 +363,22 @@ private theorem nonzero_head : Array.repeat 32#usize 1#u8 ≠ Array.repeat 32#us
   decide +kernel
 /-- The first Rust `withdraw` fixture can increment its nonce. This is a fixed arithmetic
 input. -/
-private theorem arithmetic0 : U64.checked_add 0#u64 1#u64 = some 1#u64 := by decide +kernel
+private theorem first_nonce_succ : U64.checked_add 0#u64 1#u64 = some 1#u64 := by decide +kernel
 /-- The second Rust `withdraw` fixture advances its nonce from one to two. This calculation
 covers one input. -/
-private theorem arithmetic1 : U64.checked_add 1#u64 1#u64 = some 2#u64 := by decide +kernel
+private theorem second_nonce_succ : U64.checked_add 1#u64 1#u64 = some 2#u64 := by decide +kernel
 /-- The first Rust `withdraw` fixture debits 100 from a vault holding 210. The balance is
 supplied. -/
-private theorem arithmetic2 : U64.checked_sub 210#u64 100#u64 = some 110#u64 := by decide +kernel
+private theorem first_vault_debit : U64.checked_sub 210#u64 100#u64 = some 110#u64 := by decide +kernel
 /-- The second Rust `withdraw` fixture debits 100 from the remaining 110. The balance is
 supplied. -/
-private theorem arithmetic3 : U64.checked_sub 110#u64 100#u64 = some 10#u64 := by decide +kernel
+private theorem second_vault_debit : U64.checked_sub 110#u64 100#u64 = some 10#u64 := by decide +kernel
 /-- The first Rust `withdraw` fixture credits 100 to an empty recipient. The balance is
 supplied. -/
-private theorem arithmetic4 : U64.checked_add 0#u64 100#u64 = some 100#u64 := by decide +kernel
+private theorem first_recipient_credit : U64.checked_add 0#u64 100#u64 = some 100#u64 := by decide +kernel
 /-- The second Rust `withdraw` fixture can credit the recipient. This is a fixed arithmetic
 input. -/
-private theorem arithmetic5 : U64.checked_add 100#u64 100#u64 = some 200#u64 := by decide +kernel
+private theorem second_recipient_credit : U64.checked_add 100#u64 100#u64 = some 200#u64 := by decide +kernel
 /-- A concrete Rust `withdraw` succeeds against a funded ledger. The verifier is a parameter. -/
 theorem witness_first_success :
     attempt witnessContext witnessInitial 1#u64 (witnessRequest 0#u64) = .ok (some witnessFirst) := by
@@ -390,7 +390,7 @@ theorem witness_first_success :
     withdraw, authorize, claim, settle, live, next_nonce, wallet_array_eq, wallet_array_ne,
     core.result.Result.Insts.CoreOpsTry.branch,
     core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-    arithmetic0, arithmetic1, arithmetic2, arithmetic3, arithmetic4, arithmetic5, lift, zeroHead, nonzero_head]
+    first_nonce_succ, second_nonce_succ, first_vault_debit, second_vault_debit, first_recipient_credit, second_recipient_credit, lift, zeroHead, nonzero_head]
   funext i; have hi : i = 0 := Subsingleton.elim _ _; simp [hi]
 /-- Rust `withdraw` applies the successful balance update to the core ledger.
 The fixture uses the supplied verifier. -/
@@ -410,7 +410,7 @@ theorem witness_rent_boundary :
     withdraw, authorize, claim, settle, live, next_nonce, wallet_array_eq, wallet_array_ne,
     core.result.Result.Insts.CoreOpsTry.branch,
     core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-    arithmetic0, arithmetic1, arithmetic2, arithmetic3, arithmetic4, arithmetic5, lift, zeroHead, nonzero_head]
+    first_nonce_succ, second_nonce_succ, first_vault_debit, second_vault_debit, first_recipient_credit, second_recipient_credit, lift, zeroHead, nonzero_head]
   funext i; have hi : i = 0 := Subsingleton.elim _ _; simp [hi]
 /-- Rust `withdraw` refuses the original signed request after a different successful withdrawal.
 The verifier in this example is constant. -/
@@ -424,7 +424,7 @@ theorem witness_replay_refusal :
     withdraw, authorize, claim, settle, live, next_nonce, wallet_array_eq, wallet_array_ne,
     core.result.Result.Insts.CoreOpsTry.branch,
     core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-    arithmetic0, arithmetic1, arithmetic2, arithmetic3, arithmetic4, arithmetic5, lift, zeroHead, nonzero_head]
+    first_nonce_succ, second_nonce_succ, first_vault_debit, second_vault_debit, first_recipient_credit, second_recipient_credit, lift, zeroHead, nonzero_head]
 
 /-- After the intervening transfer, a replayed Rust `withdraw` leaves every projected balance and
 vault field unchanged. The fixture supplies the verification answer. -/
@@ -457,7 +457,7 @@ theorem witness_authorize : step witnessPlanContext witnessInitial
     withdraw, authorize, claim, settle, live, next_nonce, wallet_array_eq, wallet_array_ne,
     core.result.Result.Insts.CoreOpsTry.branch,
     core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-    arithmetic0, arithmetic1, arithmetic2, arithmetic3, arithmetic4, arithmetic5, lift, zeroHead, nonzero_head]
+    first_nonce_succ, second_nonce_succ, first_vault_debit, second_vault_debit, first_recipient_credit, second_recipient_credit, lift, zeroHead, nonzero_head]
 
 /-- A concrete Rust `claim` pays against a nonzero matching head. The example uses its own hash
 function. -/
@@ -471,7 +471,7 @@ theorem witness_claim : step witnessPlanContext witnessPlan
     withdraw, authorize, claim, settle, live, next_nonce, wallet_array_eq, wallet_array_ne,
     core.result.Result.Insts.CoreOpsTry.branch,
     core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-    arithmetic0, arithmetic1, arithmetic2, arithmetic3, arithmetic4, arithmetic5, lift, zeroHead, nonzero_head]
+    first_nonce_succ, second_nonce_succ, first_vault_debit, second_vault_debit, first_recipient_credit, second_recipient_credit, lift, zeroHead, nonzero_head]
   funext i; have hi : i = 0 := Subsingleton.elim _ _; simp [hi]
 /-- Two Rust `withdraw` calls and a refused replay conserve the sum over the vault and recipient.
 External transfers are outside the fixture. -/
@@ -491,6 +491,6 @@ theorem witness_execute : step witnessContext witnessInitial
   obtain ⟨msg,hm⟩ := execute_header_total witnessContext.scope 0#u64 10#u64 zeroHead 0#u8
   simp only [step,attempt,hm]
   simp [witnessContext,witnessInitial,witnessExecuted,vaultState,execute,live,next_nonce,
-    arithmetic0, core.result.Result.Insts.CoreOpsTry.branch,
+    first_nonce_succ, core.result.Result.Insts.CoreOpsTry.branch,
     core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, lift,zeroHead]
 end Basalt.Sequence
