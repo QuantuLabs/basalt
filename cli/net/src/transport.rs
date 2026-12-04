@@ -403,6 +403,38 @@ fn brief() -> &'static Brief {
     BRIEF_ANSWERS.get_or_init(Default::default)
 }
 
+/// The slot of the latest confirmation this process saw on each endpoint.
+fn floors() -> &'static std::sync::Mutex<HashMap<String, u64>> {
+    static FLOORS: OnceLock<std::sync::Mutex<HashMap<String, u64>>> = OnceLock::new();
+    FLOORS.get_or_init(Default::default)
+}
+
+/// A node behind the latest confirmation is asked again this many times.
+const BEHIND_READS: usize = 3;
+const BEHIND_PAUSE: Duration = Duration::from_millis(400);
+
+/// Repeats `read` while its answer comes from a slot before `floor`; the last answer stands.
+fn settled(
+    floor: u64,
+    pause: Duration,
+    mut read: impl FnMut() -> Result<Value, Fault>,
+) -> Result<Value, Fault> {
+    let mut left = BEHIND_READS;
+    loop {
+        let found = read()?;
+        let behind = found
+            .get("context")
+            .and_then(|context| context.get("slot"))
+            .and_then(Value::as_u64)
+            .is_some_and(|slot| slot < floor);
+        if !behind || left == 0 {
+            return Ok(found);
+        }
+        left -= 1;
+        std::thread::sleep(pause);
+    }
+}
+
 type Kept = std::sync::Mutex<HashMap<(String, String, String), Value>>;
 
 fn kept() -> &'static Kept {
@@ -417,6 +449,15 @@ pub fn forget() {
 }
 
 impl Rpc {
+    /// Records a confirmation seen in `slot`: later reads on this endpoint are not served from an earlier slot.
+    pub(crate) fn confirmed_in(&self, slot: u64) {
+        if let Some((endpoint, _)) = self.paced() {
+            let mut floors = floors().lock().unwrap();
+            let floor = floors.entry(endpoint).or_insert(0);
+            *floor = (*floor).max(slot);
+        }
+    }
+
     /// A client for this profile; nothing is sent until the first call.
     pub fn new(profile: Profile) -> Self {
         Rpc {
@@ -569,14 +610,27 @@ impl Rpc {
         let limited = self.paced().is_some_and(|(endpoint, public)| {
             public || !pace::with(&endpoint, |window| window.unreported())
         });
-        if !limited || !reuse {
-            return self.call_once(method, params, timeout);
-        }
         if !BRIEF_METHODS.contains(&method) {
-            if matches!(method, "sendTransaction" | "getSignatureStatuses") {
+            if limited && matches!(method, "sendTransaction" | "getSignatureStatuses") {
                 brief().lock().unwrap().clear();
             }
             return self.call_once(method, params, timeout);
+        }
+        let floor = self.paced().map_or(0, |(endpoint, _)| {
+            floors()
+                .lock()
+                .unwrap()
+                .get(&endpoint)
+                .copied()
+                .unwrap_or(0)
+        });
+        let current = || {
+            settled(floor, BEHIND_PAUSE, || {
+                self.call_once(method, params.clone(), timeout)
+            })
+        };
+        if !limited || !reuse {
+            return current();
         }
         let key = (
             format!("{:?}", self.target().ok()),
@@ -587,7 +641,7 @@ impl Rpc {
         if let Some((_, found)) = recent.filter(|(at, _)| at.elapsed() < BRIEF) {
             return Ok(found);
         }
-        let found = self.call_once(method, params, timeout)?;
+        let found = current()?;
         let mut answers = brief().lock().unwrap();
         answers.retain(|_, (at, _)| at.elapsed() < BRIEF);
         if !found.get("value").is_some_and(Value::is_null) {
@@ -622,7 +676,7 @@ impl Rpc {
                     Some(wait)
                 });
                 let Some(wait) = wait else {
-                    return Err(fail("HTTP 429".into()));
+                    return Err(fail("request window full until after the deadline".into()));
                 };
                 pause(wait);
             }
@@ -706,6 +760,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_read_from_before_the_confirmation_is_asked_again() {
+        let at = |slot: u64| json!({"context": {"slot": slot}, "value": slot});
+        let mut slots = vec![20, 20, 21].into_iter();
+        let found = settled(21, Duration::ZERO, || Ok(at(slots.next().unwrap()))).unwrap();
+        assert_eq!((found["value"].as_u64(), slots.next()), (Some(21), None));
+        let mut reads = 0;
+        let found = settled(21, Duration::ZERO, || {
+            reads += 1;
+            Ok(at(20))
+        })
+        .unwrap();
+        assert_eq!(
+            (found["value"].as_u64(), reads),
+            (Some(20), BEHIND_READS + 1)
+        );
+        let mut reads = 0;
+        settled(21, Duration::ZERO, || {
+            reads += 1;
+            Ok(json!({"value": 1}))
+        })
+        .unwrap();
+        assert_eq!(reads, 1);
+    }
+
+    #[test]
     fn deployment_reads_always_reach_a_paced_endpoint() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -755,7 +834,7 @@ mod tests {
                 );
                 reader.get_mut().write_all(reply.as_bytes()).unwrap();
                 methods.push(method);
-                if methods.len() == 5 {
+                if methods.iter().filter(|m| *m == "getAccountInfo").count() == 4 {
                     return methods;
                 }
             }
@@ -954,6 +1033,21 @@ mod tests {
         let (result, _) = timed_slot(4, "Retry-After: 0.1\r\n");
         let error = Error::from(result.unwrap_err());
         assert_eq!(error.to_string(), "Solana RPC getSlot: HTTP 429");
+    }
+
+    #[test]
+    fn a_full_window_past_the_deadline_is_not_an_http_refusal() {
+        let rpc = Rpc::new(crate::local().with_endpoint("http://127.0.0.1:9").unwrap());
+        let (host, _) = rpc.paced().unwrap();
+        pace::with(&host, |window| {
+            window.learn("getSlot", Some((1, 0)), Some(false), None, pace::now());
+            window.record("getSlot", pace::now());
+        });
+        let error = Error::from(rpc.call("getSlot", json!([]), 0.1).unwrap_err());
+        assert_eq!(
+            error.to_string(),
+            "Solana RPC getSlot: request window full until after the deadline"
+        );
     }
 
     #[test]

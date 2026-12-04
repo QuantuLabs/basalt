@@ -856,7 +856,7 @@ impl Session {
     /// Saves one setting beside the keys; says why when it cannot.
     fn save(&self, name: &str, value: Option<&str>) -> bool {
         let saved = self.args().map(|args| {
-            let path = crate::settings_path(&args);
+            let path = crate::settings_checked(&args).map_err(|f| f.text)?;
             let mut settings = crate::read_settings(&path).map_err(|f| f.text)?;
             match value {
                 Some(value) => settings.insert(name.into(), value.into()),

@@ -145,13 +145,7 @@ pub fn key_paths(args: &Args, profile: &Profile) -> Result<(Option<PathBuf>, Pat
     );
     let uses_fees = !matches!(args.command.as_str(), "address" | "keygen" | "sign")
         && !(args.command == "plan" && args.number("request").is_some());
-    let settings = real(&settings_path(args));
-    for path in key.iter().chain([&fees]) {
-        let path = real(path);
-        if settings_name(&path) && path.parent() == settings.parent() {
-            return refuse("Choose a key path other than the settings file beside the keys.");
-        }
-    }
+    settings_apart(args, key.iter().chain([&fees]))?;
     if let Some(key) = &key {
         if uses_fees && real(key) == real(&fees) {
             return refuse("Choose different paths for the wallet key and fee key.");
@@ -373,15 +367,62 @@ pub fn network_given(args: &Args) -> Option<String> {
     network_option(args).or(chosen(&[std::env::var("BASALT_NETWORK").ok()]))
 }
 
-/// The settings file beside the wallet key.
-pub fn settings_path(args: &Args) -> PathBuf {
+/// The wallet key path chosen on the command line or in `BASALT_KEY`, else the default.
+fn chosen_key(args: &Args) -> PathBuf {
     let key = chosen(&[
         args.text("key").map(str::to_string),
         std::env::var("BASALT_KEY").ok(),
     ])
     .unwrap_or("~/.basalt/key.pem".into());
-    let key = absolute(&expand(&key));
+    absolute(&expand(&key))
+}
+
+/// The settings file beside the wallet key.
+pub fn settings_path(args: &Args) -> PathBuf {
+    let key = chosen_key(args);
     key.parent().unwrap_or(&key).join("settings")
+}
+
+/// True when both paths name one entry: the same file when both exist, else the same canonical path in any case.
+fn same_entry(a: &Path, b: &Path) -> bool {
+    match (std::fs::metadata(a), std::fs::metadata(b)) {
+        #[cfg(unix)]
+        (Ok(a), Ok(b)) => {
+            use std::os::unix::fs::MetadataExt;
+            (a.dev(), a.ino()) == (b.dev(), b.ino())
+        }
+        _ => {
+            let folded = |path: &Path| real(path).to_string_lossy().to_lowercase();
+            folded(a) == folded(b)
+        }
+    }
+}
+
+/// Refuses key paths that name the settings file beside the keys or its staging files.
+pub fn settings_apart<'a>(
+    args: &Args,
+    paths: impl IntoIterator<Item = &'a PathBuf>,
+) -> Result<(), Fail> {
+    let target = settings_path(args);
+    let settings = real(&target);
+    for path in paths {
+        let real = real(path);
+        if same_entry(path, &target) || settings_name(&real) && real.parent() == settings.parent() {
+            return refuse("Choose a key path other than the settings file beside the keys.");
+        }
+    }
+    Ok(())
+}
+
+/// Refuses before the settings are read or written when the chosen key paths name the settings file.
+pub fn settings_checked(args: &Args) -> Result<PathBuf, Fail> {
+    let fees = chosen(&[
+        args.text("fees").map(str::to_string),
+        std::env::var("BASALT_FEES").ok(),
+    ])
+    .unwrap_or("~/.basalt/fees.json".into());
+    settings_apart(args, [&chosen_key(args), &absolute(&expand(&fees))])?;
+    Ok(settings_path(args))
 }
 
 /// The saved settings; none when the file is missing, refused when it is not a plain file under 64 KiB or a value is invalid.
@@ -477,7 +518,7 @@ pub fn profile(args: &Args) -> Result<Profile, Fail> {
     if args.flag("local") {
         return Ok(basalt_net::local());
     }
-    let saved = read_settings(&settings_path(args))?;
+    let saved = read_settings(&settings_checked(args)?)?;
     let name = match network_given(args) {
         Some(name) => name,
         None => saved
@@ -585,6 +626,37 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
         std::os::unix::fs::symlink(&staging, &path).unwrap();
         assert!(read_settings(&path).is_err());
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_key_named_settings_in_another_case_is_refused() {
+        let folder = std::env::temp_dir().join(format!("basalt-alias-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let settings = folder.join("settings");
+        std::fs::write(&settings, "network=devnet\n").unwrap();
+        let alias = folder.join("Settings");
+        let mut args = Args {
+            command: "assets".into(),
+            ..Default::default()
+        };
+        args.values.insert(
+            "key",
+            args::Value::Text(folder.join("k.pem").display().to_string()),
+        );
+        args.values
+            .insert("fees", args::Value::Text(alias.display().to_string()));
+        if alias.exists() {
+            let fail = profile(&args).unwrap_err();
+            assert_eq!(
+                fail.text,
+                "Choose a key path other than the settings file beside the keys."
+            );
+        }
+        assert_eq!(
+            std::fs::read_to_string(&settings).unwrap(),
+            "network=devnet\n"
+        );
         std::fs::remove_dir_all(&folder).unwrap();
     }
 

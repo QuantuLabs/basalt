@@ -143,14 +143,14 @@ def payment(value):
         raise argparse.ArgumentTypeError(f"{shown(value)} is not a payment. Write it as RECIPIENT:LAMPORTS.")
     amount = uint64(amount)
     if not amount:
-        raise argparse.ArgumentTypeError("Enter a positive amount, such as 0.25.")
+        raise argparse.ArgumentTypeError("Enter a whole number of lamports, such as 250000.")
     return recipient_address(recipient), amount
 
 
 def positive_amount(value):
     amount = uint64(value)
     if not amount:
-        raise argparse.ArgumentTypeError("Enter a positive amount, such as 0.25.")
+        raise argparse.ArgumentTypeError("Enter a whole number of lamports, such as 250000.")
     return amount
 
 
@@ -169,15 +169,17 @@ def token_units(token):
 
 
 def send_amount(value, decimals, raw):
-    if raw:
-        return positive_amount(value)
-    if not re.fullmatch(r"[0-9]+(\.[0-9]+)?|\.[0-9]+", value):
+    if not raw:
+        if not re.fullmatch(r"[0-9]+(\.[0-9]+)?|\.[0-9]+", value):
+            raise ValueError("Enter a positive amount, such as 0.25.")
+        whole, _, fraction = value.partition(".")
+        fraction = fraction.rstrip("0")
+        if len(fraction) > decimals:
+            raise ValueError(f"This asset supports at most {decimals} decimal places.")
+        value = whole + fraction.ljust(decimals, "0") or "0"
+    if not uint64(value):
         raise ValueError("Enter a positive amount, such as 0.25.")
-    whole, _, fraction = value.partition(".")
-    fraction = fraction.rstrip("0")
-    if len(fraction) > decimals:
-        raise ValueError(f"This asset supports at most {decimals} decimal places.")
-    return positive_amount(whole + fraction.ljust(decimals, "0") or "0")
+    return int(value)
 
 
 def withdraw_message(scope, recipient, amount, nonce, expiry):
