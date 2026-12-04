@@ -593,9 +593,8 @@ def close_token(args, rpc, program, wallet, payer, sign):
     from localnet import dry_run, read_account, relay, settled
 
     mint = solana_pubkey().from_bytes(args.token)
-    call, address, rent = prepare_close(rpc, read_account, wallet.address, mint)
+    call, address, rent, native = prepare_close(rpc, read_account, wallet.address, mint)
     dry_run(rpc, payer.pubkey(), [call])
-    native = int.from_bytes(read_account(rpc, address)[1][109:113], "little")
     description = f"Close {'' if native else 'empty '}token account {address} and return {rent:,} lamports to {wallet.address}."
     if any(wallet.head):
         description += "\nThis also cancels the remaining payments of the current plan."
@@ -712,14 +711,12 @@ def run(args, profile, key_path, fee_path):
         key = public_key(pem)
         address = vault_address(key, profile.domain, profile.program)
     if args.command == "address":
-        lines = [f"Wallet address, where you receive: {address}"]
-        if os.path.exists(fee_path):
-            lines.append(f"Fee address, pays for your sends: {read_fee_key(fee_path).pubkey()}")
-        if sys.stdout.isatty():
-            print("\n".join(lines), flush=True)
-        else:
+        labelled = sys.stdout if sys.stdout.isatty() else sys.stderr
+        if labelled is sys.stderr:
             print(address, flush=True)
-            print("\n".join(lines), file=sys.stderr)
+        print(f"Wallet address, where you receive: {address}", file=labelled, flush=True)
+        if os.path.exists(fee_path):
+            print(f"Fee address, pays for your sends: {read_fee_key(fee_path).pubkey()}", file=labelled)
         return
     if args.command == "sign" or (args.command == "plan" and args.request is not None):
         return offline(args, pem, key, profile)

@@ -5,10 +5,12 @@ import hashlib
 import http.client
 import json
 import os
+import socket
 import stat
 import ssl
 import struct
 import sys
+import threading
 import time
 from dataclasses import dataclass
 from functools import partial
@@ -74,8 +76,17 @@ def _connection(profile: Profile, timeout: float):
 _CONNECTIONS = {}
 
 
+def _cut(connection, held):
+    sock = held[0] if held else connection.sock
+    if sock is not None:
+        try:
+            sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+
 def _exchange(profile: Profile, request: str, limit: int, deadline: float, sent: list) -> tuple[int, bytes]:
-    """One POST on the kept connection. A connection that fails is replaced once."""
+    """One POST on the kept connection, cut off at the deadline. A connection that fails is replaced once."""
     for last in (False, True):
         timeout = min(RPC_TIMEOUT, deadline - time.monotonic())
         if timeout <= 0:
@@ -85,22 +96,16 @@ def _exchange(profile: Profile, request: str, limit: int, deadline: float, sent:
             connection = _CONNECTIONS[profile] = _connection(profile, timeout)
         elif connection.sock is not None:
             connection.sock.settimeout(timeout)
+        held = []
+        cut = threading.Timer(deadline - time.monotonic(), _cut, (connection, held))
+        cut.start()
         try:
             sent.append(None)
             connection.request("POST", "/", request, {"Content-Type": "application/json"})
+            held.append(connection.sock)
             with connection.getresponse() as response:
-                status, body = response.status, b""
-                while len(body) <= limit:
-                    left = deadline - time.monotonic()
-                    if left <= 0:
-                        raise TimeoutError("timed out")
-                    if connection.sock is not None:
-                        connection.sock.settimeout(min(RPC_TIMEOUT, left))
-                    chunk = response.read1(limit + 1 - len(body))
-                    if not chunk:
-                        break
-                    body += chunk
-            if time.monotonic() > deadline:
+                status, body = response.status, response.read(limit + 1)
+            if time.monotonic() >= deadline:
                 raise TimeoutError("timed out")
             if len(body) > limit:
                 raise http.client.HTTPException(f"response exceeds {limit} bytes")
@@ -110,6 +115,8 @@ def _exchange(profile: Profile, request: str, limit: int, deadline: float, sent:
             del _CONNECTIONS[profile]
             if last:
                 raise
+        finally:
+            cut.cancel()
 
 
 def _rpc(profile: Profile, method: str, params: list[Any], timeout: float = RPC_TIMEOUT + sum(BUSY_PAUSES)) -> Any:
@@ -431,16 +438,15 @@ def settled(rpc, signature, account, fee_payer=False):
     """The lamports the confirmed transaction moved to an account, or None if it is not served."""
     try:
         tx = rpc("getTransaction", [signature, {**COMMITMENT, "encoding": "json", "maxSupportedTransactionVersion": 1}])
-        meta, message = tx["meta"], tx["transaction"]
-        keys = message["message"]["accountKeys"]
-        if (message["signatures"][0] != signature or meta["err"] is not None or type(keys) is not list
-                or not all(type(key) is str for key in keys) or str(account) not in keys):
-            raise ValueError("not the requested transaction")
+        meta, before, after = tx["meta"], tx["meta"]["preBalances"], tx["meta"]["postBalances"]
+        keys = [str(Pubkey.from_string(key)) for key in tx["transaction"]["message"]["accountKeys"]]
+        if (tx["transaction"]["signatures"][0] != signature or meta["err"] is not None
+                or len(set(keys)) != len(keys) or type(before) is not list or type(after) is not list
+                or not len(before) == len(after) >= len(keys)
+                or not all(type(value) is int and 0 <= value < U64_LIMIT for value in (*before, *after, meta["fee"]))):
+            raise ValueError("not a well-formed record of the requested transaction")
         index = keys.index(str(account))
-        values = (meta["postBalances"][index], meta["preBalances"][index], meta["fee"])
-        if not all(type(value) is int and 0 <= value < U64_LIMIT for value in values):
-            raise ValueError("invalid balances")
-        change = values[0] - values[1] + (values[2] if fee_payer and index == 0 else 0)
+        change = after[index] - before[index] + (meta["fee"] if fee_payer and index == 0 else 0)
         if not 0 <= change < U64_LIMIT:
             raise ValueError("invalid balance change")
         return change
@@ -601,10 +607,7 @@ def _burst(rpc, first, second, third, payer, progress, receipt, expiry, reserve,
     if failed[0] is not None:
         raise Refused(f"Step 1 failed. Check {one} before retrying.", failed[0])
     _check_expiry(rpc, expiry)
-    balance = fee_balance(rpc, payer.pubkey())
-    if balance < reserve + len(paid) * fee:
-        raise ValueError(f"Add {reserve + len(paid) * fee - balance:,} lamports to the fee address, "
-                         "then run the command again.")
+    check_fee_funds(fee_balance(rpc, payer.pubkey()), reserve + len(paid) * fee)
     progress(f"Sending step {'3' if len(paid) == 1 else '2 and 3'} again, "
              f"{len(paid) * fee:,} lamports more in fees")
     if failed[1] is not None:
@@ -658,12 +661,19 @@ def relay(rpc, program, wallet, payer, build, sign, approve, progress, *, price=
         final, _ = build(address, expiry or 1)
         for instructions in packets(bytes(SIGNATURE_BYTES), bytes(32), final):
             _compile(signer, instructions, Hash.default(), MAX_CU, _priority(MAX_CU, price))
+
+        def last_slot():
+            slot = current_slot(rpc)
+            last = expiry if expiry is not None else slot + EXPIRY_SLOTS
+            if last <= slot:
+                raise ValueError(f"This request can no longer land before its last slot {last}. "
+                                 "Choose a later expiry and run the command again.")
+            return last
+
+        if expiry is not None:
+            last_slot()
         approve(cost)
-        slot = current_slot(rpc)
-        expires = expiry if expiry is not None else slot + EXPIRY_SLOTS
-        if expires <= slot:
-            raise ValueError(f"This request can no longer land before its last slot {expires}. "
-                             "Choose a later expiry and run the command again.")
+        expires = last_slot()
         final, request = build(address, expires)
         digest, proof = sign(request)
         first, second, third = packets(proof, digest, final)

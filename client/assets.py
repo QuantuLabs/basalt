@@ -185,7 +185,8 @@ def prepare_close(rpc, read_account, vault, mint):
         account = read_account(rpc, address)
         if account is not None and account[0] == str(program):
             try:
-                return _close_account(account, address, program, mint, vault)
+                return (*_close_account(account, address, program, mint, vault),
+                        int.from_bytes(account[1][109:113], 'little') != 0)
             except ValueError as error:
                 refusal = refusal or error
     if refusal:
