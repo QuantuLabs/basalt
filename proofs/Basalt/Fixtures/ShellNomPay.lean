@@ -1,14 +1,22 @@
-import Basalt.ShellWitness
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
+import Basalt.Fixtures.ShellWitness
 import Basalt.ShellStorage
+
+/-! # Nominal receipt-authorized withdrawal
+
+Supplies concrete loaded-vault, parsed-field and extracted-payment witnesses and proves the
+nominal three-lamport withdrawal succeeds in the account model.
+-/
 
 open Aeneas Aeneas.Std basalt_core
 
 namespace Basalt.Shell.Fixture
 
 set_option backward.isDefEq.respectTransparency false
-set_option linter.unusedSimpArgs false
-set_option maxRecDepth 8192
-set_option maxHeartbeats 4000000
 
 private def withdrawRecord : Record :=
   ⟨domain, key, 0#u64, 255#u8, false, Array.repeat 32#usize 0#u8, 0#u64⟩
@@ -25,27 +33,6 @@ private def withdrawPaid : Paid :=
 
 private def withdrawFieldsBytes : Bytes :=
   Basalt.leBytes 3#u64 ++ Basalt.leBytes 0#u64 ++ Basalt.leBytes 90#u64
-
-private theorem word_readback (v : U64) :
-    core.num.U64.from_le_bytes (core.num.U64.to_le_bytes v) = v := by
-  have bytes : (core.num.U64.to_le_bytes v).val.map U8.bv = v.bv.toLEBytes := by
-    have le := core.num.U64.to_le_bytes.step_spec v
-    simp only [lift, WP.spec_ok] at le
-    rw [le, List.map_map]
-    simp
-  have value := core.num.U64.from_le_bytes.step_spec (core.num.U64.to_le_bytes v)
-  simp only [lift, WP.spec_ok] at value
-  have bits := congrArg BitVec.toNat value
-  simp only [BitVec.toNat_cast] at bits
-  rw [bytes, BitVec.fromLEBytes_toLEBytes (by decide : 64 % 8 = 0)] at bits
-  exact UScalar.eq_imp _ _ bits
-
-private theorem word_le (v : U64) (rest : Bytes) :
-    Basalt.Shell.word (Basalt.leBytes v ++ rest) = .ok (v, rest) := by
-  have le : (core.num.U64.to_le_bytes v).val = Basalt.leBytes v := by
-    simp [core.num.U64.to_le_bytes, Basalt.leBytes]
-  rw [← le]
-  simp [Basalt.Shell.word, chunk_array, word_readback, Bind.bind, Except.bind, pure, Except.pure]
 
 private theorem withdraw_parse :
     withdrawFields withdrawFieldsBytes = .ok (3#u64, 0#u64, 90#u64) := by
@@ -66,17 +53,8 @@ private theorem withdraw_core :
     vaultRef, recipientRef, world, initial, lift,
     core.result.Result.Insts.CoreOpsTry.branch, hn, hd, hc]
 
-private theorem extracted_ok {m : Aeneas.Std.Result α} {a : α} (h : m = .ok a) :
-    extracted m = .ok ⟨a, h⟩ := by cases h; rfl
-
-private theorem decision_ok {m : Aeneas.Std.Result (core.result.Result α Refusal)} {a : α}
-    (h : m = .ok (.Ok a)) : decision m = .ok ⟨a, h⟩ := by cases h; rfl
-
-private theorem store_ok {s out : Slice U8} {v : Vault} (h : encode s v = .ok (true, out)) :
-    store s v = .ok ⟨out, h⟩ := by
-  simp only [store, extracted_ok h, Bind.bind, Except.bind]
-  rfl
-
+-- The fixture unfolds the same account and dispatch equations across its concrete cases.
+set_option linter.unusedSimpArgs false in
 private theorem withdraw_handler :
     ∃ x : Withdrawn (world withdrawBytes) verifiedLedger 90#u64 vaultRef recipientRef receiptRef,
       walletWithdraw (world withdrawBytes) verifiedLedger 90#u64
@@ -113,6 +91,8 @@ private theorem withdraw_handler :
   simp only [stored, Bind.bind, Except.bind]
   exact ⟨_, rfl, rfl, { withdrawRecord with nonce := 1#u64, extended := false, head := Array.repeat 32#usize 0#u8, expiry := 0#u64 }, readback, rfl⟩
 
+-- The fixture unfolds the same account and dispatch equations across its concrete cases.
+set_option linter.unusedSimpArgs false in
 theorem nominal_withdraw : ∃ (out : Ledger 6) (bytes : Slice U8),
     dispatch (world withdrawBytes) unchangedCallee unusedOracle verifiedLedger 90#u64
       [vaultRef,recipientRef,receiptRef] withdrawData = .ok out ∧
@@ -126,6 +106,5 @@ theorem nominal_withdraw : ∃ (out : Ledger 6) (bytes : Slice U8),
       vaultRef, recipientRef, receiptRef, handler, Success.ledger,
       Bind.bind, Except.bind, pure, Except.pure]
   · simp only [Withdrawn.ledger, paymentLedger, paid, withdrawPaid, vaultRef, recipientRef]
-
 
 end Basalt.Shell.Fixture

@@ -7,10 +7,10 @@ import Basalt.EntryAccess
 import Basalt.EntryParse
 import Basalt.EntryLoad
 
-/-! # Production claim correspondence
+/-! # Plan claim correspondence
 
-The translated `program/src/entry.rs::claim` at source 17235294f2dd agrees with the
-account-ledger claim, including refusals and payment updates. SBF execution is outside this result.
+Relates the translated claim handler to the account-ledger claim, including refusal classes,
+encoded vault data and payment balances. SBF execution is outside these equalities.
 -/
 
 open Aeneas Aeneas.Std Basalt.Shell basalt
@@ -18,30 +18,10 @@ open Aeneas Aeneas.Std Basalt.Shell basalt
 namespace Basalt.EntryLedger
 
 set_option autoImplicit false in
-private theorem observed_ok {α : Type} {m : Res α} {a : α} (h : m = .ok a) :
-    observe m = .ok ⟨a, h⟩ := by cases h; rfl
-
-set_option autoImplicit false in
-private theorem observed_error {α : Type} {m : Res α} {e : Err} (h : m = .error e) :
-    observe m = .error e := by cases h; rfl
-
-set_option autoImplicit false in
-private theorem extracted_ok {α : Type} {m : Result α} {a : α} (h : m = .ok a) :
-    extracted m = .ok ⟨a, h⟩ := by cases h; rfl
-
-set_option autoImplicit false in
-private theorem decision_ok {α : Type} {m : Result (core.result.Result α basalt_core.Refusal)}
-    {a : α} (h : m = .ok (.Ok a)) : decision m = .ok ⟨a, h⟩ := by cases h; rfl
-
-set_option autoImplicit false in
-private theorem decision_error {α : Type}
-    {m : Result (core.result.Result α basalt_core.Refusal)} {e : basalt_core.Refusal}
-    (h : m = .ok (.Err e)) : decision m = .error (Shell.refuse e) := by cases h; rfl
-
-set_option autoImplicit false in
-set_option linter.unusedSimpArgs false in
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
+-- The extracted branches share a simp list for their Rust result and ledger equations.
+set_option linter.unusedSimpArgs false in
 private theorem claim_result_of_helpers {n : Nat} (w : World n) {c : Callee n}
     (o : Oracle w c) (slot : U64) (first : Option (Fin n)) (l : Ledger n)
     (vault recipient : Ref n) (fields : Slice U8) (distinct : vault.idx ≠ recipient.idx)
@@ -60,13 +40,13 @@ private theorem claim_result_of_helpers {n : Nat} (w : World n) {c : Callee n}
   rw [parse_eq]
   cases parsed : Shell.planFields fields.val with
   | error e =>
-    simp [Shell.walletClaim, observed_error parsed, parsed,
+    simp [Shell.walletClaim, Shell.observe_error parsed, parsed,
       core.result.Result.Insts.CoreOpsTry.branch,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
       uncurry_apply_pair, bind_ok, Bind.bind, Except.bind, Except.map]
   | ok f =>
     rcases f with ⟨amount, nonce, next⟩
-    simp only [Shell.walletClaim, observed_ok parsed, parsed, uncurry_apply_pair,
+    simp only [Shell.walletClaim, Shell.observe_of_ok parsed, parsed, uncurry_apply_pair,
       bind_ok, Bind.bind, Except.bind]
     rw [payee_result]
     by_cases writable : vault.writable = true ∧ recipient.writable = true ∧
@@ -87,7 +67,7 @@ private theorem claim_result_of_helpers {n : Nat} (w : World n) {c : Callee n}
         simp only [store_result]
         obtain ⟨message, message_eq⟩ := Basalt.pay_message_total x.scope
           (w.addr recipient.idx) amount nonce x.vault.expiry next
-        simp only [extracted_ok message_eq, uncurry_apply_pair, bind_ok, Bind.bind, Except.bind]
+        simp only [Shell.extracted_ok message_eq, uncurry_apply_pair, bind_ok, Bind.bind, Except.bind]
         simp only [runtime, vault_eq, message_eq,
           core.result.Result.Insts.CoreOpsTry.branch, uncurry_apply_pair, bind_ok,
           Bind.bind, Except.bind]
@@ -103,12 +83,12 @@ private theorem claim_result_of_helpers {n : Nat} (w : World n) {c : Callee n}
         | Err e =>
           simp [core.result.Result.map_err,
             P.Insts.CoreOpsFunctionFnOnceTupleRefusalProgramError.call_once,
-            refuse_result, decision_error answer_eq, core.result.Result.Insts.CoreOpsTry.branch,
+            refuse_result, Shell.decision_error answer_eq, core.result.Result.Insts.CoreOpsTry.branch,
             core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
             uncurry_apply_pair, bind_ok, Bind.bind, Except.bind, Except.map, paymentAt,
               answer_eq, pure, Except.pure]
         | Ok paid =>
-          simp only [decision_ok answer_eq, core.result.Result.map_err,
+          simp only [Shell.decision_ok answer_eq, core.result.Result.map_err,
             core.result.Result.Insts.CoreOpsTry.branch, uncurry_apply_pair, bind_ok,
           Bind.bind, Except.bind]
           cases stored : Shell.store (l vault.idx).data paid.vault with
@@ -143,12 +123,6 @@ theorem claim_result {n : Nat} (w : World n) {c : Callee n} (o : Oracle w c)
   · exact loaded_scope_result w o slot first l vault
 
 set_option autoImplicit false in
-/-- Two account positions satisfy the claim account-separation premise. -/
-theorem claim_distinct_witness :
-    (⟨0, true, false⟩ : Ref 2).idx ≠ (⟨1, true, false⟩ : Ref 2).idx := by decide
-
-set_option autoImplicit false in
-set_option linter.unusedSimpArgs false in
 /-- The production claim refuses empty fields before observing account state. -/
 theorem claim_empty_refused {n : Nat} (w : World n) {c : Callee n} (o : Oracle w c)
     (slot : U64) (first : Option (Fin n)) (l : Ledger n) (vault recipient : Ref n) :
@@ -160,6 +134,5 @@ theorem claim_empty_refused {n : Nat} (w : World n) {c : Callee n} (o : Oracle w
     core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
     outcome, errorClass]
   rfl
-
 
 end Basalt.EntryLedger

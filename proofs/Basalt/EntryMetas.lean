@@ -6,10 +6,10 @@ Authors: Lean Colada Engine Contributors
 import Basalt.EntryLedger
 import Basalt.Uniform
 
-/-! # Ordered invocation accounts
+/-! # Ordered invocation account resolution
 
-The bounded loops in `program/src/entry.rs` (source 17235294f2dd) resolve each instruction
-index, preserve order and pass the requested signer and writable flags to the invocation.
+Proves that bounded metadata loops resolve outer account indices in order and preserve requested
+writable and signer flags, with corresponding refusal classifications.
 -/
 
 open Aeneas Aeneas.Std Aeneas.Std.WP Basalt.Shell basalt
@@ -295,13 +295,6 @@ theorem read_flags_loop_resolved (metas : Slice U8) (count : Usize)
       exact ⟨True.intro, by simpa [heq] using inv.2.1, by simpa [heq] using inv.2.2⟩
   · exact ⟨by simp, by simp, by simp⟩
 
-private theorem decision_return {α : Type} {m : Result (core.result.Result α basalt_core.Refusal)}
-    {a : α} (h : m = .ok (.Ok a)) : decision m = .ok ⟨a, h⟩ := by cases h; rfl
-
-private theorem decision_refusal {α : Type} {m : Result (core.result.Result α basalt_core.Refusal)}
-    {e : basalt_core.Refusal} (h : m = .ok (.Err e)) :
-    decision m = .error (Shell.refuse e) := by cases h; rfl
-
 /-- Account resolution returns all ordered entries or the argument refusal. -/
 theorem resolve_metas_classification (accounts : Slice (Ref n)) (bs : Bytes) :
     (∃ rs, resolveMetas accounts.val accounts.len bs = .ok rs ∧
@@ -323,7 +316,7 @@ theorem resolve_metas_classification (accounts : Slice (Ref n)) (bs : Bytes) :
       have ha : accounts.val[m.index.val]? = some a := List.getElem?_eq_getElem hidx
       rcases ih with ⟨rs, hrs, hvalid⟩ | ⟨hrs, hbad⟩
       · refine Or.inl ⟨.cons ⟨m, hm, a, ha⟩ rs, ?_, ?_⟩
-        · simp only [resolveMetas, decision_return hm, Bind.bind, Except.bind, hrs]
+        · simp only [resolveMetas, Shell.decision_ok hm, Bind.bind, Except.bind, hrs]
           split
           · rename_i hs
             rw [ha] at hs
@@ -334,7 +327,7 @@ theorem resolve_metas_classification (accounts : Slice (Ref n)) (bs : Bytes) :
             rfl
         · simpa only [List.mem_cons, forall_eq_or_imp] using And.intro hv hvalid
       · refine Or.inr ⟨?_, ?_⟩
-        · simp only [resolveMetas, decision_return hm, Bind.bind, Except.bind, hrs]
+        · simp only [resolveMetas, Shell.decision_ok hm, Bind.bind, Except.bind, hrs]
           split <;> rfl
         · intro hall
           exact hbad (fun x hx => hall x (List.mem_cons_of_mem b hx))
@@ -343,7 +336,7 @@ theorem resolve_metas_classification (accounts : Slice (Ref n)) (bs : Bytes) :
         have hv' : ¬ b.val % 64 < accounts.val.length := hv
         simp [hv']
       refine Or.inr ⟨?_, ?_⟩
-      · simp only [resolveMetas, decision_refusal hm, Shell.refuse, Bind.bind, Except.bind]
+      · simp only [resolveMetas, Shell.decision_error hm, Shell.refuse, Bind.bind, Except.bind]
       · intro hall
         exact hv (hall b (by simp))
 

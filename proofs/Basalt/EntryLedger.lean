@@ -5,12 +5,11 @@ Authors: Lean Colada Engine Contributors
 -/
 import Basalt.EntryBytes
 
-/-! # Instruction runtime on the account ledger
+/-! # Entry runtime on the account ledger
 
-The operations of `program/src/entry.rs` read and update the ledger used by the account theorems.
-The invocation oracle supplies the outcome of the signed call. Clock, rent and account borrows
-take their normal return. The loader supplies the account references and instruction slice.
-The instruction source is pinned at SHA-256 prefix 17235294f2dd.
+Interprets entry operations as ledger reads and updates with normal clock, rent and borrow
+returns and a supplied signed-invocation oracle. Loader-provided references and instruction
+slices determine the represented call.
 -/
 
 open Aeneas Aeneas.Std Basalt.Shell basalt

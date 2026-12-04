@@ -6,10 +6,10 @@ Authors: Lean Colada Engine Contributors
 import Basalt.EntryMetas
 import Basalt.EntryAccess
 
-/-! # Complete signed metadata buffer correspondence
+/-! # Signed invocation metadata bytes
 
-The translated `program/src/entry.rs` at source digest 17235294f2dd constructs the exact
-header, resolved metadata suffix, and data consumed by the existing receipt check.
+Proves that translated metadata construction produces the exact execute header, ordered resolved
+account suffix and call data consumed by receipt authorization.
 -/
 
 open Aeneas Aeneas.Std Aeneas.Std.WP Basalt.Shell basalt
@@ -206,17 +206,6 @@ theorem execute_signed_resolved (w : World n) {c : Callee n} (o : Oracle w c)
     List.flatMap_nil, List.append_nil, signed_meta_parts_flatten, List.append_assoc]
   rfl
 
-private theorem hash_decision_ok {α : Type}
-    {m : Result (core.result.Result α basalt_core.Refusal)} {a : α}
-    (h : m = .ok (.Ok a)) : decision m = .ok ⟨a, h⟩ := by cases h; rfl
-
-private theorem hash_decision_error {α : Type}
-    {m : Result (core.result.Result α basalt_core.Refusal)} {e : basalt_core.Refusal}
-    (h : m = .ok (.Err e)) : decision m = .error (Shell.refuse e) := by cases h; rfl
-
-private theorem hash_extracted_ok {α : Type} {m : Result α} {a : α}
-    (h : m = .ok a) : extracted m = .ok ⟨a, h⟩ := by cases h; rfl
-
 /-- The shell flags pass retains actual core results or refuses an invalid account index. -/
 theorem signed_flags_classification (count : Usize) (bs : Bytes) :
     (∃ fs, readFlags count bs = .ok fs ∧ ∀ b ∈ bs, b.val % 64 < count.val) ∨
@@ -233,20 +222,20 @@ theorem signed_flags_classification (count : Usize) (bs : Bytes) :
       let f : MetaFlag count b := ⟨m, hm, _, Basalt.meta_flags_result m⟩
       rcases ih with ⟨fs, hfs, hvalid⟩ | ⟨hfs, hbad⟩
       · refine Or.inl ⟨.cons f fs, ?_, ?_⟩
-        · simp only [readFlags, hash_decision_ok hm, Bind.bind, Except.bind,
-            hash_extracted_ok (Basalt.meta_flags_result m), hfs, pure, Except.pure]
+        · simp only [readFlags, Shell.decision_ok hm, Bind.bind, Except.bind,
+            Shell.extracted_ok (Basalt.meta_flags_result m), hfs, pure, Except.pure]
           rfl
         · simpa only [List.mem_cons, forall_eq_or_imp] using And.intro hv hvalid
       · refine Or.inr ⟨?_, ?_⟩
-        · simp only [readFlags, hash_decision_ok hm, Bind.bind, Except.bind,
-            hash_extracted_ok (Basalt.meta_flags_result m), hfs]
+        · simp only [readFlags, Shell.decision_ok hm, Bind.bind, Except.bind,
+            Shell.extracted_ok (Basalt.meta_flags_result m), hfs]
         · intro hall
           exact hbad (fun x hx => hall x (List.mem_cons_of_mem b hx))
     · have hm : basalt_core.meta b count = .ok (.Err .Meta) := by
         rw [Basalt.meta_result]
         simp only [ite_eq_right hv]
       refine Or.inr ⟨?_, ?_⟩
-      · simp only [readFlags, hash_decision_error hm, Shell.refuse, Bind.bind, Except.bind]
+      · simp only [readFlags, Shell.decision_error hm, Shell.refuse, Bind.bind, Except.bind]
       · intro hall
         exact hv (hall b (by simp))
 

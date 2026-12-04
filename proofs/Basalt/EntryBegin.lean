@@ -7,8 +7,8 @@ import Basalt.EntryReceipt
 
 /-! # Receipt begin correspondence
 
-The production `program/src/entry.rs::begin` at source 17235294f2dd agrees with
-`Shell.beginReceipt` on all representable fields and runtime receipt results.
+Proves that the translated receipt-begin handler agrees with the account model on representable
+payloads and runtime receipt results.
 -/
 
 open Aeneas Aeneas.Std Result Basalt.Shell
@@ -36,10 +36,6 @@ private theorem begin_add_count : 2976#usize + 1#usize = ok 2977#usize := by
   cases he : 2976#usize + 1#usize <;> simp_all
 
 set_option autoImplicit false in
-private theorem begin_observe_error {α : Type} {m : Res α} {e : Err}
-    (h : m = .error e) : observe m = .error e := by cases h; rfl
-
-set_option autoImplicit false in
 private theorem begin_chunk (s first rest : Slice U8) (width : Usize)
     (hlen : first.val.length = width.val)
     (hf : first.val = s.val.take width.val) (hr : rest.val = s.val.drop width.val) :
@@ -49,9 +45,10 @@ private theorem begin_chunk (s first rest : Slice U8) (width : Usize)
     pure, Except.pure]
 
 set_option autoImplicit false in
-set_option linter.unusedSimpArgs false in
 set_option maxHeartbeats 2000000 in
 set_option maxRecDepth 4096 in
+-- The extracted branches share a simp list for their Rust result and ledger equations.
+set_option linter.unusedSimpArgs false in
 /-- Begin agrees for every field layout, sponsorship refusal and delegated start result. -/
 theorem begin_result {n : Nat} (w : World n) {c : Callee n} (o : Oracle w c)
     (slot : U64) (v : Option (Fin n)) (l : Ledger n) (sponsor receipt : Ref n)
@@ -138,7 +135,7 @@ theorem begin_result {n : Nat} (w : World n) {c : Callee n} (o : Oracle w c)
       simp +autoUnfold only [notlong, ↓reduceIte, hsplit, bind_ok]
       rw [sponsored_result]
       unfold beginReceipt
-      rw [Fixture.observe_of_ok parsed]
+      rw [Basalt.Shell.observe_of_ok parsed]
       simp only [Bind.bind, Except.bind]
       cases hq : sponsoredReceipt w l sponsor receipt (Array.from seed.val seedlen) with
       | error e =>
@@ -155,14 +152,14 @@ theorem begin_result {n : Nat} (w : World n) {c : Callee n} (o : Oracle w c)
           have hm : w.crypto.start (l receipt.idx).data (Array.from key.val keylen)
               context.val message.val (Array.from head.val headlen).val = .error e := by
             simpa only [Array.from_val] using hs
-          rw [begin_observe_error hm]
+          rw [Shell.observe_error hm]
           simp +autoUnfold [hs, runtime, writeResult, Except.map,
             core.result.Result.Insts.CoreOpsTry.branch]
         | ok out =>
           have hm : w.crypto.start (l receipt.idx).data (Array.from key.val keylen)
               context.val message.val (Array.from head.val headlen).val = .ok out := by
             simpa only [Array.from_val] using hs
-          rw [Fixture.observe_of_ok hm]
+          rw [Basalt.Shell.observe_of_ok hm]
           simp +autoUnfold [hs, runtime, writeResult, Except.map, ReceiptChange.ledger,
             core.result.Result.Insts.CoreOpsTry.branch, pure, Except.pure]
     · have over : core.convert.num.FromUsizeU8.from count > tail.len := by
@@ -179,7 +176,7 @@ theorem begin_result {n : Nat} (w : World n) {c : Callee n} (o : Oracle w c)
         simp only [Bind.bind, Except.bind]
         rw [cons]
         simp [check, fits, Bind.bind, Except.bind]
-      simp [over, beginReceipt, begin_observe_error refused,
+      simp [over, beginReceipt, Shell.observe_error refused,
         basalt.entry.begin.MALFORMED, errorClass, Bind.bind, Except.bind, Except.map]
 
 end Basalt.EntryLedger

@@ -5,10 +5,10 @@ Authors: Lean Colada Engine Contributors
 -/
 import RuntimeBridge.Representation
 
-/-! # Close instruction inputs
+/-! # Receipt close entry observations
 
-The successful reads and checked addition in `program/src/lib.rs::close` (2d148fe1)
-select the public Shell transition. The loader applies its writes separately.
+Shows that successful close input reads and checked refund addition select the account model's
+close result. Loader application of the resulting writes is a separate boundary.
 -/
 
 open Aeneas.Std Solanalib.Runtime

@@ -5,11 +5,10 @@ Authors: Lean Colada Engine Contributors
 -/
 import RuntimeBridge.Execution
 
-/-! # Payment write authority
+/-! # Payment writeback authority
 
-The vault and recipient setters used by `program/src/lib.rs` (2d148fe1) run during
-loader read-back. A successful setter sequence supplies the ownership, writability and
-length conditions on each changed buffer record.
+Derives ownership, writable privilege and data-length requirements for changed payment buffer
+records from successful loader account setters.
 -/
 
 open Solanalib.Runtime
@@ -58,8 +57,9 @@ theorem readback_permissions {ts out : TxState} {pid len : Nat} {ia : InstrAcct}
           · exact Or.inr ⟨by simpa only [secondEq, firstEq] using (owns two).1 o, w,
               by simpa only [secondEq] using zero⟩
 
-/-- A successful read-back applies its actual buffer values once at each nonduplicate
-slot. The permissions at that slot refer to the entry account and program. -/
+/-- Successful ABI v1 read-back in memory mode L with distinct valid nonduplicate slots and
+consistent data lengths applies each selected slot's buffer values to its entry account and
+satisfies its entry-based account permissions. -/
 theorem readback_slot {pid : Nat} {buf : Bytes} {release : Release} {lay : List SerAcct}
     {ts out : TxState} (distinct : NonDupDistinct lay)
     (valid : ∀ s ∈ lay, ∀ ia, s.slot = .acct ia → ia.txIdx < ts.accts.length)

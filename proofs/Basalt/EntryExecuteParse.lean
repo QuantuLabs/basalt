@@ -6,10 +6,10 @@ Authors: Lean Colada Engine Contributors
 import Basalt.EntryParse
 import Basalt.EntryRoute
 
-/-! # Execute instruction fields
+/-! # Execute field parsing
 
-The field reads of `program/src/entry.rs::execute` at source 17235294f2dd agree with
-`Shell.readExecute`. Malformed fields return before runtime operations.
+Relates translated execute field reads to the model's nonce, expiry, metadata and data parser,
+including malformed inputs refused before runtime account operations.
 -/
 
 open Aeneas Aeneas.Std Basalt.Shell basalt
@@ -17,7 +17,6 @@ open Aeneas Aeneas.Std Basalt.Shell basalt
 namespace Basalt.EntryLedger
 
 set_option autoImplicit false in
-set_option linter.unusedSimpArgs false in
 private theorem execute_word (bs : Bytes) (h : 8 ≤ bs.length) :
     Shell.word bs = .ok
       (core.num.U64.from_le_bytes (Array.from (bs.take 8) (by
@@ -26,6 +25,7 @@ private theorem execute_word (bs : Bytes) (h : 8 ≤ bs.length) :
   simp [Shell.word, chunk, fixed, List.length_take, Nat.min_eq_left h]
 
 set_option autoImplicit false in
+-- The parser cases share reductions for the slices and Rust result constructors.
 set_option linter.unusedSimpArgs false in
 private theorem execute_shell_short (bs : Bytes) (h : bs.length < 17) :
     Shell.readExecute bs = .error .instruction := by
@@ -41,8 +41,9 @@ private theorem execute_shell_short (bs : Bytes) (h : bs.length < 17) :
       Bind.bind, Except.bind, pure, Except.pure]
 
 set_option autoImplicit false in
-set_option linter.unusedSimpArgs false in
 set_option maxHeartbeats 2000000 in
+-- The parser cases share reductions for the slices and Rust result constructors.
+set_option linter.unusedSimpArgs false in
 /-- Successful execute parsing provides the exact production reads and checked split. -/
 theorem execute_fields_reads (fields : Slice U8) (req : ExecuteFields)
     (parsed : Shell.readExecute fields.val = .ok req) :
@@ -117,8 +118,9 @@ theorem execute_fields_reads (fields : Slice U8) (req : ExecuteFields)
   · simp [check, hb, Bind.bind, Except.bind] at parsed
 
 set_option autoImplicit false in
-set_option linter.unusedSimpArgs false in
 set_option maxHeartbeats 2000000 in
+-- The parser cases share reductions for the slices and Rust result constructors.
+set_option linter.unusedSimpArgs false in
 /-- Every refused field layout returns the instruction error and leaves state untouched. -/
 theorem execute_parse_refusal {H A C T R W : Type}
     (rt : entry.Runtime H A C T R W) (l : H) (v receipt target : A)
@@ -196,13 +198,6 @@ theorem execute_parse_refusal {H A C T R W : Type}
         core.result.Result.Insts.CoreOpsTry.branch, Slice.index_usize,
         show 16 < fields.val.length by omega, lift, hc, hb, too_many,
         basalt_core.MAX_CPI_ACCOUNTS, entry.execute.MALFORMED]
-
-/-- A zero-count header provides an accepted execute field layout. -/
-theorem execute_fields_witness :
-    ∃ req, Shell.readExecute (List.replicate 17 0#u8) = .ok req := by
-  refine ⟨⟨0#u64, 0#u64, 0#u8, Slice.from [] (by scalar_tac), [], by decide,
-    by decide⟩, ?_⟩
-  rfl
 
 /-- The empty header is a concrete refused layout. -/
 theorem execute_fields_empty_refused :

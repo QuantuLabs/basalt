@@ -6,11 +6,10 @@ Authors: Lean Colada Engine Contributors
 import Basalt.EntryLedger
 import Basalt.EntryPrelude
 
-/-! # Dispatch by tag and account count
+/-! # Instruction opcode dispatch
 
-These equations identify the handler selected by `program/src/entry.rs::dispatch` and the
-exact fields and account views passed to it. Account cursor validation precedes this call.
-The instruction source is pinned at SHA-256 prefix 17235294f2dd.
+Identifies the handler, fields and account views selected by translated dispatch after cursor
+validation, including empty input, unknown opcodes and refusal rollback.
 -/
 
 open Aeneas Aeneas.Std Result Basalt.Shell basalt

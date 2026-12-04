@@ -5,11 +5,10 @@ Authors: Lean Colada Engine Contributors
 -/
 import Basalt.EntryLedger
 
-/-! # Production instruction field parsing
+/-! # Withdrawal and plan field parsing
 
-The generated `program/src/entry.rs` field reads return the shell's exact words and address.
-These results concern instruction bytes, independently of wallet state transitions.
-The instruction source is pinned at SHA-256 prefix 17235294f2dd.
+Proves that translated instruction field reads return the model's exact words and address or
+matching refusal, independently of wallet state transitions.
 -/
 
 open Aeneas Aeneas.Std Basalt.Shell basalt
@@ -17,7 +16,6 @@ open Aeneas Aeneas.Std Basalt.Shell basalt
 namespace Basalt.EntryLedger
 
 set_option autoImplicit false in
-set_option linter.unusedSimpArgs false in
 private theorem shell_word_result (bs : Bytes) (h : 8 ≤ bs.length) :
     Shell.word bs = .ok
       (core.num.U64.from_le_bytes
@@ -28,6 +26,7 @@ private theorem shell_word_result (bs : Bytes) (h : 8 ≤ bs.length) :
   simp [Shell.word, chunk, fixed, List.length_take, Nat.min_eq_left h]
 
 set_option autoImplicit false in
+-- The parser cases share reductions for the slices and Rust result constructors.
 set_option linter.unusedSimpArgs false in
 private theorem shell_plan_refusal (bs : Bytes) (h : bs.length ≠ 48) :
     Shell.planFields bs = .error .instruction := by
@@ -44,6 +43,7 @@ private theorem shell_plan_refusal (bs : Bytes) (h : bs.length ≠ 48) :
       h0, Bind.bind, Except.bind, pure, Except.pure]
 
 set_option autoImplicit false in
+-- The parser cases share reductions for the slices and Rust result constructors.
 set_option linter.unusedSimpArgs false in
 /-- The generated plan parser equals the shell parser on every instruction slice. -/
 theorem plan_fields_result (s : Slice U8) :
@@ -70,6 +70,7 @@ theorem plan_fields_result (s : Slice U8) :
     simp [entry.plan_fields, hlen]
 
 set_option autoImplicit false in
+-- The parser cases share reductions for the slices and Rust result constructors.
 set_option linter.unusedSimpArgs false in
 private theorem shell_withdraw_length (bs : Bytes) (a n e : U64)
     (parsed : withdrawFields bs = .ok (a, n, e)) : bs.length = 24 := by
@@ -99,6 +100,7 @@ private theorem shell_withdraw_length (bs : Bytes) (a n e : U64)
       h0, Bind.bind, Except.bind, pure, Except.pure] at parsed
 
 set_option autoImplicit false in
+-- The parser cases share reductions for the slices and Rust result constructors.
 set_option linter.unusedSimpArgs false in
 /-- Withdrawal parsing supplies exactly the three range reads used by the generated handler. -/
 theorem withdraw_fields_reads (s : Slice U8) (amount nonce expiry : U64)
@@ -154,6 +156,7 @@ theorem withdraw_fields_reads (s : Slice U8) (amount nonce expiry : U64)
   · rw [word_result third ht, he]
 
 set_option autoImplicit false in
+-- The parser cases share reductions for the slices and Rust result constructors.
 set_option linter.unusedSimpArgs false in
 /-- The shell refuses withdrawal fields of every length other than 24. -/
 theorem withdraw_fields_length_refusal (bs : Bytes) (length : bs.length ≠ 24) :
@@ -211,11 +214,6 @@ theorem plan_fields_length_refusal (s : Slice U8) (length : s.val.length ≠ 48)
     entry.plan_fields s =
       .ok (.Err solana_program_error.ProgramError.InvalidInstructionData) := by
   rw [plan_fields_result, shell_plan_refusal s.val length]
-
-/-- Three zero words provide a concrete accepted withdrawal field layout. -/
-theorem withdraw_fields_witness :
-    withdrawFields (List.replicate 24 0#u8) = .ok (0#u64, 0#u64, 0#u64) := by
-  decide
 
 /-- An empty instruction slice is refused by the production plan parser. -/
 theorem plan_fields_empty_refused :

@@ -6,11 +6,12 @@ Authors: Lean Colada Engine Contributors
 import Basalt.Entry
 import Basalt.Shell
 
-/-! # Entry account prelude
+/-! # Entry account-count and duplicate checks
 
-Correspondence for `program/src/entry.rs` at source digest 17235294f2dd: account counts and
-Pinocchio duplicate flags. Account loading and the loader's parsing remain external.
+Relates entry account-count validation and duplicate flags to the modeled account reader.
+Runtime loading and parsing of the loader's account representation remain external premises.
 -/
+
 open Aeneas Aeneas.Std Result WP
 
 namespace Basalt.EntryLedger
@@ -48,8 +49,8 @@ theorem account_count_eq (count : Usize) :
     · have hle : count.val ≤ 64 := by simpa using hb
       simp [hz, hb, hn, hle]
 
-/-- Pinocchio's flag is false precisely when the current identity occurs in the prior prefix.
-An out-of-range query has no current account and returns true; the generated loop never uses it. -/
+/-- An account reference is fresh when its ledger index has not appeared earlier, with out-of-range
+positions treated as fresh. -/
 def accountFresh {n : Nat} (refs : List (Shell.Ref n)) (i : Nat) : Bool :=
   match (refs.map Shell.Ref.idx)[i]? with
   | none => true
@@ -79,17 +80,6 @@ theorem prefix_nodup_succ {n : Nat} (refs : List (Shell.Ref n)) (i : Nat)
     List.nodup_nil, true_and, List.mem_singleton, forall_eq, not_false_eq_true,
     decide_eq_true_eq]
   exact ⟨fun h hm => h _ hm rfl, fun h a ha he => h (he ▸ ha)⟩
-
-/-- The count check accepts the upper endpoint. -/
-theorem account_count_positive : basalt.entry.account_count 64#usize = ok (.Ok ()) := by
-  rw [account_count_eq]
-  rfl
-
-/-- The count check refuses the first count beyond the upper endpoint. -/
-theorem account_count_negative : basalt.entry.account_count 65#usize =
-    ok (.Err basalt.solana_program_error.ProgramError.InvalidArgument) := by
-  rw [account_count_eq]
-  rfl
 
 /-- The actual Aeneas loop decides distinct account indices for every representable list. -/
 theorem read_accounts_spec {n : Nat} (refs : List (Shell.Ref n)) (count : Usize)
@@ -147,23 +137,5 @@ theorem read_accounts_eq {n : Nat} (refs : List (Shell.Ref n)) (count : Usize)
         (.Err basalt.solana_program_error.ProgramError.InvalidArgument, ())) := by
   have h := read_accounts_spec refs count hc
   cases he : basalt.entry.read_accounts (accountReader refs) count () <;> simp_all
-
-/-- A single current account is accepted. -/
-theorem read_accounts_positive :
-    basalt.entry.read_accounts
-      (accountReader ([⟨⟨0, by decide⟩, false, false⟩] : List (Shell.Ref 1)))
-      1#usize () = ok (.Ok (), ()) := by
-  rw [read_accounts_eq _ _ (by rfl)]
-  rfl
-
-/-- Reusing the first identity is refused even when the reference flags differ. -/
-theorem read_accounts_negative :
-    basalt.entry.read_accounts
-      (accountReader ([⟨⟨0, by decide⟩, false, false⟩,
-        ⟨⟨0, by decide⟩, true, true⟩] : List (Shell.Ref 1)))
-      2#usize () =
-      ok (.Err basalt.solana_program_error.ProgramError.InvalidArgument, ()) := by
-  rw [read_accounts_eq _ _ (by rfl)]
-  rfl
 
 end Basalt.EntryLedger

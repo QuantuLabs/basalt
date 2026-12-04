@@ -7,9 +7,8 @@ import Basalt.EntryLedger
 
 /-! # Loaded vault correspondence
 
-The translated `program/src/entry.rs::load` at source 17235294f2dd returns the shell's
-loaded record and refusal codes. Scope construction retains the same account identity.
-These equalities concern the ledger runtime, independently of SBF execution.
+Proves that the translated vault loader returns the account model's record or refusal code and
+constructs the same identity-bound signing scope independently of SBF execution.
 -/
 
 open Aeneas Aeneas.Std Basalt.Shell basalt

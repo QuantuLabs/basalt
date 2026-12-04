@@ -1,22 +1,35 @@
-import Basalt.ShellCases
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
+import Basalt.Fixtures.ShellCases
 import Basalt.ShellIsolation
-import Basalt.ShellNomInit
+import Basalt.Fixtures.ShellNomInit
+
+/-! # Reachable active-plan refusal example
+
+Constructs a reachable extended vault with an installed nonzero plan and shows that malformed
+execute data is refused without changing its ledger. Uses explicit test cryptography and also
+exhibits the sponsored-address collision boundary.
+-/
 
 open Aeneas Aeneas.Std basalt_core
 
 namespace Basalt.Shell.Active
 
 set_option backward.isDefEq.respectTransparency false
-set_option linter.unusedSimpArgs false
-set_option maxRecDepth 8192
-set_option maxHeartbeats 4000000
 
 open Fixture (address domain key program initial empty sponsorRef vaultRef systemRef receiptRef
   initializedLedger initializeData seedArray headArray)
 
+/-- Assigns the six active-plan fixture accounts distinct addresses, including the derived
+sponsored-receipt address. -/
 def addresses (i : Fin 6) : Addr :=
   if i = 4 then Cases.digest else Fixture.addresses i
 
+/-- Provides the active-plan fixture's six-account world with test cryptography and its enrollment
+PDA rules. -/
 def world : World 6 := { Fixture.world [] with
   addr := addresses
   distinct := by decide
@@ -27,8 +40,10 @@ theorem layout : ReceiptLayout world.crypto := Cases.layout
 
 theorem sound : ReceiptSound world.crypto := Cases.sound
 
+/-- Permits only invocations that leave the active-plan fixture ledger unchanged. -/
 def callee : Callee 6 := Fixture.unchangedCallee
 
+/-- Refuses every invocation because the active-plan refusal journey requires no successful CPI. -/
 def oracle : Oracle world callee := fun _ _ => .error .runtime
 
 theorem initial_reachable : Reachable world callee initial := by
@@ -47,6 +62,8 @@ theorem initial_reachable : Reachable world callee initial := by
   rw [← allocated]
   exact Reachable.system genesis a
 
+-- The fixture unfolds the same account and dispatch equations across its concrete cases.
+set_option linter.unusedSimpArgs false in
 theorem initialize_dispatch :
     dispatch world callee oracle initial 90#u64
       [sponsorRef, vaultRef, systemRef] initializeData = .ok initializedLedger := by
@@ -57,7 +74,7 @@ theorem initialize_dispatch :
     let x ← «initialize» world initial sponsorRef vaultRef systemRef (domain.val ++ key.val)
     pure x.ledger) = .ok initializedLedger
   unfold «initialize»
-  rw [Fixture.observe_of_ok Fixture.initialize_fields]
+  rw [Basalt.Shell.observe_of_ok Fixture.initialize_fields]
   dsimp only [Bind.bind, Except.bind]
   simp [observe, check, world, Fixture.world, addresses, sponsorRef, vaultRef, systemRef,
     empty, Slice.length, nzD, nzK, fromOption, topup, initTransfer, initAllocate, initAssign,
@@ -67,24 +84,33 @@ theorem initialize_dispatch :
   congr 1
   exact Function.update_eq_self ..
 
+/-- Encodes the fixture seed, key and signature head with the wallet context and raw-opcode digest
+for receipt begin. -/
 def beginFields : Bytes := Fixture.seed ++ key.val ++ Fixture.head ++
   (15#u8 :: (WALLET_CONTEXT.val ++ Cases.digest.val))
 
+/-- Supplies the parsed begin request binding the fixture key and signature head to the wallet
+context and raw-opcode digest. -/
 def beginParsed : ReceiptBeginFields :=
   ⟨seedArray, key, headArray, WALLET_CONTEXT.val, Cases.digest.val⟩
 
+-- The fixture unfolds the same account and dispatch equations across its concrete cases.
+set_option linter.unusedSimpArgs false in
 theorem begin_parse : parseReceiptBegin beginFields = .ok beginParsed := by
   have sd : seedArray.val = Fixture.seed := by simp [seedArray]
   have hd : headArray.val = Fixture.head := by simp [headArray]
   unfold beginFields
   rw [← sd, ← hd]
   simp only [List.append_assoc]
-  simp [parseReceiptBegin, Fixture.chunk_array, check, List.take_append, List.drop_append,
+  simp [parseReceiptBegin, Basalt.Shell.chunk_array, check, List.take_append, List.drop_append,
     beginParsed, Cases.digest, address, Bind.bind, Except.bind, pure, Except.pure]
 
+/-- Installs the accepted test receipt bytes at account 4 of the initialized fixture ledger. -/
 def begunLedger : Ledger 6 :=
   put initializedLedger 4 {initial 4 with data := AuthWitness.data}
 
+/-- Certifies signer, writability, ownership, length and derived address for the active-plan
+fixture's sponsored receipt. -/
 def sponsorChecks : SponsoredReceipt world initializedLedger sponsorRef receiptRef seedArray where
   signer := rfl
   writable := rfl
@@ -93,6 +119,8 @@ def sponsorChecks : SponsoredReceipt world initializedLedger sponsorRef receiptR
   nonexec := rfl
   derived := rfl
 
+-- The fixture unfolds the same account and dispatch equations across its concrete cases.
+set_option linter.unusedSimpArgs false in
 theorem begin_dispatch :
     dispatch world callee oracle initializedLedger 90#u64 [sponsorRef, receiptRef]
       (5#u8 :: beginFields) = .ok begunLedger := by
@@ -107,11 +135,11 @@ theorem begin_dispatch :
       beginParsed.context beginParsed.message beginParsed.head.val = .ok AuthWitness.data := rfl
   let q := ReceiptChange.begin beginFields beginParsed begin_parse sponsorChecks AuthWitness.data st
   have handler : beginReceipt world initializedLedger sponsorRef receiptRef beginFields = .ok q := by
-    simp only [beginReceipt, Fixture.observe_of_ok begin_parse, Bind.bind, Except.bind]
+    simp only [beginReceipt, Basalt.Shell.observe_of_ok begin_parse, Bind.bind, Except.bind]
     have chk : sponsoredReceipt world initializedLedger sponsorRef receiptRef beginParsed.seed =
         .ok sponsorChecks := checks
     rw [chk]
-    simp only [Fixture.observe_of_ok st, Except.bind, pure, Except.pure, q]
+    simp only [Basalt.Shell.observe_of_ok st, Except.bind, pure, Except.pure, q]
   have raw : dispatch world callee oracle initializedLedger 90#u64 [sponsorRef, receiptRef]
       (5#u8 :: beginFields) = .ok q.ledger := by
     simp only [sponsorRef, receiptRef] at handler
@@ -123,9 +151,12 @@ theorem begin_dispatch :
   rw [cell] at raw
   exact raw
 
+/-- Supplies the initialized base vault record with nonce zero, bump 255 and no active plan. -/
 def baseRecord : Record :=
   ⟨domain, key, 0#u64, 255#u8, false, Basalt.zeroHead, 0#u64⟩
 
+/-- Certifies ownership, decoding and PDA derivation for the initialized base vault after receipt
+begin. -/
 def loaded : Loaded world begunLedger 1 where
   record := baseRecord
   owned := rfl
@@ -141,17 +172,6 @@ theorem signed_accepts (msg : Bytes) :
   simp [signed, world, Fixture.world, begunLedger, Cases.crypto, fromOption,
     Bind.bind, Except.bind, pure, Except.pure]
 
-private theorem extracted_ok {m : Aeneas.Std.Result α} {a : α} (h : m = .ok a) :
-    extracted m = .ok ⟨a, h⟩ := by cases h; rfl
-
-private theorem decision_ok {m : Aeneas.Std.Result (core.result.Result α Refusal)} {a : α}
-    (h : m = .ok (.Ok a)) : decision m = .ok ⟨a, h⟩ := by cases h; rfl
-
-private theorem store_ok {s out : Slice U8} {v : Vault} (h : encode s v = .ok (true, out)) :
-    store s v = .ok ⟨out, h⟩ := by
-  simp only [store, extracted_ok h, Bind.bind, Except.bind]
-  rfl
-
 theorem auth_core : authorize loaded.vault 0#u64 90#u64 Cases.digest 90#u64 10#u64 true =
     .ok (.Ok Cases.nextVault) := by
   have hn : U64.checked_add 0#u64 1#u64 = some 1#u64 := by decide
@@ -160,6 +180,8 @@ theorem auth_core : authorize loaded.vault 0#u64 90#u64 Cases.digest 90#u64 10#u
     baseRecord, Cases.nextVault, lift, core.result.Result.Insts.CoreOpsTry.branch,
     Basalt.wallet_array_ne, hz, hn, initial]
 
+-- The fixture unfolds the same account and dispatch equations across its concrete cases.
+set_option linter.unusedSimpArgs false in
 theorem authorize_handler : ∃ x : Authorized world begunLedger 90#u64 vaultRef receiptRef,
     walletAuthorize world begunLedger 90#u64 vaultRef receiptRef Cases.authFields = .ok x ∧
     x.loaded = loaded ∧ x.next = Cases.nextVault ∧
@@ -175,21 +197,22 @@ theorem authorize_handler : ∃ x : Authorized world begunLedger 90#u64 vaultRef
   have hs : signed world (begunLedger receiptRef.idx) loaded.record.key msg.val = .ok true :=
     signed_accepts _
   unfold walletAuthorize
-  simp only [Fixture.observe_of_ok Cases.auth_parse, Bind.bind, Except.bind]
+  simp only [Basalt.Shell.observe_of_ok Cases.auth_parse, Bind.bind, Except.bind]
   simp only [vaultRef, check, ↓reduceDIte, Bind.bind, Except.bind]
   simp only [load_complete loaded, Bind.bind, Except.bind]
-  simp only [extracted_ok hm, Bind.bind, Except.bind]
-  simp only [Fixture.observe_of_ok hs, Bind.bind, Except.bind]
+  simp only [Basalt.Shell.extracted_ok hm, Bind.bind, Except.bind]
+  simp only [Basalt.Shell.observe_of_ok hs, Bind.bind, Except.bind]
   have hc : authorize loaded.vault 0#u64 90#u64 Cases.digest 90#u64 (world.rent 121) true =
       .ok (.Ok Cases.nextVault) := auth_core
-  simp only [decision_ok hc, Bind.bind, Except.bind]
+  simp only [Basalt.Shell.decision_ok hc, Bind.bind, Except.bind]
   have input : storeInput (begunLedger 1).data true Cases.nextVault =
       growData (begunLedger 1).data := by simp [storeInput, Cases.nextVault]
   have encoded : encode (storeInput (begunLedger 1).data true Cases.nextVault) Cases.nextVault =
       .ok (true, out) := by rw [input]; exact ho
-  simp only [store_ok encoded, Bind.bind, Except.bind]
+  simp only [Basalt.Shell.store_ok encoded, Bind.bind, Except.bind]
   exact ⟨_, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
+/-- Selects a successful authorization certificate on the active-plan fixture at slot 90. -/
 noncomputable def plan : Authorized world begunLedger 90#u64 vaultRef receiptRef :=
   Classical.choose authorize_handler
 
@@ -210,6 +233,7 @@ theorem exact_plan_message :
   rw [plan_loaded, plan_request.1, plan_request.2.1, plan_request.2.2] at h
   exact h
 
+/-- Projects the ledger after authorizing the active-plan fixture. -/
 noncomputable def planned : Ledger 6 := plan.ledger
 
 theorem authorize_dispatch :
@@ -274,6 +298,8 @@ theorem malformed_rollback :
       [vaultRef, receiptRef, Cases.targetRef] [4#u8]) = planned :=
   refusal_unchanged _ _ _ _ _ _ _ _ malformed_dispatch
 
+/-- Exhibits a reachable 121-byte vault with nonce 1 and a nonzero plan expiring at 90 whose
+malformed execute instruction is refused and commits no change. -/
 theorem reachable_nonempty_refusal : ∃ l : Ledger 6,
     Reachable world callee l ∧
     decode (l 1).data = .ok (some (Cases.record 1#u64 Cases.digest 90#u64)) ∧

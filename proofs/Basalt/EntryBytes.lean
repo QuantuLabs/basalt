@@ -6,12 +6,12 @@ Authors: Lean Colada Engine Contributors
 import Basalt.Entry
 import Basalt.Shell
 
-/-! # Extracted instruction byte primitives
+/-! # Instruction byte primitives
 
-Exact results for `program/src/entry.rs` array conversion and shared array comparison.
-These lemmas concern byte parsing and comparison, independently of runtime account operations.
-The instruction source is pinned at SHA-256 prefix 17235294f2dd.
+Proves exact results for translated fixed-array conversion, little-endian word parsing and
+shared array comparison independently of runtime account operations.
 -/
+
 open Aeneas Aeneas.Std
 
 namespace Basalt.EntryLedger
@@ -78,19 +78,5 @@ theorem array_to_slice_result (n : Usize) (a : Array U8 n) :
     basalt.entry.array n a.to_slice = .ok (.Ok a) := by
   rw [array_result_of_length n a.to_slice (by simp)]
   simp
-
-/-- A concrete eight-byte input satisfies the decoding length requirement. -/
-theorem word_length_witness :
-    (Array.make 8#usize
-      [0#u8, 1#u8, 2#u8, 3#u8, 4#u8, 5#u8, 6#u8, 7#u8]).to_slice.val.length = 8 := by
-  decide
-
-/-- A zero-length slice cannot parse as a one-byte array. -/
-theorem array_length_negative :
-    basalt.entry.array 1#usize (Aeneas.Std.Array.empty U8).to_slice =
-      .ok (.Err basalt.solana_program_error.ProgramError.InvalidInstructionData) := by
-  rw [array_result]
-  simp only [Array.val_to_slice, Array.property]
-  rfl
 
 end Basalt.EntryLedger

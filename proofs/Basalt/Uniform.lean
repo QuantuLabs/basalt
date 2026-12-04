@@ -1,4 +1,17 @@
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
 import BasaltCore
+
+/-! # Invocation metadata uniformity
+
+Characterizes metadata uniformity as equality of complete metadata bytes whenever their low six
+account-index bits agree, and proves totality and exact true and false results for the extracted
+byte predicate.
+-/
+
 open Aeneas Aeneas.Std Result WP basalt_core
 namespace Basalt
 /-- Rust `uniform`: pairwise equality when low six index bits agree; no account resolution. -/
@@ -133,60 +146,20 @@ private theorem uniform_spec (s : Slice U8) :
       intro k hk
       exact inv.2 k hk (by omega)
   · exact ⟨by simp, by intro k hk h; simp at h⟩
-/-- Rust `uniform` terminates without an extraction error on every representable slice. Account
-lookup is external. -/
+/-- For every metadata slice, uniform returns a Boolean indicating whether entries with the same
+low-six-bit index agree. -/
 theorem uniform_total (s : Slice U8) :
     ∃ b, uniform s = ok b ∧ (b = true ↔ Uniform s) := by
   have h := uniform_spec s
   cases e : uniform s <;> simp_all
-/-- Rust `uniform` accepts exactly pairwise consistent flags for equal low six bits. Account lookup
-is external. -/
+/-- Uniform returns true exactly when metadata entries sharing a low-six-bit index agree. -/
 theorem uniform_true_iff (s : Slice U8) : uniform s = ok true ↔ Uniform s := by
   obtain ⟨b, hb, hp⟩ := uniform_total s
   cases b <;> simp_all
-/-- Rust `uniform` rejects exactly slices containing inconsistent flags for one index. Account
-lookup is external. -/
+/-- Uniform returns false exactly when some metadata entries sharing a low-six-bit index disagree.
+-/
 theorem uniform_false_iff (s : Slice U8) : uniform s = ok false ↔ ¬ Uniform s := by
   obtain ⟨b, hb, hp⟩ := uniform_total s
   cases b <;> simp_all
-private def emptyMetas : Slice U8 := Slice.from [] (by simp)
-private def duplicateMetas : Slice U8 := Slice.from [7#u8, 7#u8] (by scalar_tac)
-private def positiveMetas : Slice U8 := Slice.from [1#u8, 66#u8] (by scalar_tac)
-private def negativeMetas : Slice U8 := Slice.from [1#u8, 65#u8] (by scalar_tac)
-/-- Rust `uniform` — empty input is accepted. Account lookup is external. -/
-theorem uniform_empty : uniform emptyMetas = ok true := by
-  apply (uniform_true_iff _).mpr
-  intro i j hi
-  simp [emptyMetas] at hi
-/-- Rust `uniform` — repeated identical metadata is accepted. Account lookup is external. -/
-theorem uniform_duplicates : uniform duplicateMetas = ok true := by
-  apply (uniform_true_iff _).mpr
-  intro i j hi hj _
-  have hi' : i < 2 := hi
-  have hj' : j < 2 := hj
-  have ii : i = 0 ∨ i = 1 := by omega
-  have jj : j = 0 ∨ j = 1 := by omega
-  rcases ii with rfl | rfl <;> rcases jj with rfl | rfl <;> rfl
-/-- Rust `uniform` — different low-six-bit indices allow different flags. Account lookup is
-external. -/
-theorem uniform_positive : uniform positiveMetas = ok true := by
-  apply (uniform_true_iff _).mpr
-  intro i j hi hj heq
-  have hi' : i < 2 := hi
-  have hj' : j < 2 := hj
-  have ii : i = 0 ∨ i = 1 := by omega
-  have jj : j = 0 ∨ j = 1 := by omega
-  rcases ii with rfl | rfl <;> rcases jj with rfl | rfl <;>
-    first
-    | rfl
-    | (change (1#u8 &&& 63#u8) = (66#u8 &&& 63#u8) at heq
-       exact False.elim ((by decide : ¬ (1#u8 &&& 63#u8) = (66#u8 &&& 63#u8)) heq))
-    | (change (66#u8 &&& 63#u8) = (1#u8 &&& 63#u8) at heq
-       exact False.elim ((by decide : ¬ (66#u8 &&& 63#u8) = (1#u8 &&& 63#u8)) heq))
-/-- Rust `uniform` — equal indices with different flags are refused. Account lookup is external. -/
-theorem uniform_negative : uniform negativeMetas = ok false := by
-  apply (uniform_false_iff _).mpr
-  intro h
-  have eq := h 0 1 (by decide) (by decide) (by decide)
-  exact (by decide : ¬ (1#u8 = 65#u8)) eq
+
 end Basalt

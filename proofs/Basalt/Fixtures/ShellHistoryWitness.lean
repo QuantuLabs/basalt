@@ -1,6 +1,18 @@
-import Basalt.ShellCases
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
+import Basalt.Fixtures.ShellCases
 import Basalt.ShellHistory
 import Basalt.ShellWire
+
+/-! # Annotated plan-history examples
+
+Uses a constant test hash to exhibit both a matching three-lamport intent and collision evidence
+for a four-lamport intent on the same successful authorize-and-claim instructions. A late
+invocation refusal restores the complete nonempty-plan entry ledger.
+-/
 
 open Aeneas Aeneas.Std basalt_core
 open Basalt.ShellPlan
@@ -29,8 +41,9 @@ private theorem authorize_run :
   simp only [vaultRef, receiptRef] at h
   simp [run, route, check, vaultRef, receiptRef, h, Bind.bind, Except.bind, pure, Except.pure]
 
-/-- The same two real raw instructions exhibit both outcomes with the constant test hash.
-The three-lamport intent matches, while the four-lamport intent exhibits two canonical preimages. -/
+/-- The constant-hash shell fixture successfully authorizes and claims a plan matching a
+three-lamport intent while also exhibiting collision evidence for the alternative four-lamport
+intent. -/
 theorem plan_history_examples :
     ∃ (a : Claimed world planned 90#u64 vaultRef recipientRef),
       run world identityCallee identityOracle entry 90#u64 [vaultRef,receiptRef] (2#u8 :: authFields) =
@@ -64,8 +77,8 @@ theorem plan_history_examples :
   · let tr := ShellHistory.History.success (s := plan.loaded.scope) (i := vaultRef.idx)
       (t := some ⟨plan.expiry, [paymentIntent 4#u64]⟩) (ps := none) raw (by rfl)
       ShellHistory.History.nil
-    rcases ShellHistory.R2 plan authorize_run [paymentIntent 4#u64] (fold_at _) tr with yes | collision
-    · have h := (ShellHistory.matched_claim _ a yes.2.1)
+    rcases ShellHistory.plan_history_conforms_or_collision plan authorize_run [paymentIntent 4#u64] (fold_at _) tr with yes | collision
+    · have h := (ShellHistory.Matches.claim_fields _ a yes.2.1)
       obtain ⟨p,_,list,_,different,_⟩ := h
       have value := congrArg Pay.amount (List.cons.inj list).1
       have bad : 3#u64 = 4#u64 := eq.1.symm.trans (different.trans value.symm)
@@ -79,8 +92,8 @@ private theorem prefix_refusal {m : Res α} {f g : α → Res β} {x : β} {e : 
   | error err => simp [hm, Bind.bind, Except.bind] at h
   | ok a => exact next a (by simpa [hm, Bind.bind, Except.bind] using h)
 
-/-- The accepting CPI witness reaches store and invokes the callee. Returning an error at
-that later boundary restores the complete nonempty-plan entry ledger. -/
+/-- In the planned shell fixture, a runtime refusal during execute returns the runtime error and
+commits the unchanged entry ledger with its nonzero head and expiry 90. -/
 theorem late_execute_refusal :
     let refused : Oracle world identityCallee := fun _ _ => .error .runtime
     let result := dispatch world identityCallee refused planned 90#u64

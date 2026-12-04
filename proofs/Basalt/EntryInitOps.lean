@@ -5,11 +5,11 @@ Authors: Lean Colada Engine Contributors
 -/
 import Basalt.EntryLedger
 
-/-! # Initialization byte and System operations
+/-! # Enrollment bytes and System operations
 
-The byte writes of `program/src/entry.rs::initialize` (source 17235294f2dd) use the extracted
-slice primitives. Canonical seed tuples, System callbacks, ledger transfers and refusal classes
-are related to `Basalt.Shell`. The handler's preceding checks and their composition are separate.
+Relates initialization's extracted byte writes, canonical seed tuples, System callbacks, ledger
+transfers and refusal classes to the account model. The enclosing handler composes these
+operations with its preceding checks.
 -/
 
 open Aeneas Aeneas.Std Basalt.Shell basalt
@@ -25,21 +25,6 @@ theorem initialize_rent_floor (r : U64) : core.cmp.impls.OrdU64.max r 1#u64 = ma
   apply UScalar.eq_of_val_eq
   rw [core.cmp.impls.OrdU64.max_val, max_def_lt 1#u64 r]
   split <;> scalar_tac
-
-/-- A fixed address is retained by runtime seed parsing. -/
-theorem address_seed_array (a : Addr) : addressSeed a.to_slice = some a := by
-  simp [addressSeed]
-
-/-- The canonical search tuple decodes to the two identity fields. -/
-theorem search_seeds_canonical (domain key : Addr) :
-    searchSeeds [entry.SEED, domain.to_slice, key.to_slice] = some (domain, key) := by
-  simp [searchSeeds]
-
-/-- The canonical signed tuple retains the identity fields and bump byte. -/
-theorem signer_seeds_canonical (domain key : Addr) (bump : U8) :
-    signerSeeds [entry.SEED, domain.to_slice, key.to_slice,
-      (Array.make 1#usize [bump]).to_slice] = some (domain, key, bump) := by
-  simp [signerSeeds]
 
 /-- Runtime allocation decodes canonical seeds and calls the allocation model. -/
 theorem runtime_allocate (w : World n) {c : Callee n} (o : Oracle w c) (slot : U64)
@@ -134,6 +119,7 @@ private theorem observed_option_error {α : Type} (v : Option α) (expected e : 
     (h : observe (fromOption v expected) = .error e) : e = expected := by
   cases v <;> simp_all [observe, fromOption]
 
+-- The extracted branches share a simp list for their Rust result and ledger equations.
 set_option linter.unusedSimpArgs false in
 /-- The transfer model can refuse only source, funding, arithmetic or owner checks. -/
 theorem init_transfer_error {payer vault : Cell} {amount : U64} {e : Err}
@@ -207,6 +193,7 @@ def initialWrite (state : Slice U8) (domain key : Addr) (bump : U8) : Result (Sl
 
 set_option maxRecDepth 4096 in
 set_option maxHeartbeats 2000000 in
+-- The extracted branches share a simp list for their Rust result and ledger equations.
 set_option linter.unusedSimpArgs false in
 /-- The writes replace every byte, independently of the original 81-byte contents. -/
 theorem initial_write_spec (state : Slice U8) (domain key : Addr) (bump : U8)
@@ -230,24 +217,6 @@ theorem initial_write_result (state : Slice U8) (domain key : Addr) (bump : U8)
     initialWrite state domain key bump = .ok (initialData domain key bump) := by
   have h := initial_write_spec state domain key bump size
   cases hr : initialWrite state domain key bump <;> simp_all
-
-/-- The all-zero allocation is a concrete input satisfying the write block's length premise. -/
-theorem initial_write_length_witness :
-    (Array.repeat 81#usize 0#u8).to_slice.length = 81 := by
-  decide
-
-/-- The byte block accepts the zero-filled System allocation and returns the model bytes. -/
-theorem initial_write_zero_result :
-    initialWrite (Array.repeat 81#usize 0#u8).to_slice systemId systemId 0#u8 =
-      .ok (initialData systemId systemId 0#u8) :=
-  initial_write_result _ _ _ _ initial_write_length_witness
-
-/-- The byte block refuses a short buffer at its first extracted slice operation. -/
-theorem initial_write_short_refusal :
-    initialWrite (Aeneas.Std.Array.empty U8).to_slice systemId systemId 0#u8 =
-      Result.fail .panic := by
-  simp [initialWrite, core.slice.index.Slice.index_mut,
-    core.slice.index.SliceIndexRangeToUsizeSlice.index_mut]
 
 /-- Runtime borrowing and release install the bytes produced by the initialization write block. -/
 theorem runtime_initial_write (w : World n) {c : Callee n} (o : Oracle w c) (slot : U64)
@@ -288,13 +257,5 @@ theorem initialize_fields_split (fields : Slice U8) (size : fields.length = 64) 
   · simp [initFields, chunk, fixed, hd, hk, domain, key, Bind.bind, Except.bind,
       pure, Except.pure]
 
-/-- A concrete two-field slice meets initialization's parsing length. -/
-theorem initialize_fields_length_witness :
-    (Array.repeat 64#usize 0#u8).to_slice.length = 64 := by
-  decide
-
 end Basalt.EntryLedger
-
-
-
 

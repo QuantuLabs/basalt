@@ -1,13 +1,20 @@
-import Basalt.ShellWitness
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
+import Basalt.Fixtures.ShellWitness
 import Basalt.ShellIntegrity
+
+/-! # Nominal enrollment and PDA examples
+
+Proves successful nominal initialization, unique derivation tuples for its vault address, and
+reachability of the fixture's initial ledger.
+-/
 
 open Aeneas Aeneas.Std basalt_core
 
 namespace Basalt.Shell.Fixture
-
-set_option linter.unusedSimpArgs false
-set_option maxRecDepth 8192
-set_option maxHeartbeats 4000000
 
 theorem nominal_initialize :
     dispatch (world withdrawBytes) unchangedCallee unusedOracle initial 90#u64
@@ -23,13 +30,14 @@ theorem nominal_initialize :
   rw [observe_of_ok initialize_fields]
   dsimp only [Bind.bind, Except.bind]
   simp [observe, check, world, sponsorRef, vaultRef, systemRef, empty, Slice.length,
-    nzD, nzK, fromOption, topup, initTransfer, initAllocate, initAssign,
-    Success.ledger, Initialized.ledger, Initialized.payerCell, Initialized.vaultCell,
+    nzD, nzK, fromOption, topup, initTransfer, initAllocate, initAssign, Initialized.ledger, Initialized.payerCell, Initialized.vaultCell,
     initializedLedger, Bind.bind, Except.bind, pure, Except.pure]
   change put (put initial 0 (initial 0)) 1 _ = put initial 1 _
   congr 1
   exact Function.update_eq_self ..
 
+/-- Any two derivations of the nominal fixture vault address agree on program, domain, key and bump.
+-/
 theorem nominal_pda_unique : PdaUniqueAt (world withdrawBytes) (address 2) := by
   intro p d k b p' d' k' b' h h'
   simp only [world] at h h'

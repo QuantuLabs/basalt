@@ -5,11 +5,10 @@ Authors: Lean Colada Engine Contributors
 -/
 import Basalt.EntryRoute
 
-/-! # Account checks and instruction envelopes
+/-! # Account roles and instruction envelopes
 
-The loader inputs to `program/src/entry.rs::dispatch` select the same account roles and fields as
-`Basalt.Shell.route`. Each selected result retains the entire ledger or the refusal class.
-The instruction source is pinned at SHA-256 prefix 17235294f2dd.
+Matches entry-loader account checks and instruction envelopes to the account-model route,
+retaining the selected handler's full ledger or refusal result.
 -/
 
 open Aeneas Aeneas.Std Result Basalt.Shell basalt
@@ -100,6 +99,7 @@ private theorem instruction_val (tag : U8) (f : Slice U8) (fits : f.length < Usi
 
 set_option maxHeartbeats 3000000 in
 set_option maxRecDepth 8192 in
+-- The extracted branches share a simp list for their Rust result and ledger equations.
 set_option linter.unusedSimpArgs false in
 private theorem selected {tag : U8} (handlers : HandlerResults w o l slot)
     (refs : List (Ref n)) (fresh : (refs.map Ref.idx).Nodup)

@@ -5,14 +5,14 @@ Authors: Lean Colada Engine Contributors
 -/
 import Basalt.EntryLedger
 import Basalt.EntryBytes
-import Basalt.ShellWitness
 
-/-! # Extracted receipt handlers on the account ledger
+/-! # Receipt sponsorship and lifecycle correspondence
 
-Correspondence for `program/src/entry.rs` at source digest 17235294f2dd: sponsorship and
-receipt close and advance, and begin on truncated fixed prefixes. Runtime account access
-follows `EntryLedger.runtime`; receipt operations use the world's cryptographic functions.
+Relates translated sponsorship, close and advance to the account-ledger receipt model and proves
+begin refusal on truncated fixed prefixes. Runtime account access uses the ledger interpretation
+and receipt operations use the world's cryptographic interface.
 -/
+
 open Aeneas Aeneas.Std Result Basalt.Shell
 
 namespace Basalt.EntryLedger
@@ -58,19 +58,6 @@ private theorem receipt_outcome_ok (initializing : Bool)
         | .Err e => .error (errorClass initializing e))
     (d := .error .runtime) (v := fun _ _ => .error .runtime) (x := (r, l))
 
-private theorem receipt_observe_error {α : Type} {m : Res α} {e : Err}
-    (h : m = .error e) : observe m = .error e := by cases h; rfl
-
-private theorem receipt_decision_ok {a : U64}
-    {m : Result (core.result.Result U64 basalt_core.Refusal)} (h : m = .ok (.Ok a)) :
-    decision m = .ok ⟨a, h⟩ := by cases h; rfl
-
-private theorem receipt_decision_error
-    {m : Result (core.result.Result U64 basalt_core.Refusal)}
-    (h : m = .ok (.Err .Overflow)) : decision m = .error .overflow := by
-  cases h
-  rfl
-
 /-- The close handler agrees for arbitrary representable fields and distinct accounts. -/
 theorem close_result (w : World n) {c : Callee n} (o : Oracle w c)
     (slot : U64) (v : Option (Fin n)) (l : Ledger n) (sponsor receipt : Ref n)
@@ -85,7 +72,7 @@ theorem close_result (w : World n) {c : Callee n} (o : Oracle w c)
     simp only [dite_eq_left hn, bind_ok, core.result.Result.Insts.CoreOpsTry.branch]
     rw [sponsored_result]
     unfold closeReceipt
-    rw [Fixture.observe_of_ok hf]
+    rw [Basalt.Shell.observe_of_ok hf]
     simp only [Bind.bind, Except.bind]
     cases hq : sponsoredReceipt w l sponsor receipt (Array.from s.val hn) with
     | error e =>
@@ -96,10 +83,10 @@ theorem close_result (w : World n) {c : Callee n} (o : Oracle w c)
       by_cases hw : sponsor.writable = true
       · rcases Basalt.refund_result (l sponsor.idx).lamports (l receipt.idx).lamports with
           ⟨credited, hr, _⟩ | ⟨hr, _⟩
-        · simp [runtime, hw, check, hr, receipt_decision_ok hr, ReceiptChange.ledger,
+        · simp [runtime, hw, check, hr, Shell.decision_ok hr, ReceiptChange.ledger,
             Ne.symm distinct, receipt_outcome_ok, core.result.Result.map_err,
             Except.map, pure, Except.pure]
-        · simp [runtime, hw, check, hr, receipt_decision_error hr, receipt_outcome_ok,
+        · simp [runtime, hw, check, hr, Shell.decision_error hr, refuse, receipt_outcome_ok,
             errorClass, core.result.Result.map_err,
             basalt.P.Insts.CoreOpsFunctionFnOnceTupleRefusalProgramError.call_once,
             basalt.entry.refuse,
@@ -108,7 +95,7 @@ theorem close_result (w : World n) {c : Callee n} (o : Oracle w c)
       · simp [runtime, hw, check, receipt_outcome_ok, errorClass, Except.map]
   · have hf : fixed 16#usize s.val = .error .instruction := dite_eq_right hn
     unfold closeReceipt
-    rw [receipt_observe_error hf]
+    rw [Shell.observe_error hf]
     have hn' : s.val.length ≠ 16 := by simpa using hn
     simp [hn', Bind.bind, Except.bind,
       core.result.Result.Insts.CoreOpsTry.branch,
@@ -133,7 +120,7 @@ theorem advance_result (w : World n) {c : Callee n} (o : Oracle w c)
         omega
       simp only [dite_eq_right ht, Bind.bind, Except.bind]
     unfold advanceReceipt
-    rw [receipt_observe_error hf]
+    rw [Shell.observe_error hf]
     simp [hn, Bind.bind, Except.bind, receipt_outcome_ok, errorClass, Except.map]
   · have enough : (16#usize).val ≤ s.length := by
       have hn' : ¬ s.val.length < (16#usize).val := by simpa using hn
@@ -151,7 +138,7 @@ theorem advance_result (w : World n) {c : Callee n} (o : Oracle w c)
       core.result.Result.Insts.CoreOpsTry.branch]
     rw [sponsored_result]
     unfold advanceReceipt
-    rw [Fixture.observe_of_ok hf]
+    rw [Basalt.Shell.observe_of_ok hf]
     simp only [Bind.bind, Except.bind]
     cases hq : sponsoredReceipt w l sponsor receipt (Array.from seed.val hlen) with
     | error e =>
@@ -163,11 +150,11 @@ theorem advance_result (w : World n) {c : Callee n} (o : Oracle w c)
         ⟨_, rfl⟩
       cases step with
       | error e =>
-        rw [receipt_observe_error hs]
+        rw [Shell.observe_error hs]
         simp +autoUnfold [hs, runtime, writeResult, receipt_outcome_ok, Except.map,
           core.result.Result.Insts.CoreOpsTry.branch]
       | ok out =>
-        rw [Fixture.observe_of_ok hs]
+        rw [Basalt.Shell.observe_of_ok hs]
         simp +autoUnfold [hs, runtime, writeResult, receipt_outcome_ok, Except.map,
           ReceiptChange.ledger, core.result.Result.Insts.CoreOpsTry.branch,
           pure, Except.pure]
@@ -221,23 +208,15 @@ theorem begin_short_result (w : World n) {c : Callee n} (o : Oracle w c)
   have hp := receipt_parse_short s.val short
   simp [basalt.entry.begin, receipt_begin_add_head, receipt_begin_add_count,
     short, basalt.entry.begin.MALFORMED, receipt_outcome_ok, errorClass,
-    beginReceipt, receipt_observe_error hp, Bind.bind, Except.bind, Except.map]
-
-/-- Empty receipt fields satisfy the truncated-prefix hypothesis. -/
-theorem begin_short_witness : emptyReceiptData.val.length < 2977 := by
-  decide
+    beginReceipt, Shell.observe_error hp, Bind.bind, Except.bind, Except.map]
 
 /-- The extracted begin handler refuses an empty fixed prefix. -/
 theorem begin_empty (w : World n) {c : Callee n} (o : Oracle w c)
     (slot : U64) (v : Option (Fin n)) (l : Ledger n) (sponsor receipt : Ref n) :
     outcome false (basalt.entry.begin (runtime w o slot v) l sponsor receipt
       emptyReceiptData) = .error .instruction := by
-  rw [begin_short_result w o slot v l sponsor receipt emptyReceiptData begin_short_witness]
+  rw [begin_short_result w o slot v l sponsor receipt emptyReceiptData (by decide)]
   simp [emptyReceiptData, beginReceipt_empty, Except.map]
-
-/-- The receipt fixture supplies distinct handler positions. -/
-theorem receipt_distinct_witness : Fixture.sponsorRef.idx ≠ Fixture.receiptRef.idx := by
-  decide
 
 /-- The extracted close handler refuses an empty seed before reading accounts. -/
 theorem close_empty (w : World n) {c : Callee n} (o : Oracle w c)

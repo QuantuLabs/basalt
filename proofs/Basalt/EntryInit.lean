@@ -7,11 +7,10 @@ import Basalt.EntryInitOps
 import Basalt.EntryBytes
 import Basalt.EntryAccess
 
-/-! # Production initializer correspondence
+/-! # Vault initialization correspondence
 
-The initialization handler translated from `program/src/entry.rs` at 17235294f2dd is
-related to the account-ledger initialization model, including refusal outcomes.
-This result concerns the ledger runtime; SBF execution is separate.
+Under the ledger runtime, the translated initialization handler agrees with the enrollment
+transition on refusals and on the final bytes written to a newly enrolled vault.
 -/
 
 open Aeneas Aeneas.Std Basalt.Shell basalt
@@ -22,34 +21,6 @@ attribute [local implicit_reducible] UScalar.cMax UScalar.rMax
   U8.rMax U32.rMax U64.rMax
 
 set_option autoImplicit false in
-private theorem observed_ok {α : Type} {m : Res α} {a : α} (h : m = .ok a) :
-    observe m = .ok ⟨a, h⟩ := by cases h; rfl
-
-set_option autoImplicit false in
-private theorem observed_error {α : Type} {m : Res α} {e : Err} (h : m = .error e) :
-    observe m = .error e := by cases h; rfl
-
-set_option autoImplicit false in
-private theorem array_eq_result (a b : Addr) :
-    core.array.equality.PartialEqArray.eq core.cmp.PartialEqU8 a b =
-      .ok (decide (a = b)) := by
-  have hs := core.slice.cmp.PartialEqSlice.eq_homo_spec
-    core.cmp.PartialEqU8 a.to_slice b.to_slice (by
-      intro x y
-      simp [core.cmp.impls.PartialEqU8.ne])
-  have he : core.array.equality.PartialEqArray.eq core.cmp.PartialEqU8 a b
-      ⦃ r => r ↔ a = b ⦄ := by
-    simpa [core.slice.cmp.PartialEqSlice.eq, core.array.equality.PartialEqArray.eq,
-      Array.length_to_slice, Array.length, Slice.eq_iff, Array.eq_iff] using hs
-  cases hr : core.array.equality.PartialEqArray.eq core.cmp.PartialEqU8 a b with
-  | ret r =>
-    rw [hr, WP.spec_ok] at he
-    cases r <;> simp_all
-  | vis e k => simp [hr] at he
-  | div => simp [hr] at he
-
-set_option autoImplicit false in
-set_option linter.unusedSimpArgs false in
 private theorem init_fields_bad (fields : Slice U8) (size : fields.length ≠ 64) :
     initFields fields.val = .error .instruction := by
   have hs : fields.val.length ≠ 64 := size
@@ -62,14 +33,6 @@ private theorem init_fields_bad (fields : Slice U8) (size : fields.length ≠ 64
     simp [initFields, chunk, fixed, List.length_take, ht, Bind.bind, Except.bind]
 
 set_option autoImplicit false in
-private theorem res_cases {α : Type} (r : Res α) :
-    (∃ e, r = .error e) ∨ ∃ a, r = .ok a := by
-  cases r with
-  | error e => exact .inl ⟨e, rfl⟩
-  | ok a => exact .inr ⟨a, rfl⟩
-
-set_option autoImplicit false in
-set_option linter.unusedSimpArgs false in
 private theorem allocate_error {n : Nat} (w : World n) (address domain key : Addr)
     (bump : U8) (v : Cell) (e : Err)
     (h : initAllocate w address domain key bump v = .error e) : e = .runtime := by
@@ -82,7 +45,6 @@ private theorem allocate_error {n : Nat} (w : World n) (address domain key : Add
       Except.error.injEq] using h.symm
 
 set_option autoImplicit false in
-set_option linter.unusedSimpArgs false in
 private theorem assign_error {n : Nat} (w : World n) (address domain key : Addr)
     (bump : U8) (v : Cell) (e : Err)
     (h : initAssign w address domain key bump v = .error e) : e = .runtime := by
@@ -99,9 +61,10 @@ private theorem bind_let_pair {α β γ δ : Type} (p : α × β)
       (let (a, b) := p; Std.bind (f a b) g) := by cases p; rfl
 
 set_option autoImplicit false in
-set_option linter.unusedSimpArgs false in
 set_option backward.isDefEq.respectTransparency false in
 set_option backward.isDefEq.respectTransparency.types false in
+-- The extracted branches share a simp list for their Rust result and ledger equations.
+set_option linter.unusedSimpArgs false in
 private theorem initial_write_bind {α : Type} (state : Slice U8) (domain key : Addr)
     (bump : U8) (next : Slice U8 → Result α) (size : state.length = 81) :
     (do
@@ -131,7 +94,6 @@ private theorem initial_write_bind {α : Type} (state : Slice U8) (domain key : 
   exact h
 
 set_option autoImplicit false in
-set_option linter.unusedSimpArgs false in
 private theorem outcome_follow {n : Nat}
     (m : Result (core.result.Result Unit Code × Ledger n))
     (next : Ledger n → Result (core.result.Result Unit Code × Ledger n)) :
@@ -161,7 +123,6 @@ private theorem outcome_follow {n : Nat}
   | div => simp only [bind_div]; rfl
 
 set_option autoImplicit false in
-set_option linter.unusedSimpArgs false in
 private theorem transfer_step {n : Nat} (w : World n) {c : Callee n}
     (o : Oracle w c) (slot : U64) (i : Option (Fin n)) (l : Ledger n)
     (p v : Ref n) (amount : U64)
@@ -191,11 +152,12 @@ private theorem transfer_step {n : Nat} (w : World n) {c : Callee n}
       Bind.bind, Except.bind]
 
 set_option autoImplicit false in
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 2000000 in
-set_option linter.unusedSimpArgs false in
 set_option backward.isDefEq.respectTransparency false in
 set_option backward.isDefEq.respectTransparency.types false in
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 2000000 in
+-- The extracted branches share a simp list for their Rust result and ledger equations.
+set_option linter.unusedSimpArgs false in
 /-- The production initializer and ledger initialization have the same complete outcome. -/
 theorem initialize_result {n : Nat} (w : World n) {c : Callee n} (o : Oracle w c)
     (slot : U64) (i : Option (Fin n)) (l : Ledger n) (p v s : Ref n)
@@ -217,8 +179,8 @@ theorem initialize_result {n : Nat} (w : World n) {c : Callee n} (o : Oracle w c
     simp +zetaHave only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
     rw [key_eq]
     simp +zetaHave only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-    simp +zetaHave only [Shell.initialize, observed_ok parsed, Bind.bind, Except.bind]
-    simp +zetaHave only [runtime, array_ne_result, array_eq_result, lift, Array.val_to_slice,
+    simp +zetaHave only [Shell.initialize, Shell.observe_of_ok parsed, Bind.bind, Except.bind]
+    simp +zetaHave only [runtime, array_ne_result, Basalt.wallet_array_eq, lift, Array.val_to_slice,
       Array.make_val, bind_ok, uncurry_apply_pair]
     by_cases signer : p.signer = true
     · simp +zetaHave only [signer, ↓reduceIte, check, ↓reduceDIte, Bind.bind, Except.bind]
@@ -247,7 +209,7 @@ theorem initialize_result {n : Nat} (w : World n) {c : Callee n} (o : Oracle w c
               by_cases absent : w.findPda w.program domain key = none
               · have no_model : fromOption (w.findPda w.program domain key) .seeds =
                     .error .seeds := by simp +zetaHave [absent, fromOption]
-                simp +zetaHave [observed_error no_model, absent, nonzero.1, nonzero.2,
+                simp +zetaHave [Shell.observe_error no_model, absent, nonzero.1, nonzero.2,
                   core.option.Option.ok_or,
                   core.result.Result.Insts.CoreOpsTry.branch,
                   core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
@@ -256,7 +218,7 @@ theorem initialize_result {n : Nat} (w : World n) {c : Callee n} (o : Oracle w c
                 rcases pair with ⟨address, bump⟩
                 have found_model : fromOption (w.findPda w.program domain key) .seeds =
                     .ok (address, bump) := by simp +zetaHave [found, fromOption]
-                simp +zetaHave only [observed_ok found_model, found, core.option.Option.ok_or,
+                simp +zetaHave only [Shell.observe_of_ok found_model, found, core.option.Option.ok_or,
                   core.result.Result.Insts.CoreOpsTry.branch, bind_ok,
                   Bind.bind, Except.bind, uncurry_apply_pair]
                 by_cases canonical : w.addr v.idx = address
@@ -280,28 +242,28 @@ theorem initialize_result {n : Nat} (w : World n) {c : Callee n} (o : Oracle w c
                   erw [len_val]
                   let topup := UScalar.saturating_sub (max 1#u64 (w.rent 81)) (l v.idx).lamports
                   obtain ⟨e, moved_eq⟩ | ⟨moved, moved_eq⟩ :=
-                    res_cases (initTransfer (l p.idx) (l v.idx) topup)
+                    Basalt.Shell.error_or_ok (initTransfer (l p.idx) (l v.idx) topup)
                   · dsimp only [topup] at moved_eq
-                    simp +zetaHave only [moved_eq, observed_error moved_eq,
+                    simp +zetaHave only [moved_eq, Shell.observe_error moved_eq,
                       Bind.bind, Except.bind, Except.map]
                     simp +zetaHave [nonzero, nonzero.1, nonzero.2, check]
                   · dsimp only [topup] at moved_eq
-                    simp +zetaHave only [moved_eq, observed_ok moved_eq,
+                    simp +zetaHave only [moved_eq, Shell.observe_of_ok moved_eq,
                       Bind.bind, Except.bind, put_here, put_other, Ne.symm hpv]
                     simp +zetaHave only [writeResult, put_here, put_other, Ne.symm hpv]
-                    obtain ⟨e, allocated_eq⟩ | ⟨allocated, allocated_eq⟩ := res_cases
+                    obtain ⟨e, allocated_eq⟩ | ⟨allocated, allocated_eq⟩ := Basalt.Shell.error_or_ok
                       (initAllocate w (w.addr v.idx) domain key bump
                         {l v.idx with lamports := moved.credit})
                     · have he := allocate_error w (w.addr v.idx) domain key bump
                         {l v.idx with lamports := moved.credit} e allocated_eq
                       subst e
-                      simp +zetaHave [← canonical, allocated_eq, observed_error allocated_eq,
+                      simp +zetaHave [← canonical, allocated_eq, Shell.observe_error allocated_eq,
                         writeResult, core.result.Result.Insts.CoreOpsTry.branch,
                         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
                         core.convert.FromSame.from, bind_ok, uncurry_apply_pair,
                         Bind.bind, Except.bind, Except.map, outcome_err, code, errorClass,
                         put_here, put_other, Ne.symm hpv, nonzero.1, nonzero.2]
-                    · simp +zetaHave only [← canonical, allocated_eq, observed_ok allocated_eq,
+                    · simp +zetaHave only [← canonical, allocated_eq, Shell.observe_of_ok allocated_eq,
                         writeResult, core.result.Result.Insts.CoreOpsTry.branch,
                         bind_ok, uncurry_apply_pair, Bind.bind, Except.bind, pure, Except.pure,
                         put_here, put_other, Ne.symm hpv, nonzero.1, nonzero.2,
@@ -315,17 +277,17 @@ theorem initialize_result {n : Nat} (w : World n) {c : Callee n} (o : Oracle w c
                         core.result.Result.Insts.CoreOpsTry.branch, put_here,
                         Bind.bind, Except.bind, pure, Except.pure]
                       obtain ⟨e, assigned_eq⟩ | ⟨assigned, assigned_eq⟩ :=
-                        res_cases (initAssign w (w.addr v.idx) domain key bump allocated)
+                        Basalt.Shell.error_or_ok (initAssign w (w.addr v.idx) domain key bump allocated)
                       · have he := assign_error w (w.addr v.idx) domain key bump
                           allocated e assigned_eq
                         subst e
-                        simp +zetaHave [assigned_eq, observed_error assigned_eq,
+                        simp +zetaHave [assigned_eq, Shell.observe_error assigned_eq,
                           writeResult, core.result.Result.Insts.CoreOpsTry.branch,
                           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
                           core.convert.FromSame.from, bind_ok, uncurry_apply_pair,
                           Bind.bind, Except.bind, Except.map, outcome_err, code, errorClass,
                         put_here, put_other, Ne.symm hpv, nonzero.1, nonzero.2]
-                      · simp +zetaHave only [assigned_eq, observed_ok assigned_eq, writeResult,
+                      · simp +zetaHave only [assigned_eq, Shell.observe_of_ok assigned_eq, writeResult,
                           core.result.Result.Insts.CoreOpsTry.branch, bind_ok, uncurry_apply_pair,
                           Bind.bind, Except.bind, pure, Except.pure, put_here,
                           nonzero.1, nonzero.2, not_false_eq_true, true_and, and_true,
@@ -411,18 +373,10 @@ theorem initialize_result {n : Nat} (w : World n) {c : Callee n} (o : Oracle w c
       intro h
       apply size
       exact congrArg UScalar.val h
-    simp +zetaHave [entry.initialize, size_ne, Shell.initialize, observed_error bad,
+    simp +zetaHave [entry.initialize, size_ne, Shell.initialize, Shell.observe_error bad,
       Bind.bind, Except.bind, Except.map, outcome_err, errorClass]
 
 set_option autoImplicit false in
-/-- Three account positions satisfy the initializer's account-separation premises. -/
-theorem initialize_distinct_witness :
-    (⟨0, true, true⟩ : Ref 3).idx ≠ (⟨1, true, false⟩ : Ref 3).idx ∧
-    (⟨0, true, true⟩ : Ref 3).idx ≠ (⟨2, false, false⟩ : Ref 3).idx ∧
-    (⟨1, true, false⟩ : Ref 3).idx ≠ (⟨2, false, false⟩ : Ref 3).idx := by decide
-
-set_option autoImplicit false in
-set_option linter.unusedSimpArgs false in
 /-- Empty initialization fields are refused before any account state is observed. -/
 theorem initialize_empty_refused {n : Nat} (w : World n) {c : Callee n}
     (o : Oracle w c) (slot : U64) (i : Option (Fin n)) (l : Ledger n) (p v s : Ref n) :
@@ -435,6 +389,5 @@ theorem initialize_empty_refused {n : Nat} (w : World n) {c : Callee n}
     show (0#usize != 64#usize) = true from by decide,
     ↓reduceIte, outcome_err]
   rfl
-
 
 end Basalt.EntryLedger
