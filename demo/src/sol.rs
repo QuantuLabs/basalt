@@ -7,6 +7,7 @@ pub(super) fn run(demo: &mut Demo, key: &SlhKey, other: &SlhKey) {
     demo.group("A_nominal", |demo| nominal(demo, key, wallet, recipient));
     demo.group("A_splits", |demo| splits(demo, key, wallet, recipient));
     demo.group("B_refusals", |demo| refusals(demo, key, other));
+    demo.group("B_rent_minimum", |demo| rent_minimum(demo, key));
 }
 
 pub(super) fn domain(tag: u8) -> [u8; 32] {
@@ -134,6 +135,41 @@ fn refusals(demo: &mut Demo, key: &SlhKey, other: &SlhKey) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn rent_minimum(demo: &mut Demo, key: &SlhKey) -> Result<()> {
+    let payer = demo.payer.pubkey();
+    let recipient = Keypair::new().pubkey();
+    let wallet = vault(demo, "B_rent", 0xB2, key)?;
+    let t = [wallet.address, recipient];
+    let rent = demo.rent(VAULT_LEN);
+    let r = Receipt::new(payer, "basalt-rent-B201");
+    let p = key.wallet(&r, &wallet.withdrawal_digest(recipient, DEPOSIT - rent, 0, EXPIRY))?;
+    let mut tx3 = p.stage(demo, "B_rent_floor", vec![], 5, false)?;
+    tx3.extend([wallet.withdraw(r.address, recipient, DEPOSIT - rent, 0, EXPIRY), r.close()]);
+    demo.accept("B_withdraw_to_rent_minimum", Tx::v1(&tx3), |demo, _| {
+        wallet.check(demo, rent, 1, None)?;
+        Ok(json!({"vault_lamports": rent}))
+    })?;
+    let plan = vault(demo, "B_rent_plan", 0xB3, key)?;
+    let (head, claims) = plan::chain(&plan, &[(recipient, DEPOSIT)], 1, EXPIRY);
+    plan::authorize(demo, "B_rent_plan_authorize", key, plan, 0, EXPIRY, head)?;
+    let r = Receipt::new(payer, "basalt-rent-B202");
+    key.wallet(&r, &wallet.withdrawal_digest(recipient, rent, 1, EXPIRY))?.verify(demo, "B_rent_zero_verify")?;
+    let sysvar = address!("SysvarRent111111111111111111111111111111111");
+    let normal = demo.svm.get_account(&sysvar).ok_or("rent sysvar missing")?;
+    let mut zero = normal.clone();
+    zero.data[..8].fill(0);
+    demo.svm.set_account(sysvar, zero).map_err(|e| format!("{e:?}"))?;
+    let result = (|| {
+        equal(demo.rent(VAULT_LEN), 1)?;
+        demo.reject_ix("B_withdraw_whole_balance_zero_rent", wallet.withdraw(r.address, recipient, rent, 1, EXPIRY), InsufficientFunds, &t)?;
+        wallet.check(demo, rent, 1, None)?;
+        demo.reject("B_claim_whole_balance_zero_rent", Tx::legacy(&claims), InsufficientFunds, &[plan.address, recipient])?;
+        plan.check(demo, DEPOSIT, 1, Some((head, EXPIRY)))
+    })();
+    demo.svm.set_account(sysvar, normal).map_err(|e| format!("{e:?}"))?;
+    result
 }
 
 fn nominal(demo: &mut Demo, key: &SlhKey, wallet: Wallet, recipient: Address) -> Result<()> {

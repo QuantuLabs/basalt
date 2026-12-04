@@ -1,12 +1,24 @@
 name: Basalt verification
 on:
   push:
-    branches: [main]
+    branches: [main, 'wt/**']
   pull_request:
     branches: [main]
 permissions:
   contents: read
 jobs:
+  wallet-elf:
+    name: Reproducible wallet ELF
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Install verified cargo-build-sbf and platform-tools
+        run: bash scripts/ci-sbf-setup.sh
+      - name: Build the wallet ELF and compare its digest
+        run: bash scripts/elf-digest.sh --check program/ELF.sha256
   verify:
     name: Wallet account and SLH-DSA proofs
     runs-on: ubuntu-24.04

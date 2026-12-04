@@ -13,13 +13,13 @@ python3 -m pip install -r client/requirements.txt
 
 Use Agave 4.2.1, cargo-build-sbf 4.2.0, and platform-tools v1.57. The commands
 below assume the SBF toolchain and crate dependencies are installed. Run them
-from the repository root.
+from the repository root. The build is reproducible:
+`bash scripts/elf-digest.sh --check program/ELF.sha256` rebuilds the ELF and
+compares it with the tracked SHA-256 and size.
 
 ```sh
 export BASALT_LOCAL_ELF="$PWD/target/wallet/basalt.so"
-CARGO_TARGET_DIR="$PWD/target/wallet" cargo-build-sbf --manifest-path program/Cargo.toml \
-  --tools-version v1.57 --skip-tools-install --offline --arch v3 \
-  --sbf-out-dir "$PWD/target/wallet" -- --locked
+bash scripts/build.sh --wallet
 
 mkdir -p .work
 export PQS_LOCAL_FEE_PAYER="$PWD/.work/local-fees.json"
@@ -165,6 +165,12 @@ edition) with the Token Metadata program dumped from devnet
 receipt test needs an account that holds one lamport, which only a genesis
 fixture can create. Create it for a fresh test key before starting a fresh
 ledger.
+
+`scripts/demo.sh` runs the program test suite and reads the same Core program
+from `BASALT_MPL_CORE_FIXTURE` (default `target/fixtures/mpl_core.so`). Without
+it the Core cases are skipped and the run says so. With `BASALT_RELEASE=1` a
+missing Core fixture, a fixture with another SHA-256, or any skipped case
+makes the run fail.
 
 ```sh
 umask 077

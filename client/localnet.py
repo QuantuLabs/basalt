@@ -254,7 +254,7 @@ _RECEIPT_RACE = {"InstructionError": [0, "InvalidAccountData"]}
 
 
 def dry_run(rpc, payer, instructions):
-    """Run the call the wallet is about to sign, as its program will see it, before anything is signed or paid."""
+    """Simulate the token or asset call at top level on the current state, before anything is signed; the send itself runs the call through the program."""
     config = TransactionConfig(compute_unit_limit=MAX_CU, loaded_accounts_data_size_limit=64 * 1024 * 1024)
     message = MessageV1.try_compile(payer, instructions, Hash.default(), config)
     unsigned = VersionedTransaction.populate(message, [Signature.default()] * message.header.num_required_signatures)
@@ -596,7 +596,7 @@ BURST_LIMITS = (450_000, 700_000)
 
 
 def _burst(rpc, first, second, third, payer, progress, receipt, expiry, reserve, fee, paid):
-    """Send the three steps back to back. A leader runs the smaller CU limit first, so they land in order."""
+    """Send the three steps back to back; they usually run in order, and a step that ran too early is sent again."""
     progress("Sending")
     blockhash = _blockhash(rpc)
     one = _send_step(rpc, "step 1", first, payer, 0, blockhash=blockhash)
@@ -714,7 +714,7 @@ def relay(rpc, program, wallet, payer, build, sign, approve, progress, *, price=
 def _execute_instruction(program, vault, receipt, sponsor, call, nonce, expiry):
     accounts = [AccountMeta(vault, False, True), AccountMeta(receipt, False, False),
                 AccountMeta(call.program_id, False, False)]
-    if len(call.accounts) > 32 or len({meta.pubkey for meta in accounts}) != 3 or call.program_id == program:
+    if len(call.accounts) > 61 or len({meta.pubkey for meta in accounts}) != 3 or call.program_id == program:
         raise ValueError("This asset's transfer request has invalid accounts.")
     indices = {meta.pubkey: index for index, meta in enumerate(accounts)}
     flags = {}

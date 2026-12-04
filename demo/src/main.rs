@@ -34,8 +34,10 @@ const STARTING_LAMPORTS: u64 = 100_000_000_000;
 const DEPOSIT: u64 = 10_000_000;
 const AMOUNT: u64 = 2_000_000;
 const FEE_PER_SIGNATURE: u64 = 5_000;
+const MPL_CORE_SHA256: &str = "51d41542456639a01820c747e72b9d3b4ca258930a5bbb7e78db0cda133dc209";
 const USAGE: &str = "Usage: basalt-demo BASALT.so [mpl_core.so [probe.so]]\n\
-     Set PQS_OPENSSL to an OpenSSL with SLH-DSA support.";
+     Set PQS_OPENSSL to an OpenSSL with SLH-DSA support.\n\
+     Set BASALT_RELEASE=1 to fail on a missing or different Core fixture and on any skipped case.";
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
@@ -419,6 +421,11 @@ fn main() -> Result<()> {
         [wallet_elf] | [wallet_elf, _] | [wallet_elf, _, _] => Path::new(wallet_elf),
         _ => return Err(USAGE.into()),
     };
+    let release = env::var_os("BASALT_RELEASE").is_some_and(|v| v == "1");
+    if release {
+        let core = args.get(1).and_then(|path| fs::read(path).ok()).ok_or("release: Metaplex Core fixture missing")?;
+        equal(hex(&hash(&core)).as_str(), MPL_CORE_SHA256).map_err(|e| format!("release: Metaplex Core fixture: {e}"))?;
+    }
     let started = Instant::now();
     let elf = fs::read(wallet_elf)?;
     let mut demo = Demo {
@@ -481,5 +488,14 @@ fn main() -> Result<()> {
             "local_workflow_us": started.elapsed().as_micros(),
         })
     );
-    if demo.failed == 0 { Ok(()) } else { Err(format!("{} failed cases", demo.failed).into()) }
+    if demo.failed != 0 {
+        Err(format!("{} failed cases", demo.failed).into())
+    } else if release && demo.skipped != 0 {
+        Err(format!("release: {} skipped cases", demo.skipped).into())
+    } else {
+        if demo.skipped != 0 {
+            eprintln!("{} cases skipped; BASALT_RELEASE=1 makes them fail", demo.skipped);
+        }
+        Ok(())
+    }
 }

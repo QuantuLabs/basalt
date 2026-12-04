@@ -178,10 +178,10 @@ fn tokens(demo: &mut Demo, key: &SlhKey, core: bool) -> Result<()> {
             equal(&a.data[1..33], new_owner.as_ref())?;
             Ok(Value::Null)
         })?;
+        demo.note("E_receive_before_initialize_then_send", true, "tokens and Core asset sent to the vault address before initialize were sent out by execute");
     } else {
         demo.skip("E_core_transfer_v1", "SKIPPED: fixture missing");
     }
-    demo.note("E_receive_before_initialize_then_send", true, "tokens and Core asset sent to the vault address before initialize were sent out by execute");
 
     let (head, _) = plan::chain(&wallet, &[(owner, 1)], wallet.nonce(demo)? + 1, EXPIRY);
     plan::authorize(demo, "E_plan", key, wallet, wallet.nonce(demo)?, EXPIRY, head)?;

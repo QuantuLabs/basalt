@@ -17,7 +17,8 @@ transports. It holds no authority over a vault.
 Integers are unsigned 64-bit little-endian unless a layout gives another
 width. On devnet the client uses the genesis hash of the cluster as the
 deployment domain. Local tests use a fixed test domain and program id. Each
-cluster has its own program id. The program accepts any nonzero domain: a
+cluster gets its own program id and its own domain, and a request is valid
+only under the pair it was signed for. The program accepts any nonzero domain: a
 vault under another domain has another address and obeys the same key.
 
 SOL, tokens and NFTs are received without any Basalt instruction. An ordinary
@@ -34,7 +35,7 @@ only through the sponsor that signs the instruction.
 ## Instructions
 
 The first data byte selects the instruction. Account counts are exact, except
-the 0 to 32 call accounts of `execute`, and an account appears once in the
+the 0 to 61 call accounts of `execute`, and an account appears once in the
 list.
 
 | Op | Name | Accounts | Data |
@@ -43,7 +44,7 @@ list.
 | 1 | `withdraw` | vault (writable), recipient (writable), receipt | amount, nonce, expiry |
 | 2 | `authorize` | vault (writable), receipt | nonce, expiry, head |
 | 3 | `claim` | vault (writable), recipient (writable) | amount, nonce, next |
-| 4 | `execute` | vault (writable), receipt, target program, up to 32 more | nonce, expiry, count, one byte per call account, call data |
+| 4 | `execute` | vault (writable), receipt, target program, up to 61 more | nonce, expiry, count, one byte per call account, call data |
 | 5 | `begin` | sponsor (signer), receipt (writable) | seed, key, signature head (2,928 bytes), context length, context, message |
 | 6 | `advance` | sponsor (signer), receipt (writable) | seed, one or more whole layers (704 bytes each) |
 | 7 | `close` | sponsor (signer, writable), receipt (writable) | seed |
@@ -77,7 +78,8 @@ cover its top-up fails there with the System program's own custom error 1.
 ## Withdraw
 
 The recipient receives exactly the signed amount. The vault keeps at least the
-rent minimum of its size. A withdrawal clears any payment plan.
+rent minimum of its size and never an empty balance. A withdrawal clears any
+payment plan.
 
 ## Execute
 
@@ -99,8 +101,8 @@ asset the signed call names the fee address as the payer the Core program
 asks for.
 
 Each call-account byte holds an index into the instruction's account list in
-bits 0 to 5 (0 is the vault, 1 the receipt, 2 the target, 3 onward the further
-accounts), the writable flag in bit 6 and the signer flag in bit 7. The flags
+bits 0 to 5, indexes 0 to 63 (0 is the vault, 1 the receipt, 2 the target, 3
+onward the further accounts), the writable flag in bit 6 and the signer flag in bit 7. The flags
 hashed after each address are writable + 2 × signer. Two bytes that name the
 same account are identical. The target is executable and is not Basalt.
 

@@ -212,7 +212,7 @@ def request_digest(key, message):
     elif tag == b"Basalt/execute/2" and len(fields) >= 49:
         nonce, expiry = struct.unpack_from("<QQ", fields)
         count = fields[48]
-        if fields[16:48] == program or count > 32 or len(fields) < 49 + count * 33:
+        if fields[16:48] == program or count > 61 or len(fields) < 49 + count * 33:
             raise ValueError("The asset request is incomplete or invalid.")
         flags = {}
         for offset in range(49, 49 + 33 * count, 33):
