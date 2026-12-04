@@ -119,13 +119,20 @@ theorem resolved_flags (f : MetaFlag count byte) (r : ResolvedMeta accounts coun
   rw [← same_meta f r]
   exact f.flagged
 
+@[simp] abbrev maxCpiAccounts : Nat := 61
+@[simp] abbrev maxAccounts : Nat := 3 + maxCpiAccounts
+
+theorem execute_account_bounds :
+    maxCpiAccounts = MAX_CPI_ACCOUNTS.val ∧ maxAccounts = 2 ^ 6 := by
+  simp [MAX_CPI_ACCOUNTS]
+
 structure ExecuteFields where
   nonce : U64
   expiry : U64
   count : U8
   metas : Slice U8
   data : Bytes
-  bounded : count.val ≤ 32
+  bounded : count.val ≤ maxCpiAccounts
   length : metas.length = count.val
 
 /-- Rust 358–367: two words, count byte, count bound, and checked split. -/
@@ -135,7 +142,7 @@ def readExecute (fields : Bytes) : Res ExecuteFields := do
   match rest with
   | [] => .error .instruction
   | count :: rest => do
-    let bounded ← check (count.val ≤ 32) .instruction
+    let bounded ← check (count.val ≤ maxCpiAccounts) .instruction
     let enough ← check (count.val ≤ rest.length) .instruction
     let len : (rest.take count.val).length = count.val := List.length_take_of_le enough.down
     let metas := Slice.from (rest.take count.val) (by scalar_tac)
@@ -226,18 +233,19 @@ def Executed.ledger (x : Executed w callee l slot vault receipt target extras fi
 
 | Rust lines | Model operation |
 | --- | --- |
-| 358–367 | Parse nonce, expiry, count (at most 32), the exact meta prefix and remaining call bytes. |
+| 20, 30–44 | The dispatch bound admits 64 input slots, indexed by the low six bits of a meta byte. |
+| 358–367 | Parse nonce, expiry, count (at most 61), the exact meta prefix and remaining call bytes. |
 | 368–376 | Run extracted uniform, require the writable vault and require an executable target distinct from Basalt. |
 | 378–385 | Load and call the extracted execute-header builder. |
-| 386–394, 421–450 | First resolve all flags with meta and meta_flags, resolve the ordered addresses, append call data, hash the exact byte stream and check the receipt. |
+| 386–394, 421–450 | Resolve up to 61 flags and ordered addresses with meta and meta_flags. The header, address/flag pairs and call data occupy at most 124 hash parts passed to the receipt check. |
 | 395–405 | Call the extracted execute decision, store its result, read the before balance and supply loaded domain, key and bump. |
-| 406, 465–482 | Resolve the metas again for the actual invocation, then pass the same target, flags and call data to the arbitrary callee. |
+| 406, 462–482 | Resolve the metas again into the 61-entry view and instruction-account arrays, then invoke the target on the used prefixes and the call data. |
 | 407 | Read the returned balance and run the extracted held post-check. A refusal rolls back the earlier store. |
 -/
 def walletExecute (w : World n) (callee : Callee n) (oracle : Oracle w callee)
     (l : Ledger n) (slot : U64) (vault receipt target : Ref n)
     (extras : List (Ref n)) (fields : Bytes)
-    (dispatchBound : (vault :: receipt :: target :: extras).length ≤ 35) :
+    (dispatchBound : (vault :: receipt :: target :: extras).length ≤ maxAccounts) :
     Res (Executed w callee l slot vault receipt target extras fields) := do
   let request ← observe (readExecute fields)
   let u ← extracted (basalt_core.uniform request.val.metas)
@@ -249,7 +257,7 @@ def walletExecute (w : World n) (callee : Callee n) (oracle : Oracle w callee)
   let header ← extracted (basalt_core.execute_header loaded.scope request.val.nonce
     request.val.expiry (w.addr target.idx) request.val.count)
   let accounts := vault :: receipt :: target :: extras
-  let accountCount := Usize.ofNat accounts.length (by scalar_tac)
+  let accountCount := Usize.ofNat accounts.length (dispatchBound.trans (by change 64 ≤ _; scalar_tac))
   have accountCountEq : accountCount.val = accounts.length := by simp [accountCount]
   let flags ← readFlags accountCount request.val.metas.val
   let signedMetas ← observe (resolveMetas accounts accountCount request.val.metas.val)
@@ -294,6 +302,13 @@ theorem Executed.conservation (x : Executed w callee l slot vault receipt target
 theorem Executed.nondecrease (x : Executed w callee l slot vault receipt target extras fields) :
     (l vault.idx).lamports.val ≤ (x.ledger vault.idx).lamports.val :=
   (Basalt.held_ok_iff ..).mp x.held_eq
+
+/-- A permitted callee cannot debit any account owned by Basalt. -/
+theorem Executed.owned_nondecrease (x : Executed w callee l slot vault receipt target extras fields)
+    (i : Fin n) (owned : (l i).owner = w.program) :
+    (l i).lamports.val ≤ (x.ledger i).lamports.val := by
+  simpa only [Executed.ledger, executeStored_lamports] using
+    (x.invoked.permitted.owned x.otherProgram i ((executeStored_owner ..).trans owned)).2.2
 
 theorem Executed.core_facts (x : Executed w callee l slot vault receipt target extras fields) :
     Basalt.WalletExecuteFacts x.loaded.vault x.request.nonce x.request.expiry slot x.signature x.next :=

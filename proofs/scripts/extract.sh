@@ -18,7 +18,7 @@ trap 'rm -rf "$work"' EXIT
 export CARGO_TARGET_DIR="$work/target"
 roots=()
 for item in withdraw authorize claim execute held meta meta_flags uniform refund \
-            decode encode MAGIC WALLET_CONTEXT withdraw_message plan_message pay_message execute_header; do
+            decode encode MAGIC WALLET_CONTEXT MAX_CPI_ACCOUNTS withdraw_message plan_message pay_message execute_header; do
   roots+=(--start-from "crate::$item")
 done
 cd "$proofs/../core"

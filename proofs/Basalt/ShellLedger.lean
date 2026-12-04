@@ -139,9 +139,10 @@ theorem Success.vault_resize (x : Success w c l slot) (i : Fin n)
       simpa only [Success.ledger, Authorized.ledger, put_here] using changed)
     exact ⟨rfl, rfl, h.2.2.1, by simpa [Success.ledger, Authorized.ledger] using h.2.2.2⟩
 
-/-- Payment rent is measured at the actual exit allocation. -/
+/-- Payments retain a positive balance covering rent at the exit allocation. -/
 theorem Withdrawn.exit_rent {v r t : Ref n} (x : Withdrawn w l slot v r t) (d : v.idx ≠ r.idx) :
-    (w.rent (x.ledger v.idx).data.length).val ≤ (x.ledger v.idx).lamports.val := by
+    0 < (x.ledger v.idx).lamports.val ∧
+      (w.rent (x.ledger v.idx).data.length).val ≤ (x.ledger v.idx).lamports.val := by
   have size : (x.ledger v.idx).data.length = (l v.idx).data.length := by
     simpa only [Withdrawn.ledger, paymentLedger_vault _ _ _ _ _ d] using
       encoded_same_length _ _ _ x.encode_eq
@@ -149,7 +150,8 @@ theorem Withdrawn.exit_rent {v r t : Ref n} (x : Withdrawn w l slot v r t) (d : 
   exact (x.balances d).2.2
 
 theorem Claimed.exit_rent {v r : Ref n} (x : Claimed w l slot v r) (d : v.idx ≠ r.idx) :
-    (w.rent (x.ledger v.idx).data.length).val ≤ (x.ledger v.idx).lamports.val := by
+    0 < (x.ledger v.idx).lamports.val ∧
+      (w.rent (x.ledger v.idx).data.length).val ≤ (x.ledger v.idx).lamports.val := by
   have size : (x.ledger v.idx).data.length = (l v.idx).data.length := by
     simpa only [Claimed.ledger, paymentLedger_vault _ _ _ _ _ d] using
       encoded_same_length _ _ _ x.encode_eq
@@ -161,32 +163,91 @@ private theorem decoded_unique {s : Slice U8} {a b : Record}
   have h := ha.symm.trans hb
   simpa only [Aeneas.Std.Result.ok.injEq, Option.some.injEq] using h
 
-/-- The nonce of an old decodable vault cannot decrease in one typed success. -/
+/-- The exit cell still decodes under the enrolled key with at least the stated nonce.
+A positive entry balance stays positive, including when rent is zero. -/
+structure VaultPersists (w : World n) (entry final : Cell) (key : Addr) (minNonce : Nat) : Prop where
+  owned : final.owner = w.program
+  record : ∃ after, decode final.data = .ok (some after) ∧ after.key = key ∧ minNonce ≤ after.nonce.val
+  positive : 0 < entry.lamports.val → 0 < final.lamports.val
+
+private theorem VaultPersists.follow {entry middle final : Cell} {key : Addr} {lower : Nat}
+    (p : VaultPersists w entry middle key lower)
+    (step : ∀ r, middle.owner = w.program → decode middle.data = .ok (some r) →
+      VaultPersists w middle final r.key r.nonce.val) : VaultPersists w entry final key lower := by
+  obtain ⟨mid, rm, km, nm⟩ := p.record
+  have q := step mid p.owned rm
+  obtain ⟨after, ra, ka, na⟩ := q.record
+  exact ⟨q.owned, ⟨after, ra, ka.trans km, nm.trans na⟩, fun h => q.positive (p.positive h)⟩
+
+private theorem VaultPersists.nonce_bound {entry final : Cell} {key : Addr} {lower : Nat}
+    (p : VaultPersists w entry final key lower) :
+    ∃ r, final.owner = w.program ∧ decode final.data = .ok (some r) ∧ lower ≤ r.nonce.val := by
+  obtain ⟨r, hr, _, hn⟩ := p.record
+  exact ⟨r, p.owned, hr, hn⟩
+
+/-- The active vault remains enrolled at the incremented nonce. -/
+theorem Success.consumed_vault (x : Success w c l slot) {i : Fin n} (active : x.active = some i) :
+    ∃ before, decode (l i).data = .ok (some before) ∧
+      VaultPersists w (l i) (x.ledger i) before.key (before.nonce.val + 1) := by
+  cases x with
+  | init | receipt => cases active
+  | withdraw d x =>
+    cases active
+    refine ⟨_, x.loaded.decoded, ?_, ⟨_, x.decoded d, rfl, x.core.paid.advanced.ge⟩,
+      fun _ => (x.exit_rent d).1⟩
+    simpa only [Success.ledger, Withdrawn.ledger, paymentLedger_vault _ _ _ _ _ d] using x.loaded.owned
+  | authorize x =>
+    cases active
+    refine ⟨_, x.loaded.decoded, ?_, ⟨_, x.decoded, rfl, x.core.advanced.ge⟩, ?_⟩
+    · simpa only [Success.ledger, Authorized.ledger, put_here] using x.loaded.owned
+    · intro h
+      simpa only [Success.ledger, x.balances] using h
+  | claim d x =>
+    cases active
+    refine ⟨_, x.loaded.decoded, ?_, ⟨_, x.decoded d, rfl, x.core.paid.advanced.ge⟩,
+      fun _ => (x.exit_rent d).1⟩
+    simpa only [Success.ledger, Claimed.ledger, paymentLedger_vault _ _ _ _ _ d] using x.loaded.owned
+  | execute x =>
+    cases active
+    exact ⟨_, x.loaded.decoded, (x.basalt_preserved _ x.loaded.owned).1,
+      ⟨_, x.decoder, rfl, x.core_facts.advanced.ge⟩, fun h => h.trans_le x.nondecrease⟩
+
+theorem Success.vault_persists (x : Success w c l slot) (i : Fin n) (before : Record)
+    (owned : (l i).owner = w.program) (read : decode (l i).data = .ok (some before)) :
+    VaultPersists w (l i) (x.ledger i) before.key before.nonce.val := by
+  by_cases active : x.active = some i
+  · obtain ⟨old, ro, p⟩ := x.consumed_vault active
+    obtain rfl := decoded_unique read ro
+    obtain ⟨after, ra, ka, na⟩ := p.record
+    exact ⟨p.owned, ⟨after, ra, ka, by omega⟩, p.positive⟩
+  · obtain ⟨owner, same, balances⟩ := x.outside_vault i owned ⟨before, read⟩ active
+    exact ⟨owner.trans owned, ⟨before, same ▸ read, rfl, le_rfl⟩, fun h => h.trans_le balances⟩
+
 theorem Success.nonce_nondecreasing (x : Success w c l slot) (i : Fin n) (before : Record)
     (owned : (l i).owner = w.program) (read : decode (l i).data = .ok (some before)) :
     ∃ after, (x.ledger i).owner = w.program ∧
-      decode (x.ledger i).data = .ok (some after) ∧ before.nonce.val ≤ after.nonce.val := by
-  have owner := (x.vault_identity i owned ⟨before, read⟩).1.trans owned
-  by_cases active : x.active = some i
-  · obtain ⟨old, after, nonce, expiry, oldRead, newRead, _, _, advanced, _, _⟩ :=
-      x.nonce_expiry active
-    have eq := decoded_unique read oldRead
-    exact ⟨after, owner, newRead, by rw [eq]; omega⟩
-  · have same := (x.outside_vault i owned ⟨before, read⟩ active).2.1
-    exact ⟨before, owner, by rw [same]; exact read, Nat.le_refl _⟩
+      decode (x.ledger i).data = .ok (some after) ∧ before.nonce.val ≤ after.nonce.val :=
+  (x.vault_persists i before owned read).nonce_bound
 
 /-- One raw committed instruction includes rollback of every refused dispatch. -/
+theorem committed_vault_persists (o : Oracle w c) (slot : U64)
+    (refs : List (Ref n)) (data : Bytes) (i : Fin n) (before : Record)
+    (owned : (l i).owner = w.program) (read : decode (l i).data = .ok (some before)) :
+    let out := commit l (dispatch w c o l slot refs data)
+    VaultPersists w (l i) (out i) before.key before.nonce.val := by
+  cases h : dispatch w c o l slot refs data with
+  | error e => exact ⟨owned, ⟨before, read, rfl, le_rfl⟩, id⟩
+  | ok out =>
+    obtain ⟨x, _, rfl⟩ := dispatch_success h
+    exact x.vault_persists i before owned read
+
 theorem committed_nonce_nondecreasing (o : Oracle w c) (slot : U64)
     (refs : List (Ref n)) (data : Bytes) (i : Fin n) (before : Record)
     (owned : (l i).owner = w.program) (read : decode (l i).data = .ok (some before)) :
     let out := commit l (dispatch w c o l slot refs data)
     ∃ after, (out i).owner = w.program ∧ decode (out i).data = .ok (some after) ∧
-      before.nonce.val ≤ after.nonce.val := by
-  cases h : dispatch w c o l slot refs data with
-  | error e => exact ⟨before, owned, read, Nat.le_refl _⟩
-  | ok out =>
-    obtain ⟨x, _, rfl⟩ := dispatch_success h
-    exact x.nonce_nondecreasing i before owned read
+      before.nonce.val ≤ after.nonce.val :=
+  (committed_vault_persists o slot refs data i before owned read).nonce_bound
 
 /-- Finite committed ledgers allow arbitrary slots, inputs, and callee results per instruction. -/
 inductive CommittedTrace (w : World n) (c : Callee n) : Ledger n → Ledger n → Prop where
@@ -195,52 +256,57 @@ inductive CommittedTrace (w : World n) (c : Callee n) : Ledger n → Ledger n �
       (rest : CommittedTrace w c (commit l (dispatch w c o l slot refs data)) out) :
       CommittedTrace w c l out
 
-/-- Every intermediate success and refusal preserves the old vault and monotone nonce. -/
+/-- At every committed prefix the vault retains its owner, key, positive balance and nonce bound. -/
+theorem CommittedTrace.vault_persists {out : Ledger n} (trace : CommittedTrace w c l out)
+    (i : Fin n) (before : Record) (owned : (l i).owner = w.program)
+    (read : decode (l i).data = .ok (some before)) :
+    VaultPersists w (l i) (out i) before.key before.nonce.val := by
+  induction trace generalizing before with
+  | nil => exact ⟨owned, ⟨before, read, rfl, le_rfl⟩, id⟩
+  | step o slot refs data rest ih =>
+    exact (committed_vault_persists o slot refs data i before owned read).follow ih
+
 theorem CommittedTrace.nonce_nondecreasing {out : Ledger n} (trace : CommittedTrace w c l out)
     (i : Fin n) (before : Record) (owned : (l i).owner = w.program)
     (read : decode (l i).data = .ok (some before)) :
     ∃ after, (out i).owner = w.program ∧ decode (out i).data = .ok (some after) ∧
-      before.nonce.val ≤ after.nonce.val := by
-  induction trace generalizing before with
-  | nil => exact ⟨before, owned, read, Nat.le_refl _⟩
-  | step o slot refs data rest ih =>
-    obtain ⟨middle, om, rm, monotone⟩ := committed_nonce_nondecreasing o slot refs data i before owned read
-    obtain ⟨after, oa, ra, further⟩ := ih middle om rm
-    exact ⟨after, oa, ra, monotone.trans further⟩
+      before.nonce.val ≤ after.nonce.val :=
+  (trace.vault_persists i before owned read).nonce_bound
 
-/-- A consumed nonce cannot be used by a later successful action on the same vault,
-with an arbitrary finite committed interleaving between the actions. -/
+/-- Initial funding or the rent top-up establishes positivity at enrollment. -/
+theorem Initialized.vault_persists {payer v system : Ref n} (x : Initialized w l payer v system)
+    {out : Ledger n} (trace : CommittedTrace w c x.ledger out)
+    (funded : 0 < (l v.idx).lamports.val ∨ 0 < (w.rent 81).val) :
+    0 < (out v.idx).lamports.val ∧ (out v.idx).owner = w.program ∧
+      ∃ after, decode (out v.idx).data = .ok (some after) ∧ after.key = x.key := by
+  obtain ⟨_, _, _, owner, _, read⟩ := x.P0
+  have p := trace.vault_persists v.idx _ owner read
+  obtain ⟨after, ra, key, _⟩ := p.record
+  refine ⟨p.positive ?_, p.owned, after, ra, key⟩
+  rw [x.vault_effect, x.balance_math.2, x.rent_call]
+  omega
+
+/-- After a nonce is consumed, the vault persists above that nonce throughout the interleaving. -/
 theorem separated_replay (first : Success w c l slot) (i : Fin n)
     (active : first.active = some i) {out : Ledger n}
-    (between : CommittedTrace w c first.ledger out) {laterSlot : U64}
-    (later : Success w c out laterSlot) (laterActive : later.active = some i)
-    {nonce expiry laterExpiry : U64} (used : first.terms = some (nonce,expiry))
-    (reused : later.terms = some (nonce,laterExpiry)) : False := by
-  obtain ⟨before, consumed, usedNonce, usedExpiry, rb, rc, terms, current, advanced, _, _⟩ :=
-    first.nonce_expiry active
-  have pair : (usedNonce,usedExpiry) = (nonce,expiry) := Option.some.inj (terms.symm.trans used)
-  have consumedOwner : (first.ledger i).owner = w.program := by
-    have oldOwner : (l i).owner = w.program := by
-      cases first with
-      | init | receipt => cases active
-      | withdraw d x => cases active; exact x.loaded.owned
-      | authorize x => cases active; exact x.loaded.owned
-      | claim d x => cases active; exact x.loaded.owned
-      | execute x => cases active; exact x.loaded.owned
-    exact (first.vault_identity i oldOwner ⟨before,rb⟩).1.trans oldOwner
-  obtain ⟨middle, _, rm, monotone⟩ := between.nonce_nondecreasing i consumed consumedOwner rc
-  obtain ⟨old, final, laterNonce, checkedExpiry, ro, _, laterTerms, laterCurrent, _, _, _⟩ :=
-    later.nonce_expiry laterActive
-  have same := decoded_unique rm ro
-  have laterPair : (laterNonce,checkedExpiry) = (nonce,laterExpiry) :=
-    Option.some.inj (laterTerms.symm.trans reused)
-  have n1 : usedNonce = nonce := congrArg Prod.fst pair
-  have n2 : laterNonce = nonce := congrArg Prod.fst laterPair
-  have n3 := congrArg (fun r : Record => r.nonce.val) same
-  have n4 := congrArg UScalar.val current
-  have n5 := congrArg UScalar.val laterCurrent
-  have n6 := congrArg UScalar.val n1
-  have n7 := congrArg UScalar.val n2
+    (between : CommittedTrace w c first.ledger out) {nonce expiry : U64}
+    (used : first.terms = some (nonce,expiry)) :
+    (∃ before, decode (l i).data = .ok (some before) ∧ before.nonce = nonce ∧
+      VaultPersists w (l i) (out i) before.key (before.nonce.val + 1)) ∧
+    ∀ {laterSlot} (later : Success w c out laterSlot), later.active = some i →
+      ∀ {laterExpiry}, later.terms ≠ some (nonce,laterExpiry) := by
+  obtain ⟨before, read, p⟩ := first.consumed_vault active
+  have persists := p.follow (between.vault_persists i)
+  obtain ⟨old, _, u, e, ro, _, terms, current, _⟩ := first.nonce_expiry active
+  have consumed : before.nonce = nonce := by
+    rw [← decoded_unique ro read, ← current]
+    exact congrArg Prod.fst (Option.some.inj (terms.symm.trans used))
+  refine ⟨⟨before, read, consumed, persists⟩, ?_⟩
+  intro laterSlot later laterActive laterExpiry reused
+  obtain ⟨mid, rm, _, above⟩ := persists.record
+  obtain ⟨rec, _, q, _, rr, _, laterTerms, laterCurrent, _⟩ := later.nonce_expiry laterActive
+  have sameNonce : q = nonce := congrArg Prod.fst (Option.some.inj (laterTerms.symm.trans reused))
+  rw [decoded_unique rm rr, ← laterCurrent, sameNonce, consumed] at above
   omega
 
 /-- Raw-dispatch form of R1, summing distinct actual input accounts. -/

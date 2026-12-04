@@ -145,16 +145,17 @@ theorem wallet_claim_expired (v : Vault) (p : Payment) (next : Array U8 32#usize
   rcases dead with zero | late
   · exact f.1 zero
   · exact (not_lt_of_ge f.2 late)
-/-- Rust withdraw — underflow, nonce exhaustion, credit overflow and zero amount refuse. The caller
+/-- Rust withdraw — a full debit, underflow, nonce exhaustion, credit overflow and zero amount refuse. The caller
 supplies balances and rent. -/
 theorem wallet_withdraw_arithmetic (v : Vault) (p : Payment) (e s : U64) (b : Bool)
-    (bad : v.lamports.val < p.amount.val ∨ U64.max ≤ v.nonce.val ∨
+    (bad : v.lamports.val ≤ p.amount.val ∨ U64.max ≤ v.nonce.val ∨
       U64.max < p.recipient_lamports.val + p.amount.val ∨ p.amount.val = 0) :
     ∃ err, withdraw v p e s b = .ok (.Err err) := by
   apply wallet_refusal_of_no_success _ (wallet_withdraw_total ..)
   intro out h
   have f := (wallet_withdraw_success v p e s b out h).paid
   have := f.spent
+  have := f.retained
   have := f.advanced
   have := f.credited
   have := f.positive
@@ -162,16 +163,17 @@ theorem wallet_withdraw_arithmetic (v : Vault) (p : Payment) (e s : U64) (b : Bo
   have cb : out.recipient_lamports.val < 18446744073709551616 := out.recipient_lamports.hmax
   simp only [U64.max_eq] at bad
   rcases bad with bad | bad | bad | bad <;> omega
-/-- Rust claim — underflow, nonce exhaustion, credit overflow and zero amount refuse. The caller
+/-- Rust claim — a full debit, underflow, nonce exhaustion, credit overflow and zero amount refuse. The caller
 supplies the payment link. -/
 theorem wallet_claim_arithmetic (v : Vault) (p : Payment) (next : Array U8 32#usize) (s : U64) (link : Array U8 32#usize)
-    (bad : v.lamports.val < p.amount.val ∨ U64.max ≤ v.nonce.val ∨
+    (bad : v.lamports.val ≤ p.amount.val ∨ U64.max ≤ v.nonce.val ∨
       U64.max < p.recipient_lamports.val + p.amount.val ∨ p.amount.val = 0) :
     ∃ err, claim v p next s link = .ok (.Err err) := by
   apply wallet_refusal_of_no_success _ (wallet_claim_total ..)
   intro out h
   have f := (wallet_claim_success v p next s link out h).paid
   have := f.spent
+  have := f.retained
   have := f.advanced
   have := f.credited
   have := f.positive
@@ -228,4 +230,17 @@ theorem wallet_claim_conservation (v : Vault) (p : Payment) (next : Array U8 32#
     (h : claim v p next s link = .ok (.Ok out)) :
     out.vault.lamports.val + out.recipient_lamports.val = v.lamports.val + p.recipient_lamports.val :=
   wallet_paid_conservation v p _ _ _ (wallet_claim_success v p next s link out h).paid
+theorem wallet_withdraw_exit_balance (v : Vault) (p : Payment) (e s : U64) (b : Bool) (out : Paid)
+    (h : withdraw v p e s b = .ok (.Ok out)) :
+    0 < out.vault.lamports.val ∧ p.rent_floor.val ≤ out.vault.lamports.val := by
+  have f := (wallet_withdraw_success v p e s b out h).paid
+  exact ⟨f.retained, f.rent⟩
+
+theorem wallet_claim_exit_balance (v : Vault) (p : Payment) (next : Array U8 32#usize)
+    (s : U64) (link : Array U8 32#usize) (out : Paid)
+    (h : claim v p next s link = .ok (.Ok out)) :
+    0 < out.vault.lamports.val ∧ p.rent_floor.val ≤ out.vault.lamports.val := by
+  have f := (wallet_claim_success v p next s link out h).paid
+  exact ⟨f.retained, f.rent⟩
+
 end Basalt

@@ -93,7 +93,7 @@ def Success.fieldBytes : Success w c l slot → Bytes
 
 /-- A returned route certificate retains tag, account roles, and the original parameter bytes. -/
 theorem route_wire {opcode : Nat} {refs : List (Ref n)}
-    {distinct : (refs.map Ref.idx).Nodup} {bound : refs.length ≤ 35}
+    {distinct : (refs.map Ref.idx).Nodup} {bound : refs.length ≤ maxAccounts}
     {x : Success w c l slot}
     (h : route w c o l slot opcode fields refs distinct bound = .ok x) :
     x.opcode = opcode ∧ x.inputs = refs ∧ x.fieldBytes = fields := by
@@ -164,11 +164,11 @@ theorem run_wire {refs : List (Ref n)} {data : Bytes} {x : Success w c l slot}
     (h : run w c o l slot refs data = .ok x) :
     ∃ tag : U8, data = tag :: x.fieldBytes ∧ tag.val = x.opcode ∧
       x.inputs = refs ∧ (refs.map Ref.idx).Nodup ∧
-      0 < refs.length ∧ refs.length ≤ 35 := by
+      0 < refs.length ∧ refs.length ≤ maxAccounts := by
   unfold run at h
   obtain ⟨bound, hb, h⟩ := wire_bind_ok h
   obtain ⟨distinct, hd, h⟩ := wire_bind_ok h
-  have bounds : 0 < refs.length ∧ refs.length ≤ 35 := by
+  have bounds : 0 < refs.length ∧ refs.length ≤ maxAccounts := by
     unfold check at hb
     split at hb
     · assumption
@@ -232,16 +232,16 @@ theorem run_same_nonce {l' : Ledger n} {slot' : U64} {o' : Oracle w c}
 
 /-- Account count refusal precedes all raw-data parsing. -/
 theorem run_count_refused (refs : List (Ref n)) (data : Bytes)
-    (bad : ¬ (0 < refs.length ∧ refs.length ≤ 35)) :
+    (bad : ¬ (0 < refs.length ∧ refs.length ≤ maxAccounts)) :
     run w c o l slot refs data = .error .argument := by
-  simp [run, check, bad, Bind.bind, Except.bind]
+  simp [run, check, -maxAccounts, bad, Bind.bind, Except.bind]
 
 /-- Repeated positions are refused before tag dispatch. -/
 theorem run_repeated_refused (refs : List (Ref n)) (data : Bytes)
     (bad : ¬ (refs.map Ref.idx).Nodup) :
     run w c o l slot refs data = .error .argument := by
-  by_cases bound : 0 < refs.length ∧ refs.length ≤ 35
-  · simp [run, check, bound, bad, Bind.bind, Except.bind]
+  by_cases bound : 0 < refs.length ∧ refs.length ≤ maxAccounts
+  · simp [run, check, -maxAccounts, bound, bad, Bind.bind, Except.bind]
   · exact run_count_refused refs data bound
 
 /-- A repeated actual address is a repeated position by the world's injective address map. -/
@@ -254,7 +254,7 @@ theorem run_repeated_address_refused (a b : Ref n) (rest : List (Ref n)) (data :
 
 /-- Unknown tags are declined after envelope validation. -/
 theorem run_unknown_refused (refs : List (Ref n)) (tag : U8) (fields : Bytes)
-    (bound : 0 < refs.length ∧ refs.length ≤ 35)
+    (bound : 0 < refs.length ∧ refs.length ≤ maxAccounts)
     (distinct : (refs.map Ref.idx).Nodup) (unknown : 7 < tag.val) :
     run w c o l slot refs (tag :: fields) = .error .instruction := by
   have routeUnknown : ∀ (k : Nat), 7 < k →
@@ -263,7 +263,7 @@ theorem run_unknown_refused (refs : List (Ref n)) (tag : U8) (fields : Bytes)
     match k with
     | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 => omega
     | _ + 8 => rfl
-  simpa [run, check, bound, distinct, Bind.bind, Except.bind] using routeUnknown tag.val unknown
+  simpa [run, check, -maxAccounts, bound, distinct, Bind.bind, Except.bind] using routeUnknown tag.val unknown
 
 /-- The nonempty envelope identifies the returned handler and its exact original arguments. -/
 theorem run_envelope {refs : List (Ref n)} {tag : U8} {fields : Bytes}
@@ -302,7 +302,7 @@ def wireCount (opcode count : Nat) : Prop :=
 
 /-- Each recognized tag enforces its own account-list shape. -/
 theorem route_count_refused {opcode : Nat} {refs : List (Ref n)}
-    {distinct : (refs.map Ref.idx).Nodup} {bound : refs.length ≤ 35}
+    {distinct : (refs.map Ref.idx).Nodup} {bound : refs.length ≤ maxAccounts}
     (recognized : opcode ≤ 7) (bad : ¬ wireCount opcode refs.length) :
     route w c o l slot opcode fields refs distinct bound = .error .argument := by
   have tags : opcode = 0 ∨ opcode = 1 ∨ opcode = 2 ∨ opcode = 3 ∨
@@ -315,9 +315,9 @@ theorem route_count_refused {opcode : Nat} {refs : List (Ref n)}
 theorem run_arity_refused (refs : List (Ref n)) (tag : U8) (fields : Bytes)
     (recognized : tag.val ≤ 7) (bad : ¬ wireCount tag.val refs.length) :
     run w c o l slot refs (tag :: fields) = .error .argument := by
-  by_cases bound : 0 < refs.length ∧ refs.length ≤ 35
+  by_cases bound : 0 < refs.length ∧ refs.length ≤ maxAccounts
   · by_cases distinct : (refs.map Ref.idx).Nodup
-    · simpa [run, check, bound, distinct, Bind.bind, Except.bind] using
+    · simpa [run, check, -maxAccounts, bound, distinct, Bind.bind, Except.bind] using
         (route_count_refused (w := w) (c := c) (o := o) (l := l) (slot := slot)
           (fields := fields) (distinct := distinct) (bound := bound.2) recognized bad)
     · exact run_repeated_refused refs _ distinct

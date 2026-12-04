@@ -52,7 +52,7 @@ private theorem first_two {a b : Ref n} {rest : List (Ref n)}
 /-- Lines 51–64. Count errors for recognized tags and unknown tags have distinct results. -/
 def route (w : World n) (callee : Callee n) (oracle : Oracle w callee) (l : Ledger n)
     (slot : U64) (opcode : Nat) (fields : Bytes) (refs : List (Ref n))
-    (distinct : (refs.map Ref.idx).Nodup) (bound : refs.length ≤ 35) :
+    (distinct : (refs.map Ref.idx).Nodup) (bound : refs.length ≤ maxAccounts) :
     Res (Success w callee l slot) := by
   let malformed : Res (Success w callee l slot) := .error .argument
   match opcode with
@@ -94,7 +94,7 @@ def route (w : World n) (callee : Callee n) (oracle : Oracle w callee) (l : Ledg
 51–64 dispatch. The address map is injective, so position equality is account identity. -/
 def run (w : World n) (callee : Callee n) (oracle : Oracle w callee) (l : Ledger n)
     (slot : U64) (refs : List (Ref n)) (data : Bytes) : Res (Success w callee l slot) := do
-  let bound ← check (0 < refs.length ∧ refs.length ≤ 35) .argument
+  let bound ← check (0 < refs.length ∧ refs.length ≤ maxAccounts) .argument
   let distinct ← check ((refs.map Ref.idx).Nodup) .argument
   match data with
   | [] => .error .instruction

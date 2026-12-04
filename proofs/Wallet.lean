@@ -19,14 +19,15 @@ namespace Basalt
 
 /-- Every finite list of Rust `withdraw`, `authorize`, `claim` and `execute`
 requests returns a state. Its nonce cannot decrease, its complete ledger
-conserves lamports, and a rent-safe start remains rent-safe. This projection
+conserves lamports, and a positive, rent-safe start stays positive and rent-safe. This projection
 ends before any external CPI or deposit. -/
 theorem wallet_trace (c : Context n) (initial : State n) (inputs : List (U64 × Request n)) :
     ∃ final, trace c initial inputs = ok final ∧
       initial.vault.nonce.val ≤ final.vault.nonce.val ∧ total final = total initial ∧
-      (RentSafe c initial → RentSafe c final) := by
+      (RentSafe c initial → RentSafe c final) ∧
+      (0 < initial.vault.lamports.val → 0 < final.vault.lamports.val) := by
   obtain ⟨final, run⟩ := runs_exist c initial inputs
-  exact ⟨final, runs_trace run, runs_nonce run, runs_total run, runs_rent run⟩
+  exact ⟨final, runs_trace run, runs_nonce run, runs_total run, runs_rent run, runs_positive run⟩
 
 /-- Two Rust `withdraw` successes and a refused replay reach the rent floor.
 The verifier and rent schedule here are concrete parameters to the pure core. -/

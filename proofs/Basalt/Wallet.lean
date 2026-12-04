@@ -67,8 +67,10 @@ theorem wallet_settle_total (v : Vault) (p : Payment) : ∃ r, settle v p = .ok 
     rename_i kept
     split
     · exact ⟨_, rfl⟩
-    · cases U64.checked_add p.recipient_lamports p.amount <;> exact ⟨_, rfl⟩
-/-- Rust settle: exact debit, credit, nonce, positive amount and rent floor. -/
+    · split
+      · exact ⟨_, rfl⟩
+      · cases U64.checked_add p.recipient_lamports p.amount <;> exact ⟨_, rfl⟩
+/-- Rust settle: exact debit, credit, nonce, positive amount and positive rent-safe balance. -/
 structure WalletPaidFacts (v : Vault) (p : Payment) (kept credit n : U64) : Prop where
   current : p.nonce = v.nonce
   advanced : n.val = v.nonce.val + 1
@@ -76,6 +78,7 @@ structure WalletPaidFacts (v : Vault) (p : Payment) (kept credit n : U64) : Prop
   spent : kept.val + p.amount.val = v.lamports.val
   credited : credit.val = p.recipient_lamports.val + p.amount.val
   rent : p.rent_floor.val ≤ kept.val
+  retained : 0 < kept.val
 /-- Rust settle — all successful payment effects, with natural-number arithmetic. The caller
 supplies balances and rent. -/
 theorem wallet_settle_success (v : Vault) (p : Payment) (k c n : U64)
@@ -93,20 +96,17 @@ theorem wallet_settle_success (v : Vault) (p : Payment) (k c n : U64)
     have nf := wallet_nonce_success v p.nonce next hn
     cases hs : U64.checked_sub v.lamports p.amount <;> simp [hs, lift] at h
     rename_i kept
-    split at h
-    · simp_all
-    · rename_i rent
-      cases ha : U64.checked_add p.recipient_lamports p.amount <;> simp [ha, lift] at h
-      simp only [hs] at sub
-      simp only [ha] at add
-      obtain ⟨rfl,rfl,rfl⟩ := h
-      refine ⟨nf.1, nf.2, ?_, ?_, add.2.1, by omega⟩
-      · have : p.amount.val ≠ 0 := by
-          intro hz
-          apply amount
-          scalar_tac
-        omega
-      · omega
+    by_cases zero : kept = 0#u64
+    · simp [zero] at h
+    · simp only [ite_eq_right zero] at h
+      split at h
+      · simp_all
+      next rent =>
+        cases ha : U64.checked_add p.recipient_lamports p.amount <;> simp [ha, lift] at h
+        simp only [hs] at sub
+        simp only [ha] at add
+        obtain ⟨rfl,rfl,rfl⟩ := h
+        refine ⟨nf.1, nf.2, ?_, by omega, add.2.1, by omega, ?_⟩ <;> scalar_tac
 /-- Rust withdraw: complete successful transfer and plan-clearing contract. -/
 structure WalletWithdrawFacts (v : Vault) (p : Payment) (e s : U64) (signed : Bool) (out : Paid) : Prop where
   paid : WalletPaidFacts v p out.vault.lamports out.recipient_lamports out.vault.nonce

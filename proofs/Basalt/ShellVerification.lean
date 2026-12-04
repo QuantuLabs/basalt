@@ -39,7 +39,12 @@ refused even across arbitrary committed intervening instructions and a different
 theorem raw_replay_refused {laterOracle : Oracle w c} {x : Success w c l slot} {i : Fin n}
     (first : run w c o l slot refs data = .ok x) (active : x.active = some i)
     (between : CommittedTrace w c x.ledger out) :
+    (∃ before, decode (l i).data = .ok (some before) ∧
+      VaultPersists w (l i) (out i) before.key (before.nonce.val + 1)) ∧
     ∃ e, dispatch w c laterOracle out laterSlot refs data = .error e := by
+  obtain ⟨_, _, u, e, _, _, terms, _⟩ := x.nonce_expiry active
+  obtain ⟨⟨before, read, _, persists⟩, refused⟩ := separated_replay x i active between terms
+  refine ⟨⟨before, read, persists⟩, ?_⟩
   cases h : run w c laterOracle out laterSlot refs data with
   | error e => exact ⟨e, by simp [dispatch, h, Bind.bind, Except.bind]⟩
   | ok y =>
@@ -50,11 +55,10 @@ theorem raw_replay_refused {laterOracle : Oracle w c} {x : Success w c l slot} {
     have ab := (List.cons.inj (ha.symm.trans hb)).1
     have ij : i = j := ai.symm.trans ((congrArg Ref.idx ab).trans bj)
     have ay : y.active = some i := active'.trans (congrArg some ij.symm)
-    obtain ⟨_,_,u,e,_,_,terms,_⟩ := x.nonce_expiry active
     obtain ⟨_,_,v,f,_,_,terms',_⟩ := y.nonce_expiry active'
     rw [← terms_nonce, ← terms_nonce, terms, terms'] at wire
     have uv : u = v := Option.some.inj wire
     subst v
-    exact False.elim (separated_replay x i active between y ay terms terms')
+    exact False.elim (refused y ay terms')
 
 end Basalt.Shell

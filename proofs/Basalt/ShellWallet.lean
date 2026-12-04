@@ -296,19 +296,21 @@ theorem Withdrawn.balances (x : Withdrawn w l slot vault recipient receipt)
     (distinct : vault.idx ≠ recipient.idx) :
     (x.ledger vault.idx).lamports.val + x.amount.val = (l vault.idx).lamports.val ∧
     (x.ledger recipient.idx).lamports.val = (l recipient.idx).lamports.val + x.amount.val ∧
+    0 < (x.ledger vault.idx).lamports.val ∧
     (w.rent (l vault.idx).data.length).val ≤ (x.ledger vault.idx).lamports.val := by
   have f := x.core.paid
   simpa only [Withdrawn.ledger, paymentLedger_vault _ _ _ _ _ distinct,
-    paymentLedger_recipient, paymentAt, Loaded.vault] using ⟨f.spent, f.credited, f.rent⟩
+    paymentLedger_recipient, paymentAt, Loaded.vault] using ⟨f.spent, f.credited, f.retained, f.rent⟩
 
 theorem Claimed.balances (x : Claimed w l slot vault recipient)
     (distinct : vault.idx ≠ recipient.idx) :
     (x.ledger vault.idx).lamports.val + x.amount.val = (l vault.idx).lamports.val ∧
     (x.ledger recipient.idx).lamports.val = (l recipient.idx).lamports.val + x.amount.val ∧
+    0 < (x.ledger vault.idx).lamports.val ∧
     (w.rent (l vault.idx).data.length).val ≤ (x.ledger vault.idx).lamports.val := by
   have f := x.core.paid
   simpa only [Claimed.ledger, paymentLedger_vault _ _ _ _ _ distinct,
-    paymentLedger_recipient, paymentAt, Loaded.vault] using ⟨f.spent, f.credited, f.rent⟩
+    paymentLedger_recipient, paymentAt, Loaded.vault] using ⟨f.spent, f.credited, f.retained, f.rent⟩
 
 theorem Withdrawn.total (x : Withdrawn w l slot vault recipient receipt)
     (distinct : vault.idx ≠ recipient.idx) : total x.ledger = total l := by

@@ -42,6 +42,11 @@ impl_def Slice.Insts.CoreCmpPartialEqSlice {T : Type _} {U : Type _}
     Visibility: public -/
 @[global_simps, irreducible] def PLAN_VAULT_LEN : Std.Usize := 121#usize
 
+/-- [basalt_core::MAX_CPI_ACCOUNTS]
+    Source: 'src/lib.rs', lines 8:0-8:39
+    Visibility: public -/
+@[global_simps, irreducible] def MAX_CPI_ACCOUNTS : Std.Usize := 61#usize
+
 /-- [basalt_core::MAGIC]
     Source: 'src/lib.rs', lines 10:0-10:40
     Visibility: public -/
@@ -193,14 +198,17 @@ def settle
       match o with
       | none => ok (core.result.Result.Err Refusal.Funds)
       | some kept =>
-        if kept < payment.rent_floor
+        if kept = 0#u64
         then ok (core.result.Result.Err Refusal.Funds)
         else
-          let o1 ←
-            lift (U64.checked_add payment.recipient_lamports payment.amount)
-          match o1 with
-          | none => ok (core.result.Result.Err Refusal.Overflow)
-          | some credited => ok (core.result.Result.Ok (kept, credited, val))
+          if kept < payment.rent_floor
+          then ok (core.result.Result.Err Refusal.Funds)
+          else
+            let o1 ←
+              lift (U64.checked_add payment.recipient_lamports payment.amount)
+            match o1 with
+            | none => ok (core.result.Result.Err Refusal.Overflow)
+            | some credited => ok (core.result.Result.Ok (kept, credited, val))
     | core.ops.control_flow.ControlFlow.Break residual =>
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
         (Std.U64 × Std.U64 × Std.U64) (core.convert.FromSame Refusal)

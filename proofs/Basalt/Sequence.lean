@@ -210,6 +210,7 @@ structure SuccessFacts (c : Context n) (s out : State n) (q : Request n) : Prop 
   conserved : total out = total s
   rent : RentSafe c s → RentSafe c out
   authorized : Authorized c s q
+  positive : 0 < s.vault.lamports.val → 0 < out.vault.lamports.val
 /-- A successful Rust `withdraw`, `authorize`, `claim` or `execute` advances the nonce and
 preserves total funds and rent safety. Rent is supplied externally. -/
 theorem attempt_success (c : Context n) (s out : State n) (slot : U64) (q : Request n)
@@ -223,7 +224,7 @@ theorem attempt_success (c : Context n) (s out : State n) (slot : U64) (q : Requ
     rename_i p
     cases h
     have f := wallet_withdraw_success _ _ _ _ _ _ hr
-    refine ⟨f.paid.current, f.paid.advanced, paid_total _ _ _ ?_, ?_, ?_⟩
+    refine ⟨f.paid.current, f.paid.advanced, paid_total _ _ _ ?_, ?_, ?_, fun _ => f.paid.retained⟩
     · have h₁ := f.paid.spent; have h₂ := f.paid.credited
       simp only [payment] at h₁ h₂; omega
     · intro _; simpa [RentSafe, paidState, f.extended, payment] using f.paid.rent
@@ -236,7 +237,7 @@ theorem attempt_success (c : Context n) (s out : State n) (slot : U64) (q : Requ
     rename_i v
     cases h
     have f := wallet_authorize_success _ _ _ _ _ _ _ _ hr
-    refine ⟨f.current, f.advanced, vault_total _ _ f.lamports, ?_, ?_⟩
+    refine ⟨f.current, f.advanced, vault_total _ _ f.lamports, ?_, ?_, ?_⟩
     · intro safe
       simp only [RentSafe, vaultState, f.lamports, f.extended] at *
       by_cases he : s.vault.extended = true
@@ -246,6 +247,7 @@ theorem attempt_success (c : Context n) (s out : State n) (slot : U64) (q : Requ
         · simpa [he',hh] using safe
         · simpa [he',hh] using f.expansion_rent he' hh
     · exact ⟨msg,hm,f.authorized⟩
+    · simp [vaultState, f.lamports]
   | claim i a no next =>
     obtain ⟨msg, hm⟩ := pay_message_total c.scope (c.address i) a no s.vault.expiry next
     obtain ⟨r, hr⟩ := wallet_claim_total s.vault (payment c s i a no) next slot (c.hash msg.val)
@@ -253,7 +255,7 @@ theorem attempt_success (c : Context n) (s out : State n) (slot : U64) (q : Requ
     rename_i p
     cases h
     have f := wallet_claim_success _ _ _ _ _ _ hr
-    refine ⟨f.paid.current, f.paid.advanced, paid_total _ _ _ ?_, ?_, ?_⟩
+    refine ⟨f.paid.current, f.paid.advanced, paid_total _ _ _ ?_, ?_, ?_, fun _ => f.paid.retained⟩
     · have h₁ := f.paid.spent; have h₂ := f.paid.credited
       simp only [payment] at h₁ h₂; omega
     · intro _; simpa [RentSafe, paidState, f.allocation, f.extended, payment] using f.paid.rent
@@ -266,9 +268,10 @@ theorem attempt_success (c : Context n) (s out : State n) (slot : U64) (q : Requ
     rename_i v
     cases h
     have f := wallet_execute_success _ _ _ _ _ _ hr
-    refine ⟨f.current, f.advanced, vault_total _ _ f.lamports, ?_, ?_⟩
+    refine ⟨f.current, f.advanced, vault_total _ _ f.lamports, ?_, ?_, ?_⟩
     · simp [RentSafe, vaultState, f.lamports, f.extended]
     · exact ⟨msg,hm,f.authorized⟩
+    · simp [vaultState, f.lamports]
 /-- An extracted wallet decision either leaves the ledger unchanged or returns one nonce-advancing
 authorized update. External deposits are outside the ledger. -/
 theorem step_cases (c : Context n) (s out : State n) (input : U64 × Request n)
@@ -306,13 +309,24 @@ theorem runs_nonce (run : Runs c s inputs final) : s.vault.nonce.val ≤ final.v
     rcases step_cases _ _ _ _ h with he | f
     · subst he; exact ih
     · have ha := f.advanced; omega
+theorem runs_positive (run : Runs c s inputs final) :
+    0 < s.vault.lamports.val → 0 < final.vault.lamports.val := by
+  induction run with
+  | nil => exact id
+  | cons h _ ih =>
+    rcases step_cases _ _ _ _ h with rfl | f
+    · exact ih
+    · exact fun hp => ih (f.positive hp)
+
 /-- A request accepted by Rust `withdraw`, `authorize`, `claim` or `execute` is refused after any
 intervening requests and at any retry slot. The trace follows one vault lineage. -/
 theorem separated_replay (first : attempt c s slot q = .ok (some after))
     (between : Runs c after inputs later) :
-    ¬ ∃ out, attempt c later laterSlot q = .ok (some out) := by
-  intro ⟨out,h⟩
+    (0 < s.vault.lamports.val → 0 < later.vault.lamports.val) ∧
+      ¬ ∃ out, attempt c later laterSlot q = .ok (some out) := by
   have f := attempt_success c s after slot q first
+  refine ⟨fun hp => runs_positive between (f.positive hp), ?_⟩
+  intro ⟨out,h⟩
   have g := attempt_success c later out laterSlot q h
   have mono := runs_nonce between
   have hf := f.current; have hg := g.current; have ha := f.advanced
