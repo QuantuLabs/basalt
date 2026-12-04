@@ -49,7 +49,7 @@ fn show_wallet(options: &[String]) -> i32 {
     let notice = match resume(options) {
         Ok(notice) => notice,
         Err(fail) => {
-            eprintln!("Error. {}", fail.text.replace("./basalt", "basalt"));
+            eprintln!("Error. {}", fail.text);
             return 2;
         }
     };

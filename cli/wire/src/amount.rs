@@ -81,24 +81,20 @@ pub fn payment(value: &str) -> Result<([u8; 32], u64), Error> {
             shown(value)
         )));
     };
-    let amount = uint64(amount)?;
-    if amount == 0 {
-        return Err(Error::Invalid(
-            "Enter a positive amount, such as 0.25.".to_string(),
-        ));
-    }
+    let amount = positive_amount(amount)?;
     Ok((recipient_address(recipient)?, amount))
 }
 
 /// A positive unsigned 64-bit integer.
 pub fn positive_amount(value: &str) -> Result<u64, Error> {
-    let amount = uint64(value)?;
-    if amount == 0 {
-        return Err(Error::Invalid(
-            "Enter a positive amount, such as 0.25.".to_string(),
-        ));
+    positive(value, "Enter a whole number of lamports, such as 250000.")
+}
+
+fn positive(value: &str, refusal: &str) -> Result<u64, Error> {
+    match uint64(value)? {
+        0 => Err(Error::Invalid(refusal.to_string())),
+        amount => Ok(amount),
     }
-    Ok(amount)
 }
 
 /// Base units shown with `decimals` places, trailing zeros removed.
@@ -117,8 +113,9 @@ pub fn display_amount(amount: u64, decimals: u8) -> String {
 
 /// An amount typed by the user, in base units.
 pub fn send_amount(value: &str, decimals: u8, raw: bool) -> Result<u64, Error> {
+    const REFUSAL: &str = "Enter a positive amount, such as 0.25.";
     if raw {
-        return positive_amount(value);
+        return positive(value, REFUSAL);
     }
     let (whole, fraction) = value.split_once('.').unwrap_or((value, ""));
     let shape = match value.split_once('.') {
@@ -126,9 +123,7 @@ pub fn send_amount(value: &str, decimals: u8, raw: bool) -> Result<u64, Error> {
         Some(_) => (whole.is_empty() || digits(whole)) && digits(fraction),
     };
     if !shape {
-        return Err(Error::Refused(
-            "Enter a positive amount, such as 0.25.".to_string(),
-        ));
+        return Err(Error::Refused(REFUSAL.to_string()));
     }
     let fraction = fraction.trim_end_matches('0');
     if fraction.len() > decimals as usize {
@@ -137,7 +132,7 @@ pub fn send_amount(value: &str, decimals: u8, raw: bool) -> Result<u64, Error> {
         )));
     }
     let text = format!("{whole}{fraction:0<width$}", width = decimals as usize);
-    positive_amount(if text.is_empty() { "0" } else { &text })
+    positive(if text.is_empty() { "0" } else { &text }, REFUSAL)
 }
 
 fn grouped(amount: u64) -> String {
