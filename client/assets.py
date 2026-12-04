@@ -62,13 +62,13 @@ def _layout(raw, program, base, account_type):
         pos += 4
         if kind == 0 or kind in extensions or pos + size > len(raw):
             raise ValueError('invalid Token-2022 extension layout')
-        if kind == 14:
-            raise ValueError('This token needs an extra approval to transfer. Choose another token.')
         spec = _EXTENSIONS.get(kind)
         if spec is None or spec[0] != account_type:
             raise ValueError(f'unknown or misplaced Token-2022 extension {kind}')
         if (spec[1] is not None and size != spec[1]) or (kind == 19 and size < 80):
             raise ValueError(f'invalid Token-2022 extension {kind} size')
+        if kind == 14 and any(raw[pos + 32:pos + size]):
+            raise ValueError('This token needs an extra approval to transfer. Choose another token.')
         extensions[kind] = raw[pos:pos + size]
         pos += size
     return extensions
