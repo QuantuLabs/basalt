@@ -55,10 +55,8 @@ theorem Success.outside_vault (x : Success w c l slot) (i : Fin n)
   | @execute v t g extras fields x =>
     have hv : i ≠ v.idx := fun h => away (by simp [Success.active, h])
     have hd := x.basalt_other i owned hv
-    have foreign : (executeStored l v.idx x.stored i).owner ≠ w.addr g.idx := by
-      rw [executeStored_owner, owned]; exact x.otherProgram.symm
     exact ⟨hd.1, hd.2, by simpa only [Success.ledger, Executed.ledger, executeStored_lamports] using
-      (x.invoked.permitted.foreign i foreign).2.2⟩
+      (x.invoked.permitted.owned x.otherProgram i ((executeStored_owner ..).trans owned)).2.2⟩
   | @receipt s r distinct x =>
     have size := ((Basalt.decode_accepts_iff _).mp decodable).1
     have hd := x.vault_unchanged i size

@@ -102,7 +102,7 @@ theorem Executed.integrity (x : Executed w c l slot v t g extras fields)
   · have changed : (x.ledger i).owner ≠ (executeStored l v.idx x.stored i).owner := by
       rw [executeStored_owner, owner]
       exact Ne.symm old
-    exact Or.inl (zero93 size (x.invoked.permitted.reassigned i changed))
+    exact Or.inl (zero93 size (x.invoked.permitted.reassigned x.otherProgram i changed owner))
 
 /-- Aggregate integrity follows every actual successful handler's ledger. -/
 theorem Success.integrity (x : Success w c l slot) (layout : ReceiptLayout w.crypto)
@@ -244,7 +244,7 @@ theorem Success.only_initialization (x : Success w c l slot) (layout : ReceiptLa
         rw [executeStored_owner, owned]
         exact Ne.symm old
       obtain ⟨r, decoded⟩ := after.2
-      exact False.elim (decoded_not_zero decoded (x.invoked.permitted.reassigned i change))
+      exact False.elim (decoded_not_zero decoded (x.invoked.permitted.reassigned x.otherProgram i change after.1))
   | @receipt s r d x =>
     apply False.elim
     obtain ⟨record, decoded⟩ := after.2

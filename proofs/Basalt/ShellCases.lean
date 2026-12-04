@@ -322,9 +322,8 @@ theorem identity_permitted (before : Ledger 6) : Permitted world call before bef
   privileges := by simp [Call.privileges, call, vaultRef]
   pda := by decide
   untouched := by intros; rfl
-  foreign := by intros; exact ⟨rfl, rfl, Nat.le_refl _⟩
-  reassigned := by intros i h; exact False.elim (h rfl)
-  executable := by intros; rfl
+  owned := by intros; exact ⟨rfl, rfl, Nat.le_refl _⟩
+  reassigned := by intro _ i h _; exact False.elim (h rfl)
   conserved := rfl
 
 deriving instance DecidableEq for CallEntry

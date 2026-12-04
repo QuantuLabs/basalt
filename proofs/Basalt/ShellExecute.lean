@@ -28,17 +28,18 @@ def Call.privileges (c : Call n) : Prop :=
     (e.writable = true → e.outer.writable = true) ∧
     (e.signer = true → e.outer.signer = true ∨ e.outer.idx = c.vault)
 
-/-- Runtime constraints, independent of the callee's arbitrary transition relation. -/
+/-- Runtime constraints on one invocation and every call it makes in turn, independent of the
+callee's transition relation. The runtime refuses to re-enter a program from another one: while a
+different target runs, no callee can write or debit an account owned by this program. -/
 structure Permitted (w : World n) (c : Call n) (before after : Ledger n) : Prop where
   privileges : c.privileges
   pda : w.derivePda w.program c.domain c.key c.bump = some (w.addr c.vault)
   untouched : ∀ i, ¬ c.writes i → after i = before i
-  foreign : ∀ i, (before i).owner ≠ w.addr c.target →
+  owned : w.addr c.target ≠ w.program → ∀ i, (before i).owner = w.program →
     (after i).owner = (before i).owner ∧ (after i).data = (before i).data ∧
       (before i).lamports.val ≤ (after i).lamports.val
-  reassigned : ∀ i, (after i).owner ≠ (before i).owner →
-    (after i).data.val = List.replicate (after i).data.length 0#u8
-  executable : ∀ i, (after i).executable = (before i).executable
+  reassigned : w.addr c.target ≠ w.program → ∀ i, (after i).owner ≠ (before i).owner →
+    (after i).owner = w.program → (after i).data.val = List.replicate (after i).data.length 0#u8
   conserved : total after = total before
 
 abbrev Callee (n : Nat) := Call n → Ledger n → Ledger n → Prop
@@ -303,10 +304,7 @@ theorem Executed.basalt_preserved (x : Executed w callee l slot vault receipt ta
     (i : Fin n) (owned : (l i).owner = w.program) :
     (x.ledger i).owner = w.program ∧
       (x.ledger i).data = (executeStored l vault.idx x.stored i).data := by
-  have foreign : (executeStored l vault.idx x.stored i).owner ≠ w.addr target.idx := by
-    rw [executeStored_owner, owned]
-    exact Ne.symm x.otherProgram
-  have h := x.invoked.permitted.foreign i foreign
+  have h := x.invoked.permitted.owned x.otherProgram i ((executeStored_owner ..).trans owned)
   exact ⟨h.1.trans ((executeStored_owner ..).trans owned), h.2.1⟩
 
 /-- The receipt equation binds the same resolved addresses that are passed to CPI. -/
