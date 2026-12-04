@@ -287,3 +287,13 @@ The close fixture uses a constant test digest.
 | `Basalt.RuntimeBridge.EnrollmentBuffer.copyback_fields` | A successful writable copy-back refreshes the current fields, returns the SDK length and preserves the transaction state. |
 | `Basalt.RuntimeBridge.EnrollmentBuffer.stores_chunks` | Consecutive successful copied-memory stores of an in-bounds sequence overwrite exactly its concatenated bytes. |
 | `Basalt.RuntimeBridge.EnrollmentBuffer.enrollment_stores` | The five consecutive source stores install all 81 enrollment bytes, retain the account header and preserve all disjoint slices and the transaction state. |
+| `Basalt.RuntimeBridge.EnrollmentNative.native_accounts` | A successful prepared native System instruction, including push and pop, applies the exact Transfer, Allocate or Assign effects to the two ordinary account records. |
+| `Basalt.RuntimeBridge.EnrollmentNative.native_writable` | Writable accounts of each enrollment System frame are limited to its payer and vault. |
+| `Basalt.RuntimeBridge.EnrollmentNative.native_selection` | The registered System builtin is selected after a successful push for the ordinary, native-owned System key. |
+| `Basalt.RuntimeBridge.EnrollmentCalls.synchronized_call` | One successful CPI advances the represented payer and vault through real copy-in, native instruction processing and copy-back in the original caller layout. |
+| `Basalt.RuntimeBridge.EnrollmentCalls.returned_lengths` | Successful copy-back of writable translated roles returns their info indices and actual native lengths in order. |
+| `Basalt.RuntimeBridge.EnrollmentCalls.vault_reply` | A successful single-vault copy-back places its current native length in the actual syscall reply at its writable, in-region info index. |
+| `Basalt.RuntimeBridge.EnrollmentFixture.allocate_copyback` | The finite native allocation grows the originally empty vault to 81. Its actual CPI copy-back and reply return the new SDK length. |
+| `Basalt.RuntimeBridge.EnrollmentFixture.allocated_fields` | The original fixture slot now represents the allocated vault at its unchanged offset. |
+| `Basalt.RuntimeBridge.EnrollmentFixture.assign_copyin` | The following real copy-in with the refreshed length 81 preserves the System-owned fixture vault. |
+| `Basalt.RuntimeBridge.EnrollmentFixture.stale_length_refused` | The same fixture copy-in with stale length zero is refused with ExternalAccountDataModified. |
