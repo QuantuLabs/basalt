@@ -519,7 +519,7 @@
    ]
   }
  ],
- "stdout": "Local network for test SOL.\nCancel the current payment plan.\nNetwork fees 15,000 lamports.\nUp to 10,000 more only if a step has to be sent again.\nThe temporary account holds 1,538,160 lamports, with 1,538,160 from the fee address now. All return when finished.\nSending\nConfirmed 37FeC58vJwMXdHvzbjkMVVmgXpPEoPjaewF7VA2jPZ2Nd6VK6WcwyEqfW3vckh5D2BCN7xZiuTBrrstADWd9CVmd\nWallet SOL 2 SOL (2,000,000,000 lamports) total, 1.99826696 SOL (1,998,266,960 lamports) spendable.\nFee address J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf has 0.05 SOL (50,000,000 lamports).\n",
+ "stdout": "Local network for test SOL.\n\nCancel the current payment plan.\n\nNetwork fees 15,000 lamports.\nUp to 10,000 more only if a step has to be sent again.\nThe temporary account holds 1,538,160 lamports, with 1,538,160 from the fee address now.\nAll return when finished.\n\nSending\nConfirmed 37FeC58vJwMXdHvzbjkMVVmgXpPEoPjaewF7VA2jPZ2Nd6VK6WcwyEqfW3vckh5D2BCN7xZiuTBrrstADWd9CVmd\n\nWallet SOL 2 SOL (2,000,000,000 lamports) total,\n1.99826696 SOL (1,998,266,960 lamports) spendable.\nFee address J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf has 0.05 SOL (50,000,000 lamports).\n\n",
  "stderr": "",
  "exit_code": 0
 }

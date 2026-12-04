@@ -193,7 +193,7 @@
   }
  ],
  "transactions": [],
- "stdout": "Local network for test SOL.\nNo deposit is waiting for requests 0\u20135 of wallet 4JC16N7BQ7FymQpTcdHyDhnocUUffdHc7SBmbhwLDUAH under fee key J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf.\n",
+ "stdout": "Local network for test SOL.\n\nNo deposit is waiting for requests 0\u20135 of wallet 4JC16N7BQ7FymQpTcdHyDhnocUUffdHc7SBmbhwLDUAH under fee key J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf.\n",
  "stderr": "",
  "exit_code": 0
 }

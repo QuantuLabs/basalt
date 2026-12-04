@@ -406,7 +406,7 @@
    ]
   }
  ],
- "stdout": "Local network for test SOL.\nPay 0.001 SOL (1,000,000 lamports) to US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx.\nNetwork fees 5,000 lamports.\nConfirmed pHZPLXbMKuE6vjnvwfvaF9ew2h8hkjJEnYEULdzqNDQfWTJcKZsD8UXy1X9K8YLbCHRT67xP6diQztm1FKcyPnK\nWallet SOL 2 SOL (2,000,000,000 lamports) total, 1.99826696 SOL (1,998,266,960 lamports) spendable.\nFee address J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf has 0.05 SOL (50,000,000 lamports).\n",
+ "stdout": "Local network for test SOL.\n\nPay 0.001 SOL (1,000,000 lamports) to US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx.\n\nNetwork fees 5,000 lamports.\n\nConfirmed pHZPLXbMKuE6vjnvwfvaF9ew2h8hkjJEnYEULdzqNDQfWTJcKZsD8UXy1X9K8YLbCHRT67xP6diQztm1FKcyPnK\n\nWallet SOL 2 SOL (2,000,000,000 lamports) total,\n1.99826696 SOL (1,998,266,960 lamports) spendable.\nFee address J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf has 0.05 SOL (50,000,000 lamports).\n\n",
  "stderr": "",
  "exit_code": 0
 }

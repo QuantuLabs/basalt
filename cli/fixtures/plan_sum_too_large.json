@@ -110,7 +110,7 @@
   }
  ],
  "transactions": [],
- "stdout": "Local network for test SOL.\n",
+ "stdout": "Local network for test SOL.\n\n",
  "stderr": "Error. Only 1,998,266,960 lamports are spendable. Send less or fund the wallet address.\n",
  "exit_code": 2
 }

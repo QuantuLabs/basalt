@@ -578,7 +578,7 @@
    ]
   }
  ],
- "stdout": "Local network for test SOL.\nClose empty token account 5abCtgbQZYBoYQsXRCcJk9DBdpv8U7bTXfWYPbQVcU24 and return 2,039,280 lamports to 41MkY92DWnoAskgEg4mWiwpV1oAJAam9TsP8faZiXDar.\nNetwork fees 15,000 lamports.\nUp to 10,000 more only if a step has to be sent again.\nThe temporary account holds 1,538,160 lamports, with 1,538,160 from the fee address now. All return when finished.\nSending\nConfirmed 4EfrcfqH6GqJTgU4z1dmJmbfZCPLJLC9Pmid13neKWS5bj12yHw2FYoGkywvLj16HnwjN38hgbXeKZo37JiN5zhY\nWallet SOL 2 SOL (2,000,000,000 lamports) total, 1.99854536 SOL (1,998,545,360 lamports) spendable.\nFee address J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf has 0.05 SOL (50,000,000 lamports).\nReturned about 2,039,280 lamports to 41MkY92DWnoAskgEg4mWiwpV1oAJAam9TsP8faZiXDar.\n",
+ "stdout": "Local network for test SOL.\n\nClose empty token account 5abCtgbQZYBoYQsXRCcJk9DBdpv8U7bTXfWYPbQVcU24 and return 2,039,280 lamports to 41MkY92DWnoAskgEg4mWiwpV1oAJAam9TsP8faZiXDar.\n\nNetwork fees 15,000 lamports.\nUp to 10,000 more only if a step has to be sent again.\nThe temporary account holds 1,538,160 lamports, with 1,538,160 from the fee address now.\nAll return when finished.\n\nSending\nConfirmed 4EfrcfqH6GqJTgU4z1dmJmbfZCPLJLC9Pmid13neKWS5bj12yHw2FYoGkywvLj16HnwjN38hgbXeKZo37JiN5zhY\n\nWallet SOL 2 SOL (2,000,000,000 lamports) total,\n1.99854536 SOL (1,998,545,360 lamports) spendable.\nFee address J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf has 0.05 SOL (50,000,000 lamports).\n\nReturned about 2,039,280 lamports to 41MkY92DWnoAskgEg4mWiwpV1oAJAam9TsP8faZiXDar.\n",
  "stderr": "",
  "exit_code": 0
 }

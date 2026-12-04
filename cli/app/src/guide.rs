@@ -28,7 +28,7 @@ pub fn start(local: bool) -> i32 {
     if std::fs::symlink_metadata(&key).is_ok() {
         return show_wallet(local);
     }
-    println!("{}", intro(&key));
+    println!("{}\n", crate::fit(&intro(&key)));
     let new = crate::commands::command_text(&command("new", local), "new", None, true);
     println!("Run {new} to create your wallet.");
     0
@@ -49,7 +49,7 @@ fn show_wallet(local: bool) -> i32 {
     }
     let code = run_main(command("assets", local));
     if code == 0 {
-        println!("{}", examples());
+        println!("\n{}", examples());
     }
     code
 }
@@ -74,7 +74,7 @@ fn resume(local: bool) -> Result<(), crate::Fail> {
     let lamports = deposit(&rpc, &program, &wallet, &fee_path)?;
     if lamports > 0 {
         let reclaim = crate::commands::command_text(&args, "reclaim", None, true);
-        println!("{}", waiting_line(lamports, &reclaim));
+        println!("{}\n", crate::fit(&waiting_line(lamports, &reclaim)));
     }
     Ok(())
 }
