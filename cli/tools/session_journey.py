@@ -853,9 +853,18 @@ def final():
             time.sleep(1)
         check(good, f"{step}: {address} at finalized is {got}, expected {expected if kind != 'absent' else 'absent'}")
     sigs = [s for v in J.sigs.values() for s in v]
+    early = set()
+    for name in os.listdir(WORK):
+        if name.endswith(".raw"):
+            with open(os.path.join(WORK, name), errors="replace") as raw:
+                for line in re.findall(r"arlier attempts? paid a fee: ([1-9A-HJ-NP-Za-km-z ]+)", raw.read()):
+                    early.update(line.split())
+    if early:
+        print(f"steps that ran too early and were sent again: {' '.join(sorted(early))}")
     for _ in range(90):
         statuses = call("getSignatureStatuses", [sigs, {"searchTransactionHistory": True}])["value"] if sigs else []
-        check(all(s is None or s["err"] is None for s in statuses), "a listed transaction failed")
+        check(all(s is None or s["err"] is None or sig in early for sig, s in zip(sigs, statuses)),
+              "a listed transaction failed")
         if all(s and s["confirmationStatus"] == "finalized" for s in statuses):
             print(f"{len(sigs)} listed signatures finalized without error")
             return

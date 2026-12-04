@@ -352,7 +352,9 @@ for _ in $(seq 1 60); do
   sleep 1
 done
 finalized getAccountInfo "$RECEIPT" | grep -q '"value":null' || fail "receipt $RECEIPT still open at finalized"
-SIGNED=$(JOURNEY_MAY_FAIL="$(cat "$WORK/send-stopped.sigs")" chain finalized $(cat "$WORK"/*.sigs)) ||
+EARLY=$(sed -n 's/^.*arlier attempts\{0,1\} paid a fee: //p' "$WORK"/*.out | tr '\n' ' ')
+[ -z "$EARLY" ] || echo "steps that ran too early and were sent again: $EARLY"
+SIGNED=$(JOURNEY_MAY_FAIL="$(cat "$WORK/send-stopped.sigs") $EARLY" chain finalized $(cat "$WORK"/*.sigs)) ||
   fail "a listed transaction is not finalized without error"
 FAILED_STOPPED=$(for sig in $(cat "$WORK/send-stopped.sigs"); do
   chain call getSignatureStatuses '[["'"$sig"'"],{"searchTransactionHistory":true}]' | grep -q '"err":null' || echo "$sig"; done)
