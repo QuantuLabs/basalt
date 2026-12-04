@@ -1,0 +1,127 @@
+//! Plain types shared by the client crates.
+
+use core::fmt;
+use core::str::FromStr;
+use sha2::{Digest, Sha256};
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
+pub struct Pubkey(pub [u8; 32]);
+
+impl Pubkey {
+    /// Address derived from seeds and a program, without a bump search.
+    pub fn create_program_address(seeds: &[&[u8]], program: &Pubkey) -> Option<Pubkey> {
+        let mut hasher = Sha256::new();
+        for seed in seeds {
+            if seed.len() > 32 {
+                return None;
+            }
+            hasher.update(seed);
+        }
+        hasher.update(program.0);
+        hasher.update(b"ProgramDerivedAddress");
+        let bytes: [u8; 32] = hasher.finalize().into();
+        let on_curve = curve25519_dalek::edwards::CompressedEdwardsY(bytes)
+            .decompress()
+            .is_some();
+        (!on_curve).then_some(Pubkey(bytes))
+    }
+
+    /// Canonical program-derived address and its bump.
+    pub fn find_program_address(seeds: &[&[u8]], program: &Pubkey) -> (Pubkey, u8) {
+        for bump in (0..=255u8).rev() {
+            let last = [bump];
+            let mut with_bump: Vec<&[u8]> = seeds.to_vec();
+            with_bump.push(&last);
+            if let Some(address) = Self::create_program_address(&with_bump, program) {
+                return (address, bump);
+            }
+        }
+        unreachable!("no off-curve address for these seeds")
+    }
+}
+
+impl fmt::Display for Pubkey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&bs58::encode(self.0).into_string())
+    }
+}
+
+impl fmt::Debug for Pubkey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, f)
+    }
+}
+
+impl FromStr for Pubkey {
+    type Err = Error;
+    fn from_str(text: &str) -> Result<Self, Error> {
+        let mut bytes = [0u8; 32];
+        match bs58::decode(text).onto(&mut bytes) {
+            Ok(32) => Ok(Pubkey(bytes)),
+            _ => Err(Error::Invalid(format!("not an address: {text}"))),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AccountMeta {
+    pub pubkey: Pubkey,
+    pub is_signer: bool,
+    pub is_writable: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Instruction {
+    pub program_id: Pubkey,
+    pub accounts: Vec<AccountMeta>,
+    pub data: Vec<u8>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Account {
+    pub owner: Pubkey,
+    pub data: Vec<u8>,
+    pub lamports: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Error {
+    /// The request is refused before anything is sent; the text is shown to the user.
+    Refused(String),
+    /// The RPC answered with an error or could not be reached.
+    Rpc(String),
+    /// An input or a stored value is malformed.
+    Invalid(String),
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Error::Refused(text) | Error::Rpc(text) | Error::Invalid(text) => f.write_str(text),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+/// Read access to a cluster. The network crate implements it; tests use a recorded stub.
+pub trait Reader {
+    fn account(&self, address: &Pubkey) -> Result<Option<Account>, Error>;
+    fn rpc(&self, method: &str, params: serde_json::Value) -> Result<serde_json::Value, Error>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn derives_the_associated_token_address() {
+        let owner: Pubkey = "7qZTvJesTLP4tFZ7p83HBEUdQpAUQVLDKrgFtr63CDSx".parse().unwrap();
+        let token: Pubkey = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA".parse().unwrap();
+        let mint: Pubkey = "EXuj98vrXnDfxCQJvtQ1rSDeqXLvdi37FsnvCsXBQnJX".parse().unwrap();
+        let ata_program: Pubkey = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL".parse().unwrap();
+        let (address, _) =
+            Pubkey::find_program_address(&[&owner.0, &token.0, &mint.0], &ata_program);
+        assert_eq!(address.to_string(), "AY42sK5x8kiZgendEFRxQ795wVBz9pUbY3CGwu2pQdKE");
+    }
+}

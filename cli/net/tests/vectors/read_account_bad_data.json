@@ -1,0 +1,41 @@
+{
+ "name": "read_account_bad_data",
+ "fn": "read_account",
+ "args": {
+  "address": "CktRuQ2mttgRGkXJtyksdKHjUdc2C4TgDzyB98oEzy8"
+ },
+ "script": {
+  "getAccountInfo": [
+   {
+    "status": 200,
+    "body": {
+     "jsonrpc": "2.0",
+     "id": 1,
+     "result": {
+      "value": {
+       "data": "x",
+       "owner": "GgBaCs3NCBuZN12kCJgAW63ydqohFkHEdfdEXBPzLHq",
+       "lamports": 7,
+       "executable": false,
+       "rentEpoch": 0
+      }
+     }
+    }
+   }
+  ]
+ },
+ "builds": [],
+ "exact": true,
+ "requests": [
+  [
+   0,
+   "POST / HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept-Encoding: identity\r\nContent-Length: 165\r\nContent-Type: application/json\r\n\r\n{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"getAccountInfo\", \"params\": [\"CktRuQ2mttgRGkXJtyksdKHjUdc2C4TgDzyB98oEzy8\", {\"commitment\": \"confirmed\", \"encoding\": \"base64\"}]}"
+  ]
+ ],
+ "outcome": {
+  "error": {
+   "kind": "ValueError",
+   "text": "could not read account CktRuQ2mttgRGkXJtyksdKHjUdc2C4TgDzyB98oEzy8: invalid account data"
+  }
+ }
+}

@@ -1,0 +1,43 @@
+{
+ "name": "dry_run_refused",
+ "fn": "dry_run",
+ "args": {
+  "unsigned": "gQEAAQwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEC6kpsY+KcUgq+9VB7Ey7F+ZVHdq6+vnuSQh7qaRRG0ixgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYMBcFQAAAAAEAQEBAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+ },
+ "script": {
+  "simulateTransaction": [
+   {
+    "status": 200,
+    "body": {
+     "jsonrpc": "2.0",
+     "id": 1,
+     "result": {
+      "context": {
+       "slot": 1
+      },
+      "value": {
+       "err": "AccountNotFound",
+       "logs": [],
+       "unitsConsumed": 20000
+      }
+     }
+    }
+   }
+  ]
+ },
+ "builds": [],
+ "exact": true,
+ "requests": [
+  [
+   0,
+   "POST / HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept-Encoding: identity\r\nContent-Length: 427\r\nContent-Type: application/json\r\n\r\n{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"simulateTransaction\", \"params\": [\"gQEAAQwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEC6kpsY+KcUgq+9VB7Ey7F+ZVHdq6+vnuSQh7qaRRG0ixgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYMBcFQAAAAAEAQEBAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==\", {\"sigVerify\": false, \"replaceRecentBlockhash\": true, \"commitment\": \"confirmed\", \"encoding\": \"base64\"}]}"
+  ]
+ ],
+ "outcome": {
+  "error": {
+   "kind": "Refused",
+   "text": "This transfer is refused by the token or asset program. Nothing was sent.",
+   "failure": "AccountNotFound"
+  }
+ }
+}

@@ -1,0 +1,5263 @@
+[
+ {
+  "name": "ata TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+  "fn": "associated_address",
+  "args": {
+   "owner": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "program": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+  },
+  "accounts": {},
+  "ok": "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp",
+  "rpc": []
+ },
+ {
+  "name": "ata TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+  "fn": "associated_address",
+  "args": {
+   "owner": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+  },
+  "accounts": {},
+  "ok": "Eeem4VAReSafkFpHNS8TbbP6fBeKNk3kSqRcxipd1yhf",
+  "rpc": []
+ },
+ {
+  "name": "ata CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+  "fn": "associated_address",
+  "args": {
+   "owner": "FciD4i2WPEYinnKaCzFZAPTUsRxTCpJM6FyQmezmkkoj",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "program": "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d"
+  },
+  "accounts": {},
+  "err": "unsupported token program",
+  "rpc": []
+ },
+ {
+  "name": "create ata",
+  "fn": "create_ata",
+  "args": {
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "owner": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+  },
+  "accounts": {},
+  "ok": {
+   "program": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+   "data": "01",
+   "accounts": [
+    [
+     "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+     true,
+     true
+    ],
+    [
+     "Eeem4VAReSafkFpHNS8TbbP6fBeKNk3kSqRcxipd1yhf",
+     false,
+     true
+    ],
+    [
+     "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+     false,
+     false
+    ],
+    [
+     "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+     false,
+     false
+    ],
+    [
+     "11111111111111111111111111111111",
+     false,
+     false
+    ],
+    [
+     "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+     false,
+     false
+    ]
+   ]
+  },
+  "rpc": []
+ },
+ {
+  "name": "token to existing account",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e80000000601000000000000000000000000000000000000000000000000000000000000000000000000",
+    1461600
+   ],
+   "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef8813000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    2039280
+   ],
+   "5e1A4AXSS2JM4Fc7HieHC3JauQKBnSq46if4XEZn2aEL": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54665d0698dbc8fb95afc25c3a4d9cf280d87a585b7999243ca6008fd03258975f0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    2039280
+   ]
+  },
+  "ok": {
+   "details": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    6,
+    165,
+    []
+   ],
+   "setup": {
+    "program": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+    "data": "01",
+    "accounts": [
+     [
+      "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+      true,
+      true
+     ],
+     [
+      "5e1A4AXSS2JM4Fc7HieHC3JauQKBnSq46if4XEZn2aEL",
+      false,
+      true
+     ],
+     [
+      "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+      false,
+      false
+     ],
+     [
+      "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+      false,
+      false
+     ],
+     [
+      "11111111111111111111111111111111",
+      false,
+      false
+     ],
+     [
+      "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      false,
+      false
+     ]
+    ]
+   },
+   "transfer": {
+    "program": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "data": "0ce80300000000000006",
+    "accounts": [
+     [
+      "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp",
+      false,
+      true
+     ],
+     [
+      "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+      false,
+      false
+     ],
+     [
+      "5e1A4AXSS2JM4Fc7HieHC3JauQKBnSq46if4XEZn2aEL",
+      false,
+      true
+     ],
+     [
+      "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+      true,
+      false
+     ]
+    ]
+   },
+   "fee": 0,
+   "missing": false
+  },
+  "rpc": []
+ },
+ {
+  "name": "token to new account",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e80000000601000000000000000000000000000000000000000000000000000000000000000000000000",
+    1461600
+   ],
+   "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef8813000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    2039280
+   ]
+  },
+  "ok": {
+   "details": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    6,
+    165,
+    []
+   ],
+   "setup": {
+    "program": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+    "data": "01",
+    "accounts": [
+     [
+      "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+      true,
+      true
+     ],
+     [
+      "5e1A4AXSS2JM4Fc7HieHC3JauQKBnSq46if4XEZn2aEL",
+      false,
+      true
+     ],
+     [
+      "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+      false,
+      false
+     ],
+     [
+      "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+      false,
+      false
+     ],
+     [
+      "11111111111111111111111111111111",
+      false,
+      false
+     ],
+     [
+      "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      false,
+      false
+     ]
+    ]
+   },
+   "transfer": {
+    "program": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "data": "0ce80300000000000006",
+    "accounts": [
+     [
+      "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp",
+      false,
+      true
+     ],
+     [
+      "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+      false,
+      false
+     ],
+     [
+      "5e1A4AXSS2JM4Fc7HieHC3JauQKBnSq46if4XEZn2aEL",
+      false,
+      true
+     ],
+     [
+      "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+      true,
+      false
+     ]
+    ]
+   },
+   "fee": 0,
+   "missing": true
+  },
+  "rpc": []
+ },
+ {
+  "name": "token whole balance",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 5000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e80000000601000000000000000000000000000000000000000000000000000000000000000000000000",
+    1461600
+   ],
+   "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef8813000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    2039280
+   ]
+  },
+  "ok": {
+   "details": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    6,
+    165,
+    []
+   ],
+   "setup": {
+    "program": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+    "data": "01",
+    "accounts": [
+     [
+      "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+      true,
+      true
+     ],
+     [
+      "5e1A4AXSS2JM4Fc7HieHC3JauQKBnSq46if4XEZn2aEL",
+      false,
+      true
+     ],
+     [
+      "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+      false,
+      false
+     ],
+     [
+      "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+      false,
+      false
+     ],
+     [
+      "11111111111111111111111111111111",
+      false,
+      false
+     ],
+     [
+      "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      false,
+      false
+     ]
+    ]
+   },
+   "transfer": {
+    "program": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "data": "0c881300000000000006",
+    "accounts": [
+     [
+      "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp",
+      false,
+      true
+     ],
+     [
+      "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+      false,
+      false
+     ],
+     [
+      "5e1A4AXSS2JM4Fc7HieHC3JauQKBnSq46if4XEZn2aEL",
+      false,
+      true
+     ],
+     [
+      "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+      true,
+      false
+     ]
+    ]
+   },
+   "fee": 0,
+   "missing": true
+  },
+  "rpc": []
+ },
+ {
+  "name": "insufficient balance",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 5001
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e80000000601000000000000000000000000000000000000000000000000000000000000000000000000",
+    1461600
+   ],
+   "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef8813000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    2039280
+   ]
+  },
+  "err": "insufficient token balance",
+  "rpc": []
+ },
+ {
+  "name": "zero amount",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 0
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e80000000601000000000000000000000000000000000000000000000000000000000000000000000000",
+    1461600
+   ],
+   "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef8813000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    2039280
+   ]
+  },
+  "err": "token amount must be a positive u64 in base units",
+  "rpc": []
+ },
+ {
+  "name": "amount too large",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 18446744073709551616
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e80000000601000000000000000000000000000000000000000000000000000000000000000000000000",
+    1461600
+   ],
+   "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef8813000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    2039280
+   ]
+  },
+  "err": "token amount must be a positive u64 in base units",
+  "rpc": []
+ },
+ {
+  "name": "recipient is vault",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e80000000601000000000000000000000000000000000000000000000000000000000000000000000000",
+    1461600
+   ],
+   "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef8813000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    2039280
+   ]
+  },
+  "err": "recipient must differ from vault",
+  "rpc": []
+ },
+ {
+  "name": "destination system account without data",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e80000000601000000000000000000000000000000000000000000000000000000000000000000000000",
+    1461600
+   ],
+   "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef8813000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    2039280
+   ],
+   "5e1A4AXSS2JM4Fc7HieHC3JauQKBnSq46if4XEZn2aEL": [
+    "11111111111111111111111111111111",
+    "",
+    5000
+   ]
+  },
+  "ok": {
+   "details": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    6,
+    165,
+    []
+   ],
+   "setup": {
+    "program": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+    "data": "01",
+    "accounts": [
+     [
+      "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+      true,
+      true
+     ],
+     [
+      "5e1A4AXSS2JM4Fc7HieHC3JauQKBnSq46if4XEZn2aEL",
+      false,
+      true
+     ],
+     [
+      "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+      false,
+      false
+     ],
+     [
+      "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+      false,
+      false
+     ],
+     [
+      "11111111111111111111111111111111",
+      false,
+      false
+     ],
+     [
+      "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      false,
+      false
+     ]
+    ]
+   },
+   "transfer": {
+    "program": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "data": "0ce80300000000000006",
+    "accounts": [
+     [
+      "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp",
+      false,
+      true
+     ],
+     [
+      "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+      false,
+      false
+     ],
+     [
+      "5e1A4AXSS2JM4Fc7HieHC3JauQKBnSq46if4XEZn2aEL",
+      false,
+      true
+     ],
+     [
+      "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+      true,
+      false
+     ]
+    ]
+   },
+   "fee": 0,
+   "missing": true
+  },
+  "rpc": []
+ },
+ {
+  "name": "destination wrong mint",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e80000000601000000000000000000000000000000000000000000000000000000000000000000000000",
+    1461600
+   ],
+   "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef8813000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    2039280
+   ],
+   "5e1A4AXSS2JM4Fc7HieHC3JauQKBnSq46if4XEZn2aEL": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "d9298a10d1b0735837dc4bd85dac641b0f3cef27a47e5d53a54f2f3f5b2fcffa665d0698dbc8fb95afc25c3a4d9cf280d87a585b7999243ca6008fd03258975f0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    1
+   ]
+  },
+  "err": "token account mint or wallet owner mismatch",
+  "rpc": []
+ },
+ {
+  "name": "destination frozen",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e80000000601000000000000000000000000000000000000000000000000000000000000000000000000",
+    1461600
+   ],
+   "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef8813000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    2039280
+   ],
+   "5e1A4AXSS2JM4Fc7HieHC3JauQKBnSq46if4XEZn2aEL": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54665d0698dbc8fb95afc25c3a4d9cf280d87a585b7999243ca6008fd03258975f0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    1
+   ]
+  },
+  "err": "This token account is frozen, so its token cannot be sent.",
+  "rpc": []
+ },
+ {
+  "name": "frozen source refused",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e80000000601000000000000000000000000000000000000000000000000000000000000000000000000",
+    1461600
+   ],
+   "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef8813000000000000000000000000000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    1
+   ]
+  },
+  "err": "This token account is frozen, so its token cannot be sent.",
+  "rpc": []
+ },
+ {
+  "name": "uninitialized source",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e80000000601000000000000000000000000000000000000000000000000000000000000000000000000",
+    1461600
+   ],
+   "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef8813000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    1
+   ]
+  },
+  "err": "token account must be initialized",
+  "rpc": []
+ },
+ {
+  "name": "source with delegate",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e80000000601000000000000000000000000000000000000000000000000000000000000000000000000",
+    1461600
+   ],
+   "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef881300000000000001000000d9298a10d1b0735837dc4bd85dac641b0f3cef27a47e5d53a54f2f3f5b2fcffa010000000000000000000000000500000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    1
+   ]
+  },
+  "ok": {
+   "details": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    6,
+    165,
+    []
+   ],
+   "setup": {
+    "program": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+    "data": "01",
+    "accounts": [
+     [
+      "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+      true,
+      true
+     ],
+     [
+      "5e1A4AXSS2JM4Fc7HieHC3JauQKBnSq46if4XEZn2aEL",
+      false,
+      true
+     ],
+     [
+      "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+      false,
+      false
+     ],
+     [
+      "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+      false,
+      false
+     ],
+     [
+      "11111111111111111111111111111111",
+      false,
+      false
+     ],
+     [
+      "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      false,
+      false
+     ]
+    ]
+   },
+   "transfer": {
+    "program": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "data": "0ce80300000000000006",
+    "accounts": [
+     [
+      "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp",
+      false,
+      true
+     ],
+     [
+      "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+      false,
+      false
+     ],
+     [
+      "5e1A4AXSS2JM4Fc7HieHC3JauQKBnSq46if4XEZn2aEL",
+      false,
+      true
+     ],
+     [
+      "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+      true,
+      false
+     ]
+    ]
+   },
+   "fee": 0,
+   "missing": true
+  },
+  "rpc": []
+ },
+ {
+  "name": "source bad option tag",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e80000000601000000000000000000000000000000000000000000000000000000000000000000000000",
+    1461600
+   ],
+   "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef8813000000000000020000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    1
+   ]
+  },
+  "err": "invalid token account option tag",
+  "rpc": []
+ },
+ {
+  "name": "source owned by other program",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e80000000601000000000000000000000000000000000000000000000000000000000000000000000000",
+    1461600
+   ],
+   "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef8813000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    1
+   ]
+  },
+  "err": "No token account holds this token at that address. Check the mint with ./basalt assets.",
+  "rpc": []
+ },
+ {
+  "name": "legacy source too long",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e80000000601000000000000000000000000000000000000000000000000000000000000000000000000",
+    1461600
+   ],
+   "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef881300000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    1
+   ]
+  },
+  "err": "invalid legacy token account length",
+  "rpc": []
+ },
+ {
+  "name": "source missing, nothing listed",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e80000000601000000000000000000000000000000000000000000000000000000000000000000000000",
+    1461600
+   ]
+  },
+  "err": "No token account holds this token at that address. Check the mint with ./basalt assets.",
+  "rpc": [
+   {
+    "method": "getTokenAccountsByOwner",
+    "params": [
+     "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+     {
+      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+     },
+     {
+      "encoding": "jsonParsed",
+      "commitment": "confirmed"
+     }
+    ],
+    "result": {
+     "context": {
+      "slot": 1
+     },
+     "value": []
+    }
+   },
+   {
+    "method": "getTokenAccountsByOwner",
+    "params": [
+     "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+     {
+      "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+     },
+     {
+      "encoding": "jsonParsed",
+      "commitment": "confirmed"
+     }
+    ],
+    "result": {
+     "context": {
+      "slot": 1
+     },
+     "value": []
+    }
+   }
+  ]
+ },
+ {
+  "name": "source missing, held elsewhere",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e80000000601000000000000000000000000000000000000000000000000000000000000000000000000",
+    1461600
+   ]
+  },
+  "err": "This token is held in a token account that this command does not send from: E2jzMjUQoB9KpumZ6etQG1zwCFp2NB6QUWhyMvwdGjgD.",
+  "rpc": [
+   {
+    "method": "getTokenAccountsByOwner",
+    "params": [
+     "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+     {
+      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+     },
+     {
+      "encoding": "jsonParsed",
+      "commitment": "confirmed"
+     }
+    ],
+    "result": {
+     "context": {
+      "slot": 1
+     },
+     "value": [
+      {
+       "pubkey": "E2jzMjUQoB9KpumZ6etQG1zwCFp2NB6QUWhyMvwdGjgD",
+       "account": {
+        "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "executable": false,
+        "lamports": 2039280,
+        "space": 165,
+        "data": {
+         "program": "spl-token",
+         "parsed": {
+          "type": "account",
+          "info": {
+           "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+           "owner": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+           "state": "initialized",
+           "tokenAmount": {
+            "amount": "1000",
+            "decimals": 6,
+            "uiAmountString": "0.001"
+           }
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   },
+   {
+    "method": "getTokenAccountsByOwner",
+    "params": [
+     "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+     {
+      "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+     },
+     {
+      "encoding": "jsonParsed",
+      "commitment": "confirmed"
+     }
+    ],
+    "result": {
+     "context": {
+      "slot": 1
+     },
+     "value": []
+    }
+   }
+  ]
+ },
+ {
+  "name": "uninitialized mint",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e80000000600000000000000000000000000000000000000000000000000000000000000000000000000",
+    1461600
+   ],
+   "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef8813000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    2039280
+   ]
+  },
+  "err": "invalid or uninitialized mint",
+  "rpc": []
+ },
+ {
+  "name": "mint truncated",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e800000006010000000000000000000000000000000000000000000000000000000000000000000000",
+    1461600
+   ],
+   "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef8813000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    2039280
+   ]
+  },
+  "err": "truncated token account layout",
+  "rpc": []
+ },
+ {
+  "name": "mint missing",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "11111111111111111111111111111111",
+    "",
+    1461600
+   ],
+   "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef8813000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    2039280
+   ]
+  },
+  "err": "mint missing or not owned by a supported token program",
+  "rpc": []
+ },
+ {
+  "name": "token-2022 plain to new account",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e80000000601000000000000000000000000000000000000000000000000000000000000000000000000",
+    1461600
+   ],
+   "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef88130000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000207000000",
+    2074080
+   ]
+  },
+  "ok": {
+   "details": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    6,
+    170,
+    []
+   ],
+   "setup": {
+    "program": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+    "data": "01",
+    "accounts": [
+     [
+      "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+      true,
+      true
+     ],
+     [
+      "Eeem4VAReSafkFpHNS8TbbP6fBeKNk3kSqRcxipd1yhf",
+      false,
+      true
+     ],
+     [
+      "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+      false,
+      false
+     ],
+     [
+      "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+      false,
+      false
+     ],
+     [
+      "11111111111111111111111111111111",
+      false,
+      false
+     ],
+     [
+      "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+      false,
+      false
+     ]
+    ]
+   },
+   "transfer": {
+    "program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "data": "0ce80300000000000006",
+    "accounts": [
+     [
+      "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv",
+      false,
+      true
+     ],
+     [
+      "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+      false,
+      false
+     ],
+     [
+      "Eeem4VAReSafkFpHNS8TbbP6fBeKNk3kSqRcxipd1yhf",
+      false,
+      true
+     ],
+     [
+      "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+      true,
+      false
+     ]
+    ]
+   },
+   "fee": 0,
+   "missing": true
+  },
+  "rpc": []
+ },
+ {
+  "name": "token-2022 to existing account",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e80000000601000000000000000000000000000000000000000000000000000000000000000000000000",
+    1461600
+   ],
+   "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef88130000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000207000000",
+    2074080
+   ],
+   "Eeem4VAReSafkFpHNS8TbbP6fBeKNk3kSqRcxipd1yhf": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54665d0698dbc8fb95afc25c3a4d9cf280d87a585b7999243ca6008fd03258975f00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000207000000",
+    2074080
+   ]
+  },
+  "ok": {
+   "details": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    6,
+    170,
+    []
+   ],
+   "setup": {
+    "program": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+    "data": "01",
+    "accounts": [
+     [
+      "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+      true,
+      true
+     ],
+     [
+      "Eeem4VAReSafkFpHNS8TbbP6fBeKNk3kSqRcxipd1yhf",
+      false,
+      true
+     ],
+     [
+      "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+      false,
+      false
+     ],
+     [
+      "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+      false,
+      false
+     ],
+     [
+      "11111111111111111111111111111111",
+      false,
+      false
+     ],
+     [
+      "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+      false,
+      false
+     ]
+    ]
+   },
+   "transfer": {
+    "program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "data": "0ce80300000000000006",
+    "accounts": [
+     [
+      "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv",
+      false,
+      true
+     ],
+     [
+      "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+      false,
+      false
+     ],
+     [
+      "Eeem4VAReSafkFpHNS8TbbP6fBeKNk3kSqRcxipd1yhf",
+      false,
+      true
+     ],
+     [
+      "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+      true,
+      false
+     ]
+    ]
+   },
+   "fee": 0,
+   "missing": false
+  },
+  "rpc": []
+ },
+ {
+  "name": "transfer fee at epoch 4",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 4001
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e8000000060100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000101006c00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000ca9a3b000000006400050000000000000000ca9a3b00000000fa00",
+    1461600
+   ],
+   "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef88130000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000207000000020008000000000000000000",
+    1
+   ]
+  },
+  "ok": {
+   "details": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    6,
+    182,
+    [
+     1
+    ]
+   ],
+   "setup": {
+    "program": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+    "data": "01",
+    "accounts": [
+     [
+      "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+      true,
+      true
+     ],
+     [
+      "Eeem4VAReSafkFpHNS8TbbP6fBeKNk3kSqRcxipd1yhf",
+      false,
+      true
+     ],
+     [
+      "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+      false,
+      false
+     ],
+     [
+      "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+      false,
+      false
+     ],
+     [
+      "11111111111111111111111111111111",
+      false,
+      false
+     ],
+     [
+      "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+      false,
+      false
+     ]
+    ]
+   },
+   "transfer": {
+    "program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "data": "1a01a10f000000000000062900000000000000",
+    "accounts": [
+     [
+      "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv",
+      false,
+      true
+     ],
+     [
+      "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+      false,
+      false
+     ],
+     [
+      "Eeem4VAReSafkFpHNS8TbbP6fBeKNk3kSqRcxipd1yhf",
+      false,
+      true
+     ],
+     [
+      "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+      true,
+      false
+     ]
+    ]
+   },
+   "fee": 41,
+   "missing": true
+  },
+  "rpc": [
+   {
+    "method": "getEpochInfo",
+    "params": [
+     {
+      "commitment": "confirmed"
+     }
+    ],
+    "result": {
+     "epoch": 4,
+     "slotIndex": 0
+    }
+   }
+  ]
+ },
+ {
+  "name": "transfer fee at epoch 5",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 4001
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e8000000060100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000101006c00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000ca9a3b000000006400050000000000000000ca9a3b00000000fa00",
+    1461600
+   ],
+   "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef88130000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000207000000020008000000000000000000",
+    1
+   ]
+  },
+  "ok": {
+   "details": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    6,
+    182,
+    [
+     1
+    ]
+   ],
+   "setup": {
+    "program": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+    "data": "01",
+    "accounts": [
+     [
+      "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+      true,
+      true
+     ],
+     [
+      "Eeem4VAReSafkFpHNS8TbbP6fBeKNk3kSqRcxipd1yhf",
+      false,
+      true
+     ],
+     [
+      "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+      false,
+      false
+     ],
+     [
+      "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+      false,
+      false
+     ],
+     [
+      "11111111111111111111111111111111",
+      false,
+      false
+     ],
+     [
+      "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+      false,
+      false
+     ]
+    ]
+   },
+   "transfer": {
+    "program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "data": "1a01a10f000000000000066500000000000000",
+    "accounts": [
+     [
+      "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv",
+      false,
+      true
+     ],
+     [
+      "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+      false,
+      false
+     ],
+     [
+      "Eeem4VAReSafkFpHNS8TbbP6fBeKNk3kSqRcxipd1yhf",
+      false,
+      true
+     ],
+     [
+      "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+      true,
+      false
+     ]
+    ]
+   },
+   "fee": 101,
+   "missing": true
+  },
+  "rpc": [
+   {
+    "method": "getEpochInfo",
+    "params": [
+     {
+      "commitment": "confirmed"
+     }
+    ],
+    "result": {
+     "epoch": 5,
+     "slotIndex": 0
+    }
+   }
+  ]
+ },
+ {
+  "name": "transfer fee capped",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e8000000060100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000101006c00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003000000000000006400000000000000000003000000000000006400",
+    1461600
+   ],
+   "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef881300000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002020008000000000000000000",
+    1
+   ]
+  },
+  "ok": {
+   "details": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    6,
+    182,
+    [
+     1
+    ]
+   ],
+   "setup": {
+    "program": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+    "data": "01",
+    "accounts": [
+     [
+      "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+      true,
+      true
+     ],
+     [
+      "Eeem4VAReSafkFpHNS8TbbP6fBeKNk3kSqRcxipd1yhf",
+      false,
+      true
+     ],
+     [
+      "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+      false,
+      false
+     ],
+     [
+      "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+      false,
+      false
+     ],
+     [
+      "11111111111111111111111111111111",
+      false,
+      false
+     ],
+     [
+      "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+      false,
+      false
+     ]
+    ]
+   },
+   "transfer": {
+    "program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "data": "1a01e803000000000000060300000000000000",
+    "accounts": [
+     [
+      "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv",
+      false,
+      true
+     ],
+     [
+      "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+      false,
+      false
+     ],
+     [
+      "Eeem4VAReSafkFpHNS8TbbP6fBeKNk3kSqRcxipd1yhf",
+      false,
+      true
+     ],
+     [
+      "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+      true,
+      false
+     ]
+    ]
+   },
+   "fee": 3,
+   "missing": true
+  },
+  "rpc": [
+   {
+    "method": "getEpochInfo",
+    "params": [
+     {
+      "commitment": "confirmed"
+     }
+    ],
+    "result": {
+     "epoch": 1
+    }
+   }
+  ]
+ },
+ {
+  "name": "transfer fee invalid basis points",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e8000000060100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000101006c00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000ca9a3b000000001127000000000000000000ca9a3b000000001127",
+    1461600
+   ],
+   "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef88130000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000207000000",
+    2074080
+   ]
+  },
+  "err": "This token has an invalid fee schedule.",
+  "rpc": [
+   {
+    "method": "getEpochInfo",
+    "params": [
+     {
+      "commitment": "confirmed"
+     }
+    ],
+    "result": {
+     "epoch": 1
+    }
+   }
+  ]
+ },
+ {
+  "name": "transfer fee bad epoch",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e8000000060100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000101006c00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000ca9a3b000000000100000000000000000000ca9a3b000000000100",
+    1461600
+   ],
+   "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef88130000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000207000000",
+    2074080
+   ]
+  },
+  "err": "Could not read the token fee schedule. Try again.",
+  "rpc": [
+   {
+    "method": "getEpochInfo",
+    "params": [
+     {
+      "commitment": "confirmed"
+     }
+    ],
+    "result": {
+     "epoch": -1
+    }
+   }
+  ]
+ },
+ {
+  "name": "nft hook without program sent",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e800000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010e00400000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    1461600
+   ],
+   "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef010000000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002070000000f00010000",
+    1
+   ]
+  },
+  "ok": {
+   "details": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    0,
+    175,
+    [
+     14
+    ]
+   ],
+   "setup": {
+    "program": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+    "data": "01",
+    "accounts": [
+     [
+      "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+      true,
+      true
+     ],
+     [
+      "Eeem4VAReSafkFpHNS8TbbP6fBeKNk3kSqRcxipd1yhf",
+      false,
+      true
+     ],
+     [
+      "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+      false,
+      false
+     ],
+     [
+      "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+      false,
+      false
+     ],
+     [
+      "11111111111111111111111111111111",
+      false,
+      false
+     ],
+     [
+      "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+      false,
+      false
+     ]
+    ]
+   },
+   "transfer": {
+    "program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "data": "0c010000000000000000",
+    "accounts": [
+     [
+      "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv",
+      false,
+      true
+     ],
+     [
+      "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+      false,
+      false
+     ],
+     [
+      "Eeem4VAReSafkFpHNS8TbbP6fBeKNk3kSqRcxipd1yhf",
+      false,
+      true
+     ],
+     [
+      "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+      true,
+      false
+     ]
+    ]
+   },
+   "fee": 0,
+   "missing": true
+  },
+  "rpc": []
+ },
+ {
+  "name": "active hook refused",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e800000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010e0040000000000000000000000000000000000000000000000000000000000000000000b924d94f2ee6cc3d1e5af212e3c54082a680ae07324fe01bc782a936a536be57",
+    1461600
+   ],
+   "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef88130000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000207000000",
+    2074080
+   ]
+  },
+  "err": "This token needs an extra approval to transfer. Choose another token.",
+  "rpc": []
+ },
+ {
+  "name": "changing display amount refused",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e800000006010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010a00340000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    1461600
+   ],
+   "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef88130000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000207000000",
+    2074080
+   ]
+  },
+  "err": "This token has a changing display amount. Choose a token with fixed units.",
+  "rpc": []
+ },
+ {
+  "name": "non-transferable mint",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e8000000060100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000109000000",
+    1461600
+   ],
+   "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef881300000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002070000000d000000",
+    1
+   ]
+  },
+  "err": "Token-2022 nontransferable tokens cannot be transferred",
+  "rpc": []
+ },
+ {
+  "name": "cpi guard on",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e80000000601000000000000000000000000000000000000000000000000000000000000000000000000",
+    1461600
+   ],
+   "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef8813000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000020b00010001",
+    1
+   ]
+  },
+  "err": "Token-2022 CPI Guard blocks vault-authorized transfers",
+  "rpc": []
+ },
+ {
+  "name": "cpi guard off",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e80000000601000000000000000000000000000000000000000000000000000000000000000000000000",
+    1461600
+   ],
+   "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef8813000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000020b00010000",
+    1
+   ]
+  },
+  "ok": {
+   "details": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    6,
+    170,
+    []
+   ],
+   "setup": {
+    "program": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+    "data": "01",
+    "accounts": [
+     [
+      "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+      true,
+      true
+     ],
+     [
+      "Eeem4VAReSafkFpHNS8TbbP6fBeKNk3kSqRcxipd1yhf",
+      false,
+      true
+     ],
+     [
+      "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+      false,
+      false
+     ],
+     [
+      "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+      false,
+      false
+     ],
+     [
+      "11111111111111111111111111111111",
+      false,
+      false
+     ],
+     [
+      "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+      false,
+      false
+     ]
+    ]
+   },
+   "transfer": {
+    "program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "data": "0ce80300000000000006",
+    "accounts": [
+     [
+      "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv",
+      false,
+      true
+     ],
+     [
+      "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+      false,
+      false
+     ],
+     [
+      "Eeem4VAReSafkFpHNS8TbbP6fBeKNk3kSqRcxipd1yhf",
+      false,
+      true
+     ],
+     [
+      "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+      true,
+      false
+     ]
+    ]
+   },
+   "fee": 0,
+   "missing": true
+  },
+  "rpc": []
+ },
+ {
+  "name": "default state frozen new account",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e800000006010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010600010002",
+    1461600
+   ],
+   "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef88130000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000207000000",
+    2074080
+   ]
+  },
+  "err": "This token opens locked accounts. Ask the recipient for an active account.",
+  "rpc": []
+ },
+ {
+  "name": "default state initialized new account",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e800000006010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010600010001",
+    1461600
+   ],
+   "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef88130000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000207000000",
+    2074080
+   ]
+  },
+  "ok": {
+   "details": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    6,
+    170,
+    [
+     6
+    ]
+   ],
+   "setup": {
+    "program": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+    "data": "01",
+    "accounts": [
+     [
+      "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+      true,
+      true
+     ],
+     [
+      "Eeem4VAReSafkFpHNS8TbbP6fBeKNk3kSqRcxipd1yhf",
+      false,
+      true
+     ],
+     [
+      "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+      false,
+      false
+     ],
+     [
+      "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+      false,
+      false
+     ],
+     [
+      "11111111111111111111111111111111",
+      false,
+      false
+     ],
+     [
+      "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+      false,
+      false
+     ]
+    ]
+   },
+   "transfer": {
+    "program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "data": "0ce80300000000000006",
+    "accounts": [
+     [
+      "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv",
+      false,
+      true
+     ],
+     [
+      "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+      false,
+      false
+     ],
+     [
+      "Eeem4VAReSafkFpHNS8TbbP6fBeKNk3kSqRcxipd1yhf",
+      false,
+      true
+     ],
+     [
+      "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+      true,
+      false
+     ]
+    ]
+   },
+   "fee": 0,
+   "missing": true
+  },
+  "rpc": []
+ },
+ {
+  "name": "destination memo required",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e80000000601000000000000000000000000000000000000000000000000000000000000000000000000",
+    1461600
+   ],
+   "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef88130000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000207000000",
+    2074080
+   ],
+   "Eeem4VAReSafkFpHNS8TbbP6fBeKNk3kSqRcxipd1yhf": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54665d0698dbc8fb95afc25c3a4d9cf280d87a585b7999243ca6008fd03258975f0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000020800010001",
+    1
+   ]
+  },
+  "err": "Token-2022 destination requires a memo; unsupported by this transfer API",
+  "rpc": []
+ },
+ {
+  "name": "destination confidential allow=0",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e80000000601000000000000000000000000000000000000000000000000000000000000000000000000",
+    1461600
+   ],
+   "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef88130000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000207000000",
+    2074080
+   ],
+   "Eeem4VAReSafkFpHNS8TbbP6fBeKNk3kSqRcxipd1yhf": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54665d0698dbc8fb95afc25c3a4d9cf280d87a585b7999243ca6008fd03258975f0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000020500270100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    1
+   ]
+  },
+  "err": "Token-2022 destination disables non-confidential transfers",
+  "rpc": []
+ },
+ {
+  "name": "destination confidential allow=1",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e80000000601000000000000000000000000000000000000000000000000000000000000000000000000",
+    1461600
+   ],
+   "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef88130000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000207000000",
+    2074080
+   ],
+   "Eeem4VAReSafkFpHNS8TbbP6fBeKNk3kSqRcxipd1yhf": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54665d0698dbc8fb95afc25c3a4d9cf280d87a585b7999243ca6008fd03258975f0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000020500270100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000",
+    1
+   ]
+  },
+  "ok": {
+   "details": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    6,
+    170,
+    []
+   ],
+   "setup": {
+    "program": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+    "data": "01",
+    "accounts": [
+     [
+      "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+      true,
+      true
+     ],
+     [
+      "Eeem4VAReSafkFpHNS8TbbP6fBeKNk3kSqRcxipd1yhf",
+      false,
+      true
+     ],
+     [
+      "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+      false,
+      false
+     ],
+     [
+      "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+      false,
+      false
+     ],
+     [
+      "11111111111111111111111111111111",
+      false,
+      false
+     ],
+     [
+      "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+      false,
+      false
+     ]
+    ]
+   },
+   "transfer": {
+    "program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "data": "0ce80300000000000006",
+    "accounts": [
+     [
+      "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv",
+      false,
+      true
+     ],
+     [
+      "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+      false,
+      false
+     ],
+     [
+      "Eeem4VAReSafkFpHNS8TbbP6fBeKNk3kSqRcxipd1yhf",
+      false,
+      true
+     ],
+     [
+      "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+      true,
+      false
+     ]
+    ]
+   },
+   "fee": 0,
+   "missing": false
+  },
+  "rpc": []
+ },
+ {
+  "name": "destination non-transferable account",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e80000000601000000000000000000000000000000000000000000000000000000000000000000000000",
+    1461600
+   ],
+   "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef88130000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000207000000",
+    2074080
+   ],
+   "Eeem4VAReSafkFpHNS8TbbP6fBeKNk3kSqRcxipd1yhf": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54665d0698dbc8fb95afc25c3a4d9cf280d87a585b7999243ca6008fd03258975f0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000020d000000",
+    1
+   ]
+  },
+  "err": "This recipient cannot accept a regular transfer of this token.",
+  "rpc": []
+ },
+ {
+  "name": "mint length 355",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e80000000601000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    1461600
+   ],
+   "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef88130000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000207000000",
+    2074080
+   ]
+  },
+  "err": "invalid Token-2022 account type or padding",
+  "rpc": []
+ },
+ {
+  "name": "mint bad account type",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e800000006010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000020600010001",
+    1461600
+   ],
+   "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef88130000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000207000000",
+    2074080
+   ]
+  },
+  "err": "invalid Token-2022 account type or padding",
+  "rpc": []
+ },
+ {
+  "name": "mint unknown extension",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e8000000060100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000163000000",
+    1461600
+   ],
+   "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef88130000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000207000000",
+    2074080
+   ]
+  },
+  "err": "unknown or misplaced Token-2022 extension 99",
+  "rpc": []
+ },
+ {
+  "name": "mint misplaced extension",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e80000000601000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001020008000000000000000000",
+    1461600
+   ],
+   "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef88130000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000207000000",
+    2074080
+   ]
+  },
+  "err": "unknown or misplaced Token-2022 extension 2",
+  "rpc": []
+ },
+ {
+  "name": "mint duplicate extension",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e8000000060100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000106000100010600010001",
+    1461600
+   ],
+   "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef88130000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000207000000",
+    2074080
+   ]
+  },
+  "err": "invalid Token-2022 extension layout",
+  "rpc": []
+ },
+ {
+  "name": "mint wrong extension size",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e80000000601000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001060002000101",
+    1461600
+   ],
+   "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef88130000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000207000000",
+    2074080
+   ]
+  },
+  "err": "invalid Token-2022 extension 6 size",
+  "rpc": []
+ },
+ {
+  "name": "mint extension overruns",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e8000000060100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000106000100",
+    1461600
+   ],
+   "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef88130000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000207000000",
+    2074080
+   ]
+  },
+  "err": "invalid Token-2022 extension layout",
+  "rpc": []
+ },
+ {
+  "name": "mint truncated header",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e8000000060100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000106000100010100",
+    1461600
+   ],
+   "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef88130000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000207000000",
+    2074080
+   ]
+  },
+  "err": "truncated Token-2022 extension header",
+  "rpc": []
+ },
+ {
+  "name": "mint trailing zeros",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e80000000601000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001060001000100000000000000",
+    1461600
+   ],
+   "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef88130000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000207000000",
+    2074080
+   ]
+  },
+  "ok": {
+   "details": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    6,
+    170,
+    [
+     6
+    ]
+   ],
+   "setup": {
+    "program": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+    "data": "01",
+    "accounts": [
+     [
+      "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+      true,
+      true
+     ],
+     [
+      "Eeem4VAReSafkFpHNS8TbbP6fBeKNk3kSqRcxipd1yhf",
+      false,
+      true
+     ],
+     [
+      "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+      false,
+      false
+     ],
+     [
+      "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+      false,
+      false
+     ],
+     [
+      "11111111111111111111111111111111",
+      false,
+      false
+     ],
+     [
+      "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+      false,
+      false
+     ]
+    ]
+   },
+   "transfer": {
+    "program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "data": "0ce80300000000000006",
+    "accounts": [
+     [
+      "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv",
+      false,
+      true
+     ],
+     [
+      "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+      false,
+      false
+     ],
+     [
+      "Eeem4VAReSafkFpHNS8TbbP6fBeKNk3kSqRcxipd1yhf",
+      false,
+      true
+     ],
+     [
+      "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+      true,
+      false
+     ]
+    ]
+   },
+   "fee": 0,
+   "missing": true
+  },
+  "rpc": []
+ },
+ {
+  "name": "mint metadata short",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e8000000060100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000113004f0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    1461600
+   ],
+   "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef88130000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000207000000",
+    2074080
+   ]
+  },
+  "err": "invalid Token-2022 extension 19 size",
+  "rpc": []
+ },
+ {
+  "name": "mint metadata",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e80000000601000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001120040000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000013005a00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    1461600
+   ],
+   "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef88130000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000207000000",
+    2074080
+   ]
+  },
+  "ok": {
+   "details": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    6,
+    170,
+    [
+     18,
+     19
+    ]
+   ],
+   "setup": {
+    "program": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+    "data": "01",
+    "accounts": [
+     [
+      "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+      true,
+      true
+     ],
+     [
+      "Eeem4VAReSafkFpHNS8TbbP6fBeKNk3kSqRcxipd1yhf",
+      false,
+      true
+     ],
+     [
+      "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+      false,
+      false
+     ],
+     [
+      "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+      false,
+      false
+     ],
+     [
+      "11111111111111111111111111111111",
+      false,
+      false
+     ],
+     [
+      "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+      false,
+      false
+     ]
+    ]
+   },
+   "transfer": {
+    "program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "data": "0ce80300000000000006",
+    "accounts": [
+     [
+      "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv",
+      false,
+      true
+     ],
+     [
+      "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+      false,
+      false
+     ],
+     [
+      "Eeem4VAReSafkFpHNS8TbbP6fBeKNk3kSqRcxipd1yhf",
+      false,
+      true
+     ],
+     [
+      "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+      true,
+      false
+     ]
+    ]
+   },
+   "fee": 0,
+   "missing": true
+  },
+  "rpc": []
+ },
+ {
+  "name": "mint confidential without fee config",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e8000000060100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000110008100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    1461600
+   ],
+   "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef88130000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000207000000",
+    2074080
+   ]
+  },
+  "err": "invalid Token-2022 mint extension combination",
+  "rpc": []
+ },
+ {
+  "name": "mint pausable without confidential",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e8000000060100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000118008400000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    1461600
+   ],
+   "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef88130000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000207000000",
+    2074080
+   ]
+  },
+  "err": "invalid Token-2022 mint extension combination",
+  "rpc": []
+ },
+ {
+  "name": "mint nontransferable and fee",
+  "fn": "send_token",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "amount": 1000
+  },
+  "accounts": {
+   "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "01000000206fce1cc558233ea336fd51634d13c84e02191aa2651aeced60139fbabec6260010a5d4e8000000060100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000101006c00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000ca9a3b000000000000000000000000000000ca9a3b00000000000009000000",
+    1461600
+   ],
+   "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef8813000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000020200080000000000000000000d000000",
+    1
+   ]
+  },
+  "err": "Token-2022 nontransferable tokens cannot be transferred",
+  "rpc": []
+ },
+ {
+  "name": "close empty account",
+  "fn": "prepare_close",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq"
+  },
+  "accounts": {
+   "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    2039280
+   ]
+  },
+  "ok": {
+   "instruction": {
+    "program": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "data": "09",
+    "accounts": [
+     [
+      "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp",
+      false,
+      true
+     ],
+     [
+      "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+      true,
+      true
+     ],
+     [
+      "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+      true,
+      true
+     ]
+    ]
+   },
+   "address": "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp",
+   "lamports": 2039280,
+   "native": false
+  },
+  "rpc": []
+ },
+ {
+  "name": "close frozen empty account",
+  "fn": "prepare_close",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq"
+  },
+  "accounts": {
+   "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    2039280
+   ]
+  },
+  "ok": {
+   "instruction": {
+    "program": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "data": "09",
+    "accounts": [
+     [
+      "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp",
+      false,
+      true
+     ],
+     [
+      "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+      true,
+      true
+     ],
+     [
+      "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+      true,
+      true
+     ]
+    ]
+   },
+   "address": "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp",
+   "lamports": 2039280,
+   "native": false
+  },
+  "rpc": []
+ },
+ {
+  "name": "close non-empty refused",
+  "fn": "prepare_close",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq"
+  },
+  "accounts": {
+   "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef0100000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    2039280
+   ]
+  },
+  "err": "only an empty token account can be closed",
+  "rpc": []
+ },
+ {
+  "name": "close native account",
+  "fn": "prepare_close",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq"
+  },
+  "accounts": {
+   "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef07000000000000000000000000000000000000000000000000000000000000000000000000000000000000000101000000f01d1f00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    2039287
+   ]
+  },
+  "ok": {
+   "instruction": {
+    "program": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "data": "09",
+    "accounts": [
+     [
+      "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp",
+      false,
+      true
+     ],
+     [
+      "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+      true,
+      true
+     ],
+     [
+      "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+      true,
+      true
+     ]
+    ]
+   },
+   "address": "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp",
+   "lamports": 2039287,
+   "native": true
+  },
+  "rpc": []
+ },
+ {
+  "name": "close authority mismatch",
+  "fn": "prepare_close",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq"
+  },
+  "accounts": {
+   "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000001000000d9298a10d1b0735837dc4bd85dac641b0f3cef27a47e5d53a54f2f3f5b2fcffa",
+    1
+   ]
+  },
+  "err": "token account close authority must match vault",
+  "rpc": []
+ },
+ {
+  "name": "close authority vault",
+  "fn": "prepare_close",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq"
+  },
+  "accounts": {
+   "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000001000000e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef",
+    1
+   ]
+  },
+  "ok": {
+   "instruction": {
+    "program": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "data": "09",
+    "accounts": [
+     [
+      "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp",
+      false,
+      true
+     ],
+     [
+      "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+      true,
+      true
+     ],
+     [
+      "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+      true,
+      true
+     ]
+    ]
+   },
+   "address": "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp",
+   "lamports": 1,
+   "native": false
+  },
+  "rpc": []
+ },
+ {
+  "name": "close token-2022",
+  "fn": "prepare_close",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq"
+  },
+  "accounts": {
+   "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000207000000",
+    2074080
+   ]
+  },
+  "ok": {
+   "instruction": {
+    "program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "data": "09",
+    "accounts": [
+     [
+      "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv",
+      false,
+      true
+     ],
+     [
+      "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+      true,
+      true
+     ],
+     [
+      "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+      true,
+      true
+     ]
+    ]
+   },
+   "address": "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv",
+   "lamports": 2074080,
+   "native": false
+  },
+  "rpc": []
+ },
+ {
+  "name": "close withheld fees",
+  "fn": "prepare_close",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq"
+  },
+  "accounts": {
+   "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002020008000100000000000000",
+    1
+   ]
+  },
+  "err": "token account has withheld fees; harvest them before closing",
+  "rpc": []
+ },
+ {
+  "name": "close confidential balance",
+  "fn": "prepare_close",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq"
+  },
+  "accounts": {
+   "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000020500270100000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    1
+   ]
+  },
+  "err": "token account has confidential balances; empty them before closing",
+  "rpc": []
+ },
+ {
+  "name": "close first refusal kept",
+  "fn": "prepare_close",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq"
+  },
+  "accounts": {
+   "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef0100000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    1
+   ],
+   "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    1
+   ]
+  },
+  "ok": {
+   "instruction": {
+    "program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "data": "09",
+    "accounts": [
+     [
+      "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv",
+      false,
+      true
+     ],
+     [
+      "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+      true,
+      true
+     ],
+     [
+      "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+      true,
+      true
+     ]
+    ]
+   },
+   "address": "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv",
+   "lamports": 1,
+   "native": false
+  },
+  "rpc": []
+ },
+ {
+  "name": "close legacy refused, 2022 ok",
+  "fn": "prepare_close",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq"
+  },
+  "accounts": {
+   "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "d9298a10d1b0735837dc4bd85dac641b0f3cef27a47e5d53a54f2f3f5b2fcffae6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    1
+   ],
+   "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv": [
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000207000000",
+    1
+   ]
+  },
+  "ok": {
+   "instruction": {
+    "program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "data": "09",
+    "accounts": [
+     [
+      "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv",
+      false,
+      true
+     ],
+     [
+      "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+      true,
+      true
+     ],
+     [
+      "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+      true,
+      true
+     ]
+    ]
+   },
+   "address": "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv",
+   "lamports": 1,
+   "native": false
+  },
+  "rpc": []
+ },
+ {
+  "name": "close nothing",
+  "fn": "prepare_close",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq"
+  },
+  "accounts": {},
+  "err": "No token account holds this token at that address. Check the mint with ./basalt assets.",
+  "rpc": [
+   {
+    "method": "getTokenAccountsByOwner",
+    "params": [
+     "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+     {
+      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+     },
+     {
+      "encoding": "jsonParsed",
+      "commitment": "confirmed"
+     }
+    ],
+    "result": {
+     "context": {
+      "slot": 1
+     },
+     "value": []
+    }
+   },
+   {
+    "method": "getTokenAccountsByOwner",
+    "params": [
+     "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+     {
+      "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+     },
+     {
+      "encoding": "jsonParsed",
+      "commitment": "confirmed"
+     }
+    ],
+    "result": {
+     "context": {
+      "slot": 1
+     },
+     "value": []
+    }
+   }
+  ]
+ },
+ {
+  "name": "close held elsewhere",
+  "fn": "prepare_close",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq"
+  },
+  "accounts": {},
+  "err": "This token is held in a token account that this command does not send from: E2jzMjUQoB9KpumZ6etQG1zwCFp2NB6QUWhyMvwdGjgD.",
+  "rpc": [
+   {
+    "method": "getTokenAccountsByOwner",
+    "params": [
+     "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+     {
+      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+     },
+     {
+      "encoding": "jsonParsed",
+      "commitment": "confirmed"
+     }
+    ],
+    "result": {
+     "context": {
+      "slot": 1
+     },
+     "value": []
+    }
+   },
+   {
+    "method": "getTokenAccountsByOwner",
+    "params": [
+     "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+     {
+      "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+     },
+     {
+      "encoding": "jsonParsed",
+      "commitment": "confirmed"
+     }
+    ],
+    "result": {
+     "context": {
+      "slot": 1
+     },
+     "value": [
+      {
+       "pubkey": "E2jzMjUQoB9KpumZ6etQG1zwCFp2NB6QUWhyMvwdGjgD",
+       "account": {
+        "owner": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+        "executable": false,
+        "lamports": 2039280,
+        "space": 165,
+        "data": {
+         "program": "spl-token-2022",
+         "parsed": {
+          "type": "account",
+          "info": {
+           "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+           "owner": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+           "state": "initialized",
+           "tokenAmount": {
+            "amount": "1000",
+            "decimals": 6,
+            "uiAmountString": "0.001"
+           }
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "name": "core asset send",
+  "fn": "prepare_core",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "asset": "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "collection": null
+  },
+  "accounts": {
+   "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F": [
+    "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+    "01e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef000500000053746f6e651a00000068747470733a2f2f6578616d706c652e6f72672f612e6a736f6e00",
+    3000000
+   ]
+  },
+  "ok": {
+   "program": "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+   "data": "0e00",
+   "accounts": [
+    [
+     "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F",
+     false,
+     true
+    ],
+    [
+     "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+     false,
+     false
+    ],
+    [
+     "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+     true,
+     true
+    ],
+    [
+     "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+     true,
+     false
+    ],
+    [
+     "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+     false,
+     false
+    ],
+    [
+     "11111111111111111111111111111111",
+     false,
+     false
+    ],
+    [
+     "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+     false,
+     false
+    ]
+   ]
+  },
+  "rpc": []
+ },
+ {
+  "name": "core asset with address authority",
+  "fn": "prepare_core",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "asset": "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "collection": null
+  },
+  "accounts": {
+   "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F": [
+    "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+    "01e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef01d9298a10d1b0735837dc4bd85dac641b0f3cef27a47e5d53a54f2f3f5b2fcffa0500000053746f6e651a00000068747470733a2f2f6578616d706c652e6f72672f612e6a736f6e00",
+    3000000
+   ]
+  },
+  "ok": {
+   "program": "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+   "data": "0e00",
+   "accounts": [
+    [
+     "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F",
+     false,
+     true
+    ],
+    [
+     "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+     false,
+     false
+    ],
+    [
+     "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+     true,
+     true
+    ],
+    [
+     "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+     true,
+     false
+    ],
+    [
+     "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+     false,
+     false
+    ],
+    [
+     "11111111111111111111111111111111",
+     false,
+     false
+    ],
+    [
+     "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+     false,
+     false
+    ]
+   ]
+  },
+  "rpc": []
+ },
+ {
+  "name": "core asset in collection",
+  "fn": "prepare_core",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "asset": "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "collection": null
+  },
+  "accounts": {
+   "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F": [
+    "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+    "01e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef02fa7496e4ae840306df41bd658800392e24db8ac4767159d6bdf8a23b28c44ea00500000053746f6e651a00000068747470733a2f2f6578616d706c652e6f72672f612e6a736f6e00",
+    3000000
+   ],
+   "Hrg38XcS7wGNGKmCwuGfUXdf7RaxJHFPFsZ2ALfgTgMV": [
+    "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+    "0500000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    1
+   ]
+  },
+  "ok": {
+   "program": "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+   "data": "0e00",
+   "accounts": [
+    [
+     "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F",
+     false,
+     true
+    ],
+    [
+     "Hrg38XcS7wGNGKmCwuGfUXdf7RaxJHFPFsZ2ALfgTgMV",
+     false,
+     false
+    ],
+    [
+     "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+     true,
+     true
+    ],
+    [
+     "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+     true,
+     false
+    ],
+    [
+     "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+     false,
+     false
+    ],
+    [
+     "11111111111111111111111111111111",
+     false,
+     false
+    ],
+    [
+     "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+     false,
+     false
+    ]
+   ]
+  },
+  "rpc": []
+ },
+ {
+  "name": "core asset in named collection",
+  "fn": "prepare_core",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "asset": "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "collection": "Hrg38XcS7wGNGKmCwuGfUXdf7RaxJHFPFsZ2ALfgTgMV"
+  },
+  "accounts": {
+   "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F": [
+    "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+    "01e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef02fa7496e4ae840306df41bd658800392e24db8ac4767159d6bdf8a23b28c44ea00500000053746f6e651a00000068747470733a2f2f6578616d706c652e6f72672f612e6a736f6e00",
+    3000000
+   ],
+   "Hrg38XcS7wGNGKmCwuGfUXdf7RaxJHFPFsZ2ALfgTgMV": [
+    "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+    "0500000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    1
+   ]
+  },
+  "ok": {
+   "program": "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+   "data": "0e00",
+   "accounts": [
+    [
+     "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F",
+     false,
+     true
+    ],
+    [
+     "Hrg38XcS7wGNGKmCwuGfUXdf7RaxJHFPFsZ2ALfgTgMV",
+     false,
+     false
+    ],
+    [
+     "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+     true,
+     true
+    ],
+    [
+     "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+     true,
+     false
+    ],
+    [
+     "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+     false,
+     false
+    ],
+    [
+     "11111111111111111111111111111111",
+     false,
+     false
+    ],
+    [
+     "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+     false,
+     false
+    ]
+   ]
+  },
+  "rpc": []
+ },
+ {
+  "name": "core asset wrong collection",
+  "fn": "prepare_core",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "asset": "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "collection": "FciD4i2WPEYinnKaCzFZAPTUsRxTCpJM6FyQmezmkkoj"
+  },
+  "accounts": {
+   "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F": [
+    "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+    "01e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef02fa7496e4ae840306df41bd658800392e24db8ac4767159d6bdf8a23b28c44ea00500000053746f6e651a00000068747470733a2f2f6578616d706c652e6f72672f612e6a736f6e00",
+    3000000
+   ]
+  },
+  "err": "This asset is not in that collection. Leave --collection out.",
+  "rpc": []
+ },
+ {
+  "name": "core asset collection without one",
+  "fn": "prepare_core",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "asset": "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "collection": "Hrg38XcS7wGNGKmCwuGfUXdf7RaxJHFPFsZ2ALfgTgMV"
+  },
+  "accounts": {
+   "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F": [
+    "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+    "01e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef000500000053746f6e651a00000068747470733a2f2f6578616d706c652e6f72672f612e6a736f6e00",
+    3000000
+   ]
+  },
+  "err": "This asset is not in that collection. Leave --collection out.",
+  "rpc": []
+ },
+ {
+  "name": "core collection account invalid",
+  "fn": "prepare_core",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "asset": "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "collection": null
+  },
+  "accounts": {
+   "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F": [
+    "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+    "01e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef02fa7496e4ae840306df41bd658800392e24db8ac4767159d6bdf8a23b28c44ea00500000053746f6e651a00000068747470733a2f2f6578616d706c652e6f72672f612e6a736f6e00",
+    3000000
+   ],
+   "Hrg38XcS7wGNGKmCwuGfUXdf7RaxJHFPFsZ2ALfgTgMV": [
+    "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+    "01",
+    1
+   ]
+  },
+  "err": "invalid Core collection account",
+  "rpc": []
+ },
+ {
+  "name": "core collection missing",
+  "fn": "prepare_core",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "asset": "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "collection": null
+  },
+  "accounts": {
+   "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F": [
+    "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+    "01e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef02fa7496e4ae840306df41bd658800392e24db8ac4767159d6bdf8a23b28c44ea00500000053746f6e651a00000068747470733a2f2f6578616d706c652e6f72672f612e6a736f6e00",
+    3000000
+   ]
+  },
+  "err": "invalid Core collection account",
+  "rpc": []
+ },
+ {
+  "name": "frozen core asset",
+  "fn": "prepare_core",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "asset": "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "collection": null
+  },
+  "accounts": {
+   "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F": [
+    "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+    "01e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef000500000053746f6e651a00000068747470733a2f2f6578616d706c652e6f72672f612e6a736f6e00035500000000000000050104010000000501530000000000000000000000",
+    3000000
+   ]
+  },
+  "ok": {
+   "program": "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+   "data": "0e00",
+   "accounts": [
+    [
+     "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F",
+     false,
+     true
+    ],
+    [
+     "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+     false,
+     false
+    ],
+    [
+     "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+     true,
+     true
+    ],
+    [
+     "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+     true,
+     false
+    ],
+    [
+     "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+     false,
+     false
+    ],
+    [
+     "11111111111111111111111111111111",
+     false,
+     false
+    ],
+    [
+     "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+     false,
+     false
+    ]
+   ]
+  },
+  "rpc": []
+ },
+ {
+  "name": "core asset not owned by vault",
+  "fn": "prepare_core",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "asset": "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "collection": null
+  },
+  "accounts": {
+   "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F": [
+    "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+    "01d9298a10d1b0735837dc4bd85dac641b0f3cef27a47e5d53a54f2f3f5b2fcffa000500000053746f6e651a00000068747470733a2f2f6578616d706c652e6f72672f612e6a736f6e00",
+    3000000
+   ]
+  },
+  "err": "expected Core AssetV1 owned by vault",
+  "rpc": []
+ },
+ {
+  "name": "core asset wrong program",
+  "fn": "prepare_core",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "asset": "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "collection": null
+  },
+  "accounts": {
+   "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F": [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "01e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef000500000053746f6e651a00000068747470733a2f2f6578616d706c652e6f72672f612e6a736f6e00",
+    3000000
+   ]
+  },
+  "err": "Core asset missing or wrong program owner",
+  "rpc": []
+ },
+ {
+  "name": "core bad authority",
+  "fn": "prepare_core",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "asset": "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "collection": null
+  },
+  "accounts": {
+   "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F": [
+    "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+    "01e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef030500000053746f6e651a00000068747470733a2f2f6578616d706c652e6f72672f612e6a736f6e00",
+    3000000
+   ]
+  },
+  "err": "invalid Core update authority",
+  "rpc": []
+ },
+ {
+  "name": "core truncated authority",
+  "fn": "prepare_core",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "asset": "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "collection": null
+  },
+  "accounts": {
+   "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F": [
+    "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+    "01e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef02fa7496e4ae840306df41bd658800392e",
+    3000000
+   ]
+  },
+  "err": "truncated Core update authority",
+  "rpc": []
+ },
+ {
+  "name": "core truncated string",
+  "fn": "prepare_core",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "asset": "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "collection": null
+  },
+  "accounts": {
+   "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F": [
+    "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+    "01e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef00050000005374",
+    3000000
+   ]
+  },
+  "err": "truncated Core asset string",
+  "rpc": []
+ },
+ {
+  "name": "core bad utf-8",
+  "fn": "prepare_core",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "asset": "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "collection": null
+  },
+  "accounts": {
+   "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F": [
+    "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+    "01e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef0001000000ff1a00000068747470733a2f2f6578616d706c652e6f72672f612e6a736f6e00",
+    3000000
+   ]
+  },
+  "err": "invalid Core asset string",
+  "rpc": []
+ },
+ {
+  "name": "core bad sequence",
+  "fn": "prepare_core",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "asset": "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "collection": null
+  },
+  "accounts": {
+   "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F": [
+    "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+    "01e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef000500000053746f6e651a00000068747470733a2f2f6578616d706c652e6f72672f612e6a736f6e02",
+    3000000
+   ]
+  },
+  "err": "invalid Core asset sequence",
+  "rpc": []
+ },
+ {
+  "name": "core sequence truncated",
+  "fn": "prepare_core",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "asset": "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "collection": null
+  },
+  "accounts": {
+   "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F": [
+    "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+    "01e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef000500000053746f6e651a00000068747470733a2f2f6578616d706c652e6f72672f612e6a736f6e0100000000000000",
+    3000000
+   ]
+  },
+  "err": "invalid Core asset sequence",
+  "rpc": []
+ },
+ {
+  "name": "core sequence present",
+  "fn": "prepare_core",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "asset": "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "collection": null
+  },
+  "accounts": {
+   "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F": [
+    "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+    "01e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef000500000053746f6e651a00000068747470733a2f2f6578616d706c652e6f72672f612e6a736f6e010000000000000000",
+    3000000
+   ]
+  },
+  "ok": {
+   "program": "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+   "data": "0e00",
+   "accounts": [
+    [
+     "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F",
+     false,
+     true
+    ],
+    [
+     "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+     false,
+     false
+    ],
+    [
+     "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+     true,
+     true
+    ],
+    [
+     "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+     true,
+     false
+    ],
+    [
+     "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+     false,
+     false
+    ],
+    [
+     "11111111111111111111111111111111",
+     false,
+     false
+    ],
+    [
+     "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+     false,
+     false
+    ]
+   ]
+  },
+  "rpc": []
+ },
+ {
+  "name": "core recipient is vault",
+  "fn": "prepare_core",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "asset": "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F",
+   "recipient": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "collection": null
+  },
+  "accounts": {
+   "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F": [
+    "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+    "01e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef000500000053746f6e651a00000068747470733a2f2f6578616d706c652e6f72672f612e6a736f6e00",
+    3000000
+   ]
+  },
+  "err": "Core transfer accounts must not have conflicting roles",
+  "rpc": []
+ },
+ {
+  "name": "core recipient is system",
+  "fn": "prepare_core",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "2LU4jyY2Hx49YE2eFMmNPogkNS3SnfnBspewiYL4H9qQ",
+   "asset": "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F",
+   "recipient": "11111111111111111111111111111111",
+   "collection": null
+  },
+  "accounts": {
+   "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F": [
+    "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+    "01e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef000500000053746f6e651a00000068747470733a2f2f6578616d706c652e6f72672f612e6a736f6e00",
+    3000000
+   ]
+  },
+  "err": "Core transfer accounts must not have conflicting roles",
+  "rpc": []
+ },
+ {
+  "name": "core sponsor is asset",
+  "fn": "prepare_core",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+   "sponsor": "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F",
+   "asset": "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F",
+   "recipient": "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",
+   "collection": null
+  },
+  "accounts": {
+   "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F": [
+    "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+    "01e6f0a1fbb43c89196dcfcbef85908f19ab4c5f7cc4f4c452284697757683d7ef000500000053746f6e651a00000068747470733a2f2f6578616d706c652e6f72672f612e6a736f6e00",
+    3000000
+   ]
+  },
+  "err": "Core transfer accounts must not have conflicting roles",
+  "rpc": []
+ },
+ {
+  "name": "list tokens",
+  "fn": "list_tokens",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY"
+  },
+  "accounts": {},
+  "ok": [
+   {
+    "address": "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp",
+    "token_program": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+    "associated": true,
+    "amount": 1000,
+    "decimals": 6,
+    "ui_amount": "0.001"
+   },
+   {
+    "address": "E2jzMjUQoB9KpumZ6etQG1zwCFp2NB6QUWhyMvwdGjgD",
+    "token_program": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "mint": "FciD4i2WPEYinnKaCzFZAPTUsRxTCpJM6FyQmezmkkoj",
+    "associated": false,
+    "amount": 0,
+    "decimals": 0,
+    "ui_amount": "0"
+   },
+   {
+    "address": "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv",
+    "token_program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+    "associated": true,
+    "amount": 18446744073709551615,
+    "decimals": 9,
+    "ui_amount": "18446744073.709551615"
+   }
+  ],
+  "rpc": [
+   {
+    "method": "getTokenAccountsByOwner",
+    "params": [
+     "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+     {
+      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+     },
+     {
+      "encoding": "jsonParsed",
+      "commitment": "confirmed"
+     }
+    ],
+    "result": {
+     "context": {
+      "slot": 1
+     },
+     "value": [
+      {
+       "pubkey": "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp",
+       "account": {
+        "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "executable": false,
+        "lamports": 2039280,
+        "space": 165,
+        "data": {
+         "program": "spl-token",
+         "parsed": {
+          "type": "account",
+          "info": {
+           "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+           "owner": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+           "state": "initialized",
+           "tokenAmount": {
+            "amount": "1000",
+            "decimals": 6,
+            "uiAmountString": "0.001"
+           }
+          }
+         }
+        }
+       }
+      },
+      {
+       "pubkey": "E2jzMjUQoB9KpumZ6etQG1zwCFp2NB6QUWhyMvwdGjgD",
+       "account": {
+        "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "executable": false,
+        "lamports": 2039280,
+        "space": 165,
+        "data": {
+         "program": "spl-token",
+         "parsed": {
+          "type": "account",
+          "info": {
+           "mint": "FciD4i2WPEYinnKaCzFZAPTUsRxTCpJM6FyQmezmkkoj",
+           "owner": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+           "state": "frozen",
+           "tokenAmount": {
+            "amount": "0",
+            "decimals": 0,
+            "uiAmountString": "0"
+           }
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   },
+   {
+    "method": "getTokenAccountsByOwner",
+    "params": [
+     "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+     {
+      "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+     },
+     {
+      "encoding": "jsonParsed",
+      "commitment": "confirmed"
+     }
+    ],
+    "result": {
+     "context": {
+      "slot": 1
+     },
+     "value": [
+      {
+       "pubkey": "EnyTjtghXp3JftaWrZB4wn32hz6hZ8STxWWq4HvSSJzv",
+       "account": {
+        "owner": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+        "executable": false,
+        "lamports": 2039280,
+        "space": 165,
+        "data": {
+         "program": "spl-token-2022",
+         "parsed": {
+          "type": "account",
+          "info": {
+           "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+           "owner": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+           "state": "initialized",
+           "tokenAmount": {
+            "amount": "18446744073709551615",
+            "decimals": 9,
+            "uiAmountString": "18446744073.709551615"
+           }
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "name": "list tokens empty",
+  "fn": "list_tokens",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY"
+  },
+  "accounts": {},
+  "ok": [],
+  "rpc": [
+   {
+    "method": "getTokenAccountsByOwner",
+    "params": [
+     "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+     {
+      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+     },
+     {
+      "encoding": "jsonParsed",
+      "commitment": "confirmed"
+     }
+    ],
+    "result": {
+     "context": {
+      "slot": 1
+     },
+     "value": []
+    }
+   },
+   {
+    "method": "getTokenAccountsByOwner",
+    "params": [
+     "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+     {
+      "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+     },
+     {
+      "encoding": "jsonParsed",
+      "commitment": "confirmed"
+     }
+    ],
+    "result": {
+     "context": {
+      "slot": 1
+     },
+     "value": []
+    }
+   }
+  ]
+ },
+ {
+  "name": "list tokens bad response",
+  "fn": "list_tokens",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY"
+  },
+  "accounts": {},
+  "err": "invalid token account listing response",
+  "rpc": [
+   {
+    "method": "getTokenAccountsByOwner",
+    "params": [
+     "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+     {
+      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+     },
+     {
+      "encoding": "jsonParsed",
+      "commitment": "confirmed"
+     }
+    ],
+    "result": {
+     "value": null
+    }
+   }
+  ]
+ },
+ {
+  "name": "list tokens duplicate",
+  "fn": "list_tokens",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY"
+  },
+  "accounts": {},
+  "err": "invalid parsed token account listing",
+  "rpc": [
+   {
+    "method": "getTokenAccountsByOwner",
+    "params": [
+     "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+     {
+      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+     },
+     {
+      "encoding": "jsonParsed",
+      "commitment": "confirmed"
+     }
+    ],
+    "result": {
+     "context": {
+      "slot": 1
+     },
+     "value": [
+      {
+       "pubkey": "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp",
+       "account": {
+        "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "executable": false,
+        "lamports": 2039280,
+        "space": 165,
+        "data": {
+         "program": "spl-token",
+         "parsed": {
+          "type": "account",
+          "info": {
+           "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+           "owner": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+           "state": "initialized",
+           "tokenAmount": {
+            "amount": "1000",
+            "decimals": 6,
+            "uiAmountString": "0.001"
+           }
+          }
+         }
+        }
+       }
+      },
+      {
+       "pubkey": "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp",
+       "account": {
+        "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "executable": false,
+        "lamports": 2039280,
+        "space": 165,
+        "data": {
+         "program": "spl-token",
+         "parsed": {
+          "type": "account",
+          "info": {
+           "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+           "owner": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+           "state": "initialized",
+           "tokenAmount": {
+            "amount": "1000",
+            "decimals": 6,
+            "uiAmountString": "0.001"
+           }
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "name": "list tokens bad owner",
+  "fn": "list_tokens",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY"
+  },
+  "accounts": {},
+  "err": "invalid parsed token account listing",
+  "rpc": [
+   {
+    "method": "getTokenAccountsByOwner",
+    "params": [
+     "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+     {
+      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+     },
+     {
+      "encoding": "jsonParsed",
+      "commitment": "confirmed"
+     }
+    ],
+    "result": {
+     "context": {
+      "slot": 1
+     },
+     "value": [
+      {
+       "pubkey": "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp",
+       "account": {
+        "owner": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+        "executable": false,
+        "lamports": 2039280,
+        "space": 165,
+        "data": {
+         "program": "spl-token",
+         "parsed": {
+          "type": "account",
+          "info": {
+           "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+           "owner": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+           "state": "initialized",
+           "tokenAmount": {
+            "amount": "1000",
+            "decimals": 6,
+            "uiAmountString": "0.001"
+           }
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "name": "list tokens bad executable",
+  "fn": "list_tokens",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY"
+  },
+  "accounts": {},
+  "err": "invalid parsed token account listing",
+  "rpc": [
+   {
+    "method": "getTokenAccountsByOwner",
+    "params": [
+     "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+     {
+      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+     },
+     {
+      "encoding": "jsonParsed",
+      "commitment": "confirmed"
+     }
+    ],
+    "result": {
+     "context": {
+      "slot": 1
+     },
+     "value": [
+      {
+       "pubkey": "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp",
+       "account": {
+        "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "executable": 0,
+        "lamports": 2039280,
+        "space": 165,
+        "data": {
+         "program": "spl-token",
+         "parsed": {
+          "type": "account",
+          "info": {
+           "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+           "owner": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+           "state": "initialized",
+           "tokenAmount": {
+            "amount": "1000",
+            "decimals": 6,
+            "uiAmountString": "0.001"
+           }
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "name": "list tokens bad program",
+  "fn": "list_tokens",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY"
+  },
+  "accounts": {},
+  "err": "invalid parsed token account listing",
+  "rpc": [
+   {
+    "method": "getTokenAccountsByOwner",
+    "params": [
+     "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+     {
+      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+     },
+     {
+      "encoding": "jsonParsed",
+      "commitment": "confirmed"
+     }
+    ],
+    "result": {
+     "context": {
+      "slot": 1
+     },
+     "value": [
+      {
+       "pubkey": "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp",
+       "account": {
+        "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "executable": false,
+        "lamports": 2039280,
+        "space": 165,
+        "data": {
+         "program": "spl-token-2022",
+         "parsed": {
+          "type": "account",
+          "info": {
+           "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+           "owner": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+           "state": "initialized",
+           "tokenAmount": {
+            "amount": "1000",
+            "decimals": 6,
+            "uiAmountString": "0.001"
+           }
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "name": "list tokens bad type",
+  "fn": "list_tokens",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY"
+  },
+  "accounts": {},
+  "err": "invalid parsed token account listing",
+  "rpc": [
+   {
+    "method": "getTokenAccountsByOwner",
+    "params": [
+     "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+     {
+      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+     },
+     {
+      "encoding": "jsonParsed",
+      "commitment": "confirmed"
+     }
+    ],
+    "result": {
+     "context": {
+      "slot": 1
+     },
+     "value": [
+      {
+       "pubkey": "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp",
+       "account": {
+        "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "executable": false,
+        "lamports": 2039280,
+        "space": 165,
+        "data": {
+         "program": "spl-token",
+         "parsed": {
+          "type": "mint",
+          "info": {
+           "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+           "owner": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+           "state": "initialized",
+           "tokenAmount": {
+            "amount": "1000",
+            "decimals": 6,
+            "uiAmountString": "0.001"
+           }
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "name": "list tokens bad info owner",
+  "fn": "list_tokens",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY"
+  },
+  "accounts": {},
+  "err": "invalid parsed token account listing",
+  "rpc": [
+   {
+    "method": "getTokenAccountsByOwner",
+    "params": [
+     "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+     {
+      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+     },
+     {
+      "encoding": "jsonParsed",
+      "commitment": "confirmed"
+     }
+    ],
+    "result": {
+     "context": {
+      "slot": 1
+     },
+     "value": [
+      {
+       "pubkey": "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp",
+       "account": {
+        "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "executable": false,
+        "lamports": 2039280,
+        "space": 165,
+        "data": {
+         "program": "spl-token",
+         "parsed": {
+          "type": "account",
+          "info": {
+           "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+           "owner": "FciD4i2WPEYinnKaCzFZAPTUsRxTCpJM6FyQmezmkkoj",
+           "state": "initialized",
+           "tokenAmount": {
+            "amount": "1000",
+            "decimals": 6,
+            "uiAmountString": "0.001"
+           }
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "name": "list tokens bad state",
+  "fn": "list_tokens",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY"
+  },
+  "accounts": {},
+  "err": "invalid parsed token account listing",
+  "rpc": [
+   {
+    "method": "getTokenAccountsByOwner",
+    "params": [
+     "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+     {
+      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+     },
+     {
+      "encoding": "jsonParsed",
+      "commitment": "confirmed"
+     }
+    ],
+    "result": {
+     "context": {
+      "slot": 1
+     },
+     "value": [
+      {
+       "pubkey": "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp",
+       "account": {
+        "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "executable": false,
+        "lamports": 2039280,
+        "space": 165,
+        "data": {
+         "program": "spl-token",
+         "parsed": {
+          "type": "account",
+          "info": {
+           "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+           "owner": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+           "state": "uninitialized",
+           "tokenAmount": {
+            "amount": "1000",
+            "decimals": 6,
+            "uiAmountString": "0.001"
+           }
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "name": "list tokens bad amount sign",
+  "fn": "list_tokens",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY"
+  },
+  "accounts": {},
+  "err": "invalid parsed token account listing",
+  "rpc": [
+   {
+    "method": "getTokenAccountsByOwner",
+    "params": [
+     "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+     {
+      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+     },
+     {
+      "encoding": "jsonParsed",
+      "commitment": "confirmed"
+     }
+    ],
+    "result": {
+     "context": {
+      "slot": 1
+     },
+     "value": [
+      {
+       "pubkey": "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp",
+       "account": {
+        "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "executable": false,
+        "lamports": 2039280,
+        "space": 165,
+        "data": {
+         "program": "spl-token",
+         "parsed": {
+          "type": "account",
+          "info": {
+           "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+           "owner": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+           "state": "initialized",
+           "tokenAmount": {
+            "amount": "-1",
+            "decimals": 6,
+            "uiAmountString": "0.001"
+           }
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "name": "list tokens bad amount number",
+  "fn": "list_tokens",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY"
+  },
+  "accounts": {},
+  "err": "invalid parsed token account listing",
+  "rpc": [
+   {
+    "method": "getTokenAccountsByOwner",
+    "params": [
+     "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+     {
+      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+     },
+     {
+      "encoding": "jsonParsed",
+      "commitment": "confirmed"
+     }
+    ],
+    "result": {
+     "context": {
+      "slot": 1
+     },
+     "value": [
+      {
+       "pubkey": "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp",
+       "account": {
+        "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "executable": false,
+        "lamports": 2039280,
+        "space": 165,
+        "data": {
+         "program": "spl-token",
+         "parsed": {
+          "type": "account",
+          "info": {
+           "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+           "owner": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+           "state": "initialized",
+           "tokenAmount": {
+            "amount": 1,
+            "decimals": 6,
+            "uiAmountString": "0.001"
+           }
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "name": "list tokens bad amount too big",
+  "fn": "list_tokens",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY"
+  },
+  "accounts": {},
+  "err": "invalid parsed token account listing",
+  "rpc": [
+   {
+    "method": "getTokenAccountsByOwner",
+    "params": [
+     "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+     {
+      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+     },
+     {
+      "encoding": "jsonParsed",
+      "commitment": "confirmed"
+     }
+    ],
+    "result": {
+     "context": {
+      "slot": 1
+     },
+     "value": [
+      {
+       "pubkey": "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp",
+       "account": {
+        "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "executable": false,
+        "lamports": 2039280,
+        "space": 165,
+        "data": {
+         "program": "spl-token",
+         "parsed": {
+          "type": "account",
+          "info": {
+           "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+           "owner": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+           "state": "initialized",
+           "tokenAmount": {
+            "amount": "18446744073709551616",
+            "decimals": 6,
+            "uiAmountString": "0.001"
+           }
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "name": "list tokens bad amount empty",
+  "fn": "list_tokens",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY"
+  },
+  "accounts": {},
+  "err": "invalid parsed token account listing",
+  "rpc": [
+   {
+    "method": "getTokenAccountsByOwner",
+    "params": [
+     "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+     {
+      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+     },
+     {
+      "encoding": "jsonParsed",
+      "commitment": "confirmed"
+     }
+    ],
+    "result": {
+     "context": {
+      "slot": 1
+     },
+     "value": [
+      {
+       "pubkey": "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp",
+       "account": {
+        "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "executable": false,
+        "lamports": 2039280,
+        "space": 165,
+        "data": {
+         "program": "spl-token",
+         "parsed": {
+          "type": "account",
+          "info": {
+           "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+           "owner": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+           "state": "initialized",
+           "tokenAmount": {
+            "amount": "",
+            "decimals": 6,
+            "uiAmountString": "0.001"
+           }
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "name": "list tokens bad ui missing",
+  "fn": "list_tokens",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY"
+  },
+  "accounts": {},
+  "err": "invalid parsed token account listing",
+  "rpc": [
+   {
+    "method": "getTokenAccountsByOwner",
+    "params": [
+     "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+     {
+      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+     },
+     {
+      "encoding": "jsonParsed",
+      "commitment": "confirmed"
+     }
+    ],
+    "result": {
+     "context": {
+      "slot": 1
+     },
+     "value": [
+      {
+       "pubkey": "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp",
+       "account": {
+        "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "executable": false,
+        "lamports": 2039280,
+        "space": 165,
+        "data": {
+         "program": "spl-token",
+         "parsed": {
+          "type": "account",
+          "info": {
+           "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+           "owner": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+           "state": "initialized",
+           "tokenAmount": {
+            "amount": "1000",
+            "decimals": 6
+           }
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "name": "list tokens bad ui format",
+  "fn": "list_tokens",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY"
+  },
+  "accounts": {},
+  "err": "invalid parsed token account listing",
+  "rpc": [
+   {
+    "method": "getTokenAccountsByOwner",
+    "params": [
+     "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+     {
+      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+     },
+     {
+      "encoding": "jsonParsed",
+      "commitment": "confirmed"
+     }
+    ],
+    "result": {
+     "context": {
+      "slot": 1
+     },
+     "value": [
+      {
+       "pubkey": "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp",
+       "account": {
+        "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "executable": false,
+        "lamports": 2039280,
+        "space": 165,
+        "data": {
+         "program": "spl-token",
+         "parsed": {
+          "type": "account",
+          "info": {
+           "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+           "owner": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+           "state": "initialized",
+           "tokenAmount": {
+            "amount": "1000",
+            "decimals": 6,
+            "uiAmountString": "1."
+           }
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "name": "list tokens bad decimals float",
+  "fn": "list_tokens",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY"
+  },
+  "accounts": {},
+  "err": "invalid parsed token account listing",
+  "rpc": [
+   {
+    "method": "getTokenAccountsByOwner",
+    "params": [
+     "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+     {
+      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+     },
+     {
+      "encoding": "jsonParsed",
+      "commitment": "confirmed"
+     }
+    ],
+    "result": {
+     "context": {
+      "slot": 1
+     },
+     "value": [
+      {
+       "pubkey": "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp",
+       "account": {
+        "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "executable": false,
+        "lamports": 2039280,
+        "space": 165,
+        "data": {
+         "program": "spl-token",
+         "parsed": {
+          "type": "account",
+          "info": {
+           "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+           "owner": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+           "state": "initialized",
+           "tokenAmount": {
+            "amount": "1000",
+            "decimals": 6.0,
+            "uiAmountString": "0.001"
+           }
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "name": "list tokens bad decimals bool",
+  "fn": "list_tokens",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY"
+  },
+  "accounts": {},
+  "err": "invalid parsed token account listing",
+  "rpc": [
+   {
+    "method": "getTokenAccountsByOwner",
+    "params": [
+     "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+     {
+      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+     },
+     {
+      "encoding": "jsonParsed",
+      "commitment": "confirmed"
+     }
+    ],
+    "result": {
+     "context": {
+      "slot": 1
+     },
+     "value": [
+      {
+       "pubkey": "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp",
+       "account": {
+        "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "executable": false,
+        "lamports": 2039280,
+        "space": 165,
+        "data": {
+         "program": "spl-token",
+         "parsed": {
+          "type": "account",
+          "info": {
+           "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+           "owner": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+           "state": "initialized",
+           "tokenAmount": {
+            "amount": "1000",
+            "decimals": true,
+            "uiAmountString": "0.001"
+           }
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "name": "list tokens bad decimals range",
+  "fn": "list_tokens",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY"
+  },
+  "accounts": {},
+  "err": "invalid parsed token account listing",
+  "rpc": [
+   {
+    "method": "getTokenAccountsByOwner",
+    "params": [
+     "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+     {
+      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+     },
+     {
+      "encoding": "jsonParsed",
+      "commitment": "confirmed"
+     }
+    ],
+    "result": {
+     "context": {
+      "slot": 1
+     },
+     "value": [
+      {
+       "pubkey": "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp",
+       "account": {
+        "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "executable": false,
+        "lamports": 2039280,
+        "space": 165,
+        "data": {
+         "program": "spl-token",
+         "parsed": {
+          "type": "account",
+          "info": {
+           "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+           "owner": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+           "state": "initialized",
+           "tokenAmount": {
+            "amount": "1000",
+            "decimals": 256,
+            "uiAmountString": "0.001"
+           }
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "name": "list tokens bad mint",
+  "fn": "list_tokens",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY"
+  },
+  "accounts": {},
+  "err": "invalid parsed token account listing",
+  "rpc": [
+   {
+    "method": "getTokenAccountsByOwner",
+    "params": [
+     "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+     {
+      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+     },
+     {
+      "encoding": "jsonParsed",
+      "commitment": "confirmed"
+     }
+    ],
+    "result": {
+     "context": {
+      "slot": 1
+     },
+     "value": [
+      {
+       "pubkey": "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp",
+       "account": {
+        "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "executable": false,
+        "lamports": 2039280,
+        "space": 165,
+        "data": {
+         "program": "spl-token",
+         "parsed": {
+          "type": "account",
+          "info": {
+           "mint": "xyz",
+           "owner": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+           "state": "initialized",
+           "tokenAmount": {
+            "amount": "1000",
+            "decimals": 6,
+            "uiAmountString": "0.001"
+           }
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "name": "list tokens bad pubkey",
+  "fn": "list_tokens",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY"
+  },
+  "accounts": {},
+  "err": "invalid parsed token account listing",
+  "rpc": [
+   {
+    "method": "getTokenAccountsByOwner",
+    "params": [
+     "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+     {
+      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+     },
+     {
+      "encoding": "jsonParsed",
+      "commitment": "confirmed"
+     }
+    ],
+    "result": {
+     "context": {
+      "slot": 1
+     },
+     "value": [
+      {
+       "pubkey": 5,
+       "account": {
+        "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "executable": false,
+        "lamports": 2039280,
+        "space": 165,
+        "data": {
+         "program": "spl-token",
+         "parsed": {
+          "type": "account",
+          "info": {
+           "mint": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq",
+           "owner": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+           "state": "initialized",
+           "tokenAmount": {
+            "amount": "1000",
+            "decimals": 6,
+            "uiAmountString": "0.001"
+           }
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "name": "list tokens bad missing data",
+  "fn": "list_tokens",
+  "args": {
+   "vault": "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY"
+  },
+  "accounts": {},
+  "err": "invalid parsed token account listing",
+  "rpc": [
+   {
+    "method": "getTokenAccountsByOwner",
+    "params": [
+     "GYVb4hWw8D22pkScWSZZB1QjT7jmuFkPCR1a9DCe1GjY",
+     {
+      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+     },
+     {
+      "encoding": "jsonParsed",
+      "commitment": "confirmed"
+     }
+    ],
+    "result": {
+     "context": {
+      "slot": 1
+     },
+     "value": [
+      {
+       "pubkey": "B5ew1sWdbdpnnTpsQAEQ3srtoWHfKCmH3JzZSLpeWeJp",
+       "account": {
+        "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "executable": false,
+        "lamports": 2039280,
+        "space": 165
+       }
+      }
+     ]
+    }
+   }
+  ]
+ }
+]

@@ -1,0 +1,10 @@
+usage: basalt assets [-h] [--local] [--devnet] [--verbose] [--key PATH]
+                     [--fees PATH]
+
+options:
+  -h, --help   show this help message and exit
+  --local
+  --devnet
+  --verbose
+  --key PATH
+  --fees PATH

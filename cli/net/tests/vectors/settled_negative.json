@@ -1,0 +1,59 @@
+{
+ "name": "settled_negative",
+ "fn": "settled",
+ "args": {
+  "signature": "6pc4LiB8KHAPvbUbkozrTcPL5zXspYBdATv5raNDyVbhiKjrKokLb9o111kxTD5KkPVd7UBSCcFcnWFkrJ82Hu6",
+  "account": "GgBaCs3NCBuZN12kCJgAW63ydqohFkHEdfdEXBPzLHq",
+  "fee_payer": false
+ },
+ "script": {
+  "getTransaction": [
+   {
+    "status": 200,
+    "body": {
+     "jsonrpc": "2.0",
+     "id": 1,
+     "result": {
+      "meta": {
+       "err": null,
+       "fee": 5000,
+       "preBalances": [
+        100000,
+        10,
+        1
+       ],
+       "postBalances": [
+        96000,
+        20,
+        1
+       ]
+      },
+      "transaction": {
+       "signatures": [
+        "6pc4LiB8KHAPvbUbkozrTcPL5zXspYBdATv5raNDyVbhiKjrKokLb9o111kxTD5KkPVd7UBSCcFcnWFkrJ82Hu6"
+       ],
+       "message": {
+        "accountKeys": [
+         "GgBaCs3NCBuZN12kCJgAW63ydqohFkHEdfdEXBPzLHq",
+         "CktRuQ2mttgRGkXJtyksdKHjUdc2C4TgDzyB98oEzy8",
+         "8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR"
+        ]
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ "builds": [],
+ "exact": true,
+ "requests": [
+  [
+   0,
+   "POST / HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept-Encoding: identity\r\nContent-Length: 244\r\nContent-Type: application/json\r\n\r\n{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"getTransaction\", \"params\": [\"6pc4LiB8KHAPvbUbkozrTcPL5zXspYBdATv5raNDyVbhiKjrKokLb9o111kxTD5KkPVd7UBSCcFcnWFkrJ82Hu6\", {\"commitment\": \"confirmed\", \"encoding\": \"json\", \"maxSupportedTransactionVersion\": 1}]}"
+  ]
+ ],
+ "outcome": {
+  "ok": null
+ }
+}

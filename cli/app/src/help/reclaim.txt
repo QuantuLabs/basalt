@@ -1,0 +1,18 @@
+usage: basalt reclaim [-h] [--local] [--devnet] [--verbose] [--key PATH]
+                      [--fees PATH] [--yes] [--priority-fee MICROLAMPORTS]
+                      [WALLET] [REQUEST]
+
+positional arguments:
+  WALLET
+  REQUEST
+
+options:
+  -h, --help            show this help message and exit
+  --local
+  --devnet
+  --verbose
+  --key PATH
+  --fees PATH
+  --yes                 confirm without a prompt
+  --priority-fee MICROLAMPORTS
+                        extra price per unit of work

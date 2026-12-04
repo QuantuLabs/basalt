@@ -1,0 +1,60 @@
+{
+ "name": "base_fee_ok",
+ "fn": "base_fee",
+ "args": {
+  "payer": "GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB"
+ },
+ "script": {
+  "getLatestBlockhash": [
+   {
+    "status": 200,
+    "body": {
+     "jsonrpc": "2.0",
+     "id": 1,
+     "result": {
+      "value": {
+       "blockhash": "cGfHiC6Kgg3FpFZvgwGcswsCRtp4aBP2fzuXRQPizuN"
+      }
+     }
+    }
+   }
+  ],
+  "getFeeForMessage": [
+   {
+    "status": 200,
+    "body": {
+     "jsonrpc": "2.0",
+     "id": 1,
+     "result": {
+      "value": 5000
+     }
+    }
+   }
+  ]
+ },
+ "builds": [
+  {
+   "blockhash": "cGfHiC6Kgg3FpFZvgwGcswsCRtp4aBP2fzuXRQPizuN",
+   "limit": null,
+   "priority": 0,
+   "message": "gQEAAAgAAAAJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQAB6kpsY+KcUgq+9VB7Ey7F+ZVHdq6+vnuSQh7qaRRG0iwAAAAE",
+   "unsigned": "gQEAAAgAAAAJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQAB6kpsY+KcUgq+9VB7Ey7F+ZVHdq6+vnuSQh7qaRRG0iwAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+   "signed": "gQEAAAgAAAAJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQAB6kpsY+KcUgq+9VB7Ey7F+ZVHdq6+vnuSQh7qaRRG0iwAAAAEsVwmU7JnG8QRFobdOCEPNR9r/weQegw0hLgyjT8AMN9OMJ4l0NIbmrNxbfjntw+jWA/IpLRsNvafRra6xjOBCQ==",
+   "signature": "4YfivDiJZZezL1QHiAdewSUzoyhRcTuxedHvA5MkKg6fC8SPUwQfwbov2cHdFidxWp6wDAyNKYt16ERa1ztTKk7J"
+  }
+ ],
+ "exact": true,
+ "requests": [
+  [
+   0,
+   "POST / HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept-Encoding: identity\r\nContent-Length: 100\r\nContent-Type: application/json\r\n\r\n{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"getLatestBlockhash\", \"params\": [{\"commitment\": \"confirmed\"}]}"
+  ],
+  [
+   0,
+   "POST / HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept-Encoding: identity\r\nContent-Length: 206\r\nContent-Type: application/json\r\n\r\n{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"getFeeForMessage\", \"params\": [\"gQEAAAgAAAAJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQAB6kpsY+KcUgq+9VB7Ey7F+ZVHdq6+vnuSQh7qaRRG0iwAAAAE\", {\"commitment\": \"confirmed\"}]}"
+  ]
+ ],
+ "outcome": {
+  "ok": 5000
+ }
+}

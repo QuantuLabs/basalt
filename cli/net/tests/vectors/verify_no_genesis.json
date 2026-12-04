@@ -1,0 +1,28 @@
+{
+ "name": "verify_no_genesis",
+ "fn": "verify",
+ "args": {
+  "genesis": null
+ },
+ "script": {
+  "getGenesisHash": [
+   {
+    "status": 200,
+    "body": {
+     "jsonrpc": "2.0",
+     "id": 1,
+     "result": "cGfHiC6Kgg3FpFZvgwGcswsCRtp4aBP2fzuXRQPizuN"
+    }
+   }
+  ]
+ },
+ "builds": [],
+ "exact": true,
+ "requests": [],
+ "outcome": {
+  "error": {
+   "kind": "ValueError",
+   "text": "Set PQS_LOCAL_GENESIS to your local validator's genesis hash."
+  }
+ }
+}

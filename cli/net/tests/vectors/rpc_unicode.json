@@ -1,0 +1,37 @@
+{
+ "name": "rpc_unicode",
+ "fn": "rpc",
+ "args": {
+  "method": "getBalance",
+  "params": [
+   "\u00e9\"\\\n\u20ac\ud83d\ude00"
+  ]
+ },
+ "script": {
+  "getBalance": [
+   {
+    "status": 200,
+    "body": {
+     "jsonrpc": "2.0",
+     "id": 1,
+     "result": {
+      "value": 1
+     }
+    }
+   }
+  ]
+ },
+ "builds": [],
+ "exact": true,
+ "requests": [
+  [
+   0,
+   "POST / HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept-Encoding: identity\r\nContent-Length: 97\r\nContent-Type: application/json\r\n\r\n{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"getBalance\", \"params\": [\"\\u00e9\\\"\\\\\\n\\u20ac\\ud83d\\ude00\"]}"
+  ]
+ ],
+ "outcome": {
+  "ok": {
+   "value": 1
+  }
+ }
+}

@@ -1,0 +1,146 @@
+use basalt_base::Error;
+
+fn invalid(text: &str) -> Error {
+    Error::Invalid(text.to_string())
+}
+
+fn hex(text: &str) -> Option<[u8; 32]> {
+    if text.len() != 64 || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut out = [0u8; 32];
+    for (i, byte) in out.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&text[2 * i..2 * i + 2], 16).ok()?;
+    }
+    Some(out)
+}
+
+fn digits(text: &str) -> bool {
+    !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// Exactly 64 hex digits as 32 bytes.
+pub fn hex32(value: &str) -> Result<[u8; 32], Error> {
+    hex(value).ok_or_else(|| invalid("expected exactly 64 hex digits"))
+}
+
+/// A recipient given as 64 hex digits or a base58 address.
+pub fn recipient_address(value: &str) -> Result<[u8; 32], Error> {
+    if let Some(bytes) = hex(value) {
+        return Ok(bytes);
+    }
+    if value.len() > 44 {
+        return Err(invalid("String is the wrong size"));
+    }
+    let decoded = bs58::decode(value)
+        .into_vec()
+        .map_err(|_| invalid("Invalid Base58 string"))?;
+    decoded
+        .try_into()
+        .map_err(|_| invalid("String is the wrong size"))
+}
+
+/// An unsigned 64-bit decimal integer.
+pub fn uint64(value: &str) -> Result<u64, Error> {
+    if !digits(value) {
+        return Err(invalid("expected an unsigned 64-bit decimal integer"));
+    }
+    let trimmed = value.trim_start_matches('0');
+    let trimmed = if trimmed.is_empty() { "0" } else { trimmed };
+    if trimmed.len() > 20 {
+        return Err(invalid("value exceeds unsigned 64-bit range"));
+    }
+    trimmed
+        .parse()
+        .map_err(|_| invalid("value exceeds unsigned 64-bit range"))
+}
+
+/// `RECIPIENT:LAMPORTS` with a positive amount.
+pub fn payment(value: &str) -> Result<([u8; 32], u64), Error> {
+    let Some((recipient, amount)) = value.split_once(':') else {
+        return Err(invalid("expected RECIPIENT:LAMPORTS"));
+    };
+    let amount = uint64(amount)?;
+    if amount == 0 {
+        return Err(invalid("payment amount must be positive"));
+    }
+    Ok((recipient_address(recipient)?, amount))
+}
+
+/// A positive unsigned 64-bit integer.
+pub fn positive_amount(value: &str) -> Result<u64, Error> {
+    let amount = uint64(value)?;
+    if amount == 0 {
+        return Err(invalid("amount must be positive"));
+    }
+    Ok(amount)
+}
+
+/// Base units shown with `decimals` places, trailing zeros removed.
+pub fn display_amount(amount: u64, decimals: u8) -> String {
+    let decimals = decimals as usize;
+    if decimals == 0 {
+        return amount.to_string();
+    }
+    let digits = format!("{amount:0>width$}", width = decimals + 1);
+    let (whole, fraction) = digits.split_at(digits.len() - decimals);
+    format!("{whole}.{fraction}")
+        .trim_end_matches('0')
+        .trim_end_matches('.')
+        .to_string()
+}
+
+/// An amount typed by the user, in base units.
+pub fn send_amount(value: &str, decimals: u8, raw: bool) -> Result<u64, Error> {
+    if raw {
+        return positive_amount(value);
+    }
+    let (whole, fraction) = value.split_once('.').unwrap_or((value, ""));
+    let shape = match value.split_once('.') {
+        None => digits(whole),
+        Some(_) => (whole.is_empty() || digits(whole)) && digits(fraction),
+    };
+    if !shape {
+        return Err(Error::Refused(
+            "Enter a positive amount, such as 0.25.".to_string(),
+        ));
+    }
+    let fraction = fraction.trim_end_matches('0');
+    if fraction.len() > decimals as usize {
+        return Err(Error::Refused(format!(
+            "This asset supports at most {decimals} decimal places."
+        )));
+    }
+    let text = format!("{whole}{fraction:0<width$}", width = decimals as usize);
+    positive_amount(if text.is_empty() { "0" } else { &text })
+}
+
+fn grouped(amount: u64) -> String {
+    let digits = amount.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// Lamports shown in SOL and lamports.
+pub fn describe_sol(amount: u64) -> String {
+    format!(
+        "{} SOL ({} lamports)",
+        display_amount(amount, 9),
+        grouped(amount)
+    )
+}
+
+/// Token base units shown with their decimals.
+pub fn describe_token(amount: u64, decimals: u8) -> String {
+    format!(
+        "{} ({} base units)",
+        display_amount(amount, decimals),
+        grouped(amount)
+    )
+}

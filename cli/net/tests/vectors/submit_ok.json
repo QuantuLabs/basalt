@@ -1,0 +1,164 @@
+{
+ "name": "submit_ok",
+ "fn": "submit",
+ "args": {
+  "label": "step 3",
+  "price": 0
+ },
+ "script": {
+  "getLatestBlockhash": [
+   {
+    "status": 200,
+    "body": {
+     "jsonrpc": "2.0",
+     "id": 1,
+     "result": {
+      "value": {
+       "blockhash": "cGfHiC6Kgg3FpFZvgwGcswsCRtp4aBP2fzuXRQPizuN",
+       "lastValidBlockHeight": 9
+      }
+     }
+    }
+   }
+  ],
+  "simulateTransaction": [
+   {
+    "status": 200,
+    "body": {
+     "jsonrpc": "2.0",
+     "id": 1,
+     "result": {
+      "value": {
+       "err": null,
+       "logs": [],
+       "unitsConsumed": 20000
+      }
+     }
+    }
+   }
+  ],
+  "sendTransaction": [
+   {
+    "status": 200,
+    "body": {
+     "jsonrpc": "2.0",
+     "id": 1,
+     "result": "5CoLpHuGpjrW6GDA8SszN8rDhp6wjYiJnPKsLny81jUFxrekUczkshDv2m6BBhH8PgeAUmSoWUQsEbWpcFT4ToEd"
+    }
+   }
+  ],
+  "getSignatureStatuses": [
+   {
+    "status": 200,
+    "body": {
+     "jsonrpc": "2.0",
+     "id": 1,
+     "result": {
+      "context": {
+       "slot": 3
+      },
+      "value": [
+       null
+      ]
+     }
+    }
+   },
+   {
+    "status": 200,
+    "body": {
+     "jsonrpc": "2.0",
+     "id": 1,
+     "result": {
+      "context": {
+       "slot": 3
+      },
+      "value": [
+       {
+        "slot": 3,
+        "confirmations": null,
+        "err": null,
+        "status": {
+         "Ok": null
+        },
+        "confirmationStatus": "processed"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "status": 200,
+    "body": {
+     "jsonrpc": "2.0",
+     "id": 1,
+     "result": {
+      "context": {
+       "slot": 3
+      },
+      "value": [
+       {
+        "slot": 3,
+        "confirmations": null,
+        "err": null,
+        "status": {
+         "Ok": null
+        },
+        "confirmationStatus": "confirmed"
+       }
+      ]
+     }
+    }
+   }
+  ]
+ },
+ "builds": [
+  {
+   "blockhash": "cGfHiC6Kgg3FpFZvgwGcswsCRtp4aBP2fzuXRQPizuN",
+   "limit": 1400000,
+   "priority": 0,
+   "message": "gQEAAQwAAAAJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQEC6kpsY+KcUgq+9VB7Ey7F+ZVHdq6+vnuSQh7qaRRG0ixgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYMBcFQAAAAAEAQEBAAAB",
+   "unsigned": "gQEAAQwAAAAJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQEC6kpsY+KcUgq+9VB7Ey7F+ZVHdq6+vnuSQh7qaRRG0ixgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYMBcFQAAAAAEAQEBAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+   "signed": "gQEAAQwAAAAJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQEC6kpsY+KcUgq+9VB7Ey7F+ZVHdq6+vnuSQh7qaRRG0ixgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYMBcFQAAAAAEAQEBAAABJ2+804SkHHsBJUOwkBZcrZnPNxZG6f/Xc/FAip8vxUL/X6dtC6jFoqFdqre4Gzg4T4sH3/Yh6xQ0mT+XEVeCCw==",
+   "signature": "njPHqDqjXABWidTkLV9H2y1sHvxLYy2HB5MEcnQpJQXCGx3s63kEFAJeb4E7v73eyDGHYkXDLMCzxfaFV3P9KWJ"
+  },
+  {
+   "blockhash": "cGfHiC6Kgg3FpFZvgwGcswsCRtp4aBP2fzuXRQPizuN",
+   "limit": 21000,
+   "priority": 0,
+   "message": "gQEAAQwAAAAJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQEC6kpsY+KcUgq+9VB7Ey7F+ZVHdq6+vnuSQh7qaRRG0ixgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYAhSAAAAAAAEAQEBAAAB",
+   "unsigned": "gQEAAQwAAAAJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQEC6kpsY+KcUgq+9VB7Ey7F+ZVHdq6+vnuSQh7qaRRG0ixgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYAhSAAAAAAAEAQEBAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+   "signed": "gQEAAQwAAAAJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQEC6kpsY+KcUgq+9VB7Ey7F+ZVHdq6+vnuSQh7qaRRG0ixgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYAhSAAAAAAAEAQEBAAAB0j41HWl7V8jiaHmSaz/DsWBdnT2/jLrp0Y3gzIhGueSevjpN0vZKWMy/+sf1VzAKs1mgKCZVxB6m6WZ0zjyZDg==",
+   "signature": "5CoLpHuGpjrW6GDA8SszN8rDhp6wjYiJnPKsLny81jUFxrekUczkshDv2m6BBhH8PgeAUmSoWUQsEbWpcFT4ToEd"
+  }
+ ],
+ "exact": true,
+ "requests": [
+  [
+   0,
+   "POST / HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept-Encoding: identity\r\nContent-Length: 100\r\nContent-Type: application/json\r\n\r\n{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"getLatestBlockhash\", \"params\": [{\"commitment\": \"confirmed\"}]}"
+  ],
+  [
+   0,
+   "POST / HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept-Encoding: identity\r\nContent-Length: 375\r\nContent-Type: application/json\r\n\r\n{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"simulateTransaction\", \"params\": [\"gQEAAQwAAAAJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQEC6kpsY+KcUgq+9VB7Ey7F+ZVHdq6+vnuSQh7qaRRG0ixgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYMBcFQAAAAAEAQEBAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==\", {\"commitment\": \"confirmed\", \"encoding\": \"base64\"}]}"
+  ],
+  [
+   0,
+   "POST / HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept-Encoding: identity\r\nContent-Length: 397\r\nContent-Type: application/json\r\n\r\n{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"sendTransaction\", \"params\": [\"gQEAAQwAAAAJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQEC6kpsY+KcUgq+9VB7Ey7F+ZVHdq6+vnuSQh7qaRRG0ixgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYAhSAAAAAAAEAQEBAAAB0j41HWl7V8jiaHmSaz/DsWBdnT2/jLrp0Y3gzIhGueSevjpN0vZKWMy/+sf1VzAKs1mgKCZVxB6m6WZ0zjyZDg==\", {\"preflightCommitment\": \"confirmed\", \"encoding\": \"base64\", \"maxRetries\": 0}]}"
+  ],
+  [
+   0,
+   "POST / HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept-Encoding: identity\r\nContent-Length: 167\r\nContent-Type: application/json\r\n\r\n{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"getSignatureStatuses\", \"params\": [[\"5CoLpHuGpjrW6GDA8SszN8rDhp6wjYiJnPKsLny81jUFxrekUczkshDv2m6BBhH8PgeAUmSoWUQsEbWpcFT4ToEd\"]]}"
+  ],
+  [
+   0,
+   "POST / HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept-Encoding: identity\r\nContent-Length: 167\r\nContent-Type: application/json\r\n\r\n{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"getSignatureStatuses\", \"params\": [[\"5CoLpHuGpjrW6GDA8SszN8rDhp6wjYiJnPKsLny81jUFxrekUczkshDv2m6BBhH8PgeAUmSoWUQsEbWpcFT4ToEd\"]]}"
+  ],
+  [
+   0,
+   "POST / HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept-Encoding: identity\r\nContent-Length: 167\r\nContent-Type: application/json\r\n\r\n{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"getSignatureStatuses\", \"params\": [[\"5CoLpHuGpjrW6GDA8SszN8rDhp6wjYiJnPKsLny81jUFxrekUczkshDv2m6BBhH8PgeAUmSoWUQsEbWpcFT4ToEd\"]]}"
+  ]
+ ],
+ "outcome": {
+  "ok": "5CoLpHuGpjrW6GDA8SszN8rDhp6wjYiJnPKsLny81jUFxrekUczkshDv2m6BBhH8PgeAUmSoWUQsEbWpcFT4ToEd"
+ }
+}

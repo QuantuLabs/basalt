@@ -1,0 +1,54 @@
+{
+ "name": "verify_ok",
+ "fn": "verify",
+ "args": {
+  "genesis": "cGfHiC6Kgg3FpFZvgwGcswsCRtp4aBP2fzuXRQPizuN"
+ },
+ "script": {
+  "getGenesisHash": [
+   {
+    "status": 200,
+    "body": {
+     "jsonrpc": "2.0",
+     "id": 1,
+     "result": "cGfHiC6Kgg3FpFZvgwGcswsCRtp4aBP2fzuXRQPizuN"
+    }
+   }
+  ],
+  "getAccountInfo": [
+   {
+    "status": 200,
+    "body": {
+     "jsonrpc": "2.0",
+     "id": 1,
+     "result": {
+      "value": {
+       "executable": true,
+       "owner": "BPFLoaderUpgradeab1e11111111111111111111111",
+       "lamports": 1,
+       "data": [
+        "",
+        "base64"
+       ]
+      }
+     }
+    }
+   }
+  ]
+ },
+ "builds": [],
+ "exact": true,
+ "requests": [
+  [
+   0,
+   "POST / HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept-Encoding: identity\r\nContent-Length: 69\r\nContent-Type: application/json\r\n\r\n{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"getGenesisHash\", \"params\": []}"
+  ],
+  [
+   0,
+   "POST / HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept-Encoding: identity\r\nContent-Length: 207\r\nContent-Type: application/json\r\n\r\n{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"getAccountInfo\", \"params\": [\"7VDNjuhymdWkPh1isgKCw36ESFCKf6uieAyzbVJWiyxs\", {\"commitment\": \"confirmed\", \"encoding\": \"base64\", \"dataSlice\": {\"offset\": 0, \"length\": 0}}]}"
+  ]
+ ],
+ "outcome": {
+  "ok": null
+ }
+}

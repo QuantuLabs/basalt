@@ -1,0 +1,45 @@
+{
+ "name": "simulate_ok",
+ "fn": "simulate",
+ "args": {
+  "unsigned": "gQEAAQwAAAAJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQEC6kpsY+KcUgq+9VB7Ey7F+ZVHdq6+vnuSQh7qaRRG0ixgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYMBcFQAAAAAEAQEBAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+  "options": {
+   "commitment": "processed",
+   "minContextSlot": 9
+  },
+  "label": "step 2",
+  "receipt": null
+ },
+ "script": {
+  "simulateTransaction": [
+   {
+    "status": 200,
+    "body": {
+     "jsonrpc": "2.0",
+     "id": 1,
+     "result": {
+      "context": {
+       "slot": 1
+      },
+      "value": {
+       "err": null,
+       "logs": [],
+       "unitsConsumed": 20000
+      }
+     }
+    }
+   }
+  ]
+ },
+ "builds": [],
+ "exact": true,
+ "requests": [
+  [
+   0,
+   "POST / HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept-Encoding: identity\r\nContent-Length: 396\r\nContent-Type: application/json\r\n\r\n{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"simulateTransaction\", \"params\": [\"gQEAAQwAAAAJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQEC6kpsY+KcUgq+9VB7Ey7F+ZVHdq6+vnuSQh7qaRRG0ixgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYMBcFQAAAAAEAQEBAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==\", {\"commitment\": \"processed\", \"minContextSlot\": 9, \"encoding\": \"base64\"}]}"
+  ]
+ ],
+ "outcome": {
+  "ok": 21000
+ }
+}

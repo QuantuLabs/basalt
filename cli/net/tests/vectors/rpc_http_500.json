@@ -1,0 +1,34 @@
+{
+ "name": "rpc_http_500",
+ "fn": "rpc",
+ "args": {
+  "method": "getSlot",
+  "params": [
+   {
+    "commitment": "confirmed"
+   }
+  ]
+ },
+ "script": {
+  "getSlot": [
+   {
+    "status": 500,
+    "body": "no"
+   }
+  ]
+ },
+ "builds": [],
+ "exact": true,
+ "requests": [
+  [
+   0,
+   "POST / HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept-Encoding: identity\r\nContent-Length: 89\r\nContent-Type: application/json\r\n\r\n{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"getSlot\", \"params\": [{\"commitment\": \"confirmed\"}]}"
+  ]
+ ],
+ "outcome": {
+  "error": {
+   "kind": "ValueError",
+   "text": "Solana RPC getSlot: HTTP 500"
+  }
+ }
+}

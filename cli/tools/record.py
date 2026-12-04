@@ -1,0 +1,298 @@
+#!/usr/bin/env python3
+"""Record the reference Python client end to end against a stub RPC; writes cli/fixtures/<name>.json.
+
+Usage: record.py [NAME ...]   (default: every scenario)
+"""
+
+import base64
+import hashlib
+import json
+import os
+import struct
+import subprocess
+import sys
+
+from stub import GENESIS, PYCLIENT, ROOT, Stub, decode_transaction, prepare, run_client
+
+sys.path.insert(0, os.path.join(ROOT, "client"))
+
+from solders.keypair import Keypair  # noqa: E402
+from solders.pubkey import Pubkey  # noqa: E402
+
+import wallet  # noqa: E402
+from localnet import receipt_address  # noqa: E402
+
+STATE = os.environ.get("CLIFIX_STATE", os.path.join(ROOT, "..", "state", "CLIFIX"))
+FIXTURES = os.path.join(ROOT, "cli", "fixtures")
+OPENSSL = "/opt/homebrew/opt/openssl@3/bin/openssl"
+SLOT = 400_000
+BLOCKHASH = "9fXbjm2vPXbVc1P5W8f2YbXSo2eQmbDDZ3FJpThJ8rSD"
+FEE = 5000
+LOADER = "BPFLoaderUpgradeab1e11111111111111111111111"
+SYSTEM = "11111111111111111111111111111111"
+TOKEN = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+TOKEN_2022 = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+MPL_CORE = "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d"
+PROGRAM = Pubkey.from_bytes(wallet.DEMO_PROGRAM)
+DOMAIN = wallet.DEMO_DOMAIN
+KEY_ARGS = ["--key", "key.pem", "--fees", "fees.json"]
+
+
+def rent(space):
+    return (space + 128) * 6960
+
+
+def addr(byte):
+    return Pubkey.from_bytes(bytes([byte]) * 32)
+
+
+def test_pem(name):
+    path = os.path.join(STATE, "keys", name)
+    if not os.path.exists(path):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        pem = subprocess.run([OPENSSL, "genpkey", "-algorithm", wallet.SCHEME], check=True,
+                             capture_output=True).stdout
+        with open(path, "wb") as file:
+            file.write(pem)
+    with open(path) as file:
+        return file.read()
+
+
+PEM = test_pem("wallet.pem")
+NEW_PEM = test_pem("new.pem")
+KEY = wallet.public_key(PEM.encode())
+VAULT, BUMP = Pubkey.find_program_address([wallet.VAULT_SEED, DOMAIN, KEY], PROGRAM)
+PAYER = Keypair.from_seed(bytes([9]) * 32)
+FEE_ADDRESS = PAYER.pubkey()
+RECIPIENT = addr(7)
+OTHER = addr(8)
+MINT = addr(20)
+MINT22 = addr(21)
+NFT = addr(22)
+ASSET = addr(23)
+
+
+def ata(owner, mint, program):
+    return Pubkey.find_program_address([bytes(owner), bytes(Pubkey.from_string(program)), bytes(mint)],
+                                       Pubkey.from_string("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"))[0]
+
+
+def vault_data(nonce, head=None, expiry=0):
+    data = b"QKEEPV01" + DOMAIN + KEY + struct.pack("<Q", nonce) + bytes([BUMP])
+    return data + head + struct.pack("<Q", expiry) if head else data
+
+
+def mint_data(decimals, supply, extensions=b""):
+    data = struct.pack("<I", 1) + bytes(32) + struct.pack("<QBB", supply, decimals, 1) + bytes(36)
+    return data + bytes(83) + b"\x01" + extensions if extensions else data
+
+
+def token_data(mint, owner, amount, state=1):
+    return bytes(mint) + bytes(owner) + struct.pack("<Q", amount) + bytes(36) + bytes([state]) + bytes(56)
+
+
+def hook(program):
+    return struct.pack("<HH", 14, 64) + bytes(32) + bytes(program)
+
+
+def core_asset(owner):
+    return (b"\x01" + bytes(owner) + b"\x00" + struct.pack("<I", 4) + b"Rock"
+            + struct.pack("<I", 15) + b"https://x.test/" + b"\x00")
+
+
+class World:
+    """Account state answered by the stub while recording."""
+
+    def __init__(self, accounts=(), tokens=(), fee_lamports=50_000_000, busy=None, refuse_simulation=False):
+        self.accounts = {str(a): (owner, data, lamports) for a, owner, data, lamports in accounts}
+        self.accounts.setdefault(str(FEE_ADDRESS), (SYSTEM, b"", fee_lamports))
+        self.tokens = list(tokens)
+        self.busy = dict(busy or {})
+        self.refuse = refuse_simulation
+
+    def context(self, value):
+        return {"context": {"apiVersion": "2.3.0", "slot": SLOT}, "value": value}
+
+    def __call__(self, method, params):
+        if self.busy.get(method):
+            self.busy[method] -= 1
+            return 429, None
+        return 200, {"result": getattr(self, method)(*params)}
+
+    def getGenesisHash(self):
+        return GENESIS
+
+    def getSlot(self, options):
+        return SLOT
+
+    def getLatestBlockhash(self, options):
+        return self.context({"blockhash": BLOCKHASH, "lastValidBlockHeight": SLOT + 150})
+
+    def getFeeForMessage(self, message, options):
+        return self.context(FEE)
+
+    def getMinimumBalanceForRentExemption(self, space, options):
+        return rent(space)
+
+    def getBalance(self, address, options):
+        return self.context(self.accounts.get(address, (None, b"", 0))[2])
+
+    def getAccountInfo(self, address, options):
+        if address == str(PROGRAM):
+            return self.context({"data": ["", "base64"], "executable": True, "lamports": 1141440,
+                                 "owner": LOADER, "rentEpoch": 18446744073709551615, "space": 36})
+        if address not in self.accounts:
+            return self.context(None)
+        owner, data, lamports = self.accounts[address]
+        return self.context({"data": [base64.b64encode(data).decode(), "base64"], "executable": False,
+                             "lamports": lamports, "owner": owner, "rentEpoch": 18446744073709551615,
+                             "space": len(data)})
+
+    def getTokenAccountsByOwner(self, owner, program, options):
+        return self.context([token for token in self.tokens if token["account"]["owner"] == program["programId"]])
+
+    def simulateTransaction(self, wire, options):
+        err = {"InstructionError": [0, {"Custom": 17}]} if self.refuse else None
+        return self.context({"err": err, "logs": [], "accounts": None, "unitsConsumed": 23_456,
+                             "returnData": None, "innerInstructions": None, "replacementBlockhash": None})
+
+    def sendTransaction(self, wire, options):
+        return decode_transaction(wire)["signature"]
+
+    def getSignatureStatuses(self, signatures, *options):
+        return self.context([{"slot": SLOT + 1, "confirmations": None, "err": None, "status": {"Ok": None},
+                              "confirmationStatus": "confirmed"} for _ in signatures])
+
+    def getTransaction(self, signature, options):
+        return None
+
+
+def listed(address, mint, program, amount, decimals, ui):
+    return {"pubkey": str(address), "account": {
+        "owner": program, "executable": False, "lamports": rent(165), "rentEpoch": 18446744073709551615, "space": 165,
+        "data": {"program": "spl-token" if program == TOKEN else "spl-token-2022", "space": 165, "parsed": {
+            "type": "account", "info": {"mint": str(mint), "owner": str(VAULT), "state": "initialized",
+                                        "isNative": False, "tokenAmount": {
+                                            "amount": str(amount), "decimals": decimals,
+                                            "uiAmount": float(ui), "uiAmountString": ui}}}}}}
+
+
+def opened(balance=2_000_000_000, nonce=3, head=None, expiry=0):
+    return (VAULT, str(PROGRAM), vault_data(nonce, head, expiry), balance)
+
+
+def unopened(balance=1_000_000_000):
+    return (VAULT, SYSTEM, b"", balance)
+
+
+def recipient(balance=1_000_000):
+    return (RECIPIENT, SYSTEM, b"", balance)
+
+
+def plan_state():
+    scope = DOMAIN + bytes(PROGRAM) + bytes(VAULT) + KEY
+    _, details = wallet.payment_plan(scope, 3, SLOT + 1500, [(bytes(RECIPIENT), 1_000_000), (bytes(OTHER), 2_000_000)])
+    first = details["payments"][0]
+    head = hashlib.sha256(wallet.pay_message(scope, bytes(RECIPIENT), 1_000_000, first["nonce"], SLOT + 1500,
+                                             bytes.fromhex(first["next"]))).digest()
+    return head, first
+
+
+HEAD, FIRST = plan_state()
+RECEIPT = receipt_address(PAYER, VAULT, 5, PROGRAM)[1]
+SPL_SOURCE = ata(VAULT, MINT, TOKEN)
+SEND = ["--local", "send", *KEY_ARGS, "--yes"]
+
+SCENARIOS = {
+    "new": (["--local", "new", *KEY_ARGS], World(), False),
+    "address": (["--local", "address", *KEY_ARGS], World(), True),
+    "assets_empty": (["--local", "assets", *KEY_ARGS], World(), True),
+    "assets_filled": (["--local", "assets", *KEY_ARGS], World([opened()], [
+        listed(SPL_SOURCE, MINT, TOKEN, 1_500_000, 6, "1.5"),
+        listed(addr(30), MINT22, TOKEN_2022, 42, 0, "42"),
+    ]), True),
+    "send_sol_first": ([*SEND[:2], str(RECIPIENT), "0.1", *SEND[2:]], World([unopened()]), True),
+    "send_sol_later": ([*SEND[:2], str(RECIPIENT), "0.25", *SEND[2:]], World([opened(), recipient()]), True),
+    "send_sol_below_minimum": ([*SEND[:2], str(RECIPIENT), "1.999", *SEND[2:]], World([opened(), recipient()]), True),
+    "send_spl_existing": ([*SEND[:2], str(RECIPIENT), "0.5", "--token", str(MINT), *SEND[2:]], World([
+        opened(), (MINT, TOKEN, mint_data(6, 10**9), rent(82)),
+        (SPL_SOURCE, TOKEN, token_data(MINT, VAULT, 1_500_000), rent(165)),
+        (ata(RECIPIENT, MINT, TOKEN), TOKEN, token_data(MINT, RECIPIENT, 0), rent(165)),
+    ]), True),
+    "send_token2022_new_account": ([*SEND[:2], str(RECIPIENT), "7", "--token", str(MINT22), *SEND[2:]], World([
+        opened(), (MINT22, TOKEN_2022, mint_data(2, 10**6), rent(82)),
+        (ata(VAULT, MINT22, TOKEN_2022), TOKEN_2022, token_data(MINT22, VAULT, 5_000), rent(165)),
+    ]), True),
+    "send_nft_hook_without_program": ([*SEND[:2], str(RECIPIENT), "1", "--token", str(NFT), *SEND[2:]], World([
+        opened(), (NFT, TOKEN_2022, mint_data(0, 1, hook(bytes(32))), rent(234)),
+        (ata(VAULT, NFT, TOKEN_2022), TOKEN_2022, token_data(NFT, VAULT, 1), rent(165)),
+    ]), True),
+    "send_hook_active_refused": ([*SEND[:2], str(RECIPIENT), "1", "--token", str(NFT), *SEND[2:]], World([
+        opened(), (NFT, TOKEN_2022, mint_data(0, 1, hook(addr(40))), rent(234)),
+        (ata(VAULT, NFT, TOKEN_2022), TOKEN_2022, token_data(NFT, VAULT, 1), rent(165)),
+    ]), True),
+    "send_frozen_refused": ([*SEND[:2], str(RECIPIENT), "0.5", "--token", str(MINT), *SEND[2:]], World([
+        opened(), (MINT, TOKEN, mint_data(6, 10**9), rent(82)),
+        (SPL_SOURCE, TOKEN, token_data(MINT, VAULT, 1_500_000, 2), rent(165)),
+    ]), True),
+    "send_core_asset": ([*SEND[:2], str(RECIPIENT), "--asset", str(ASSET), *SEND[2:]], World([
+        opened(), (ASSET, MPL_CORE, core_asset(VAULT), rent(60)),
+    ]), True),
+    "reclaim": (["--local", "reclaim", *KEY_ARGS, "--yes"], World([
+        opened(nonce=5), (RECEIPT, str(PROGRAM), b"\x01" + bytes(92), rent(93)),
+    ]), True),
+    "close_token": (["--local", "close-token", str(MINT), *KEY_ARGS, "--yes"], World([
+        opened(), (MINT, TOKEN, mint_data(6, 10**9), rent(82)),
+        (SPL_SOURCE, TOKEN, token_data(MINT, VAULT, 0), rent(165)),
+    ]), True),
+    "plan_install": (["--local", "plan", *KEY_ARGS, "--yes", "--pay", f"{RECIPIENT}:1000000",
+                      "--pay", f"{OTHER}:2000000"], World([opened(), recipient()]), True),
+    "plan_cancel": (["--local", "plan", *KEY_ARGS, "--yes", "--cancel"],
+                    World([opened(nonce=FIRST["nonce"], head=HEAD, expiry=SLOT + 1500)]), True),
+    "claim": (["--local", "claim", str(RECIPIENT), "1000000", "--request", str(FIRST["nonce"]), "--next", FIRST["next"],
+               "--wallet", str(VAULT), "--fees", "fees.json", "--yes"],
+              World([opened(nonce=FIRST["nonce"], head=HEAD, expiry=SLOT + 1500), recipient()]), True),
+    "sign_offline": (["--local", "sign", "--key", "key.pem", "--request", "7", "--expires", "500000",
+                      "--recipient", str(RECIPIENT), "--amount", "5000"], World(), True),
+    "send_sol_http_429": ([*SEND[:2], str(RECIPIENT), "0.25", *SEND[2:]],
+                          World([opened(), recipient()], busy={"getLatestBlockhash": 2}), True),
+    "send_sol_later_verbose": ([*SEND[:2], str(RECIPIENT), "0.25", *SEND[2:], "--verbose"],
+                               World([opened(), recipient()]), True),
+    "send_sol_below_minimum_verbose": ([*SEND[:2], str(RECIPIENT), "1.999", *SEND[2:], "--verbose"],
+                                       World([opened(), recipient()]), True),
+}
+
+
+def record(name):
+    argv, world, has_key = SCENARIOS[name]
+    files = {"fees.json": PAYER.to_json()}
+    if has_key:
+        files["key.pem"] = PEM
+    fixture = {"name": name, "argv": argv, "files": files, "genpkey": NEW_PEM if name == "new" else None,
+               "signatures": []}
+    work = os.path.join(STATE, "run", "work")
+    env = prepare(work, fixture)
+    log = os.path.join(STATE, "run", "signatures.log")
+    if os.path.exists(log):
+        os.remove(log)
+    stub = Stub(world)
+    try:
+        stdout, stderr, code = run_client(PYCLIENT, argv, {**env, "BASALT_TEST_SIGNATURE_LOG": log}, stub.port, work)
+    finally:
+        stub.close()
+    if os.path.exists(log):
+        with open(log) as file:
+            fixture["signatures"] = file.read().split()
+    fixture["exchanges"] = stub.exchanges
+    fixture["transactions"] = [{"exchange": index, "base64": item["params"][0], **decode_transaction(item["params"][0])}
+                               for index, item in enumerate(stub.exchanges) if item["method"] == "sendTransaction"]
+    fixture.update(stdout=stdout, stderr=stderr, exit_code=code)
+    with open(os.path.join(FIXTURES, f"{name}.json"), "w") as file:
+        json.dump(fixture, file, indent=1)
+        file.write("\n")
+    return code, len(stub.exchanges), len(fixture["transactions"])
+
+
+if __name__ == "__main__":
+    for name in sys.argv[1:] or SCENARIOS:
+        print(name, *record(name))

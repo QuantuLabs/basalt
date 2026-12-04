@@ -1,0 +1,741 @@
+//! The send pipeline of the Basalt client: wallet state, fee budget, the three steps, burst, relay and reclaim.
+
+use basalt_base::{Error, Instruction, Pubkey, Reader};
+use basalt_keys::fee_signature;
+use basalt_net::{
+    blockhash, check_expiry, confirmed, current_slot, fee_balance, minimum_balance, read_account,
+    receipt_race, send_step, settled, submit, wait, Build, Fault, Rpc, Step, BURST, EXPIRY_SLOTS,
+    PIPELINE, RECLAIM,
+};
+use basalt_wire::{
+    close, compile, expected_receipt, initialize, packets, priority, receipt_address,
+    receipt_setup, transaction, BURST_LIMITS, MAX_CU, RECEIPT_LEN, SIGNATURE_BYTES, SYSTEM,
+    VAULT_SEED,
+};
+use ed25519_dalek::SigningKey;
+use serde_json::{json, Map, Value};
+
+const U64_LIMIT: u128 = 1 << 64;
+const SYSVAR: &str = "Sysvar1111111111111111111111111111111111111";
+
+/// Builds the final instructions and the signed request for a receipt address and an expiry slot.
+pub type BuildAction<'a> =
+    dyn FnMut(&Pubkey, u64) -> Result<(Vec<Instruction>, Vec<u8>), Error> + 'a;
+/// Signs a request; returns its digest and its SLH-DSA signature.
+pub type Sign<'a> = dyn FnMut(&[u8]) -> Result<([u8; 32], Vec<u8>), Error> + 'a;
+/// Shows the costs and may refuse.
+pub type Approve<'a> = dyn FnMut(&Map<String, Value>) -> Result<(), Error> + 'a;
+/// Shows one progress line.
+pub type Progress<'a> = dyn FnMut(&str) + 'a;
+
+/// A wallet account as read from the network.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Vault {
+    pub address: Pubkey,
+    pub domain: [u8; 32],
+    pub key: [u8; 32],
+    pub balance: u64,
+    pub nonce: u64,
+    pub size: u64,
+    pub head: [u8; 32],
+    pub expiry: u64,
+}
+
+impl Vault {
+    /// The bytes every signed request of this wallet starts with.
+    pub fn scope(&self, program: &Pubkey) -> Vec<u8> {
+        [&self.domain[..], &program.0, &self.address.0, &self.key].concat()
+    }
+}
+
+fn invalid(text: impl Into<String>) -> Error {
+    Error::Invalid(text.into())
+}
+
+fn commas(value: u128) -> String {
+    let digits = value.to_string();
+    let mut out = String::new();
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
+}
+
+fn signer(payer: &SigningKey) -> Pubkey {
+    Pubkey(payer.verifying_key().to_bytes())
+}
+
+fn builder<'a>(payer: &'a SigningKey, instructions: &'a [Instruction]) -> Box<Build<'a>> {
+    Box::new(move |hash, limit, fee, sign| {
+        let message = compile(&signer(payer), instructions, hash, Some(limit as u32), fee)?;
+        let signature = if sign {
+            fee_signature(payer, &message.bytes)
+        } else {
+            [0; 64]
+        };
+        Ok((
+            transaction(&message, &[signature]),
+            bs58::encode(signature).into_string(),
+        ))
+    })
+}
+
+fn step(
+    rpc: &Rpc,
+    label: &str,
+    payer: &SigningKey,
+    instructions: &[Instruction],
+    price: u64,
+    options: Step,
+) -> Result<String, Fault> {
+    let build = &mut *builder(payer, instructions);
+    send_step(rpc, label, build, price, options)
+}
+
+fn submit_step(
+    rpc: &Rpc,
+    label: &str,
+    payer: &SigningKey,
+    instructions: &[Instruction],
+    price: u64,
+) -> Result<String, Fault> {
+    let build = &mut *builder(payer, instructions);
+    submit(rpc, label, build, price)
+}
+
+fn failed(label: &str, signature: &str, failure: &Value) -> Fault {
+    Fault::Refused {
+        text: format!("{label} failed. Check {signature} before retrying."),
+        failure: failure.clone(),
+    }
+}
+
+/// Reads a wallet account and checks it belongs to this key and network.
+pub fn vault_state<R: Reader + ?Sized>(
+    rpc: &R,
+    program: &Pubkey,
+    domain: &[u8; 32],
+    key: &[u8; 32],
+    vault: &Pubkey,
+) -> Result<Vault, Error> {
+    if key.iter().all(|byte| *byte == 0) {
+        return Err(invalid("expected a nonzero 32-byte PQ public key"));
+    }
+    let (expected, bump) = Pubkey::find_program_address(&[VAULT_SEED, domain, key], program);
+    if *vault != expected {
+        return Err(invalid(
+            "vault address does not match the deployment domain and PQ public key",
+        ));
+    }
+    let empty = |balance| Vault {
+        address: *vault,
+        domain: *domain,
+        key: *key,
+        balance,
+        nonce: 0,
+        size: 0,
+        head: [0; 32],
+        expiry: 0,
+    };
+    let Some(account) = read_account(rpc, vault)? else {
+        return Ok(empty(0));
+    };
+    let state = &account.data;
+    if account.owner == SYSTEM && state.is_empty() {
+        return Ok(empty(account.lamports));
+    }
+    let prefix = [&b"QKEEPV01"[..], domain, key].concat();
+    if account.owner != *program
+        || !matches!(state.len(), 81 | 121)
+        || !state.starts_with(&prefix)
+        || state[80] != bump
+    {
+        return Err(invalid(
+            "The wallet account does not match this key and network. Check --key and the network.",
+        ));
+    }
+    let word = |at: usize| u64::from_le_bytes(state[at..at + 8].try_into().unwrap());
+    let mut vault = Vault {
+        balance: account.lamports,
+        nonce: word(72),
+        size: state.len() as u64,
+        ..empty(0)
+    };
+    if state.len() == 121 {
+        vault.head.copy_from_slice(&state[81..113]);
+        vault.expiry = word(113);
+    }
+    Ok(vault)
+}
+
+/// Reads the wallet stored at an address.
+pub fn stored_vault<R: Reader + ?Sized>(
+    rpc: &R,
+    program: &Pubkey,
+    address: &Pubkey,
+) -> Result<Vault, Error> {
+    match read_account(rpc, address)? {
+        Some(account)
+            if account.owner == *program
+                && account.data.starts_with(b"QKEEPV01")
+                && account.data.len() >= 81 =>
+        {
+            let domain = account.data[8..40].try_into().unwrap();
+            let key = account.data[40..72].try_into().unwrap();
+            vault_state(rpc, program, &domain, &key, address)
+        }
+        _ => Err(invalid(
+            "No Basalt wallet is stored at that address on this network. Check --wallet.",
+        )),
+    }
+}
+
+/// Whether the receipt is already the program's, and the lamports it holds.
+pub fn receipt_state<R: Reader + ?Sized>(
+    rpc: &R,
+    address: &Pubkey,
+    program: &Pubkey,
+) -> Result<(bool, u64), Error> {
+    let Some(account) = read_account(rpc, address)? else {
+        return Ok((false, 0));
+    };
+    if account.owner == SYSTEM && account.data.is_empty() && account.lamports > 0 {
+        return Ok((false, account.lamports));
+    }
+    if account.owner != *program
+        || account.data.len() != RECEIPT_LEN as usize
+        || account.data[0] > 8
+        || account.lamports == 0
+    {
+        return Err(invalid(
+            "The temporary account is occupied. Check earlier sends before retrying.",
+        ));
+    }
+    Ok((true, account.lamports))
+}
+
+/// Returns the rent from an interrupted send.
+pub fn reclaim(
+    rpc: &Rpc,
+    program: &Pubkey,
+    payer: &SigningKey,
+    vault: &Pubkey,
+    nonce: u64,
+    approve: &mut Approve,
+    price: u64,
+) -> Result<Value, Error> {
+    let sponsor = signer(payer);
+    let (seed, address) = receipt_address(&payer.to_bytes(), &sponsor, vault, nonce, program);
+    let (owned, rent) = receipt_state(rpc, &address, program)?;
+    if !owned {
+        return Ok(json!({"receipt": address.to_string(), "refunded_lamports": 0}));
+    }
+    let mut quote = fee_quote(rpc, &sponsor, 1, price)?;
+    for (name, value) in [
+        ("receipt_refund", rent),
+        ("receipt_top_up", 0),
+        ("vault_rent", 0),
+        ("vault_top_up", 0),
+        ("new_account_rent", 0),
+    ] {
+        quote.insert(name.into(), json!(value));
+    }
+    approve(&quote)?;
+    let instructions = [close(program, &sponsor, &address, &seed)];
+    let signature = submit_step(rpc, "reclaim rent", payer, &instructions, price)?;
+    let refunded = settled(rpc, &signature, &sponsor, true);
+    Ok(
+        json!({"receipt": address.to_string(), "refunded_lamports": refunded.unwrap_or(rent),
+              "settled": refunded.is_some(), "signature": signature}),
+    )
+}
+
+/// Network fees of `count` transactions, the largest priority fee, the fee address balance and the reserve it must keep.
+pub fn fee_quote<R: Reader + ?Sized>(
+    rpc: &R,
+    payer: &Pubkey,
+    count: u64,
+    price: u64,
+) -> Result<Map<String, Value>, Error> {
+    let base = basalt_net::base_fee(rpc, |hash| Ok(compile(payer, &[], hash, None, 0)?.bytes))?
+        as u128
+        * count as u128;
+    let maximum = priority(MAX_CU, price) * count as u128;
+    if base + maximum >= U64_LIMIT {
+        return Err(invalid("The priority fee is too large."));
+    }
+    let balance = fee_balance(rpc, payer)?;
+    let reserve = minimum_balance(rpc, 0)?;
+    let json = json!({"fees": base as u64, "priority_max": maximum as u64, "fee_balance": balance, "fee_reserve": reserve});
+    Ok(json.as_object().unwrap().clone())
+}
+
+fn number(map: &Map<String, Value>, name: &str) -> u128 {
+    map[name].as_u64().unwrap_or_default() as u128
+}
+
+/// What the fee address must hold for one send, and how many sends its balance covers.
+pub fn fee_budget<R: Reader + ?Sized>(
+    rpc: &R,
+    payer: &Pubkey,
+) -> Result<Map<String, Value>, Error> {
+    let mut quote = fee_quote(rpc, payer, 3, 0)?;
+    let (fees, reserve, balance) = (
+        number(&quote, "fees"),
+        number(&quote, "fee_reserve"),
+        number(&quote, "fee_balance"),
+    );
+    let rent = minimum_balance(rpc, RECEIPT_LEN)? as u128;
+    quote.insert("receipt_rent".into(), json!(rent as u64));
+    quote.insert("minimum".into(), json!(fees + rent + reserve));
+    quote.insert(
+        "sends".into(),
+        json!(balance.saturating_sub(rent + reserve) / fees),
+    );
+    Ok(quote)
+}
+
+/// Refuses when the fee address holds less than `minimum`.
+pub fn check_fee_funds(balance: u128, minimum: u128) -> Result<(), Error> {
+    if balance < minimum {
+        return Err(invalid(format!(
+            "Add {} lamports to the fee address, then run the command again.",
+            commas(minimum - balance)
+        )));
+    }
+    Ok(())
+}
+
+/// Sends step 1, then step 2 once step 1 is processed (or confirmed), sending step 2 again if it ran on a stale state.
+#[allow(clippy::too_many_arguments)]
+pub fn steps_one_two(
+    rpc: &Rpc,
+    first: &[Instruction],
+    second: &[Instruction],
+    payer: &SigningKey,
+    price: u64,
+    progress: &mut Progress,
+    receipt: &(Pubkey, Vec<u8>),
+    expiry: u64,
+    retry_cost: u128,
+    paid: &mut Vec<String>,
+    fee: u128,
+    pipeline: bool,
+) -> Result<(String, String), Fault> {
+    progress("1/3 Starting the send");
+    let one = step(rpc, "step 1", payer, first, price, Step::default())?;
+    let state = wait(rpc, std::slice::from_ref(&one), pipeline)?.remove(0);
+    if !state["err"].is_null() {
+        confirmed(rpc, &one, "step 1")?;
+    }
+    progress("2/3 Checking the send");
+    let fast = pipeline && state["confirmationStatus"] == "processed";
+    let mut two = None;
+    let attempt = (|| {
+        let options = Step {
+            commitment: if fast { "processed" } else { "confirmed" },
+            min_slot: if fast { state["slot"].as_u64() } else { None },
+            receipt: Some(receipt.clone()),
+            ..Step::default()
+        };
+        let sent = step(rpc, "step 2", payer, second, price, options)?;
+        two = Some(sent.clone());
+        let states = wait(rpc, &[one.clone(), sent.clone()], false)?;
+        if !states[0]["err"].is_null() {
+            return Err(failed("Step 1", &one, &states[0]["err"]));
+        }
+        if !states[1]["err"].is_null() {
+            return Err(failed("Step 2", &sent, &states[1]["err"]));
+        }
+        Ok(sent)
+    })();
+    match attempt {
+        Ok(sent) => Ok((one, sent)),
+        Err(Fault::Refused { failure, .. }) if fast && failure == receipt_race() => {
+            if let Some(sent) = &two {
+                paid.push(sent.clone());
+            }
+            confirmed(rpc, &one, "step 1")?;
+            check_expiry(rpc, expiry)?;
+            check_fee_funds(fee_balance(rpc, &signer(payer))? as u128, retry_cost)?;
+            if two.is_some() {
+                let up_to = if price > 0 { "up to " } else { "" };
+                progress(&format!(
+                    "Sending step 2 again, {up_to}{} lamports more in fees",
+                    commas(fee)
+                ));
+            }
+            let options = Step {
+                receipt: Some(receipt.clone()),
+                ..Step::default()
+            };
+            let sent = step(rpc, "step 2", payer, second, price, options)?;
+            confirmed(rpc, &sent, "step 2")?;
+            Ok((one, sent))
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// Sends the three steps back to back; they usually run in order, and a step that ran too early is sent again.
+#[allow(clippy::too_many_arguments)]
+pub fn burst(
+    rpc: &Rpc,
+    first: &[Instruction],
+    second: &[Instruction],
+    third: &[Instruction],
+    payer: &SigningKey,
+    progress: &mut Progress,
+    receipt: &(Pubkey, Vec<u8>),
+    expiry: u64,
+    reserve: u128,
+    fee: u128,
+    paid: &mut Vec<String>,
+) -> Result<[String; 3], Fault> {
+    progress("Sending");
+    let hash = Some(blockhash(rpc, "confirmed")?);
+    let at = |limit: Option<u32>| Step {
+        blockhash: hash,
+        limit: limit.map(u64::from),
+        ..Step::default()
+    };
+    let one = step(rpc, "step 1", payer, first, 0, at(None))?;
+    let mut two = step(rpc, "step 2", payer, second, 0, at(Some(BURST_LIMITS.0)))?;
+    let three = step(rpc, "step 3", payer, third, 0, at(Some(BURST_LIMITS.1)))?;
+    let states = wait(rpc, &[one.clone(), two.clone(), three.clone()], false)?;
+    let failures: Vec<&Value> = states.iter().map(|state| &state["err"]).collect();
+    if failures[2].is_null() {
+        return Ok([one, two, three]);
+    }
+    for (signature, failure) in [&two, &three].into_iter().zip(&failures[1..]) {
+        if !failure.is_null() {
+            paid.push(signature.clone());
+        }
+    }
+    if !failures[0].is_null() {
+        return Err(failed("Step 1", &one, failures[0]));
+    }
+    check_expiry(rpc, expiry)?;
+    let more = paid.len() as u128 * fee;
+    check_fee_funds(fee_balance(rpc, &signer(payer))? as u128, reserve + more)?;
+    let which = if paid.len() == 1 { "3" } else { "2 and 3" };
+    progress(&format!(
+        "Sending step {which} again, {} lamports more in fees",
+        commas(more)
+    ));
+    if !failures[1].is_null() {
+        let options = Step {
+            receipt: Some(receipt.clone()),
+            ..Step::default()
+        };
+        two = step(rpc, "step 2", payer, second, 0, options)?;
+        confirmed(rpc, &two, "step 2")?;
+    }
+    let three = submit_step(rpc, "step 3", payer, third, 0)?;
+    Ok([one, two, three])
+}
+
+/// Relays one signed wallet request in three steps; the fee key pays and holds the deposit.
+#[allow(clippy::too_many_arguments)]
+pub fn relay(
+    rpc: &Rpc,
+    program: &Pubkey,
+    wallet: &Vault,
+    payer: &SigningKey,
+    build: &mut BuildAction,
+    sign: &mut Sign,
+    approve: &mut Approve,
+    progress: &mut Progress,
+    price: u64,
+    expiry: Option<u64>,
+    new_account_rent: u64,
+) -> Result<Value, Error> {
+    relay_timed(
+        rpc,
+        program,
+        wallet,
+        payer,
+        build,
+        sign,
+        approve,
+        progress,
+        price,
+        expiry,
+        new_account_rent,
+        PIPELINE,
+        BURST,
+    )
+}
+
+/// `relay` with the timing switches given.
+#[allow(clippy::too_many_arguments)]
+pub fn relay_timed(
+    rpc: &Rpc,
+    program: &Pubkey,
+    wallet: &Vault,
+    payer: &SigningKey,
+    build: &mut BuildAction,
+    sign: &mut Sign,
+    approve: &mut Approve,
+    progress: &mut Progress,
+    price: u64,
+    expiry: Option<u64>,
+    new_account_rent: u64,
+    pipeline: bool,
+    burst_on: bool,
+) -> Result<Value, Error> {
+    if wallet.nonce == u64::MAX {
+        return Err(invalid("This wallet cannot make any more requests."));
+    }
+    let mut expires = expiry;
+    let mut paid = Vec::new();
+    let mut deposit = false;
+    let mut body = || -> Result<Value, Fault> {
+        let sponsor = signer(payer);
+        let (seed, address) = receipt_address(
+            &payer.to_bytes(),
+            &sponsor,
+            &wallet.address,
+            wallet.nonce,
+            program,
+        );
+        let (owned, existing) = receipt_state(rpc, &address, program)?;
+        deposit = owned;
+        let rent = minimum_balance(rpc, RECEIPT_LEN)?;
+        let top_up = rent.saturating_sub(existing);
+        let vault_rent = if wallet.size > 0 {
+            0
+        } else {
+            minimum_balance(rpc, 81)?
+        };
+        let vault_top_up = vault_rent.saturating_sub(wallet.balance);
+        let mut first = Vec::new();
+        if wallet.size == 0 {
+            first.push(initialize(
+                program,
+                &sponsor,
+                &wallet.address,
+                &wallet.domain,
+                &wallet.key,
+            ));
+        }
+        first.extend(receipt_setup(
+            program,
+            &sponsor,
+            &address,
+            &seed,
+            owned,
+            existing > 0,
+            top_up,
+        ));
+        let quote = fee_quote(rpc, &sponsor, 3, price)?;
+        let (fees, priority_max, reserve) = (
+            number(&quote, "fees"),
+            number(&quote, "priority_max"),
+            number(&quote, "fee_reserve"),
+        );
+        let burst_now = burst_on && price == 0 && !owned;
+        let retry_fees = if burst_now {
+            2 * (fees / 3)
+        } else if pipeline {
+            (fees + priority_max) / 3
+        } else {
+            0
+        };
+        let mut cost = quote.clone();
+        for (name, value) in [
+            ("receipt_refund", existing as u128 + top_up as u128),
+            ("receipt_top_up", top_up as u128),
+            ("vault_rent", vault_rent as u128),
+            ("vault_top_up", vault_top_up as u128),
+            ("new_account_rent", new_account_rent as u128),
+            ("retry_fees", retry_fees),
+        ] {
+            cost.insert(name.into(), json!(value));
+        }
+        let ceiling = priority(MAX_CU, price) as u64;
+        let (last, _) = build(&address, expiry.filter(|slot| *slot != 0).unwrap_or(1))?;
+        for instructions in packets(
+            program,
+            &sponsor,
+            &address,
+            &seed,
+            &wallet.key,
+            &first,
+            &[0; SIGNATURE_BYTES],
+            &[0; 32],
+            &last,
+        ) {
+            compile(&sponsor, &instructions, &[0; 32], Some(MAX_CU), ceiling)?;
+        }
+        let last_slot = || -> Result<u64, Error> {
+            let slot = current_slot(rpc)?;
+            let last = expiry.unwrap_or(slot + EXPIRY_SLOTS);
+            if last <= slot {
+                return Err(invalid(format!(
+                    "This request can no longer land before its last slot {last}. Choose a later expiry and run the command again."
+                )));
+            }
+            Ok(last)
+        };
+        if expiry.is_some() {
+            last_slot()?;
+        }
+        approve(&cost)?;
+        let slot = last_slot()?;
+        expires = Some(slot);
+        let (last, request) = build(&address, slot)?;
+        let (digest, proof) = sign(&request)?;
+        let [first, second, third] = packets(
+            program,
+            &sponsor,
+            &address,
+            &seed,
+            &wallet.key,
+            &first,
+            &proof,
+            &digest,
+            &last,
+        );
+        let receipt = (address, expected_receipt(&wallet.key, &digest));
+        let retry_cost = reserve + 2 * (fees + priority_max) / 3 + new_account_rent as u128;
+        deposit = true;
+        let [one, two, signature] = if burst_now {
+            burst(
+                rpc,
+                &first,
+                &second,
+                &third,
+                payer,
+                progress,
+                &receipt,
+                slot,
+                reserve + new_account_rent as u128,
+                fees / 3,
+                &mut paid,
+            )?
+        } else {
+            let (one, two) = steps_one_two(
+                rpc,
+                &first,
+                &second,
+                payer,
+                price,
+                progress,
+                &receipt,
+                slot,
+                retry_cost,
+                &mut paid,
+                (fees + priority_max) / 3,
+                pipeline,
+            )?;
+            check_expiry(rpc, slot)?;
+            progress("3/3 Completing the send");
+            let signature = submit_step(rpc, "step 3", payer, &third, price)?;
+            [one, two, signature]
+        };
+        Ok(
+            json!({"signature": signature, "transactions": [one, two, signature], "failed_transactions": paid,
+                  "receipt": address.to_string(), "nonce": wallet.nonce + 1, "expiry_slot": slot, "cost": cost}),
+        )
+    };
+    let fault = match body() {
+        Ok(result) => return Ok(result),
+        Err(fault) => fault,
+    };
+    if !deposit {
+        return Err(fault.into());
+    }
+    let mut recover = match expires {
+        Some(slot) => format!("This request cannot complete after slot {slot}."),
+        None => "No expiry slot was chosen for this request yet.".into(),
+    };
+    recover += &format!(
+        " To take back its deposit: {RECLAIM} {} {}",
+        wallet.address, wallet.nonce
+    );
+    if !paid.is_empty() {
+        recover += &format!(" Earlier attempts paid a fee: {}.", paid.join(" "));
+    }
+    let error: Error = fault.into();
+    let text = error.to_string();
+    if text.is_empty() || text.starts_with("Solana RPC") {
+        return Err(invalid(format!(
+            "Could not read the network response. {recover}"
+        )));
+    }
+    let text = format!("{text} {recover}");
+    Err(match error {
+        Error::Refused(_) => Error::Refused(text),
+        Error::Rpc(_) => Error::Rpc(text),
+        Error::Invalid(_) => Error::Invalid(text),
+    })
+}
+
+/// The wallet balance and the part above its rent-exempt minimum.
+pub fn sol_balance<R: Reader + ?Sized>(rpc: &R, wallet: &Vault) -> Result<Value, Error> {
+    let minimum = minimum_balance(rpc, if wallet.size > 0 { wallet.size } else { 81 })?;
+    Ok(
+        json!({"total_lamports": wallet.balance, "spendable_lamports": wallet.balance.saturating_sub(minimum)}),
+    )
+}
+
+/// The lamports a SOL payment leaves in a recipient address it opens; refuses recipients that cannot receive it.
+pub fn payee_cost<R: Reader + ?Sized>(
+    rpc: &R,
+    vault: &Pubkey,
+    program: &Pubkey,
+    recipient: &Pubkey,
+    amount: u64,
+) -> Result<u64, Error> {
+    if [*vault, SYSTEM, *program].contains(recipient) {
+        return Err(invalid("Choose a different recipient address."));
+    }
+    let account = read_account(rpc, recipient)?;
+    if account
+        .as_ref()
+        .is_some_and(|account| account.owner.to_string() == SYSVAR)
+    {
+        return Err(invalid(
+            "This address cannot receive SOL. Choose another recipient.",
+        ));
+    }
+    if account.is_none() {
+        let minimum = minimum_balance(rpc, 0)?;
+        if amount < minimum {
+            return Err(invalid(format!(
+                "Send at least {} lamports to open this recipient address.",
+                commas(minimum as u128)
+            )));
+        }
+        return Ok(minimum);
+    }
+    Ok(0)
+}
+
+/// Refuses a payment larger than what the wallet holds above its rent-exempt minimum.
+pub fn check_spendable<R: Reader + ?Sized>(
+    rpc: &R,
+    wallet: &Vault,
+    amount: u64,
+    size: Option<u64>,
+) -> Result<(), Error> {
+    if wallet.balance == 0 {
+        return Err(invalid("Fund the wallet address with SOL before sending."));
+    }
+    let space = [size.unwrap_or(0), wallet.size, 81]
+        .into_iter()
+        .find(|space| *space != 0)
+        .unwrap();
+    let spendable = wallet.balance.saturating_sub(minimum_balance(rpc, space)?);
+    if amount > spendable {
+        return Err(invalid(format!(
+            "Only {} lamports are spendable. Send less or fund the wallet address.",
+            commas(spendable as u128)
+        )));
+    }
+    Ok(())
+}

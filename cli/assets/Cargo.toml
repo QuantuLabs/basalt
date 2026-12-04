@@ -1,0 +1,9 @@
+[package]
+name = "basalt-assets"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+
+[dependencies]
+basalt-base = { path = "../base" }
+serde_json = "1"

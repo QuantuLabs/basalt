@@ -1,0 +1,26 @@
+usage: basalt [-h] [--local] [--devnet] [--verbose] [--key PATH] [--fees PATH]
+              {new,address,assets,keygen,send,reclaim,close-token,sign,plan,claim}
+              ...
+
+Create a Basalt address and manage its assets.
+
+positional arguments:
+  {new,address,assets,keygen,send,reclaim,close-token,sign,plan,claim}
+    new                 create your wallet
+    address             show where to receive funds
+    assets              show balances
+    keygen              create a wallet key for offline use
+    send                send SOL, a token or a Core asset
+    reclaim             return the deposit from an interrupted send
+    close-token         return the deposit from an empty token account
+    sign                sign a specific SOL payment offline
+    plan                install or cancel an ordered payment plan
+    claim               send the next payment in an installed plan
+
+options:
+  -h, --help            show this help message and exit
+  --local
+  --devnet
+  --verbose
+  --key PATH
+  --fees PATH

@@ -1,0 +1,30 @@
+{
+ "name": "minimum_balance_ok",
+ "fn": "minimum_balance",
+ "args": {
+  "space": 93
+ },
+ "script": {
+  "getMinimumBalanceForRentExemption": [
+   {
+    "status": 200,
+    "body": {
+     "jsonrpc": "2.0",
+     "id": 1,
+     "result": 890880
+    }
+   }
+  ]
+ },
+ "builds": [],
+ "exact": true,
+ "requests": [
+  [
+   0,
+   "POST / HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept-Encoding: identity\r\nContent-Length: 119\r\nContent-Type: application/json\r\n\r\n{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"getMinimumBalanceForRentExemption\", \"params\": [93, {\"commitment\": \"confirmed\"}]}"
+  ]
+ ],
+ "outcome": {
+  "ok": 890880
+ }
+}

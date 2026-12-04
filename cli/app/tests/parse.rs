@@ -1,0 +1,76 @@
+use serde::Deserialize;
+use std::process::Command;
+
+#[derive(Deserialize)]
+struct Case {
+    argv: Vec<String>,
+    stdout: String,
+    stderr: String,
+    exit_code: i32,
+}
+
+fn run(argv: &[String]) -> (String, String, i32) {
+    let out = Command::new(env!("CARGO_BIN_EXE_basalt"))
+        .args(argv)
+        .env("HOME", "/nonexistent-basalt-home")
+        .output()
+        .unwrap();
+    let text = |b: Vec<u8>| String::from_utf8(b).unwrap();
+    (
+        text(out.stdout),
+        text(out.stderr),
+        out.status.code().unwrap(),
+    )
+}
+
+#[test]
+fn help_texts_match_the_python_client() {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/vectors/help");
+    let mut count = 0;
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_stem().unwrap().to_str().unwrap().to_string();
+        let argv: Vec<String> = if name == "basalt" {
+            vec!["--help".into()]
+        } else {
+            vec![name, "-h".into()]
+        };
+        assert_eq!(
+            run(&argv),
+            (std::fs::read_to_string(&path).unwrap(), String::new(), 0),
+            "{argv:?}"
+        );
+        count += 1;
+    }
+    assert_eq!(count, 11);
+}
+
+#[test]
+fn argument_errors_match_the_python_client() {
+    let cases: Vec<Case> = serde_json::from_str(include_str!("vectors/parse.json")).unwrap();
+    for case in cases {
+        if case.argv.is_empty() || !case.stderr.contains(": error: ") && case.exit_code != 0 {
+            continue;
+        }
+        assert_eq!(
+            run(&case.argv),
+            (case.stdout, case.stderr, case.exit_code),
+            "{:?}",
+            case.argv
+        );
+    }
+}
+
+#[test]
+fn version_and_guided_start_without_a_terminal() {
+    assert_eq!(
+        run(&["--version".into()]),
+        ("basalt 0.1.0\n".into(), String::new(), 0)
+    );
+    let (out, _, code) = run(&[]);
+    assert!(
+        out.starts_with("No wallet key yet.") && out.ends_with("Nothing was created.\n"),
+        "{out}"
+    );
+    assert_eq!(code, 0);
+}

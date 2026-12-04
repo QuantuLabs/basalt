@@ -1,0 +1,69 @@
+#!/bin/sh
+set -eu
+
+repo=QuantuLabs/basalt
+dir=${BASALT_INSTALL_DIR:-$HOME/.local/bin}
+
+fail() { echo "basalt install: $*" >&2; exit 1; }
+
+case "$(uname -s)-$(uname -m)" in
+  Darwin-arm64) target=aarch64-apple-darwin ;;
+  Darwin-x86_64) target=x86_64-apple-darwin ;;
+  Linux-x86_64) target=x86_64-unknown-linux-musl ;;
+  Linux-aarch64 | Linux-arm64) target=aarch64-unknown-linux-musl ;;
+  *) fail "no prebuilt binary for $(uname -s) $(uname -m); build from source (docs/INSTALL.md)" ;;
+esac
+
+if command -v curl >/dev/null 2>&1; then
+  get() { curl -fsSL "$1" -o "$2"; }
+  latest() { curl -fsSLI -o /dev/null -w '%{url_effective}' "$1"; }
+elif command -v wget >/dev/null 2>&1; then
+  get() { wget -q "$1" -O "$2"; }
+  latest() { wget -q --max-redirect=5 -S -O /dev/null "$1" 2>&1 | sed -n 's/^ *[Ll]ocation: *//p' | tail -n 1; }
+else
+  fail "curl or wget is required"
+fi
+
+if command -v sha256sum >/dev/null 2>&1; then
+  sha256() { sha256sum "$1" | cut -d ' ' -f 1; }
+elif command -v shasum >/dev/null 2>&1; then
+  sha256() { shasum -a 256 "$1" | cut -d ' ' -f 1; }
+else
+  fail "sha256sum or shasum is required"
+fi
+
+version=${BASALT_VERSION:-}
+if [ -z "$version" ]; then
+  url=$(latest "https://github.com/$repo/releases/latest") || fail "cannot find the latest release"
+  version=${url##*/}
+fi
+version=${version#v}
+case "$version" in
+  [0-9]*.[0-9]*.[0-9]*) ;;
+  *) fail "cannot read a release version from '$version'" ;;
+esac
+
+base=${BASALT_DOWNLOAD_URL:-https://github.com/$repo/releases/download/v$version}
+file=basalt-$version-$target
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+echo "Downloading basalt $version for $target"
+get "$base/$file" "$tmp/$file" || fail "download failed: $base/$file"
+get "$base/SHA256SUMS" "$tmp/SHA256SUMS" || fail "download failed: $base/SHA256SUMS"
+
+want=$(awk -v f="$file" '$2 == f || $2 == "*" f { print $1 }' "$tmp/SHA256SUMS")
+[ -n "$want" ] || fail "$file is not listed in SHA256SUMS"
+got=$(sha256 "$tmp/$file")
+[ "$got" = "$want" ] || fail "checksum mismatch for $file (expected $want, got $got); nothing installed"
+
+mkdir -p "$dir"
+chmod 755 "$tmp/$file"
+mv "$tmp/$file" "$dir/basalt"
+echo "Installed $dir/basalt (sha256 $got)"
+
+case ":$PATH:" in
+  *":$dir:"*) ;;
+  *) echo "Note: $dir is not on your PATH. Add this line to your shell profile:"
+     echo "  export PATH=\"$dir:\$PATH\"" ;;
+esac

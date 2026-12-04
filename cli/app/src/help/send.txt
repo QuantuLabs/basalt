@@ -1,0 +1,24 @@
+usage: basalt send [-h] [--local] [--devnet] [--verbose] [--key PATH]
+                   [--fees PATH] [--yes] [--priority-fee MICROLAMPORTS]
+                   [--token MINT | --asset ASSET] [--collection ADDRESS]
+                   [--raw]
+                   RECIPIENT [AMOUNT]
+
+positional arguments:
+  RECIPIENT
+  AMOUNT
+
+options:
+  -h, --help            show this help message and exit
+  --local
+  --devnet
+  --verbose
+  --key PATH
+  --fees PATH
+  --yes                 confirm without a prompt
+  --priority-fee MICROLAMPORTS
+                        extra price per unit of work
+  --token MINT
+  --asset ASSET
+  --collection ADDRESS
+  --raw                 use lamports or token base units

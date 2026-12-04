@@ -1,0 +1,18 @@
+[package]
+name = "basalt-flow"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+
+[dependencies]
+basalt-base = { path = "../base" }
+basalt-keys = { path = "../keys" }
+basalt-net = { path = "../net" }
+basalt-wire = { path = "../wire" }
+bs58 = "=0.5.1"
+ed25519-dalek = "=2.2.0"
+serde_json = { version = "=1.0.154", features = ["preserve_order"] }
+
+[dev-dependencies]
+base64 = "=0.22.1"
+sha2 = "=0.10.9"

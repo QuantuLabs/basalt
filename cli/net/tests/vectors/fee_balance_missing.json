@@ -1,0 +1,33 @@
+{
+ "name": "fee_balance_missing",
+ "fn": "fee_balance",
+ "args": {
+  "payer": "GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB"
+ },
+ "script": {
+  "getBalance": [
+   {
+    "status": 200,
+    "body": {
+     "jsonrpc": "2.0",
+     "id": 1,
+     "result": {}
+    }
+   }
+  ]
+ },
+ "builds": [],
+ "exact": true,
+ "requests": [
+  [
+   0,
+   "POST / HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept-Encoding: identity\r\nContent-Length: 140\r\nContent-Type: application/json\r\n\r\n{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"getBalance\", \"params\": [\"GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB\", {\"commitment\": \"confirmed\"}]}"
+  ]
+ ],
+ "outcome": {
+  "error": {
+   "kind": "KeyError",
+   "text": "'value'"
+  }
+ }
+}

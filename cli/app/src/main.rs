@@ -1,0 +1,206 @@
+//! The Basalt wallet client.
+
+mod args;
+mod commands;
+mod flow;
+mod guide;
+
+use args::{parse, Args, Parsed};
+use basalt_base::Error;
+use basalt_net::{py_json, py_repr, Profile};
+use serde_json::{json, Value};
+use std::path::{Component, Path, PathBuf};
+
+/// What `basalt --version` prints.
+pub const VERSION: &str = concat!("basalt ", env!("CARGO_PKG_VERSION"));
+
+/// A failure shown as `Error. <text>`.
+#[derive(Debug)]
+pub struct Fail {
+    pub text: String,
+    pub detail: String,
+}
+
+impl From<Error> for Fail {
+    fn from(error: Error) -> Self {
+        let detail = format!("ValueError({})", py_repr(&json!(error.to_string())));
+        let text = match &error {
+            Error::Rpc(text) if text.starts_with("Solana RPC") => {
+                "Could not read the network response. Check the network and try again.".to_string()
+            }
+            other => other.to_string(),
+        };
+        Fail { text, detail }
+    }
+}
+
+impl From<basalt_net::Fault> for Fail {
+    fn from(fault: basalt_net::Fault) -> Self {
+        Error::from(fault).into()
+    }
+}
+
+/// Shortcut for a refusal with a fixed text.
+pub fn refuse<T>(text: impl Into<String>) -> Result<T, Fail> {
+    Err(Error::Refused(text.into()).into())
+}
+
+/// `os.path.expanduser` for `~` and `~/...`.
+pub fn expand(path: &str) -> PathBuf {
+    let home = std::env::var("HOME").unwrap_or_default();
+    match path.strip_prefix('~') {
+        Some("") => PathBuf::from(home),
+        Some(rest) if rest.starts_with('/') => {
+            PathBuf::from(format!("{}{rest}", home.trim_end_matches('/')))
+        }
+        _ => PathBuf::from(path),
+    }
+}
+
+/// `os.path.abspath`: absolute and normalized without reading links.
+pub fn absolute(path: &Path) -> PathBuf {
+    let joined = std::env::current_dir().unwrap_or_default().join(path);
+    let mut out = PathBuf::from("/");
+    for part in joined.components() {
+        match part {
+            Component::ParentDir => {
+                out.pop();
+            }
+            Component::Normal(name) => out.push(name),
+            _ => {}
+        }
+    }
+    out
+}
+
+fn real(path: &Path) -> PathBuf {
+    let path = absolute(path);
+    let mut existing = path.clone();
+    let mut rest = Vec::new();
+    while std::fs::canonicalize(&existing).is_err() {
+        match (existing.file_name(), existing.parent()) {
+            (Some(name), Some(parent)) => {
+                rest.push(name.to_owned());
+                existing = parent.to_path_buf();
+            }
+            _ => return path,
+        }
+    }
+    let mut out = std::fs::canonicalize(&existing).unwrap_or(existing);
+    out.extend(rest.iter().rev());
+    out
+}
+
+fn chosen(values: &[Option<String>]) -> Option<String> {
+    values
+        .iter()
+        .flatten()
+        .find(|value| !value.is_empty())
+        .cloned()
+}
+
+/// Wallet key path (absent for a claim or reclaim of a named wallet) and fee key path.
+pub fn key_paths(args: &Args, profile: &Profile) -> Result<(Option<PathBuf>, PathBuf), Fail> {
+    let directory = expand("~/.basalt");
+    let env = |name: &str| std::env::var(name).ok();
+    let named =
+        matches!(args.command.as_str(), "claim" | "reclaim") && args.bytes("wallet").is_some();
+    let key = (!named).then(|| {
+        expand(
+            &chosen(&[args.text("key").map(str::to_string), env("BASALT_KEY")])
+                .unwrap_or(format!("{}/key.pem", directory.display())),
+        )
+    });
+    let fees = expand(
+        &chosen(&[
+            args.text("fees").map(str::to_string),
+            env("BASALT_FEES"),
+            env(profile.payer_env),
+        ])
+        .unwrap_or(format!("{}/fees.json", directory.display())),
+    );
+    let uses_fees = !matches!(args.command.as_str(), "address" | "keygen" | "sign")
+        && !(args.command == "plan" && args.number("request").is_some());
+    if let Some(key) = &key {
+        if uses_fees && real(key) == real(&fees) {
+            return refuse("Choose different paths for the wallet key and fee key.");
+        }
+    }
+    let paths = key.iter().chain(uses_fees.then_some(&fees));
+    if paths
+        .into_iter()
+        .any(|path| absolute(path).parent() == Some(directory.as_path()))
+    {
+        let create = matches!(args.command.as_str(), "new" | "keygen");
+        if create {
+            let _ = std::fs::create_dir(&directory).map(|_| {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700))
+            });
+        }
+        basalt_keys::private_directory(&directory, false)?;
+    }
+    Ok((key, fees))
+}
+
+fn main() {
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    if argv.is_empty() {
+        std::process::exit(guide::start());
+    }
+    if argv.len() == 1 && argv[0] == "--version" {
+        println!("{VERSION}");
+        return;
+    }
+    let (argv, guided) = guide::reorder_send(argv);
+    let mut args = match parse(&argv) {
+        Parsed::Help(text) => {
+            print!("{text}");
+            return;
+        }
+        Parsed::Usage(text) => {
+            eprint!("{text}");
+            std::process::exit(2);
+        }
+        Parsed::Run(args) => args,
+    };
+    if guided {
+        guide::mark(&mut args);
+    }
+    std::process::exit(run_main(args));
+}
+
+/// Runs a parsed command as Python's `main` does and returns the exit code.
+pub fn run_main(mut args: Args) -> i32 {
+    let verbose = args.flag("verbose");
+    let result = (|| {
+        if args.flag("local") && args.flag("devnet") {
+            return refuse("Choose one network with --local or --devnet.");
+        }
+        let profile = if args.flag("local") {
+            basalt_net::local()
+        } else {
+            basalt_net::devnet()
+        };
+        let (key_path, fee_path) = key_paths(&args, &profile)?;
+        args.values
+            .entry("priority_fee")
+            .or_insert(args::Value::Number(0));
+        commands::run(&args, &profile, key_path, &fee_path)
+    })();
+    match result {
+        Ok(value) => {
+            if verbose && value != Value::Null {
+                println!("{}", py_json(&value));
+            }
+            0
+        }
+        Err(fail) => {
+            eprintln!("Error. {}", fail.text);
+            if verbose {
+                eprintln!("Details {}", fail.detail);
+            }
+            2
+        }
+    }
+}

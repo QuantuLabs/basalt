@@ -1,0 +1,15 @@
+usage: basalt sign [-h] [--local] [--devnet] [--verbose] [--key PATH]
+                   [--fees PATH] --request NUMBER --expires SLOT --recipient
+                   RECIPIENT --amount LAMPORTS
+
+options:
+  -h, --help            show this help message and exit
+  --local
+  --devnet
+  --verbose
+  --key PATH
+  --fees PATH
+  --request NUMBER, --nonce NUMBER
+  --expires SLOT, --expiry-slot SLOT
+  --recipient RECIPIENT
+  --amount LAMPORTS

@@ -1,0 +1,691 @@
+//! Validated SPL token and Metaplex Core transfer instructions.
+
+use basalt_base::{AccountMeta, Error, Instruction, Pubkey, Reader};
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// SPL Token program.
+pub const TOKEN: Pubkey = Pubkey(bs("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"));
+/// SPL Token-2022 program.
+pub const TOKEN_2022: Pubkey = Pubkey(bs("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"));
+/// Associated token account program.
+pub const ASSOCIATED_TOKEN: Pubkey = Pubkey(bs("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"));
+/// Metaplex Core program.
+pub const MPL_CORE: Pubkey = Pubkey(bs("CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d"));
+/// System program.
+pub const SYSTEM: Pubkey = Pubkey([0; 32]);
+
+const NOT_HELD: &str =
+    "No token account holds this token at that address. Check the mint with ./basalt assets.";
+
+const fn bs(text: &str) -> [u8; 32] {
+    const ALPHABET: &[u8] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+    let text = text.as_bytes();
+    let mut out = [0u8; 32];
+    let mut i = 0;
+    while i < text.len() {
+        let mut digit = 0;
+        while ALPHABET[digit] != text[i] {
+            digit += 1;
+        }
+        let mut carry = digit as u32;
+        let mut j = 32;
+        while j > 0 {
+            j -= 1;
+            carry += out[j] as u32 * 58;
+            out[j] = carry as u8;
+            carry >>= 8;
+        }
+        i += 1;
+    }
+    out
+}
+
+fn refused(text: impl Into<String>) -> Error {
+    Error::Refused(text.into())
+}
+
+fn meta(pubkey: Pubkey, is_signer: bool, is_writable: bool) -> AccountMeta {
+    AccountMeta {
+        pubkey,
+        is_signer,
+        is_writable,
+    }
+}
+
+fn u32_at(raw: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes(raw[at..at + 4].try_into().unwrap())
+}
+
+fn u64_at(raw: &[u8], at: usize) -> u64 {
+    u64::from_le_bytes(raw[at..at + 8].try_into().unwrap())
+}
+
+fn any(bytes: &[u8]) -> bool {
+    bytes.iter().any(|&b| b != 0)
+}
+
+/// Token-2022 extensions by type, as stored after the base layout.
+pub type Extensions = BTreeMap<u16, Vec<u8>>;
+
+/// Associated token account of an owner for a mint.
+pub fn associated_address(
+    owner: &Pubkey,
+    mint: &Pubkey,
+    token_program: &Pubkey,
+) -> Result<Pubkey, Error> {
+    if *token_program != TOKEN && *token_program != TOKEN_2022 {
+        return Err(refused("unsupported token program"));
+    }
+    Ok(Pubkey::find_program_address(&[&owner.0, &token_program.0, &mint.0], &ASSOCIATED_TOKEN).0)
+}
+
+/// Idempotent creation of the owner's associated token account, paid by the sponsor.
+pub fn create_ata(
+    sponsor: &Pubkey,
+    owner: &Pubkey,
+    mint: &Pubkey,
+    token_program: &Pubkey,
+) -> Result<Instruction, Error> {
+    Ok(Instruction {
+        program_id: ASSOCIATED_TOKEN,
+        data: vec![1],
+        accounts: vec![
+            meta(*sponsor, true, true),
+            meta(associated_address(owner, mint, token_program)?, false, true),
+            meta(*owner, false, false),
+            meta(*mint, false, false),
+            meta(SYSTEM, false, false),
+            meta(*token_program, false, false),
+        ],
+    })
+}
+
+fn extension_spec(kind: u16) -> Option<(u8, Option<usize>)> {
+    Some(match kind {
+        1 => (1, Some(108)),
+        2 => (2, Some(8)),
+        3 => (1, Some(32)),
+        4 => (1, Some(65)),
+        5 => (2, Some(295)),
+        6 => (1, Some(1)),
+        7 => (2, Some(0)),
+        8 => (2, Some(1)),
+        9 => (1, Some(0)),
+        10 => (1, Some(52)),
+        11 => (2, Some(1)),
+        12 => (1, Some(32)),
+        13 => (2, Some(0)),
+        14 => (1, Some(64)),
+        15 => (2, Some(1)),
+        16 => (1, Some(129)),
+        17 => (2, Some(64)),
+        18 => (1, Some(64)),
+        19 => (1, None),
+        20 => (1, Some(64)),
+        21 => (1, Some(80)),
+        22 => (1, Some(64)),
+        23 => (1, Some(72)),
+        24 => (1, Some(132)),
+        _ => return None,
+    })
+}
+
+fn layout(
+    raw: &[u8],
+    program: &Pubkey,
+    base: usize,
+    account_type: u8,
+) -> Result<Extensions, Error> {
+    if raw.len() < base {
+        return Err(refused("truncated token account layout"));
+    }
+    if *program == TOKEN {
+        if raw.len() != base {
+            return Err(refused("invalid legacy token account length"));
+        }
+        return Ok(Extensions::new());
+    }
+    if raw.len() == base {
+        return Ok(Extensions::new());
+    }
+    if raw.len() == 355 || raw.len() < 166 || any(&raw[base..165]) || raw[165] != account_type {
+        return Err(refused("invalid Token-2022 account type or padding"));
+    }
+    let mut pos = 166;
+    let mut extensions = Extensions::new();
+    while pos < raw.len() {
+        if !any(&raw[pos..]) {
+            break;
+        }
+        if raw.len() - pos < 4 {
+            return Err(refused("truncated Token-2022 extension header"));
+        }
+        let kind = u16::from_le_bytes([raw[pos], raw[pos + 1]]);
+        let size = u16::from_le_bytes([raw[pos + 2], raw[pos + 3]]) as usize;
+        pos += 4;
+        if kind == 0 || extensions.contains_key(&kind) || pos + size > raw.len() {
+            return Err(refused("invalid Token-2022 extension layout"));
+        }
+        let spec = match extension_spec(kind) {
+            Some(spec) if spec.0 == account_type => spec,
+            _ => {
+                return Err(refused(format!(
+                    "unknown or misplaced Token-2022 extension {kind}"
+                )))
+            }
+        };
+        if spec.1.is_some_and(|fixed| size != fixed) || (kind == 19 && size < 80) {
+            return Err(refused(format!("invalid Token-2022 extension {kind} size")));
+        }
+        if kind == 14 && any(&raw[pos + 32..pos + size]) {
+            return Err(refused(
+                "This token needs an extra approval to transfer. Choose another token.",
+            ));
+        }
+        extensions.insert(kind, raw[pos..pos + size].to_vec());
+        pos += size;
+    }
+    Ok(extensions)
+}
+
+fn token_account(
+    account: Option<&basalt_base::Account>,
+    program: &Pubkey,
+    mint: &Pubkey,
+    owner: &Pubkey,
+    amount: u64,
+    frozen: bool,
+) -> Result<Extensions, Error> {
+    let account = match account {
+        Some(account) if account.owner == *program => account,
+        _ => return Err(refused(NOT_HELD)),
+    };
+    let raw = &account.data;
+    let extensions = layout(raw, program, 165, 2)?;
+    if raw[..32] != mint.0 || raw[32..64] != owner.0 {
+        return Err(refused("token account mint or wallet owner mismatch"));
+    }
+    if [72, 109, 129].iter().any(|&at| u32_at(raw, at) > 1) {
+        return Err(refused("invalid token account option tag"));
+    }
+    if raw[108] == 2 && !frozen {
+        return Err(refused(
+            "This token account is frozen, so its token cannot be sent.",
+        ));
+    }
+    if raw[108] != 1 && raw[108] != 2 {
+        return Err(refused("token account must be initialized"));
+    }
+    if u64_at(raw, 64) < amount {
+        return Err(refused("insufficient token balance"));
+    }
+    Ok(extensions)
+}
+
+/// What `mint_details` reads from a mint.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MintDetails {
+    /// Token program that owns the mint.
+    pub program: Pubkey,
+    /// Decimal places of the token.
+    pub decimals: u8,
+    /// Size in bytes of a new associated token account for this mint.
+    pub space: u64,
+    /// Mint extensions.
+    pub extensions: Extensions,
+}
+
+/// Reads and checks a mint; gives its program, decimals, new account size and extensions.
+pub fn mint_details(reader: &dyn Reader, mint: &Pubkey) -> Result<MintDetails, Error> {
+    let account = match reader.account(mint)? {
+        Some(account) if account.owner == TOKEN || account.owner == TOKEN_2022 => account,
+        _ => {
+            return Err(refused(
+                "mint missing or not owned by a supported token program",
+            ))
+        }
+    };
+    let program = account.owner;
+    let raw = &account.data;
+    let extensions = layout(raw, &program, 82, 1)?;
+    if raw[45] != 1 || u32_at(raw, 0) > 1 || u32_at(raw, 46) > 1 {
+        return Err(refused("invalid or uninitialized mint"));
+    }
+    let has = |kind| extensions.contains_key(&kind);
+    if has(16) != (has(1) && has(4)) || (has(24) && !has(4)) {
+        return Err(refused("invalid Token-2022 mint extension combination"));
+    }
+    let mut required = BTreeSet::new();
+    if program == TOKEN_2022 {
+        required.insert(7);
+    }
+    if has(1) {
+        required.insert(2);
+    }
+    if has(9) {
+        required.extend([13, 7]);
+    }
+    if has(14) {
+        required.insert(15);
+    }
+    let mut space = if required.is_empty() {
+        165
+    } else {
+        166 + required
+            .iter()
+            .map(|&kind| 4 + extension_spec(kind).unwrap().1.unwrap())
+            .sum::<usize>()
+    };
+    if space == 355 {
+        space += 2;
+    }
+    Ok(MintDetails {
+        program,
+        decimals: raw[44],
+        space: space as u64,
+        extensions,
+    })
+}
+
+/// A checked token transfer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TokenTransfer {
+    /// Creation of the recipient's associated account (idempotent).
+    pub setup: Instruction,
+    /// The transfer itself, signed by the vault.
+    pub transfer: Instruction,
+    /// Fee the token withholds from the amount.
+    pub fee: u64,
+    /// True when the recipient's associated account does not exist yet.
+    pub missing: bool,
+}
+
+/// Checks a token send from the vault's associated account and builds its instructions.
+pub fn prepare_token(
+    reader: &dyn Reader,
+    vault: &Pubkey,
+    sponsor: &Pubkey,
+    mint: &Pubkey,
+    recipient: &Pubkey,
+    amount: u64,
+    details: &MintDetails,
+) -> Result<TokenTransfer, Error> {
+    if amount == 0 {
+        return Err(refused("token amount must be a positive u64 in base units"));
+    }
+    let program = &details.program;
+    let mint_extensions = &details.extensions;
+    if mint_extensions.contains_key(&10) {
+        return Err(refused(
+            "This token has a changing display amount. Choose a token with fixed units.",
+        ));
+    }
+    let source = associated_address(vault, mint, program)?;
+    let destination = associated_address(recipient, mint, program)?;
+    if source == destination {
+        return Err(refused("recipient must differ from vault"));
+    }
+    let source_account = reader.account(&source)?;
+    if source_account.is_none() {
+        held_elsewhere(reader, vault, mint)?;
+    }
+    let source_extensions =
+        token_account(source_account.as_ref(), program, mint, vault, amount, false)?;
+    if source_extensions.contains_key(&13) {
+        return Err(refused(
+            "Token-2022 nontransferable tokens cannot be transferred",
+        ));
+    }
+    if source_extensions.get(&11).is_some_and(|guard| any(guard)) {
+        return Err(refused(
+            "Token-2022 CPI Guard blocks vault-authorized transfers",
+        ));
+    }
+    let existing = reader.account(&destination)?;
+    let missing = existing
+        .as_ref()
+        .is_none_or(|found| found.owner == SYSTEM && found.data.is_empty());
+    if missing
+        && mint_extensions
+            .get(&6)
+            .is_some_and(|state| state.as_slice() != [1])
+    {
+        return Err(refused(
+            "This token opens locked accounts. Ask the recipient for an active account.",
+        ));
+    }
+    if !missing {
+        let found = token_account(existing.as_ref(), program, mint, recipient, 0, false)?;
+        if found.get(&8).is_some_and(|memo| any(memo)) {
+            return Err(refused(
+                "Token-2022 destination requires a memo; unsupported by this transfer API",
+            ));
+        }
+        if found
+            .get(&5)
+            .is_some_and(|confidential| confidential[262] == 0)
+        {
+            return Err(refused(
+                "Token-2022 destination disables non-confidential transfers",
+            ));
+        }
+        if found.contains_key(&13) {
+            return Err(refused(
+                "This recipient cannot accept a regular transfer of this token.",
+            ));
+        }
+    }
+    let mut fee = 0;
+    let mut data = vec![12];
+    data.extend(amount.to_le_bytes());
+    data.push(details.decimals);
+    if let Some(config) = mint_extensions.get(&1) {
+        let info = reader.rpc("getEpochInfo", json!([{"commitment": "confirmed"}]))?;
+        let epoch = info
+            .get("epoch")
+            .and_then(Value::as_u64)
+            .ok_or_else(|| refused("Could not read the token fee schedule. Try again."))?;
+        let at = if epoch >= u64_at(config, 90) { 90 } else { 72 };
+        let maximum = u64_at(config, at + 8);
+        let basis_points = u16::from_le_bytes([config[at + 16], config[at + 17]]);
+        if basis_points > 10_000 {
+            return Err(refused("This token has an invalid fee schedule."));
+        }
+        fee = maximum.min(((amount as u128 * basis_points as u128).div_ceil(10_000)) as u64);
+        data = vec![26, 1];
+        data.extend(amount.to_le_bytes());
+        data.push(details.decimals);
+        data.extend(fee.to_le_bytes());
+    }
+    let transfer = Instruction {
+        program_id: *program,
+        data,
+        accounts: vec![
+            meta(source, false, true),
+            meta(*mint, false, false),
+            meta(destination, false, true),
+            meta(*vault, true, false),
+        ],
+    };
+    Ok(TokenTransfer {
+        setup: create_ata(sponsor, recipient, mint, program)?,
+        transfer,
+        fee,
+        missing,
+    })
+}
+
+fn held_elsewhere(reader: &dyn Reader, vault: &Pubkey, mint: &Pubkey) -> Result<(), Error> {
+    for token in list_tokens(reader, vault)? {
+        if token.mint == *mint && !token.associated {
+            return Err(refused(format!(
+                "This token is held in a token account that this command does not send from: {}.",
+                token.address
+            )));
+        }
+    }
+    Err(refused(NOT_HELD))
+}
+
+/// A checked close of the vault's associated token account.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TokenClose {
+    /// The close instruction, returning the lamports to the vault.
+    pub instruction: Instruction,
+    /// The token account closed.
+    pub address: Pubkey,
+    /// Lamports the account holds.
+    pub lamports: u64,
+    /// True for a wrapped SOL account.
+    pub native: bool,
+}
+
+/// Checks that the vault's associated account for a mint can be closed and builds the close.
+pub fn prepare_close(
+    reader: &dyn Reader,
+    vault: &Pubkey,
+    mint: &Pubkey,
+) -> Result<TokenClose, Error> {
+    let mut refusal = None;
+    for program in [TOKEN, TOKEN_2022] {
+        let address = associated_address(vault, mint, &program)?;
+        if let Some(account) = reader.account(&address)? {
+            if account.owner == program {
+                match close_account(&account, address, &program, mint, vault) {
+                    Ok(close) => return Ok(close),
+                    Err(error) => {
+                        refusal.get_or_insert(error);
+                    }
+                }
+            }
+        }
+    }
+    if let Some(error) = refusal {
+        return Err(error);
+    }
+    held_elsewhere(reader, vault, mint)?;
+    unreachable!("held_elsewhere always refuses")
+}
+
+fn close_account(
+    account: &basalt_base::Account,
+    address: Pubkey,
+    program: &Pubkey,
+    mint: &Pubkey,
+    vault: &Pubkey,
+) -> Result<TokenClose, Error> {
+    let extensions = token_account(Some(account), program, mint, vault, 0, true)?;
+    let raw = &account.data;
+    let native = u32_at(raw, 109) != 0;
+    if !native && u64_at(raw, 64) != 0 {
+        return Err(refused("only an empty token account can be closed"));
+    }
+    if u32_at(raw, 129) != 0 && raw[133..165] != vault.0 {
+        return Err(refused("token account close authority must match vault"));
+    }
+    if extensions.get(&2).is_some_and(|v| any(v)) || extensions.get(&17).is_some_and(|v| any(v)) {
+        return Err(refused(
+            "token account has withheld fees; harvest them before closing",
+        ));
+    }
+    if extensions.get(&5).is_some_and(|v| any(&v[33..225])) {
+        return Err(refused(
+            "token account has confidential balances; empty them before closing",
+        ));
+    }
+    Ok(TokenClose {
+        instruction: Instruction {
+            program_id: *program,
+            data: vec![9],
+            accounts: vec![
+                meta(address, false, true),
+                meta(*vault, true, true),
+                meta(*vault, true, true),
+            ],
+        },
+        address,
+        lamports: account.lamports,
+        native,
+    })
+}
+
+/// Checks a Metaplex Core asset held by the vault and builds its transfer to the recipient.
+pub fn prepare_core(
+    reader: &dyn Reader,
+    vault: &Pubkey,
+    sponsor: &Pubkey,
+    asset: &Pubkey,
+    recipient: &Pubkey,
+    collection: Option<Pubkey>,
+) -> Result<Instruction, Error> {
+    let account = match reader.account(asset)? {
+        Some(account) if account.owner == MPL_CORE => account,
+        _ => return Err(refused("Core asset missing or wrong program owner")),
+    };
+    let raw = &account.data;
+    if raw.len() < 34 || raw[0] != 1 || raw[1..33] != vault.0 {
+        return Err(refused("expected Core AssetV1 owned by vault"));
+    }
+    let authority = raw[33];
+    if authority > 2 {
+        return Err(refused("invalid Core update authority"));
+    }
+    let mut pos = 34 + if authority != 0 { 32 } else { 0 };
+    if raw.len() < pos {
+        return Err(refused("truncated Core update authority"));
+    }
+    let expected = (authority == 2).then(|| Pubkey(raw[34..66].try_into().unwrap()));
+    let collection = match collection {
+        None => expected,
+        Some(given) if Some(given) == expected => expected,
+        Some(_) => {
+            return Err(refused(
+                "This asset is not in that collection. Leave --collection out.",
+            ))
+        }
+    };
+    for _ in 0..2 {
+        if raw.len() < pos + 4 {
+            return Err(refused("truncated Core asset string"));
+        }
+        let size = u32_at(raw, pos) as usize;
+        pos += 4;
+        if raw.len() < pos + size {
+            return Err(refused("truncated Core asset string"));
+        }
+        if core::str::from_utf8(&raw[pos..pos + size]).is_err() {
+            return Err(refused("invalid Core asset string"));
+        }
+        pos += size;
+    }
+    if raw.len() <= pos || raw[pos] > 1 || raw.len() < pos + 1 + 8 * raw[pos] as usize {
+        return Err(refused("invalid Core asset sequence"));
+    }
+    if let Some(group) = &collection {
+        match reader.account(group)? {
+            Some(found) if found.owner == MPL_CORE && found.data.first() == Some(&5) => {}
+            _ => return Err(refused("invalid Core collection account")),
+        }
+    }
+    if [*vault, *sponsor, *asset, SYSTEM, MPL_CORE].contains(recipient)
+        || sponsor == vault
+        || sponsor == asset
+    {
+        return Err(refused(
+            "Core transfer accounts must not have conflicting roles",
+        ));
+    }
+    Ok(Instruction {
+        program_id: MPL_CORE,
+        data: vec![14, 0],
+        accounts: vec![
+            meta(*asset, false, true),
+            meta(collection.unwrap_or(MPL_CORE), false, false),
+            meta(*sponsor, true, true),
+            meta(*vault, true, false),
+            meta(*recipient, false, false),
+            meta(SYSTEM, false, false),
+            meta(MPL_CORE, false, false),
+        ],
+    })
+}
+
+/// One token account of the vault, as listed by `list_tokens`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TokenEntry {
+    /// Token account address.
+    pub address: Pubkey,
+    /// Token program owning the account.
+    pub token_program: Pubkey,
+    /// Mint of the token.
+    pub mint: Pubkey,
+    /// True when the account is the vault's associated account.
+    pub associated: bool,
+    /// Balance in base units.
+    pub amount: u64,
+    /// Decimal places of the token.
+    pub decimals: u8,
+    /// Balance as the RPC formats it.
+    pub ui_amount: String,
+}
+
+fn parse_entry(
+    entry: &Value,
+    program: &Pubkey,
+    vault: &Pubkey,
+    seen: &BTreeSet<Pubkey>,
+) -> Option<TokenEntry> {
+    let address: Pubkey = entry.get("pubkey")?.as_str()?.parse().ok()?;
+    let account = entry.get("account")?;
+    let data = account.get("data")?;
+    let parsed = data.get("parsed")?;
+    let info = parsed.get("info")?;
+    let mint: Pubkey = info.get("mint")?.as_str()?.parse().ok()?;
+    let balance = info.get("tokenAmount")?;
+    let amount = balance.get("amount")?;
+    let decimals = balance.get("decimals")?;
+    let ui = balance
+        .as_object()?
+        .get("uiAmountString")
+        .and_then(Value::as_str);
+    let program_name = if *program == TOKEN {
+        "spl-token"
+    } else {
+        "spl-token-2022"
+    };
+    let ok = account.get("owner")?.as_str() == Some(&program.to_string())
+        && account.get("executable")? == &Value::Bool(false)
+        && data.get("program")? == program_name
+        && parsed.get("type")? == "account"
+        && info.get("owner")?.as_str() == Some(&vault.to_string())
+        && matches!(info.get("state")?.as_str(), Some("initialized" | "frozen"))
+        && !seen.contains(&address);
+    let amount = amount
+        .as_str()
+        .filter(|text| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit()))?;
+    let amount: u64 = amount.parse().ok()?;
+    let ui = ui.filter(|text| text.len() <= 1024 && ui_format(text))?;
+    let decimals = u8::try_from(decimals.as_u64()?).ok()?;
+    ok.then(|| TokenEntry {
+        address,
+        token_program: *program,
+        mint,
+        associated: false,
+        amount,
+        decimals,
+        ui_amount: ui.to_string(),
+    })
+}
+
+fn ui_format(text: &str) -> bool {
+    let (whole, fraction) = text.split_once('.').unwrap_or((text, "1"));
+    [whole, fraction]
+        .iter()
+        .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Lists the vault's token accounts under both token programs.
+pub fn list_tokens(reader: &dyn Reader, vault: &Pubkey) -> Result<Vec<TokenEntry>, Error> {
+    let mut result = Vec::new();
+    let mut seen = BTreeSet::new();
+    for program in [TOKEN, TOKEN_2022] {
+        let response = reader.rpc(
+            "getTokenAccountsByOwner",
+            json!([vault.to_string(), {"programId": program.to_string()},
+                   {"encoding": "jsonParsed", "commitment": "confirmed"}]),
+        )?;
+        let entries = response
+            .get("value")
+            .and_then(Value::as_array)
+            .ok_or_else(|| refused("invalid token account listing response"))?;
+        for entry in entries {
+            let mut token = parse_entry(entry, &program, vault, &seen)
+                .ok_or_else(|| refused("invalid parsed token account listing"))?;
+            seen.insert(token.address);
+            token.associated = token.address == associated_address(vault, &token.mint, &program)?;
+            result.push(token);
+        }
+    }
+    Ok(result)
+}

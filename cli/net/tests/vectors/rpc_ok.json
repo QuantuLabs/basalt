@@ -1,0 +1,35 @@
+{
+ "name": "rpc_ok",
+ "fn": "rpc",
+ "args": {
+  "method": "getSlot",
+  "params": [
+   {
+    "commitment": "confirmed"
+   }
+  ]
+ },
+ "script": {
+  "getSlot": [
+   {
+    "status": 200,
+    "body": {
+     "jsonrpc": "2.0",
+     "id": 1,
+     "result": 42
+    }
+   }
+  ]
+ },
+ "builds": [],
+ "exact": true,
+ "requests": [
+  [
+   0,
+   "POST / HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept-Encoding: identity\r\nContent-Length: 89\r\nContent-Type: application/json\r\n\r\n{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"getSlot\", \"params\": [{\"commitment\": \"confirmed\"}]}"
+  ]
+ ],
+ "outcome": {
+  "ok": 42
+ }
+}
