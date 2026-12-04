@@ -1,6 +1,7 @@
 //! Network access for the Basalt client: RPC transport, profiles, send and confirm.
 
 mod chain;
+pub mod pace;
 mod transport;
 
 pub use chain::*;
@@ -21,11 +22,13 @@ pub const MAX_CU: u64 = 1_400_000;
 /// Seconds between status polls on a local validator.
 pub const POLL_INTERVAL: f64 = 0.1;
 /// Seconds between status polls on a remote cluster.
-pub const REMOTE_POLL_INTERVAL: f64 = 0.5;
-/// Pauses, in seconds, after each HTTP 429 answer.
-pub const BUSY_PAUSES: [f64; 4] = [0.5, 1.0, 2.0, 4.0];
+pub const REMOTE_POLL_INTERVAL: f64 = 1.2;
+/// Seconds from the last send to the first status poll on a remote cluster.
+pub const REMOTE_FIRST_POLL: f64 = 0.8;
 /// Seconds between resends of an unseen transaction.
 pub const RESEND_INTERVAL: f64 = 1.2;
+/// Seconds between two resends on a remote cluster, one transaction at a time.
+pub const REMOTE_RESEND_INTERVAL: f64 = 1.0;
 /// Step 2 waits for step 1 to be processed instead of confirmed.
 pub const PIPELINE: bool = true;
 /// Sends the three steps back to back when no priority fee or prior deposit applies.
@@ -44,7 +47,7 @@ const PROGRAM: &str = "ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u";
 /// Program id on mainnet.
 pub const MAINNET_PROGRAM: &str = "BASALLukwuXwv7d2iNsg1DeC6wmooo5GuoUfLzuRdQrz";
 const DEVNET_ENDPOINT: &str = "https://api.devnet.solana.com";
-const MAINNET_ENDPOINT: &str = "https://api.mainnet-beta.solana.com";
+const MAINNET_ENDPOINT: &str = "https://api.mainnet.solana.com";
 /// SHA-256 and length of the program bytes this client sends to on mainnet.
 pub const ACCEPTED: [(&str, usize); 1] = [(
     "1ff4557ff6b1942ae4fe881c431d87863ef8179eab9399dc61a838e4b676cca8",

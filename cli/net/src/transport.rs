@@ -1,4 +1,4 @@
-use crate::{chain::read_account, py_json, py_repr, Fault, Profile, BUSY_PAUSES, RPC_TIMEOUT};
+use crate::{chain::read_account, pace, py_json, py_repr, Fault, Profile, RPC_TIMEOUT};
 use basalt_base::{Account, Error, Pubkey, Reader};
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
 use serde_json::{json, Value};
@@ -70,6 +70,7 @@ pub struct Rpc {
     pub profile: Profile,
     connection: RefCell<Option<Connection>>,
     pub(crate) sent: RefCell<HashMap<String, String>>,
+    pub(crate) last_sent: std::cell::Cell<Option<Instant>>,
 }
 
 enum Failure {
@@ -235,11 +236,14 @@ fn read_exact_or(
     Ok(())
 }
 
-/// Reads one response; returns its status, at most `limit + 1` body bytes, and whether the connection stays open.
+/// The `Retry-After` seconds, `x-ratelimit-method-limit` and `x-ratelimit-method-remaining` of an answer.
+type Hints = (Option<f64>, Option<u64>, Option<i64>);
+
+/// Reads one response; returns its status, at most `limit + 1` body bytes, whether the connection stays open, and its hints.
 fn response(
     connection: &mut Connection,
     limit: usize,
-) -> Result<(u16, Vec<u8>, bool, Option<f64>), Failure> {
+) -> Result<(u16, Vec<u8>, bool, Hints), Failure> {
     let line = String::from_utf8_lossy(&read_line(connection, HEADER_BYTES)?).into_owned();
     if line.is_empty() {
         return Err(Failure::Io(
@@ -259,7 +263,7 @@ fn response(
     };
     let (mut length, mut chunked, mut keep) = (None, false, version != "HTTP/1.0");
     let mut used = (0, 0);
-    let mut retry = None;
+    let (mut retry, mut method_limit, mut left) = (None, None, None);
     for header in header_lines(connection, &mut used)? {
         let Some((name, value)) = header.split_once(':') else {
             continue;
@@ -283,6 +287,8 @@ fn response(
                 chunked = true;
             }
             "connection" => keep = !value.eq_ignore_ascii_case("close"),
+            "x-ratelimit-method-limit" => method_limit = value.parse::<u64>().ok(),
+            "x-ratelimit-method-remaining" => left = value.parse::<i64>().ok(),
             "retry-after" => {
                 retry = value
                     .parse::<f64>()
@@ -327,19 +333,31 @@ fn response(
             .map_err(io)?;
         keep = false;
     }
-    Ok((status, body, keep, retry))
+    Ok((status, body, keep, (retry, method_limit, left)))
 }
 
 /// Longest wait, in seconds, for an endpoint's `Retry-After`; also the wait when it gives none.
 pub const BUSY_WAIT: f64 = 10.0;
-/// Waits of `Retry-After` after the short pauses.
-pub const BUSY_WAITS: usize = 2;
+/// Waits of `Retry-After` on HTTP 429 before giving up.
+pub const BUSY_WAITS: usize = 3;
 const NOTICE_AFTER: f64 = 3.0;
 static NOTICE: OnceLock<fn()> = OnceLock::new();
 
 /// The wait for an endpoint's `Retry-After`, capped at `BUSY_WAIT`.
 fn busy_wait(retry: Option<f64>) -> f64 {
     retry.unwrap_or(BUSY_WAIT).min(BUSY_WAIT)
+}
+
+/// Sleeps `seconds`, first running the notice when the wait is longer than 3 seconds.
+fn pause(seconds: f64) {
+    if seconds > NOTICE_AFTER {
+        if let Some(notice) = NOTICE.get() {
+            notice();
+        }
+    }
+    if seconds > 0.0 {
+        std::thread::sleep(Duration::from_secs_f64(seconds));
+    }
 }
 
 /// Sets what runs before a wait longer than 3 seconds on a busy endpoint.
@@ -369,6 +387,7 @@ impl Rpc {
             profile,
             connection: RefCell::new(None),
             sent: RefCell::new(HashMap::new()),
+            last_sent: Default::default(),
         }
     }
 
@@ -401,6 +420,16 @@ impl Rpc {
         }
     }
 
+    /// The endpoint whose window paces this client and whether it is a public one; none for the local validator.
+    pub fn paced(&self) -> Option<(String, bool)> {
+        self.profile.endpoint.as_ref()?;
+        let (_, host, port, _) = self.target().ok()?;
+        Some((
+            format!("{host}-{port}"),
+            self.profile.custom_host().is_none(),
+        ))
+    }
+
     fn host(&self) -> Result<(String, String), Failure> {
         let (tls_on, host, port, path) = self.target()?;
         let shown = if port == if tls_on { 443 } else { 80 } && self.profile.endpoint.is_some() {
@@ -418,7 +447,7 @@ impl Rpc {
         limit: usize,
         deadline: Instant,
         sent: &mut usize,
-    ) -> Result<(u16, Vec<u8>, Option<f64>), Failure> {
+    ) -> Result<(u16, Vec<u8>, Hints), Failure> {
         for last in [false, true] {
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
@@ -443,7 +472,7 @@ impl Rpc {
                     .write_all(request.as_bytes())
                     .map_err(io)?;
                 connection.get_mut().flush().map_err(io)?;
-                let (status, body, keep, retry) = response(&mut connection, limit)?;
+                let (status, body, keep, hints) = response(&mut connection, limit)?;
                 if Instant::now() >= deadline {
                     return Err(Failure::Io("timed out".into()));
                 }
@@ -453,7 +482,7 @@ impl Rpc {
                 if keep {
                     *self.connection.borrow_mut() = Some(connection);
                 }
-                Ok((status, body, retry))
+                Ok((status, body, hints))
             })();
             match result {
                 Ok(answer) => return Ok(answer),
@@ -502,13 +531,35 @@ impl Rpc {
         } else {
             65536
         };
-        let deadline = Instant::now() + Duration::from_secs_f64(timeout.max(0.0));
+        let mut deadline = Instant::now() + Duration::from_secs_f64(timeout.max(0.0));
         let fail = |text: String| Fault::Other(Error::Rpc(format!("Solana RPC {method}: {text}")));
+        let paced = self.paced();
         let mut sent = 0;
-        let mut pauses = BUSY_PAUSES.iter().map(|p| Some(*p)).collect::<Vec<_>>();
-        pauses.extend([None; BUSY_WAITS]);
-        for pause in pauses.into_iter().map(Some).chain([None]) {
-            let (status, body, retry) = match self.exchange(&request, limit, deadline, &mut sent) {
+        for waits_left in (0..=BUSY_WAITS).rev() {
+            if let Some((host, public)) = &paced {
+                let wait = pace::with(host, |window| {
+                    if !*public && window.unreported() {
+                        return 0.0;
+                    }
+                    let wait = window.wait(method, pace::now(), *public);
+                    window.record(method, pace::now() + wait);
+                    wait
+                });
+                pause(wait);
+                deadline += Duration::from_secs_f64(wait);
+            }
+            let answer = self.exchange(&request, limit, deadline, &mut sent);
+            if let (Some((host, _)), Ok((_, _, (_, limit, left)))) = (&paced, &answer) {
+                pace::with(host, |window| {
+                    if let Some(limit) = limit {
+                        window.learn(method, *limit);
+                    }
+                    if let Some(left) = left {
+                        window.left(method, *left, pace::now());
+                    }
+                });
+            }
+            let (status, body, (retry, _, _)) = match answer {
                 Ok(answer) => answer,
                 Err(Failure::Setup(text) | Failure::Io(text)) => return Err(fail(text)),
             };
@@ -535,32 +586,21 @@ impl Rpc {
                     .cloned()
                     .ok_or_else(|| fail("'result'".into()));
             }
-            let pause = pause.map(|p| p.unwrap_or(busy_wait(retry)));
-            match pause {
-                Some(pause)
-                    if status == 429
-                        && Instant::now() + Duration::from_secs_f64(pause) <= deadline =>
-                {
-                    if pause > NOTICE_AFTER {
-                        if let Some(notice) = NOTICE.get() {
-                            notice();
-                        }
-                    }
-                    std::thread::sleep(Duration::from_secs_f64(pause))
-                }
-                _ => return Err(fail(format!("HTTP {status}"))),
+            let wait = busy_wait(retry);
+            if status != 429
+                || waits_left == 0
+                || Instant::now() + Duration::from_secs_f64(wait) > deadline
+            {
+                return Err(fail(format!("HTTP {status}")));
             }
+            pause(wait);
         }
         unreachable!()
     }
 
     /// Calls a JSON-RPC method with the default timeout.
     pub fn send(&self, method: &str, params: Value) -> Result<Value, Fault> {
-        self.call(
-            method,
-            params,
-            RPC_TIMEOUT + BUSY_PAUSES.iter().sum::<f64>() + BUSY_WAIT * BUSY_WAITS as f64,
-        )
+        self.call(method, params, RPC_TIMEOUT + BUSY_WAIT * BUSY_WAITS as f64)
     }
 }
 
@@ -733,21 +773,41 @@ mod tests {
     }
 
     #[test]
-    fn busy_endpoint_answered_after_five_and_six_refusals() {
-        let short: f64 = BUSY_PAUSES.iter().sum();
-        let (result, spent) = timed_slot(5, "Retry-After: 0.2\r\n");
+    fn busy_endpoint_waits_retry_after_then_answers() {
+        let (result, spent) = timed_slot(1, "Retry-After: 0.3\r\n");
         assert_eq!(result.unwrap(), json!(7));
-        assert!((short + 0.2..short + 1.2).contains(&spent), "{spent}");
-        let (result, spent) = timed_slot(6, "Retry-After: 0.2\r\n");
+        assert!((0.3..1.0).contains(&spent), "{spent}");
+        let (result, spent) = timed_slot(3, "Retry-After: 0.2\r\n");
         assert_eq!(result.unwrap(), json!(7));
-        assert!((short + 0.4..short + 1.4).contains(&spent), "{spent}");
+        assert!((0.6..1.4).contains(&spent), "{spent}");
     }
 
     #[test]
     fn busy_endpoint_to_the_end_gives_the_network_failure() {
-        let (result, _) = timed_slot(7, "Retry-After: 0.1\r\n");
+        let (result, _) = timed_slot(4, "Retry-After: 0.1\r\n");
         let error = Error::from(result.unwrap_err());
         assert_eq!(error.to_string(), "Solana RPC getSlot: HTTP 429");
+    }
+
+    #[test]
+    fn pacing_follows_the_endpoint_kind() {
+        assert_eq!(Rpc::new(crate::local()).paced(), None);
+        let local = crate::devnet()
+            .with_endpoint("http://localhost:8899")
+            .unwrap();
+        assert_eq!(
+            Rpc::new(local).paced(),
+            Some(("localhost-8899".into(), false))
+        );
+        let public = Rpc::new(crate::mainnet()).paced();
+        assert_eq!(public, Some(("api.mainnet.solana.com-443".into(), true)));
+        let custom = crate::mainnet()
+            .with_endpoint("https://rpc.example.com/k")
+            .unwrap();
+        assert_eq!(
+            Rpc::new(custom).paced(),
+            Some(("rpc.example.com-443".into(), false))
+        );
     }
 
     #[test]

@@ -98,10 +98,10 @@ if __name__ == "__main__":
             except ValueError as error:
                 return str(error), slept
 
-    assert busy(5, 2.0) == (7, [0.5, 1.0, 2.0, 4.0, 2.0])
-    assert busy(6, 30.0) == (7, [0.5, 1.0, 2.0, 4.0, 10.0, 10.0])
-    assert busy(6, None) == (7, [0.5, 1.0, 2.0, 4.0, 10.0, 10.0])
-    assert busy(7, 1.0) == ("Solana RPC getSlot: HTTP 429", [0.5, 1.0, 2.0, 4.0, 1.0, 1.0])
+    assert busy(1, 2.0) == (7, [2.0])
+    assert busy(3, 30.0) == (7, [10.0, 10.0, 10.0])
+    assert busy(3, None) == (7, [10.0, 10.0, 10.0])
+    assert busy(4, 1.0) == ("Solana RPC getSlot: HTTP 429", [1.0, 1.0, 1.0])
     endpoint = argparse.Namespace(local=False, network="devnet", rpc="https://rpc.example")
     assert wallet.command_text(endpoint, "claim", key=False) == "./basalt --network devnet claim"
     assert wallet.rpc_note(endpoint) == " Use the same --rpc."
