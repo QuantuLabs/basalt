@@ -1,4 +1,8 @@
-//! Pacing of requests to remote endpoints within their per-method and total limits.
+//! Pacing of requests to remote endpoints within the limits they announce.
+//!
+//! The public endpoints count requests in fixed windows of ten seconds and weigh the previous window by the
+//! part of it that still overlaps the last ten seconds. Each answer carries the count; the window boundary is
+//! learned from those counts.
 
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
@@ -7,94 +11,139 @@ use std::sync::{Mutex, OnceLock};
 
 /// Seconds an endpoint counts requests over.
 pub const WINDOW: f64 = 10.0;
-/// Requests per window in total, all methods together.
-pub const TOTAL: usize = 80;
+/// Requests per window in total on the free tier, all methods together.
+pub const TOTAL: u64 = 40;
 const MARGIN: u64 = 2;
 const KEPT_TIMES: usize = 200;
+const KEPT_COUNTS: usize = 64;
 const FILE_BYTES: u64 = 65536;
+const BOUNDARIES: usize = 40;
+const STEP: f64 = 0.1;
+/// The key of the count over all methods.
+const ALL: &str = "";
 
-/// Requests made and limits reported, for one endpoint host.
+/// The requests sent to one endpoint over the last two windows and what it announced.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Window {
     limits: HashMap<String, u64>,
-    left: HashMap<String, (i64, f64)>,
+    free: Option<bool>,
+    counts: HashMap<String, VecDeque<(f64, f64)>>,
     times: HashMap<String, VecDeque<f64>>,
-    total: VecDeque<f64>,
 }
 
-/// The per-method limit assumed on a public endpoint before it reports one.
+/// The limit of a method on the public endpoints before they announce it.
 fn assumed(method: &str) -> u64 {
     match method {
         "getTokenAccountsByOwner" | "getSignatureStatuses" | "getTransaction" => 10,
         "sendTransaction" => 20,
-        _ => 40,
+        _ => TOTAL,
     }
 }
 
-fn wait_for(times: Option<&VecDeque<f64>>, allowance: usize, now: f64) -> f64 {
-    match times {
-        Some(times) if times.len() >= allowance => times[times.len() - allowance] + WINDOW - now,
-        _ => 0.0,
-    }
+/// The endpoint's count at `at` of the requests sent at `times`, for windows starting at `boundary`.
+fn counted(times: &VecDeque<f64>, boundary: f64, at: f64) -> f64 {
+    let window = |time: f64| ((time - boundary) / WINDOW).floor();
+    let (now, part) = (window(at), ((at - boundary) / WINDOW).fract());
+    let within = |which: f64| {
+        times
+            .iter()
+            .filter(|time| **time <= at && window(**time) == which)
+            .count() as f64
+    };
+    within(now) + within(now - 1.0) * (1.0 - part)
 }
 
 impl Window {
     fn drop_old(&mut self, now: f64) {
-        let old = |times: &mut VecDeque<f64>| {
-            while times
-                .front()
-                .is_some_and(|t| *t <= now - WINDOW || *t > now + WINDOW)
-            {
-                times.pop_front();
-            }
-        };
-        self.times.values_mut().for_each(old);
+        let recent = |time: f64| time > now - 2.0 * WINDOW && time <= now + 2.0 * WINDOW;
+        self.times.values_mut().for_each(|times| {
+            times.retain(|time| recent(*time));
+        });
         self.times.retain(|_, times| !times.is_empty());
-        old(&mut self.total);
+        self.counts.values_mut().for_each(|counts| {
+            counts.retain(|(at, _)| recent(*at));
+        });
+        self.counts.retain(|_, counts| !counts.is_empty());
     }
 
-    /// Seconds to wait before `method` may go; `public` applies the assumed limits before any report.
+    /// The window boundaries that fit the announced counts, as offsets within a window.
+    fn boundaries(&self) -> Vec<f64> {
+        let empty = VecDeque::new();
+        let cost = |boundary: f64| -> f64 {
+            self.counts
+                .iter()
+                .flat_map(|(key, counts)| {
+                    let times = self.times.get(key).unwrap_or(&empty);
+                    counts
+                        .iter()
+                        .map(move |(at, count)| (counted(times, boundary, *at) - count).abs())
+                })
+                .sum()
+        };
+        let all = (0..BOUNDARIES).map(|index| index as f64 * WINDOW / BOUNDARIES as f64);
+        let costs: Vec<(f64, f64)> = all.map(|boundary| (boundary, cost(boundary))).collect();
+        let announced: usize = self.counts.values().map(VecDeque::len).sum();
+        let best = costs.iter().map(|(_, cost)| *cost).fold(f64::MAX, f64::min);
+        costs
+            .into_iter()
+            .filter(|(_, cost)| *cost <= best + 0.25 * announced as f64)
+            .map(|(boundary, _)| boundary)
+            .collect()
+    }
+
+    /// Seconds until one more request counted under `key` stays within `allowance`.
+    fn room(&self, key: &str, allowance: u64, boundaries: &[f64], now: f64) -> f64 {
+        let empty = VecDeque::new();
+        let times = self.times.get(key).unwrap_or(&empty);
+        let last = self.counts.get(key).and_then(|counts| counts.back());
+        boundaries
+            .iter()
+            .map(|boundary| {
+                let others = last
+                    .filter(|(at, _)| now - at < WINDOW)
+                    .map_or(0.0, |(at, count)| count - counted(times, *boundary, *at));
+                let fits = |wait: f64| {
+                    counted(times, *boundary, now + wait) + others.max(0.0) + 1.0
+                        <= allowance as f64
+                };
+                (0..=(2.0 * WINDOW / STEP) as usize)
+                    .map(|step| step as f64 * STEP)
+                    .find(|wait| fits(*wait))
+                    .unwrap_or(2.0 * WINDOW)
+            })
+            .fold(0.0, f64::max)
+    }
+
+    /// Seconds to wait before a request of `method` at `now`; `public` assumes the public limits before any
+    /// answer announced them.
     pub fn wait(&mut self, method: &str, now: f64, public: bool) -> f64 {
         self.drop_old(now);
-        if !public && self.limits.is_empty() {
-            return 0.0;
-        }
         let limit = self
             .limits
             .get(method)
             .copied()
             .or(public.then(|| assumed(method)));
+        let free = self.free.unwrap_or(public);
+        if limit.is_none() && !free {
+            return 0.0;
+        }
+        let boundaries = self.boundaries();
         let own = limit.map_or(0.0, |limit| {
-            let allowance = limit.saturating_sub(MARGIN).max(1) as usize;
-            wait_for(self.times.get(method), allowance, now)
+            let allowance = limit.saturating_sub(MARGIN).max(1);
+            self.room(method, allowance, &boundaries, now)
         });
-        let reported = match (self.left.get(method), limit) {
-            (Some(&(left, at)), Some(limit)) if now - at < 2.0 * WINDOW => {
-                let since = self
-                    .times
-                    .get(method)
-                    .map_or(0, |times| times.iter().filter(|t| **t > at).count());
-                let short = (MARGIN as i64 + 1) - (left - since as i64);
-                short as f64 * WINDOW / limit as f64 - (now - at)
-            }
-            _ => 0.0,
+        let all = if free {
+            self.room(ALL, TOTAL - MARGIN, &boundaries, now)
+        } else {
+            0.0
         };
-        own.max(reported)
-            .max(wait_for(Some(&self.total), TOTAL, now))
-            .clamp(0.0, WINDOW)
+        own.max(all)
     }
 
-    /// True while the endpoint has announced no limit.
-    pub fn unreported(&self) -> bool {
-        self.limits.is_empty()
-    }
-
-    /// Counts one request of `method` sent at `now`, answered or refused.
+    /// Notes a request of `method` sent at `now`.
     pub fn record(&mut self, method: &str, now: f64) {
-        for times in [
-            self.times.entry(method.to_string()).or_default(),
-            &mut self.total,
-        ] {
+        for key in [method, ALL] {
+            let times = self.times.entry(key.to_string()).or_default();
             times.push_back(now);
             if times.len() > KEPT_TIMES {
                 times.pop_front();
@@ -102,49 +151,84 @@ impl Window {
         }
     }
 
-    /// Keeps the limit the endpoint reported for `method`.
-    pub fn learn(&mut self, method: &str, limit: u64) {
-        self.limits.insert(method.to_string(), limit);
+    /// True while the endpoint has announced nothing.
+    pub fn unreported(&self) -> bool {
+        self.limits.is_empty() && self.free.is_none()
     }
 
-    /// Keeps the requests the endpoint said were left for `method` at `now`; they come back at limit per window.
-    pub fn left(&mut self, method: &str, left: i64, now: f64) {
-        self.left.insert(method.to_string(), (left, now));
+    /// Notes what an answer to `method` at `now` announced: the method's limit and what is left of it, the tier,
+    /// and the count over all methods.
+    pub fn learn(
+        &mut self,
+        method: &str,
+        own: Option<(u64, i64)>,
+        free: Option<bool>,
+        all: Option<i64>,
+        now: f64,
+    ) {
+        let mut count = |key: &str, count: i64| {
+            let counts = self.counts.entry(key.to_string()).or_default();
+            counts.push_back((now, count as f64));
+            if counts.len() > KEPT_COUNTS {
+                counts.pop_front();
+            }
+        };
+        if let Some((limit, left)) = own {
+            count(method, (limit as i64).saturating_sub(left));
+        }
+        if let Some(all) = all {
+            count(ALL, all);
+        }
+        if let Some((limit, _)) = own {
+            self.limits.insert(method.to_string(), limit);
+        }
+        self.free = free.or(self.free);
     }
 
     fn to_json(&self) -> Value {
-        json!({"limits": self.limits, "left": self.left, "times": self.times})
+        let times: HashMap<&String, &VecDeque<f64>> =
+            self.times.iter().filter(|(key, _)| *key != ALL).collect();
+        json!({"limits": self.limits, "free": self.free, "counts": self.counts, "times": times})
     }
 
     fn from_json(value: &Value) -> Option<Window> {
         let mut window = Window::default();
         for (method, limit) in value.get("limits")?.as_object()? {
-            window.learn(method, limit.as_u64()?);
+            window.limits.insert(method.clone(), limit.as_u64()?);
         }
-        for (method, left) in value
-            .get("left")
-            .and_then(Value::as_object)
-            .into_iter()
-            .flatten()
-        {
-            let (left, at) = (left.get(0)?.as_i64()?, left.get(1)?.as_f64()?);
-            window.left(method, left, at);
+        window.free = value.get("free").and_then(Value::as_bool);
+        for (key, counts) in value.get("counts")?.as_object()? {
+            for count in counts.as_array()?.iter().rev().take(KEPT_COUNTS).rev() {
+                let (at, count) = (count.get(0)?.as_f64()?, count.get(1)?.as_f64()?);
+                if !at.is_finite() || !count.is_finite() {
+                    return None;
+                }
+                let counts = window.counts.entry(key.clone()).or_default();
+                counts.push_back((at, count));
+            }
         }
         let mut all = Vec::new();
         for (method, times) in value.get("times")?.as_object()? {
-            for time in times.as_array()? {
-                let time = time.as_f64().filter(|t| t.is_finite())?;
-                window.record(method, time);
+            for time in times.as_array()?.iter().rev().take(KEPT_TIMES).rev() {
+                let time = time.as_f64().filter(|time| time.is_finite())?;
+                window
+                    .times
+                    .entry(method.clone())
+                    .or_default()
+                    .push_back(time);
                 all.push(time);
             }
         }
         all.sort_by(f64::total_cmp);
-        window.total = all.into_iter().rev().take(KEPT_TIMES).rev().collect();
+        let all: VecDeque<f64> = all.into_iter().rev().take(KEPT_TIMES).rev().collect();
+        if !all.is_empty() {
+            window.times.insert(ALL.to_string(), all);
+        }
         Some(window)
     }
 }
 
-/// Reads a window kept by an earlier command; anything unreadable gives an empty one.
+/// Reads the window kept at `path`; a missing, large or malformed file gives an empty one.
 pub fn load(path: &Path, now: f64) -> Window {
     let read = || -> Option<Window> {
         if std::fs::metadata(path).ok()?.len() > FILE_BYTES {
@@ -157,7 +241,7 @@ pub fn load(path: &Path, now: f64) -> Window {
     window
 }
 
-/// Writes the window for the next command, replacing the file in one step; failures are ignored.
+/// Writes the window to `path` through a new file beside it.
 pub fn save(path: &Path, window: &Window) {
     use std::io::Write;
     let staged = path.with_extension(format!("{}.tmp", std::process::id()));
@@ -172,9 +256,9 @@ pub fn save(path: &Path, window: &Window) {
     }
 }
 
-/// The shared file of one endpoint host, in the system temporary directory.
-pub fn path(host: &str) -> PathBuf {
-    std::env::temp_dir().join(format!("basalt-pace-{host}.json"))
+/// The file that carries an endpoint's window from one command to the next.
+pub fn path(endpoint: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("basalt-pace-{endpoint}.json"))
 }
 
 /// Seconds since the Unix epoch.
@@ -184,17 +268,17 @@ pub fn now() -> f64 {
         .map_or(0.0, |d| d.as_secs_f64())
 }
 
-/// Runs `f` on the window of `host`, read from its shared file on first use and written back after.
-pub fn with<T>(host: &str, f: impl FnOnce(&mut Window) -> T) -> T {
-    static ALL: OnceLock<Mutex<HashMap<String, Window>>> = OnceLock::new();
-    let mut all = ALL.get_or_init(Default::default).lock().unwrap();
-    let window = all
-        .entry(host.to_string())
-        .or_insert_with(|| load(&path(host), now()));
+/// Runs `f` on the window of `endpoint`, read from its file on first use and written back when it changed.
+pub fn with<T>(endpoint: &str, f: impl FnOnce(&mut Window) -> T) -> T {
+    static WINDOWS: OnceLock<Mutex<HashMap<String, Window>>> = OnceLock::new();
+    let mut windows = WINDOWS.get_or_init(Default::default).lock().unwrap();
+    let window = windows
+        .entry(endpoint.to_string())
+        .or_insert_with(|| load(&path(endpoint), now()));
     let before = window.clone();
     let out = f(window);
     if *window != before {
-        save(&path(host), window);
+        save(&path(endpoint), window);
     }
     out
 }
@@ -203,71 +287,138 @@ pub fn with<T>(host: &str, f: impl FnOnce(&mut Window) -> T) -> T {
 mod tests {
     use super::*;
 
-    #[test]
-    fn ninth_of_a_ten_limited_method_waits_for_the_window() {
-        let mut window = Window::default();
-        let mut now = 100.0;
-        let mut waits = Vec::new();
-        for _ in 0..12 {
-            let wait = window.wait("getTokenAccountsByOwner", now, true);
-            waits.push(wait);
-            now += wait;
-            assert_eq!(window.wait("getTokenAccountsByOwner", now, true), 0.0);
-            window.record("getTokenAccountsByOwner", now);
-            now += 0.1;
+    /// An endpoint that counts as the public ones do, with its window boundary at `boundary`.
+    struct Endpoint {
+        boundary: f64,
+        times: HashMap<String, VecDeque<f64>>,
+    }
+
+    impl Endpoint {
+        fn new(boundary: f64) -> Endpoint {
+            Endpoint {
+                boundary,
+                times: HashMap::new(),
+            }
         }
-        assert!(waits[..8].iter().all(|w| *w == 0.0), "{waits:?}");
-        assert!((waits[8] - 9.2).abs() < 1e-9, "{waits:?}");
-        assert_eq!(window.wait("getBalance", 100.9, true), 0.0);
+
+        /// Counts a request; returns whether it is answered, and the counts of its method and of all.
+        fn ask(&mut self, method: &str, at: f64) -> (bool, i64, i64) {
+            let mut count = |key: &str| {
+                let times = self.times.entry(key.to_string()).or_default();
+                times.push_back(at);
+                counted(times, self.boundary, at).floor() as i64
+            };
+            let (own, all) = (count(method), count(ALL));
+            (
+                own <= assumed(method) as i64 && all <= TOTAL as i64,
+                own,
+                all,
+            )
+        }
+    }
+
+    /// Sends `requests` as fast as the window allows; returns the refusals and the seconds taken.
+    fn run(boundary: f64, start: f64, requests: &[&str], gap: f64) -> (usize, f64) {
+        let (mut endpoint, mut window) = (Endpoint::new(boundary), Window::default());
+        let (mut now, mut refused) = (start, 0);
+        for method in requests {
+            now += window.wait(method, now, true);
+            window.record(method, now);
+            let (answered, own, all) = endpoint.ask(method, now);
+            refused += usize::from(!answered);
+            now += 0.05;
+            let limit = assumed(method);
+            window.learn(
+                method,
+                Some((limit, limit as i64 - own)),
+                Some(true),
+                Some(all),
+                now,
+            );
+            now += gap;
+        }
+        (refused, now - start)
     }
 
     #[test]
-    fn reported_limit_replaces_the_assumed_one() {
+    fn no_request_is_refused_wherever_the_window_starts() {
+        let mixed: Vec<&str> = (0..120)
+            .map(|index| match index % 9 {
+                0 | 1 => "getTokenAccountsByOwner",
+                2 => "sendTransaction",
+                3 => "getSignatureStatuses",
+                _ => "getAccountInfo",
+            })
+            .collect();
+        for boundary in [0.0, 3.7, 8.9] {
+            for start in [1000.0, 1009.95] {
+                for gap in [0.0, 0.3] {
+                    let (refused, seconds) = run(boundary, start, &mixed, gap);
+                    assert_eq!(refused, 0, "boundary {boundary} start {start} gap {gap}");
+                    assert!(seconds < 300.0, "{seconds}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_burst_under_the_allowance_does_not_wait() {
         let mut window = Window::default();
-        window.learn("getTokenAccountsByOwner", 30);
+        for index in 0..(TOTAL - MARGIN) {
+            assert_eq!(window.wait("getAccountInfo", 50.0, true), 0.0, "{index}");
+            window.record("getAccountInfo", 50.0);
+        }
+        let wait = window.wait("getAccountInfo", 50.0, true);
+        assert!(wait > 0.0 && wait <= 2.0 * WINDOW, "{wait}");
+        for index in 0..8 {
+            assert_eq!(
+                window.wait("getSignatureStatuses", 90.0, true),
+                0.0,
+                "{index}"
+            );
+            window.record("getSignatureStatuses", 90.0);
+        }
+        assert!(window.wait("getSignatureStatuses", 90.0, true) > 0.0);
+        assert_eq!(window.wait("getBalance", 90.0, true), 0.0);
+    }
+
+    #[test]
+    fn an_announced_limit_replaces_the_assumed_one() {
+        let mut window = Window::default();
+        window.learn("getTokenAccountsByOwner", Some((30, 30)), None, None, 5.0);
         for _ in 0..20 {
             assert_eq!(window.wait("getTokenAccountsByOwner", 5.0, true), 0.0);
             window.record("getTokenAccountsByOwner", 5.0);
         }
-        window.learn("getBalance", 3);
+        window.learn("getBalance", Some((3, 3)), None, None, 5.0);
         window.record("getBalance", 5.0);
-        assert_eq!(window.wait("getBalance", 6.0, true), 9.0);
+        assert!(window.wait("getBalance", 6.0, true) > 0.0);
     }
 
     #[test]
-    fn reported_remaining_holds_requests_until_it_comes_back() {
+    fn requests_of_others_on_the_same_address_are_counted() {
         let mut window = Window::default();
-        window.learn("getTokenAccountsByOwner", 10);
-        window.record("getTokenAccountsByOwner", 20.0);
-        window.left("getTokenAccountsByOwner", 2, 20.1);
-        assert!((window.wait("getTokenAccountsByOwner", 20.1, true) - 1.0).abs() < 1e-9);
-        assert_eq!(window.wait("getTokenAccountsByOwner", 21.1, true), 0.0);
-        window.record("getTokenAccountsByOwner", 21.1);
-        assert!((window.wait("getTokenAccountsByOwner", 21.1, true) - 1.0).abs() < 1e-9);
-        assert_eq!(window.wait("getTokenAccountsByOwner", 45.0, true), 0.0);
+        window.record("getBalance", 100.0);
+        window.learn("getBalance", Some((150, 149)), Some(true), Some(39), 100.1);
+        assert!(window.wait("getBalance", 100.2, true) > 0.0);
+        assert_eq!(window.wait("getBalance", 130.0, true), 0.0);
     }
 
     #[test]
-    fn unreported_custom_endpoint_is_not_paced() {
+    fn an_endpoint_that_announces_nothing_is_not_paced() {
         let mut window = Window::default();
         for _ in 0..500 {
+            assert!(window.unreported());
             assert_eq!(window.wait("getSignatureStatuses", 1.0, false), 0.0);
             window.record("getSignatureStatuses", 1.0);
         }
-        window.learn("getSignatureStatuses", 300);
-        assert!(window.wait("getSlot", 1.0, false) > 0.0);
-    }
-
-    #[test]
-    fn total_allowance_holds_across_methods() {
-        let mut window = Window::default();
-        for index in 0..TOTAL {
-            let method = format!("m{}", index % 4);
-            assert_eq!(window.wait(&method, 1.0, true), 0.0);
-            window.record(&method, 1.0);
+        let mut paid = Window::default();
+        paid.learn("getSlot", Some((300, 299)), Some(false), Some(1), 1.0);
+        for _ in 0..200 {
+            assert_eq!(paid.wait("getSlot", 1.0, false), 0.0);
+            paid.record("getSlot", 1.0);
         }
-        assert_eq!(window.wait("m9", 2.0, true), 9.0);
-        assert_eq!(window.wait("m9", 11.0, true), 0.0);
+        assert!(!paid.unreported());
     }
 
     #[test]
@@ -275,18 +426,22 @@ mod tests {
         let path =
             std::env::temp_dir().join(format!("basalt-pace-test-{}.json", std::process::id()));
         let mut window = Window::default();
-        window.learn("sendTransaction", 20);
-        window.left("sendTransaction", 4, 50.0);
         window.record("sendTransaction", 50.0);
+        window.learn("sendTransaction", Some((20, 16)), Some(true), Some(7), 50.1);
         window.record("getSlot", 1.0);
         save(&path, &window);
         let read = load(&path, 52.0);
         assert_eq!(read.limits.get("sendTransaction"), Some(&20));
-        assert_eq!(read.left.get("sendTransaction"), Some(&(4, 50.0)));
-        assert_eq!(read.times.get("sendTransaction").map(|t| t.len()), Some(1));
+        assert_eq!(read.free, Some(true));
+        assert_eq!(read.counts[ALL], VecDeque::from([(50.1, 7.0)]));
+        assert_eq!(
+            read.counts["sendTransaction"],
+            VecDeque::from([(50.1, 4.0)])
+        );
+        assert_eq!(read.times["sendTransaction"], VecDeque::from([50.0]));
         assert!(!read.times.contains_key("getSlot"));
-        assert_eq!(read.total, VecDeque::from([50.0]));
-        for bad in ["{", "[]", r#"{"limits":{"a":"x"},"times":{}}"#] {
+        assert_eq!(read.times[ALL], VecDeque::from([50.0]));
+        for bad in ["{", "[]", r#"{"limits":{"a":"x"},"counts":{},"times":{}}"#] {
             std::fs::write(&path, bad).unwrap();
             assert_eq!(load(&path, 52.0), Window::default());
         }
