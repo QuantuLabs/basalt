@@ -5,6 +5,8 @@ Run: python3 cli/tools/session_journey.py BASALT_BINARY WORK_DIR, with the valid
 (PQS_LOCAL_PORT, PQS_LOCAL_FEE_PAYER, PQS_LOCAL_GENESIS; solana, solana-keygen, spl-token on PATH), plus
 VALIDATOR_PID, the validator process paused for one refresh.
 KEEP_GOING=1 runs every step and reports all failures; otherwise the first failure stops the run.
+JOURNEY_NETWORK=devnet|mainnet runs the same steps on the public endpoint, with JOURNEY_FUNDER and
+JOURNEY_CHECK_RPC_FILE as journey.sh takes them; JOURNEY_BUDGET_ONLY=1 prints the budget and stops.
 """
 import fcntl
 import hashlib
@@ -25,9 +27,25 @@ import time
 import urllib.error
 import urllib.request
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import journey_net  # noqa: E402
+
 BASALT, WORK = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
-PORT, PAYER, GENESIS = (os.environ[k] for k in ("PQS_LOCAL_PORT", "PQS_LOCAL_FEE_PAYER", "PQS_LOCAL_GENESIS"))
-RPC = f"http://127.0.0.1:{PORT}"
+NETWORK = os.environ.get("JOURNEY_NETWORK", "local")
+if NETWORK == "local":
+    PORT, PAYER, GENESIS = (os.environ[k] for k in ("PQS_LOCAL_PORT", "PQS_LOCAL_FEE_PAYER", "PQS_LOCAL_GENESIS"))
+    RPC = f"http://127.0.0.1:{PORT}"
+    SEND, SENT, HELD22, HELDF = "0.01", 10_000_000, "50", "99"
+else:
+    if os.environ.get("JOURNEY_BUDGET_ONLY") == "1":
+        funder = os.environ["JOURNEY_FUNDER"]
+        if os.path.isfile(funder):
+            funder = subprocess.run(["solana-keygen", "pubkey", funder], capture_output=True, text=True).stdout.strip()
+        journey_net.budget(NETWORK, funder, "session_journey.py")
+        sys.exit(0)
+    PAYER = os.path.abspath(os.environ["JOURNEY_FUNDER"])
+    RPC = journey_net.check_url()
+    SEND, SENT, HELD22, HELDF = "0.001", 1_000_000, "20", "10"
 TOKEN_2022 = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
 ANSI = re.compile(rb"\x1b\[[0-9;?]*[A-Za-z]|\r")
 KEEP_GOING = os.environ.get("KEEP_GOING") == "1"
@@ -48,7 +66,7 @@ def call(method, params):
     """One JSON-RPC call to the local validator."""
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
     request = urllib.request.Request(RPC, body, {"content-type": "application/json"})
-    reply = json.load(urllib.request.urlopen(request, timeout=30))
+    reply = json.load(urllib.request.urlopen(request, timeout=30, context=journey_net.TLS))
     if "error" in reply:
         raise Failed(f"{method}: {reply['error']}")
     return reply["result"]
@@ -113,14 +131,20 @@ def run(*argv, env=None, ok=True):
     return done.stdout
 
 
+def endpoint():
+    """The endpoint options of solana and spl-token: the check endpoint through a config file off the network."""
+    return ["--url", RPC] if NETWORK == "local" else ["--config", os.path.join(WORK, "check.yml")]
+
+
 def sol(*args):
     """The Solana CLI paid by the validator payer."""
-    return run("solana", "--config", "/dev/null", "--url", RPC, "--keypair", PAYER, "--commitment", "confirmed", *args)
+    config = ["--config", "/dev/null"] if NETWORK == "local" else []
+    return run("solana", *config, *endpoint(), "--keypair", PAYER, "--commitment", "confirmed", *args)
 
 
 def spl(*args):
     """spl-token paid by the validator payer."""
-    return run("spl-token", "--url", RPC, "--fee-payer", PAYER, *args, env=dict(os.environ, HOME=WORK))
+    return run("spl-token", *endpoint(), "--fee-payer", PAYER, *args, env=dict(os.environ, HOME=WORK))
 
 
 def fresh(name):
@@ -144,8 +168,14 @@ def token_to_wallet(wallet, decimals, amount, program=None, fee_bps=None):
     if fee_bps:
         extra += ["--transfer-fee-basis-points", str(fee_bps), "--transfer-fee-maximum-fee", "1000"]
     payer = run("solana-keygen", "pubkey", PAYER).strip()
+    if NETWORK != "local" and program:
+        extra += ["--enable-close"]
     mint = re.search(r"Address: *(\S+)", spl("create-token", *extra, "--mint-authority", payer,
                                              "--decimals", str(decimals))).group(1)
+    if NETWORK != "local":
+        spl("create-account", mint, "--owner", wallet)
+        spl("mint", mint, str(amount), associated(mint, wallet, program), "--mint-authority", PAYER)
+        return mint
     spl("create-account", mint, "--owner", PAYER)
     spl("mint", mint, str(amount), "--mint-authority", PAYER)
     spl("transfer", "--owner", PAYER, mint, str(amount), wallet, "--fund-recipient", "--allow-unfunded-recipient",
@@ -191,7 +221,8 @@ class RelayHandler(http.server.BaseHTTPRequestHandler):
 class Tty:
     """The basalt session in a pseudo-terminal of 80 columns and 40 rows."""
 
-    def __init__(self, log, env, args=("--local",)):
+    def __init__(self, log, env, args=None):
+        args = NET_ARGS if args is None else args
         master, slave = os.openpty()
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 80, 0, 0))
         self.proc = subprocess.Popen([BASALT, *args], stdin=slave, stdout=slave, stderr=slave, env=env,
@@ -298,11 +329,20 @@ class Journey:
             os.chmod(stub, 0o755)
         os.makedirs(os.path.join(WORK, ".config", "solana"))
         os.symlink(PAYER, os.path.join(WORK, ".config", "solana", "id.json"))
+        self.relay = None
+        if NETWORK != "local":
+            with open(os.devnull, "w") as quiet, open(os.path.join(WORK, "check.yml.path"), "w") as out:
+                sys.stdout, saved = quiet, sys.stdout
+                journey_net.write_config(WORK)
+                sys.stdout = saved
+            journey_net.genesis(NETWORK, os.path.join(WORK, "check.yml"))
+            self.relay = journey_net.Relay(NETWORK, os.path.join(WORK, "relay.jsonl"))
+            self.relay.label = lambda: getattr(self, "current", "-")
         self.env = {k: v for k, v in os.environ.items() if not k.startswith(("BASALT_", "PQS_LOCAL_FEE_PAYER"))}
         self.env.update(HOME=self.home, TERM="xterm-256color", PATH=os.path.join(WORK, "bin") + ":" + os.environ["PATH"],
                         COLUMNS="80", LINES="40")
         self.env.pop("NO_COLOR", None)
-        self.rows, self.failures, self.sigs, self.finals = [], [], {}, []
+        self.rows, self.failures, self.sigs, self.finals, self.dests = [], [], {}, [], []
         self.tty = None
         self.fee = self.wallet = None
 
@@ -328,7 +368,7 @@ class Journey:
             self.failures.append((name, str(error), log))
             print(f"FAILED {name}: {error}\ntranscript {log}", file=sys.stderr)
         seconds = time.time() - start
-        sigs = sorted(history(self.fee) - before) if self.fee else []
+        sigs = sorted(self.listed() - before) if self.fee else []
         self.sigs[name] = sigs
         fees = sum(transaction(s)["meta"]["fee"] for s in sigs)
         self.rows.append((name, len(sigs), fees, seconds, result))
@@ -342,6 +382,17 @@ class Journey:
             self.tty = None
         return sigs
 
+    def listed(self):
+        """The fee key's history, once it lists every transaction the endpoint accepted in this step."""
+        seen = history(self.fee)
+        if NETWORK != "local":
+            for _ in range(30):
+                if set(journey_net.sent(os.path.join(WORK, "relay.jsonl"), self.current)) <= seen:
+                    break
+                time.sleep(1)
+                seen = history(self.fee)
+        return seen
+
     def back(self):
         """A new session on its main screen when none is open."""
         if self.tty is None or self.tty.proc.poll() is not None:
@@ -350,7 +401,7 @@ class Journey:
 
     def txs(self, name, count):
         """The step sent exactly `count` transactions from the fee key."""
-        got = len(history(self.fee) - self.mark)
+        got = len(self.listed() - self.mark)
         check(got == count, f"{name}: the fee key signed {got} transactions, expected {count}")
 
     def report(self):
@@ -365,6 +416,14 @@ class Journey:
 
 
 J = Journey()
+NET_ARGS = ("--local",)
+HINT = "basalt --local"
+if NETWORK != "local":
+    # The network and endpoint chosen by environment: the session refuses a send when they are given as options.
+    NET_ARGS, HINT = (), f"basalt --network {NETWORK}"
+    J.env.update(BASALT_NETWORK=NETWORK, BASALT_RPC=f"http://127.0.0.1:{J.relay.server_port}")
+FUND_TEXT = "Send test SOL to the wallet address to start." if NETWORK == "devnet" else \
+    "Send SOL to the wallet address to start."
 
 
 def start_mark():
@@ -392,7 +451,7 @@ def first_start():
     J.wallet = screen_value(screen, "Wallet")
     J.fee = screen_value(screen, "Fee key")
     check(screen_value(screen, "SOL") == "0", "the wallet is not shown at 0")
-    check("Send SOL to the wallet address to start." in screen, "no funding hint for the wallet")
+    check(FUND_TEXT in screen, "no funding hint for the wallet")
     rent = call("getMinimumBalanceForRentExemption", [93]) + call("getMinimumBalanceForRentExemption", [0])
     minimum = 3 * 5000 + rent
     hint = re.search(r"Add at least (\S+) SOL to the fee key before your first send\.", screen)
@@ -402,20 +461,32 @@ def first_start():
 
 
 def fund_and_refresh():
-    sol("transfer", J.wallet, "1", "--allow-unfunded-recipient")
-    sol("transfer", J.fee, "0.1", "--allow-unfunded-recipient")
+    if NETWORK == "local":
+        wallet, fee = 10 ** 9, 10 ** 8
+    else:
+        rent = lambda size: call("getMinimumBalanceForRentExemption", [size])
+        J.funder = run("solana-keygen", "pubkey", PAYER).strip()
+        J.funder_start, J.funder_before = lamports(J.funder), history(J.funder)
+        journey_net.budget(NETWORK, J.funder, "session_journey.py")
+        # The wallet: its account, the SOL send and the stopped send. The fee key: what one send needs, the four
+        # recipient token accounts it opens, and the fees.
+        wallet = rent(121) + 2 * SENT
+        fee = 3 * 5000 + rent(93) + rent(0) + 2 * rent(165) + rent(170) + rent(178) + 500_000
+    J.fee_funded = fee
+    sol("transfer", J.wallet, f"{wallet / 1e9:.9f}", "--allow-unfunded-recipient")
+    sol("transfer", J.fee, f"{fee / 1e9:.9f}", "--allow-unfunded-recipient")
     J.tty.type("3")
     screen = J.tty.main()
     shown, expected = units(screen_value(screen, "SOL", 0)), spendable(J.wallet)
     check(shown == expected, f"wallet shows {shown} lamports, chain {expected}:\n{screen}")
-    check(screen_value(screen, "SOL", 1) == "0.1", f"fee key SOL not 0.1:\n{screen}")
+    check(units(screen_value(screen, "SOL", 1)) == fee, f"fee key SOL not {fee} lamports:\n{screen}")
     check("Add at least" not in screen, "funding hint still shown")
 
 
 def receive():
     J.tty.type("2")
     seen = J.tty.expect(r"Press Enter to continue")
-    derived = run(BASALT, "--local", "address", env=J.env).strip().split()[-1]
+    derived = run(BASALT, *NET_ARGS, "address", env=J.env).strip().split()[-1]
     check(derived == J.wallet, f"address command {derived}, screen {J.wallet}")
     check(re.search(rf"^  {J.wallet}$", seen, re.M), "the receive screen does not show the wallet address")
     J.tty.type("")
@@ -428,21 +499,21 @@ def send_sol():
     before = units(screen_value(J.screen, "SOL"))
     J.tty.type("1")
     J.tty.expect(r"Amount +\(up to [0-9.]+\) > ")
-    J.tty.type("0.01")
+    J.tty.type(SEND)
     J.tty.expect(r"To +> ")
     J.tty.type(J.r1)
     seen = J.tty.expect(r"Continue\? \[y/N\] ")
-    check("0.01" in seen and J.r1 in seen.split("To ")[-1], f"the question does not show amount and recipient:\n{seen}")
+    check(SEND in seen and J.r1 in seen.split("To ")[-1], f"the question does not show amount and recipient:\n{seen}")
     J.tty.type("y")
     J.tty.expect(r"Confirmed [1-9A-HJ-NP-Za-km-z]{64,88}")
     J.tty.expect(r"Press Enter to continue")
     J.tty.type("")
     screen = J.tty.main()
     after = units(screen_value(screen, "SOL"))
-    check(after == before - 10_000_000 == spendable(J.wallet), f"wallet shows {after}, before {before}:\n{screen}")
-    check(lamports(J.r1) == 10_000_000, "recipient not credited 0.01")
+    check(after == before - SENT == spendable(J.wallet), f"wallet shows {after}, before {before}:\n{screen}")
+    check(lamports(J.r1) == SENT, f"recipient not credited {SEND}")
     J.txs("send-sol", 3)
-    J.finals.append(("send-sol", J.r1, 10_000_000, None))
+    J.finals.append(("send-sol", J.r1, SENT, None))
 
 
 def declined():
@@ -450,7 +521,7 @@ def declined():
     for answer in ("n", ""):
         J.tty.type("1")
         J.tty.expect(r"Amount +\(up to [0-9.]+\) > ")
-        J.tty.type("0.01")
+        J.tty.type(SEND)
         J.tty.expect(r"To +> ")
         J.tty.type(J.r1)
         J.tty.expect(r"Continue\? \[y/N\] ")
@@ -477,7 +548,7 @@ def bad_input():
     J.tty.main()
     J.tty.type("1")
     J.tty.expect(r"Amount +\(up to [0-9.]+\) > ")
-    J.tty.type("0.01")
+    J.tty.type(SEND)
     J.tty.expect(r"To +> ")
     J.tty.type("not-an-address")
     J.tty.expect(r"This is not a Solana address\.")
@@ -533,13 +604,14 @@ def send_token(name, mint, decimals, amount, held, program=None, fee_bps=None):
     check(token_units(dest) == received, f"recipient holds {token_units(dest)}, expected {received}")
     J.txs(name, 3)
     J.finals.append((name, dest, received, "token"))
+    J.dests.append((name, dest))
     return dest
 
 
 def tokens_setup():
     J.spl = token_to_wallet(J.wallet, 6, 100)
-    J.t22 = token_to_wallet(J.wallet, 2, 50, TOKEN_2022)
-    J.t22f = token_to_wallet(J.wallet, 2, 100, TOKEN_2022, 100)
+    J.t22 = token_to_wallet(J.wallet, 2, int(HELD22), TOKEN_2022)
+    J.t22f = token_to_wallet(J.wallet, 2, 100 if NETWORK == "local" else int(HELDF), TOKEN_2022, 100)
     J.nft = token_to_wallet(J.wallet, 0, 1)
 
 
@@ -547,29 +619,40 @@ def stopped_and_return():
     start_mark()
     before = lamports(J.fee)
     J.tty.close(5)
-    relay = Relay()
-    J.tty = Tty(os.path.join(WORK, "stopped-send-and-return.raw"), dict(J.env, PQS_LOCAL_PORT=str(relay.server_port)))
+    if NETWORK == "local":
+        relay = Relay()
+        J.tty = Tty(os.path.join(WORK, "stopped-send-and-return.raw"), dict(J.env, PQS_LOCAL_PORT=str(relay.server_port)))
+    else:
+        relay = J.relay
+        relay.passed, relay.hold_sends_after = [], 1
+        J.tty = Tty(os.path.join(WORK, "stopped-send-and-return.raw"), J.env)
     try:
         J.tty.main()
         J.tty.type("1")
-        J.tty.expect(r"What\? +> ")
-        J.tty.type("1")
-        J.tty.expect(r"Amount +\(up to [0-9.]+\) > ")
+        if "What?" in J.tty.expect(r"What\? +> |Amount +\(up to [0-9.]+\) > "):
+            J.tty.type("1")
+            J.tty.expect(r"Amount +\(up to [0-9.]+\) > ")
         J.tty.type("0.001")
         J.tty.expect(r"To +> ")
-        J.tty.type(fresh("stopped"))
+        J.tty.type(J.funder if NETWORK != "local" else fresh("stopped"))
         J.tty.expect(r"Continue\? \[y/N\] ")
         J.tty.type("y")
         deadline = time.time() + WAIT
-        while not (relay.sent and history(J.fee) - J.mark):
+        while not ((relay.sent if NETWORK == "local" else relay.passed) and history(J.fee) - J.mark):
             check(time.time() < deadline and J.tty.proc.poll() is None, "no first transaction")
             J.tty.pump(0.1)
         os.killpg(J.tty.proc.pid, signal.SIGKILL)
         J.tty.close(5)
     finally:
-        relay.held.set()
-        relay.shutdown()
-        relay.server_close()
+        if NETWORK == "local":
+            relay.held.set()
+            relay.shutdown()
+            relay.server_close()
+        else:
+            relay.hold_sends_after = None
+            relay.released.set()
+            time.sleep(1)
+            relay.released.clear()
     settled = history(J.fee)
     for _ in range(10):
         time.sleep(2)
@@ -644,8 +727,8 @@ def keys_changed():
     other = os.path.join(WORK, "homeB")
     os.makedirs(other)
     env = dict(J.env, HOME=other)
-    run(BASALT, "--local", "new", env=env)
-    b = run(BASALT, "--local", "address", env=env).strip().split()[-1]
+    run(BASALT, *NET_ARGS, "new", env=env)
+    b = run(BASALT, *NET_ARGS, "address", env=env).strip().split()[-1]
     key = os.path.join(J.home, ".basalt", "key.pem")
     saved = open(key, "rb").read()
     J.tty.type("3")
@@ -654,10 +737,10 @@ def keys_changed():
         with open(key, "wb") as out:
             out.write(open(os.path.join(other, ".basalt", "key.pem"), "rb").read())
         J.tty.type("1")
-        J.tty.expect(r"What\? +> ")
-        J.tty.type("1")
-        J.tty.expect(r"Amount +\(up to [0-9.]+\) > ")
-        J.tty.type("0.01")
+        if "What?" in J.tty.expect(r"What\? +> |Amount +\(up to [0-9.]+\) > "):
+            J.tty.type("1")
+            J.tty.expect(r"Amount +\(up to [0-9.]+\) > ")
+        J.tty.type(SEND)
         J.tty.expect(r"To +> ")
         J.tty.type(J.r1)
         seen = J.tty.expect(r"  q  Quit\n+  > ")
@@ -675,13 +758,22 @@ def keys_changed():
 
 def stale_refresh():
     start_mark()
-    pid = int(os.environ["VALIDATOR_PID"])
-    os.kill(pid, signal.SIGSTOP)
+    if NETWORK == "local":
+        pid = int(os.environ["VALIDATOR_PID"])
+        os.kill(pid, signal.SIGSTOP)
+    else:
+        J.relay.holding = True
     try:
         J.tty.type("3")
         seen = J.tty.expect(r"  q  Quit\n+  > ", wait=120)
     finally:
-        os.kill(pid, signal.SIGCONT)
+        if NETWORK == "local":
+            os.kill(pid, signal.SIGCONT)
+        else:
+            J.relay.holding = False
+            J.relay.released.set()
+            time.sleep(1)
+            J.relay.released.clear()
     check("Error" in seen, f"no error shown:\n{seen}")
     check("Not refreshed: these balances are from the last successful read." in seen, f"no stale line:\n{seen}")
     time.sleep(2)
@@ -722,7 +814,7 @@ def quit_and_end():
     tty = J.open("quit-and-end-of-input")
     tty.main()
     tty.type("1")
-    tty.expect(r"What\? +> ")
+    tty.expect(r"What\? +> |Amount +\(up to [0-9.]+\) > ")
     code = tty.close()
     check(code is not None, "the session did not stop after the terminal closed")
     J.tty = None
@@ -735,11 +827,11 @@ def no_terminal():
     env = dict(J.env, HOME=home)
     log = os.path.join(WORK, "no-terminal.raw")
     with open(log, "w") as out:
-        code = subprocess.run([BASALT, "--local"], stdin=subprocess.DEVNULL, stdout=out, stderr=out, env=env,
+        code = subprocess.run([BASALT, *NET_ARGS], stdin=subprocess.DEVNULL, stdout=out, stderr=out, env=env,
                               timeout=60).returncode
     text = open(log).read()
     check(code == 0, f"exited {code}")
-    check("Run basalt --local new to create your wallet." in text, f"no hint:\n{text}")
+    check(re.search(rf"Run {re.escape(HINT)} new to create your wallet\.", text), f"no hint:\n{text}")
     check(os.listdir(home) == [], f"created {os.listdir(home)}")
 
 
@@ -761,14 +853,102 @@ def final():
             time.sleep(1)
         check(good, f"{step}: {address} at finalized is {got}, expected {expected if kind != 'absent' else 'absent'}")
     sigs = [s for v in J.sigs.values() for s in v]
+    early = set()
+    for name in os.listdir(WORK):
+        if name.endswith(".raw"):
+            with open(os.path.join(WORK, name), errors="replace") as raw:
+                for line in re.findall(r"arlier attempts? paid a fee: ([1-9A-HJ-NP-Za-km-z ]+)", raw.read()):
+                    early.update(line.split())
+    if early:
+        print(f"steps that ran too early and were sent again: {' '.join(sorted(early))}")
     for _ in range(90):
         statuses = call("getSignatureStatuses", [sigs, {"searchTransactionHistory": True}])["value"] if sigs else []
-        check(all(s is None or s["err"] is None for s in statuses), "a listed transaction failed")
+        check(all(s is None or s["err"] is None or sig in early for sig, s in zip(sigs, statuses)),
+              "a listed transaction failed")
         if all(s and s["confirmationStatus"] == "finalized" for s in statuses):
             print(f"{len(sigs)} listed signatures finalized without error")
             return
         time.sleep(1)
     raise Failed("not all listed signatures are finalized")
+
+
+def stress_refresh():
+    """Refresh 15 times back to back: when the endpoint starts refusing and what the screen shows."""
+    lines = []
+    for i in range(1, 16):
+        start = time.time()
+        J.tty.type("3")
+        seen = J.tty.main()
+        error = re.search(r"^.*(Error|Not refreshed).*$", seen, re.M)
+        lines.append(f"stress refresh {i:>2} {time.time() - start:5.1f} s {error.group(0).strip() if error else 'ok'}")
+    with open(os.path.join(WORK, "stress.txt"), "w") as out:
+        out.write("\n".join(lines) + "\n")
+    print("\n".join(lines))
+
+
+def close_rest():
+    """The wallet's emptied token accounts close from the command line, their rent back to the wallet."""
+    for mint in (J.t22, J.t22f, J.nft):
+        run(BASALT, *NET_ARGS, "close-token", mint, "--yes", env=J.env)
+    for mint, program in ((J.t22, TOKEN_2022), (J.t22f, TOKEN_2022), (J.nft, None)):
+        check(not exists(associated(mint, J.wallet, program)), f"wallet token account of {mint} still open")
+
+
+def send_back():
+    """The last scenario: everything the wallet can spend goes back to the funder by an ordinary send."""
+    J.tty.type("3")
+    J.tty.main()
+    J.tty.type("1")
+    seen = J.tty.expect(r"What\? +> |Amount +\(up to [0-9.]+\) > ")
+    if "What?" in seen:
+        J.tty.type("1")
+        seen = J.tty.expect(r"Amount +\(up to [0-9.]+\) > ")
+    most = re.search(r"up to ([0-9.]+)", seen).group(1)
+    J.tty.type(most)
+    J.tty.expect(r"To +> ")
+    J.tty.type(J.funder)
+    J.tty.expect(r"Continue\? \[y/N\] ")
+    J.tty.type("y")
+    J.tty.expect(r"Confirmed [1-9A-HJ-NP-Za-km-z]{64,88}")
+    J.tty.expect(r"Press Enter to continue")
+    J.tty.type("")
+    J.tty.main()
+    info = call("getAccountInfo", [J.wallet, {"commitment": "confirmed", "encoding": "base64"}])["value"]
+    size = len(__import__("base64").b64decode(info["data"][0])) if info else 0
+    J.keep = call("getMinimumBalanceForRentExemption", [size or 81])
+    check(lamports(J.wallet) == J.keep, f"wallet kept {lamports(J.wallet)}, expected its rent {J.keep}")
+    J.tty.type("q")
+    J.tty.finish()
+    J.tty = None
+
+
+def cleanup():
+    """Recipients' token accounts and the Token-2022 mints closed, the fee key emptied, all to the funder."""
+    for name, dest in J.dests:
+        owner = os.path.join(WORK, f"{name}.json")
+        if name == "send-token-2022-fee":
+            spl("withdraw-withheld-tokens", dest, dest, "--withdraw-withheld-authority", PAYER)
+        spl("burn", dest, "ALL", "--owner", owner)
+        spl("close", "--address", dest, "--owner", owner, "--recipient", J.funder)
+    for mint in (J.t22, J.t22f):
+        spl("close-mint", mint, "--close-authority", PAYER, "--recipient", J.funder)
+    if lamports(J.r1):
+        sol("transfer", "--from", os.path.join(WORK, "r1.json"), J.funder, "ALL", "--allow-unfunded-recipient")
+    sol("transfer", "--keypair", os.path.join(J.home, ".basalt", "fees.json"), J.funder, "ALL",
+        "--allow-unfunded-recipient")
+    for account in [d for _, d in J.dests] + [J.t22, J.t22f, J.fee, J.r1]:
+        check(not exists(account), f"{account} still open after the cleanup")
+    end = lamports(J.funder)
+    funder_sigs = sorted(history(J.funder) - J.funder_before)
+    with open(os.path.join(WORK, "signatures.txt"), "w") as out:
+        for step, sigs in J.sigs.items():
+            out.writelines(f"{step} {sig}\n" for sig in sigs)
+        out.writelines(f"funder {sig}\n" for sig in funder_sigs)
+    print(f"\nwallet {J.wallet} keeps {J.keep} lamports (its account rent); funder {J.funder}: {J.funder_start} "
+          f"before, {end} after, {J.funder_start - end} lamports not back")
+    print(f"addresses: wallet {J.wallet} fee key {J.fee} mints {J.spl} {J.t22} {J.t22f} {J.nft} recipients {J.r1} "
+          + " ".join(d for _, d in J.dests))
+    print(f"signatures: {os.path.join(WORK, 'signatures.txt')}")
 
 
 J.step("first-start", first_start)
@@ -778,9 +958,9 @@ J.step("send-sol", send_sol)
 J.step("send-declined", declined)
 J.step("send-bad-input", bad_input)
 J.step("send-spl", lambda: tokens_setup() or send_token("send-spl", J.spl, 6, "100", "100"))
-J.step("send-token-2022", lambda: send_token("send-token-2022", J.t22, 2, "20", "50", TOKEN_2022))
+J.step("send-token-2022", lambda: send_token("send-token-2022", J.t22, 2, "20", HELD22, TOKEN_2022))
 J.step("send-token-2022-fee",
-       lambda: send_token("send-token-2022-fee", J.t22f, 2, "10", "99", TOKEN_2022, 100))
+       lambda: send_token("send-token-2022-fee", J.t22f, 2, "10", HELDF, TOKEN_2022, 100))
 J.step("send-nft-like", lambda: send_token("send-nft-like", J.nft, 0, None, "1"))
 J.step("close-token", close_token)
 J.step("stopped-send-and-return", stopped_and_return)
@@ -790,7 +970,19 @@ J.step("backup", backup)
 J.step("quit-and-end-of-input", quit_and_end)
 J.step("no-terminal", no_terminal, False)
 J.step("finalized", final, False)
+if NETWORK != "local":
+    if NETWORK == "devnet":
+        J.step("stress-refresh", stress_refresh)
+    J.step("close-rest", close_rest, False)
+    J.step("send-back", send_back)
+    J.current = "-"
+    J.sigs["send-back-finalized"] = []
+    check(not J.failures, "a step failed: no cleanup")
+    cleanup()
 if J.tty:
     J.tty.close(5)
 J.report()
+if NETWORK != "local":
+    print()
+    journey_net.report(os.path.join(WORK, "relay.jsonl"))
 sys.exit(1 if J.failures else 0)
