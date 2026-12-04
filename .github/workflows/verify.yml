@@ -68,7 +68,7 @@ jobs:
         run: |
           if [ -z "$BEFORE" ] || [ "$BEFORE" = 0000000000000000000000000000000000000000 ] \
             || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null \
-            || [ -n "$(git diff --name-only "$BEFORE" "$AFTER" -- cli slh scripts .github/workflows)" ]; then
+            || [ -n "$(git diff --name-only "$BEFORE" "$AFTER" -- cli slh scripts .github/workflows .gitattributes)" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
