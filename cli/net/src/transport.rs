@@ -443,7 +443,7 @@ impl Rpc {
     fn call_once(&self, method: &str, params: Value, timeout: f64) -> Result<Value, Fault> {
         let request =
             py_json(&json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}));
-        let limit = if method == "getTokenAccountsByOwner" {
+        let limit = if matches!(method, "getTokenAccountsByOwner" | "getMultipleAccounts") {
             8 * 1024 * 1024
         } else {
             65536

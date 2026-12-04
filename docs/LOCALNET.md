@@ -95,8 +95,7 @@ shows transactions and costs.
 order. Amounts are lamports. A claim needs a fee key and the wallet address
 (`--wallet ADDRESS`), not the wallet key. Before it asks, `plan` checks the
 first payment to each recipient as `send` does and shows the last slot
-through which a payment can run: 1,500 slots ahead, about ten minutes on
-devnet, unless `--expires` names another. `plan --cancel` clears the
+through which a payment can run and the slots left: 1,500 slots ahead unless `--expires` names another. `plan --cancel` clears the
 remaining payments, and so does a `send` or a `close-token`, which says so
 before it asks.
 

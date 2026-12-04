@@ -719,15 +719,7 @@ pub fn install_plan(
         description =
             "Install this payment plan. Its payments run in order, each when it is submitted."
                 .into();
-        let minutes = expires.saturating_sub(slot) / 150;
-        let when = if minutes > 0 {
-            format!("about {minutes} minutes")
-        } else {
-            "less than a minute".into()
-        };
-        description += &format!(
-            "\nPayments can run through slot {expires}, {when} from now. Submit them earlier."
-        );
+        description += &plan_window(expires, slot);
         for item in &plan.payments {
             description += &format!("\nPay {} to {}.", describe_sol(item.amount), item.recipient);
         }
@@ -1155,9 +1147,19 @@ pub fn run(args: &Args, profile: &Profile, key_path: Option<PathBuf>, fee_path: 
         let fee_address = payer.as_ref().map(fee_pubkey);
         let wallet = wallet.unwrap();
         let balances = print_sol(&rpc, &wallet, fee_address.as_ref())?;
-        let tokens = basalt_assets::list_tokens(&rpc, &wallet.address)?;
+        let mut listing = basalt_assets::list_tokens(&rpc, &wallet.address)?;
+        let all = args.flag("all");
+        if all || args.flag("verbose") {
+            listing.tokens.extend(listing.empty.iter().cloned());
+            listing.tokens.sort_by_key(|t| (t.mint, t.address));
+        }
+        basalt_assets::describe(&rpc, &mut listing.tokens)?;
+        let tokens = &listing.tokens;
         println!();
-        for token in &tokens {
+        if let Some(count) = listing.over {
+            println!("{}", crate::fit(&basalt_assets::over_limit_text(count)));
+        }
+        for token in tokens.iter().filter(|t| all || t.amount > 0) {
             let tail = if token.associated {
                 "."
             } else {
@@ -1171,7 +1173,13 @@ pub fn run(args: &Args, profile: &Profile, key_path: Option<PathBuf>, fee_path: 
                 token.address
             );
         }
-        if !tokens.is_empty() {
+        if !all && !listing.empty.is_empty() {
+            println!(
+                "{} empty token accounts. basalt assets --all lists them.",
+                listing.empty.len()
+            );
+        }
+        if listing.over.is_some() || !tokens.is_empty() || !listing.empty.is_empty() {
             println!();
         }
         match &fee_address {
@@ -1182,7 +1190,7 @@ pub fn run(args: &Args, profile: &Profile, key_path: Option<PathBuf>, fee_path: 
         out.insert("wallet".into(), json!(wallet.address.to_string()));
         out.insert(
             "tokens".into(),
-            Value::Array(tokens.iter().map(token_json).collect()),
+            Value::Array(listing.tokens.iter().map(token_json).collect()),
         );
         if let Value::Object(balances) = balances {
             out.extend(balances);
@@ -1287,19 +1295,13 @@ pub fn reclaim_command(
     Ok(Value::Object(result))
 }
 
-/// The amount from base units and decimals, labelled when the RPC displays another amount.
+/// The amount from base units and decimals, labelled when the mint scales its displayed amount.
 pub fn token_units(token: &basalt_assets::TokenEntry) -> String {
     let computed = basalt_wire::display_amount(token.amount, token.decimals);
-    let ui = token.ui_amount.as_str();
-    let ui = if ui.contains('.') {
-        ui.trim_end_matches('0').trim_end_matches('.')
-    } else {
-        ui
-    };
-    if ui == computed {
-        computed
-    } else {
+    if token.scaled {
         format!("{computed} (unscaled)")
+    } else {
+        computed
     }
 }
 
@@ -1369,10 +1371,49 @@ pub fn ensure_fee_key(rpc: &Rpc, fee_path: &Path) -> Result<SigningKey, Fail> {
     Ok(payer)
 }
 
+/// The plan line naming the last slot a payment can run and the slots left.
+fn plan_window(expires: u64, slot: u64) -> String {
+    format!(
+        "\nPayments can run through slot {expires}, {} slots from now. Submit them earlier.",
+        grouped(expires.saturating_sub(slot))
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use basalt_base::AccountMeta;
+
+    #[test]
+    fn mainnet_has_its_own_program_and_wallet_address() {
+        let (main, dev) = (basalt_net::mainnet(), basalt_net::devnet());
+        assert_eq!(
+            main.program,
+            "BASALLukwuXwv7d2iNsg1DeC6wmooo5GuoUfLzuRdQrz"
+                .parse()
+                .unwrap()
+        );
+        assert_eq!(
+            dev.program,
+            "ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u"
+                .parse()
+                .unwrap()
+        );
+        let key = [7u8; 32];
+        let address = |p: &basalt_net::Profile| {
+            basalt_keys::vault_address(&key, &p.domain, &p.program.0).unwrap()
+        };
+        assert_ne!(address(&main), address(&dev));
+    }
+
+    #[test]
+    fn plan_window_names_slots_left_without_minutes() {
+        assert_eq!(
+            plan_window(401_500, 400_000),
+            "\nPayments can run through slot 401500, 1,500 slots from now. Submit them earlier."
+        );
+        assert!(plan_window(10, 20).contains(", 0 slots from now."));
+    }
 
     #[test]
     fn fee_path_kept_when_chosen() {
@@ -1390,18 +1431,17 @@ mod tests {
 
     #[test]
     fn unscaled_label() {
-        let token = |ui: &str| basalt_assets::TokenEntry {
+        let token = |scaled| basalt_assets::TokenEntry {
             address: key(1),
             token_program: key(2),
             mint: key(3),
             associated: true,
             amount: 100,
             decimals: 2,
-            ui_amount: ui.into(),
+            scaled,
         };
-        assert_eq!(token_units(&token("2")), "1 (unscaled)");
-        assert_eq!(token_units(&token("1")), "1");
-        assert_eq!(token_units(&token("1.00")), "1");
+        assert_eq!(token_units(&token(true)), "1 (unscaled)");
+        assert_eq!(token_units(&token(false)), "1");
     }
 
     fn key(byte: u8) -> Pubkey {

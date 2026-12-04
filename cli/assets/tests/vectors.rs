@@ -50,31 +50,61 @@ fn run(case: &Value, stub: &Stub) -> Result<Value, Error> {
     let a = &case["args"];
     Ok(match case["fn"].as_str().unwrap() {
         "associated_address" => {
-            json!(associated_address(&key(&a["owner"]), &key(&a["mint"]), &key(&a["program"]))?.to_string())
+            json!(
+                associated_address(&key(&a["owner"]), &key(&a["mint"]), &key(&a["program"]))?
+                    .to_string()
+            )
         }
-        "create_ata" => ix(&create_ata(&key(&a["sponsor"]), &key(&a["owner"]), &key(&a["mint"]), &key(&a["program"]))?),
+        "create_ata" => ix(&create_ata(
+            &key(&a["sponsor"]),
+            &key(&a["owner"]),
+            &key(&a["mint"]),
+            &key(&a["program"]),
+        )?),
         "send_token" => {
             let mint = key(&a["mint"]);
             let d = mint_details(stub, &mint)?;
-            let details = json!([d.program.to_string(), d.decimals, d.space, d.extensions.keys().collect::<Vec<_>>()]);
-            let t = prepare_token(stub, &key(&a["vault"]), &key(&a["sponsor"]), &mint, &key(&a["recipient"]),
-                a["amount"].as_u64().unwrap(), &d)?;
+            let details = json!([
+                d.program.to_string(),
+                d.decimals,
+                d.space,
+                d.extensions.keys().collect::<Vec<_>>()
+            ]);
+            let t = prepare_token(
+                stub,
+                &key(&a["vault"]),
+                &key(&a["sponsor"]),
+                &mint,
+                &key(&a["recipient"]),
+                a["amount"].as_u64().unwrap(),
+                &d,
+            )?;
             json!({"details": details, "setup": ix(&t.setup), "transfer": ix(&t.transfer), "fee": t.fee, "missing": t.missing})
         }
         "prepare_close" => {
             let c = prepare_close(stub, &key(&a["vault"]), &key(&a["mint"]))?;
             json!({"instruction": ix(&c.instruction), "address": c.address.to_string(), "lamports": c.lamports, "native": c.native})
         }
-        "prepare_core" => ix(&prepare_core(stub, &key(&a["vault"]), &key(&a["sponsor"]), &key(&a["asset"]),
-            &key(&a["recipient"]), a["collection"].as_str().map(|text| text.parse().unwrap()))?),
-        "list_tokens" => Value::Array(
-            list_tokens(stub, &key(&a["vault"]))?
-                .iter()
-                .map(|t| json!({"address": t.address.to_string(), "token_program": t.token_program.to_string(),
+        "prepare_core" => ix(&prepare_core(
+            stub,
+            &key(&a["vault"]),
+            &key(&a["sponsor"]),
+            &key(&a["asset"]),
+            &key(&a["recipient"]),
+            a["collection"].as_str().map(|text| text.parse().unwrap()),
+        )?),
+        "list_tokens" => {
+            let mut listing = list_tokens(stub, &key(&a["vault"]))?;
+            if a["describe"] == true {
+                describe(stub, &mut listing.tokens)?;
+            }
+            let list = |tokens: &[TokenEntry]| -> Value {
+                tokens.iter().map(|t| json!({"address": t.address.to_string(), "token_program": t.token_program.to_string(),
                     "mint": t.mint.to_string(), "associated": t.associated, "amount": t.amount,
-                    "decimals": t.decimals, "ui_amount": t.ui_amount}))
-                .collect(),
-        ),
+                    "decimals": t.decimals, "scaled": t.scaled})).collect()
+            };
+            json!({"tokens": list(&listing.tokens), "empty": list(&listing.empty), "over": listing.over})
+        }
         other => panic!("unknown function {other}"),
     })
 }

@@ -143,9 +143,7 @@ def display_amount(amount, decimals):
 
 def token_units(token):
     computed = display_amount(token["amount"], token["decimals"])
-    ui = token["ui_amount"]
-    ui = ui.rstrip("0").rstrip(".") if "." in ui else ui
-    return computed if ui == computed else f"{computed} (unscaled)"
+    return f"{computed} (unscaled)" if token["scaled"] else computed
 
 
 def send_amount(value, decimals, raw):
@@ -598,9 +596,8 @@ def install_plan(args, rpc, program, wallet, payer, sign):
                 payee_cost(rpc, wallet.address, program, solana_pubkey().from_bytes(recipient), amount)
                 opened.add(recipient)
         description = "Install this payment plan. Its payments run in order, each when it is submitted."
-        minutes = max(0, expires - slot) // 150
         description += (f"\nPayments can run through slot {expires}, "
-                        f"{f'about {minutes} minutes' if minutes else 'less than a minute'} from now. Submit them earlier.")
+                        f"{max(0, expires - slot):,} slots from now. Submit them earlier.")
         for item in details["payments"]:
             description += f"\nPay {describe_sol(item['amount'])} to {item['recipient']}."
         if wallet.size < 121:
@@ -722,7 +719,7 @@ def command_parser():
 
     command("new", "create your wallet")
     command("address", "show where to receive funds")
-    command("assets", "show balances")
+    command("assets", "show balances").add_argument("--all", action="store_true")
     command("keygen", "create a wallet key for offline use")
     send_cmd = command("send", "send SOL, a token or a Core asset", sends=True)
     send_cmd.add_argument("recipient", metavar="RECIPIENT")
@@ -764,7 +761,7 @@ def run(args, profile, key_path, fee_path):
     from localnet import _open, _vault_state, connect, fee_budget, read_account, read_fee_key, receipt_address, reclaim, stored_vault
     import localnet
     localnet.RECLAIM = command_text(args, "reclaim", fee_path)
-    from assets import list_tokens
+    from assets import describe, list_tokens, over_limit_text
 
     network_label = {"local": "Local network for test SOL.", "devnet": "Devnet for test SOL."}.get(profile.name, "Mainnet.")
     if args.command in ("send", "reclaim", "close-token", "plan", "claim") and not (
@@ -807,20 +804,33 @@ def run(args, profile, key_path, fee_path):
         wallet = None if explicit_reclaim else _vault_state(rpc, program, profile.domain, key, address)
     if args.command == "assets":
         balances = print_sol(rpc, wallet, payer and payer.pubkey())
-        tokens = list_tokens(rpc, wallet.address)
+        tokens, empty, over = list_tokens(rpc, wallet.address)
+        if args.all or getattr(args, "verbose", False):
+            tokens = sorted(tokens + empty, key=lambda t: (bytes(solana_pubkey().from_string(t['mint'])),
+                                                          bytes(solana_pubkey().from_string(t['address']))))
+        describe(rpc, tokens)
         print()
+        if over is not None:
+            print(fit(over_limit_text(over)))
         for token in tokens:
+            if not (args.all or token["amount"]):
+                continue
             print(f"Token {token['mint']} has {token_units(token)} ({token['amount']:,} base units) "
                   f"in {token['address']}" + ("." if token["associated"] else
                                               ", a token account that send and close-token do not use."))
-        if tokens:
+        if empty and not args.all:
+            print(f"{len(empty)} empty token accounts. basalt assets --all lists them.")
+        if over is not None or tokens or empty:
             print()
         if payer:
             print_fee_budget(fee_budget(rpc, payer.pubkey()))
         else:
             print(fit(f"No fee key at {fee_path}. If you had one, restore your copy before sending: "
                       "a deposit from an interrupted send can only be returned with the fee key that paid it."))
-        return {"wallet": str(wallet.address), "tokens": tokens, **balances}
+        listed = [{**{name: token[name] for name in ("address", "token_program", "mint", "associated", "amount",
+                                                      "decimals")},
+                   "ui_amount": display_amount(token["amount"], token["decimals"])} for token in tokens]
+        return {"wallet": str(wallet.address), "tokens": listed, **balances}
     if args.command == "reclaim":
         if explicit_reclaim != (args.request is not None):
             raise ValueError("Give both the wallet address and request number, or omit both.")

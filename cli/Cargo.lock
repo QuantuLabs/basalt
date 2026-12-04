@@ -25,6 +25,7 @@ name = "basalt-assets"
 version = "1.0.0"
 dependencies = [
  "basalt-base",
+ "base64",
  "serde_json",
 ]
 

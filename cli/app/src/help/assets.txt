@@ -1,5 +1,5 @@
 usage: basalt assets [-h] [--local] [--devnet] [--verbose] [--key PATH]
-                     [--fees PATH] [--network NAME] [--rpc URL]
+                     [--fees PATH] [--network NAME] [--rpc URL] [--all]
 
 options:
   -h, --help      show this help message and exit
@@ -10,3 +10,4 @@ options:
   --fees PATH
   --network NAME
   --rpc URL
+  --all

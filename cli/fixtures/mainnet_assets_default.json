@@ -26,7 +26,7 @@
   {
    "method": "getAccountInfo",
    "params": [
-    "6zrALsUi9swYVXN16zWNWZmRGkPg23UHGS8aYpzJFzL2",
+    "Dzva6L5opZaEE77b7U5SGvpyFKBpKdFThBApXBSfLEfb",
     {
      "commitment": "confirmed",
      "encoding": "base64"
@@ -72,12 +72,16 @@
   {
    "method": "getTokenAccountsByOwner",
    "params": [
-    "6zrALsUi9swYVXN16zWNWZmRGkPg23UHGS8aYpzJFzL2",
+    "Dzva6L5opZaEE77b7U5SGvpyFKBpKdFThBApXBSfLEfb",
     {
      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
     },
     {
-     "encoding": "jsonParsed",
+     "encoding": "base64",
+     "dataSlice": {
+      "offset": 0,
+      "length": 72
+     },
      "commitment": "confirmed"
     }
    ],
@@ -93,12 +97,16 @@
   {
    "method": "getTokenAccountsByOwner",
    "params": [
-    "6zrALsUi9swYVXN16zWNWZmRGkPg23UHGS8aYpzJFzL2",
+    "Dzva6L5opZaEE77b7U5SGvpyFKBpKdFThBApXBSfLEfb",
     {
      "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
     },
     {
-     "encoding": "jsonParsed",
+     "encoding": "base64",
+     "dataSlice": {
+      "offset": 0,
+      "length": 72
+     },
      "commitment": "confirmed"
     }
    ],

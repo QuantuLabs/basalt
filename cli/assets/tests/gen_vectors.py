@@ -1,5 +1,6 @@
 """Run client/assets.py on recorded accounts and write tests/vectors/assets.json."""
 
+import base64
 import hashlib
 import json
 import pathlib
@@ -80,7 +81,10 @@ class World:
         return None if found is None else (str(found[0]), found[1], found[2])
 
     def rpc(self, method, params):
-        result = self.responses[method] if method != 'getTokenAccountsByOwner' else self.responses[method][params[1]['programId']]
+        result = (self.responses[method] if method != 'getTokenAccountsByOwner'
+                  else self.responses[method][params[1].get('programId') or params[1]['mint']])
+        if callable(result):
+            result = result(params)
         self.calls.append({'method': method, 'params': params, 'result': result})
         return result
 
@@ -123,13 +127,11 @@ def listing(*entries):
     return {'context': {'slot': 1}, 'value': list(entries)}
 
 
-def parsed(address, program, mint_key, owner, amount='1000', decimals=6, ui='0.001', state='initialized'):
+def sliced(address, program, mint_key, owner, amount=1000):
+    data = bytes(mint_key) + bytes(owner) + struct.pack('<Q', amount)
     return {'pubkey': str(address), 'account': {
         'owner': str(program), 'executable': False, 'lamports': 2039280, 'space': 165,
-        'data': {'program': 'spl-token' if program == TOKEN else 'spl-token-2022', 'parsed': {
-            'type': 'account', 'info': {'mint': str(mint_key), 'owner': str(owner), 'state': state,
-                                        'tokenAmount': {'amount': amount, 'decimals': decimals,
-                                                        'uiAmountString': ui}}}}}}
+        'data': [base64.b64encode(data).decode(), 'base64']}}
 
 
 def main():
@@ -162,11 +164,10 @@ def main():
     send('source owned by other program', mint(), TOKEN, {ata(VAULT): (TOKEN_2022, token(MINT, VAULT, 5000), 1)})
     send('legacy source too long', mint(), TOKEN, {ata(VAULT): (TOKEN, token(MINT, VAULT, 5000) + b'\x00', 1)})
     send('source missing, nothing listed', mint(), TOKEN, {},
-         rpc={'getTokenAccountsByOwner': {str(TOKEN): listing(), str(TOKEN_2022): listing()}})
+         rpc={'getTokenAccountsByOwner': {str(MINT): listing()}})
     elsewhere = key('aux-account')
     send('source missing, held elsewhere', mint(), TOKEN, {},
-         rpc={'getTokenAccountsByOwner': {str(TOKEN): listing(parsed(elsewhere, TOKEN, MINT, VAULT)),
-                                          str(TOKEN_2022): listing()}})
+         rpc={'getTokenAccountsByOwner': {str(MINT): listing(sliced(elsewhere, TOKEN, MINT, VAULT))}})
     send('uninitialized mint', mint(initialized=0), TOKEN, src)
     send('mint truncated', mint()[:81], TOKEN, src)
     send('mint missing', b'', SYSTEM, src)
@@ -245,9 +246,9 @@ def main():
                                        ata(VAULT, t22): (t22, token(MINT, VAULT, 0), 1)})
     close('close legacy refused, 2022 ok', {ata(VAULT): (TOKEN, token(OTHER, VAULT, 0), 1),
                                            ata(VAULT, t22): (t22, token(MINT, VAULT, 0, exts=[(7, b'')]), 1)})
-    close('close nothing', {}, rpc={'getTokenAccountsByOwner': {str(TOKEN): listing(), str(TOKEN_2022): listing()}})
+    close('close nothing', {}, rpc={'getTokenAccountsByOwner': {str(MINT): listing()}})
     close('close held elsewhere', {}, rpc={'getTokenAccountsByOwner': {
-        str(TOKEN): listing(), str(TOKEN_2022): listing(parsed(elsewhere, t22, MINT, VAULT))}})
+        str(MINT): listing(sliced(elsewhere, t22, MINT, VAULT))}})
 
     asset, group = key('asset'), key('collection')
     group_account = (MPL_CORE, bytes([5]) + bytes(100), 1)
@@ -280,32 +281,38 @@ def main():
     core('core recipient is system', core_asset(VAULT), recipient=SYSTEM)
     core('core sponsor is asset', core_asset(VAULT), sponsor=asset)
 
-    def tokens(name, legacy, t2022):
-        world = World(rpc={'getTokenAccountsByOwner': {str(TOKEN): legacy, str(TOKEN_2022): t2022}})
-        case(name, 'list_tokens', {'vault': str(VAULT)}, world, lambda: assets.list_tokens(world.rpc, VAULT))
+    def tokens(name, legacy, t2022, mints=None):
+        world = World(rpc={'getTokenAccountsByOwner': {str(TOKEN): legacy, str(TOKEN_2022): t2022},
+                           'getMultipleAccounts': None if mints is None else (lambda params: listing(*[mints.get(a) for a in params[0]]))})
 
-    good = parsed(ata(VAULT), TOKEN, MINT, VAULT)
-    tokens('list tokens', listing(good, parsed(elsewhere, TOKEN, OTHER, VAULT, '0', 0, '0', 'frozen')),
-           listing(parsed(ata(VAULT, t22), t22, MINT, VAULT, '18446744073709551615', 9, '18446744073.709551615')))
+        def call():
+            held, empty, over = assets.list_tokens(world.rpc, VAULT)
+            if mints is not None:
+                assets.describe(world.rpc, held)
+            return {'tokens': held, 'empty': empty, 'over': over}
+        case(name, 'list_tokens', {'vault': str(VAULT), 'describe': mints is not None}, world, call)
+
+    def mint_account(program, raw):
+        return {'owner': str(program), 'executable': False, 'lamports': 1461600,
+                'data': [base64.b64encode(raw).decode(), 'base64']}
+
+    good = sliced(ata(VAULT), TOKEN, MINT, VAULT)
+    both = (listing(good, sliced(elsewhere, TOKEN, OTHER, VAULT, 0)),
+            listing(sliced(ata(VAULT, t22, OTHER), t22, OTHER, VAULT, 2**64 - 1)))
+    tokens('list tokens', *both)
+    tokens('list tokens described', listing(good), listing(sliced(ata(VAULT, t22, OTHER), t22, OTHER, VAULT, 5)),
+           {str(MINT): mint_account(TOKEN, mint(decimals=2)), str(OTHER): mint_account(t22, mint(exts=[(25, bytes(56))], decimals=9))})
+    tokens('list tokens mint of other program', listing(good), listing(), {str(MINT): mint_account(t22, mint())})
+    tokens('list tokens mint missing', listing(good), listing(), {})
     tokens('list tokens empty', listing(), listing())
     tokens('list tokens bad response', {'value': None}, listing())
     tokens('list tokens duplicate', listing(good, good), listing())
     bad = [('owner', lambda e: e['account'].update(owner=str(t22))),
            ('executable', lambda e: e['account'].update(executable=0)),
-           ('program', lambda e: e['account']['data'].update(program='spl-token-2022')),
-           ('type', lambda e: e['account']['data']['parsed'].update(type='mint')),
-           ('info owner', lambda e: e['account']['data']['parsed']['info'].update(owner=str(OTHER))),
-           ('state', lambda e: e['account']['data']['parsed']['info'].update(state='uninitialized')),
-           ('amount sign', lambda e: e['account']['data']['parsed']['info']['tokenAmount'].update(amount='-1')),
-           ('amount number', lambda e: e['account']['data']['parsed']['info']['tokenAmount'].update(amount=1)),
-           ('amount too big', lambda e: e['account']['data']['parsed']['info']['tokenAmount'].update(amount=str(2**64))),
-           ('amount empty', lambda e: e['account']['data']['parsed']['info']['tokenAmount'].update(amount='')),
-           ('ui missing', lambda e: e['account']['data']['parsed']['info']['tokenAmount'].pop('uiAmountString')),
-           ('ui format', lambda e: e['account']['data']['parsed']['info']['tokenAmount'].update(uiAmountString='1.')),
-           ('decimals float', lambda e: e['account']['data']['parsed']['info']['tokenAmount'].update(decimals=6.0)),
-           ('decimals bool', lambda e: e['account']['data']['parsed']['info']['tokenAmount'].update(decimals=True)),
-           ('decimals range', lambda e: e['account']['data']['parsed']['info']['tokenAmount'].update(decimals=256)),
-           ('mint', lambda e: e['account']['data']['parsed']['info'].update(mint='xyz')),
+           ('encoding', lambda e: e['account'].update(data=[e['account']['data'][0], 'base58'])),
+           ('length', lambda e: e['account'].update(data=[base64.b64encode(bytes(71)).decode(), 'base64'])),
+           ('holder', lambda e: e['account'].update(data=[base64.b64encode(bytes(72)).decode(), 'base64'])),
+           ('base64', lambda e: e['account'].update(data=['***', 'base64'])),
            ('pubkey', lambda e: e.update(pubkey=5)),
            ('missing data', lambda e: e['account'].pop('data'))]
     for label, edit in bad:
