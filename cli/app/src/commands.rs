@@ -53,6 +53,8 @@ pub fn command_text(args: &Args, verb: &str, fees: Option<&str>, key: bool) -> S
     let mut parts = vec!["basalt".to_string()];
     if args.flag("local") {
         parts.push("--local".into());
+    } else if let Some(name) = crate::network_given(args).filter(|n| n != "mainnet") {
+        parts.extend(["--network".into(), name]);
     }
     parts.push(verb.into());
     if let (true, Some(path)) = (key, args.text("key").filter(|k| !k.is_empty())) {
@@ -65,11 +67,24 @@ pub fn command_text(args: &Args, verb: &str, fees: Option<&str>, key: bool) -> S
     if let Some(path) = fees.map(str::to_string).or(chosen) {
         parts.extend(["--fees".into(), path]);
     }
-    parts
+    let text = parts
         .iter()
         .map(|part| quote(part))
         .collect::<Vec<_>>()
-        .join(" ")
+        .join(" ");
+    match args.text("rpc") {
+        Some(_) => format!("{text} with the same --rpc"),
+        None => text,
+    }
+}
+
+/// Why sends are refused on this network, or `None` when they may start.
+pub fn send_notice(profile: &Profile) -> Result<Option<String>, Fail> {
+    match basalt_net::program_check(&basalt_net::connect(profile), profile) {
+        Ok(()) => Ok(None),
+        Err(basalt_base::Error::Refused(text)) => Ok(Some(text)),
+        Err(error) => Err(error.into()),
+    }
 }
 
 /// Prints what one send needs at the fee address.
@@ -433,8 +448,10 @@ pub fn show_result(
         };
         println!("{label} paid a fee: {}", list.join(" "));
     }
-    if profile.endpoint.is_some() {
-        println!("https://explorer.solana.com/tx/{signature}?cluster=devnet");
+    match profile.name {
+        "mainnet" => println!("https://explorer.solana.com/tx/{signature}"),
+        "devnet" => println!("https://explorer.solana.com/tx/{signature}?cluster=devnet"),
+        _ => {}
     }
     println!();
     let refreshed = (|| -> Result<(), Fail> {
@@ -637,7 +654,7 @@ pub fn send(
         program,
         wallet,
         &fee_address,
-        profile_of(args),
+        &rpc.profile,
         &mut result,
         &token_addresses,
     );
@@ -648,16 +665,6 @@ pub fn send(
         );
     }
     Ok(Value::Object(result))
-}
-
-fn profile_of(args: &Args) -> &'static Profile {
-    static LOCAL: std::sync::OnceLock<Profile> = std::sync::OnceLock::new();
-    static DEVNET: std::sync::OnceLock<Profile> = std::sync::OnceLock::new();
-    if args.flag("local") {
-        LOCAL.get_or_init(basalt_net::local)
-    } else {
-        DEVNET.get_or_init(basalt_net::devnet)
-    }
 }
 
 fn plan_json(plan: &basalt_wire::Plan) -> Map<String, Value> {
@@ -780,7 +787,7 @@ pub fn install_plan(
         program,
         wallet,
         &fee_pubkey(payer),
-        profile_of(args),
+        &rpc.profile,
         &mut result,
         &[],
     );
@@ -858,7 +865,7 @@ pub fn claim(args: &Args, rpc: &Rpc, program: &Pubkey, wallet: &Vault, payer: &S
         program,
         wallet,
         &fee_pubkey(payer),
-        profile_of(args),
+        &rpc.profile,
         &mut result,
         &[],
     );
@@ -912,7 +919,7 @@ pub fn close_token(
         program,
         wallet,
         &sponsor,
-        profile_of(args),
+        &rpc.profile,
         &mut result,
         &[],
     );
@@ -938,9 +945,10 @@ pub fn offline(args: &Args, key: &[u8; 32], profile: &Profile, sign: &mut flow::
     let domain = args.bytes("domain").unwrap_or(profile.domain);
     let program = args.bytes("program").unwrap_or(profile.program.0);
     if profile.endpoint.is_some() && (domain, program) != (profile.domain, profile.program.0) {
-        return refuse(
-            "The chosen wallet program does not match devnet. Use --local for a test deployment.",
-        );
+        return refuse(format!(
+            "The chosen wallet program does not match {}. Use --local for a test deployment.",
+            profile.name
+        ));
     }
     let address = vault_address(key, &domain, &program)?.0;
     if args.bytes("vault").is_some_and(|vault| vault != address) {
@@ -1037,12 +1045,22 @@ pub fn wallet_key(key_path: &Path, profile: &Profile) -> Result<WalletKey, Fail>
 
 /// Runs a parsed command.
 pub fn run(args: &Args, profile: &Profile, key_path: Option<PathBuf>, fee_path: &Path) -> Out {
-    let local = args.flag("local");
-    let network_label = format!(
-        "{} for test SOL.",
-        if local { "Local network" } else { "Devnet" }
-    );
+    let network_label = match profile.name {
+        "local" => "Local network for test SOL.",
+        "devnet" => "Devnet for test SOL.",
+        _ => "Mainnet.",
+    };
     let command = args.command.as_str();
+    let offline_plan = command == "plan" && args.number("request").is_some();
+    if matches!(
+        command,
+        "send" | "reclaim" | "close-token" | "plan" | "claim"
+    ) && !offline_plan
+    {
+        if let Some(text) = send_notice(profile)? {
+            return refuse(text);
+        }
+    }
     if matches!(command, "new" | "address") {
         eprintln!("{network_label}\n");
     }

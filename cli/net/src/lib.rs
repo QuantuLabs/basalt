@@ -38,8 +38,22 @@ pub const RECLAIM: &str = "basalt reclaim";
 pub const DEVNET_GENESIS: &str = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
 /// Owner of deployed programs.
 pub const UPGRADEABLE_LOADER: &str = "BPFLoaderUpgradeab1e11111111111111111111111";
-const DEVNET_PROGRAM: &str = "ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u";
+/// Genesis hash of mainnet-beta.
+pub const MAINNET_GENESIS: &str = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
+const PROGRAM: &str = "ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u";
 const DEVNET_ENDPOINT: &str = "https://api.devnet.solana.com";
+const MAINNET_ENDPOINT: &str = "https://api.mainnet-beta.solana.com";
+/// SHA-256 and length of the program bytes this client sends to on mainnet.
+pub const ACCEPTED: [(&str, usize); 1] = [(
+    "1ff4557ff6b1942ae4fe881c431d87863ef8179eab9399dc61a838e4b676cca8",
+    35_712,
+)];
+/// Shown when the program is not deployed on mainnet.
+pub const MAINNET_ABSENT: &str =
+    "Basalt is not on mainnet yet. Use basalt --network devnet for test SOL.";
+/// Shown when the mainnet program differs from the accepted bytes.
+pub const MAINNET_OTHER: &str =
+    "The Basalt program on mainnet is not the one this version knows. Update Basalt before sending.";
 
 /// How the three steps of a send are timed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,19 +77,83 @@ pub fn timing(price: u64, owned: bool) -> Timing {
     }
 }
 
-/// A network identity: signing domain, program, fee-key variable, genesis and endpoint.
+/// A network identity: name, signing domain, program, fee-key variable, genesis and endpoint.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Profile {
+    pub name: &'static str,
     pub domain: [u8; 32],
     pub program: Pubkey,
     pub payer_env: &'static str,
     pub genesis: Option<&'static str>,
-    pub endpoint: Option<&'static str>,
+    pub endpoint: Option<String>,
+}
+
+impl Profile {
+    /// This profile on another endpoint; `https://` only, `http://` only for 127.0.0.1 or localhost.
+    pub fn with_endpoint(mut self, url: &str) -> Result<Profile, Error> {
+        endpoint_parts(url)?;
+        self.endpoint = Some(url.to_string());
+        Ok(self)
+    }
+
+    /// The host of a chosen endpoint other than the public one.
+    pub fn custom_host(&self) -> Option<String> {
+        let public = match self.name {
+            "mainnet" => MAINNET_ENDPOINT,
+            _ => DEVNET_ENDPOINT,
+        };
+        let url = self.endpoint.as_deref().filter(|url| *url != public)?;
+        endpoint_parts(url).ok().map(|parts| parts.1)
+    }
+}
+
+/// Scheme is TLS, host, port and path of an endpoint URL; refused with a text that never repeats the URL.
+pub fn endpoint_parts(url: &str) -> Result<(bool, String, u16, String), Error> {
+    let refused = || {
+        Error::Invalid("Use an https:// endpoint (http:// only for 127.0.0.1 or localhost).".into())
+    };
+    let (tls, rest) = if let Some(rest) = url.strip_prefix("https://") {
+        (true, rest)
+    } else if let Some(rest) = url.strip_prefix("http://") {
+        (false, rest)
+    } else {
+        return Err(refused());
+    };
+    let cut = rest.find(['/', '?']).unwrap_or(rest.len());
+    let (authority, path) = rest.split_at(cut);
+    let path = match path {
+        "" => "/".to_string(),
+        p if p.starts_with('?') => format!("/{p}"),
+        p => p.to_string(),
+    };
+    let (host, port) = match authority.rsplit_once(':') {
+        Some((host, port)) => (
+            host,
+            port.parse::<u16>()
+                .ok()
+                .filter(|p| *p > 0)
+                .ok_or_else(refused)?,
+        ),
+        None => (authority, if tls { 443 } else { 80 }),
+    };
+    let fine = !host.is_empty()
+        && !authority.contains('@')
+        && host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+        && !path
+            .bytes()
+            .any(|b| b.is_ascii_whitespace() || b.is_ascii_control());
+    if !fine || (!tls && !matches!(host, "127.0.0.1" | "localhost")) {
+        return Err(refused());
+    }
+    Ok((tls, host.to_ascii_lowercase(), port, path))
 }
 
 /// The local validator profile.
 pub fn local() -> Profile {
     Profile {
+        name: "local",
         domain: [0x42; 32],
         program: Pubkey([0x60; 32]),
         payer_env: "PQS_LOCAL_FEE_PAYER",
@@ -87,12 +165,93 @@ pub fn local() -> Profile {
 /// The devnet profile.
 pub fn devnet() -> Profile {
     Profile {
+        name: "devnet",
         domain: DEVNET_GENESIS.parse::<Pubkey>().unwrap().0,
-        program: DEVNET_PROGRAM.parse().unwrap(),
+        program: PROGRAM.parse().unwrap(),
         payer_env: "BASALT_DEVNET_FEE_PAYER",
         genesis: Some(DEVNET_GENESIS),
-        endpoint: Some(DEVNET_ENDPOINT),
+        endpoint: Some(DEVNET_ENDPOINT.into()),
     }
+}
+
+/// The mainnet-beta profile.
+pub fn mainnet() -> Profile {
+    Profile {
+        name: "mainnet",
+        domain: MAINNET_GENESIS.parse::<Pubkey>().unwrap().0,
+        program: PROGRAM.parse().unwrap(),
+        payer_env: "BASALT_MAINNET_FEE_PAYER",
+        genesis: Some(MAINNET_GENESIS),
+        endpoint: Some(MAINNET_ENDPOINT.into()),
+    }
+}
+
+/// The text a genesis mismatch gives for this profile.
+pub fn not_this_network(profile: &Profile) -> String {
+    match profile.genesis {
+        Some(_) => format!("This endpoint is not {}.", profile.name),
+        None => "Connected to a different network than expected. Check --local or --devnet.".into(),
+    }
+}
+
+/// On mainnet, refuses a send unless the program exists with accepted bytes; other networks pass.
+pub fn program_check<R: Reader + ?Sized>(rpc: &R, profile: &Profile) -> Result<(), Error> {
+    if profile.name != "mainnet" {
+        return Ok(());
+    }
+    let program = raw_account(rpc, &profile.program)?;
+    let data = match program {
+        Some((owner, data))
+            if owner == UPGRADEABLE_LOADER && data.len() >= 36 && data[..4] == [2, 0, 0, 0] =>
+        {
+            Pubkey(data[4..36].try_into().unwrap())
+        }
+        _ => return Err(Error::Refused(MAINNET_ABSENT.into())),
+    };
+    let bytes = match raw_account(rpc, &data)? {
+        Some((owner, bytes)) if owner == UPGRADEABLE_LOADER && bytes.len() >= 45 => bytes,
+        _ => return Err(Error::Refused(MAINNET_ABSENT.into())),
+    };
+    if accepted(&bytes[45..]) {
+        Ok(())
+    } else {
+        Err(Error::Refused(MAINNET_OTHER.into()))
+    }
+}
+
+/// Whether program bytes, with trailing zero padding, match an accepted digest.
+pub fn accepted(bytes: &[u8]) -> bool {
+    use sha2::{Digest, Sha256};
+    ACCEPTED.iter().any(|(digest, len)| {
+        bytes.len() >= *len
+            && bytes[*len..].iter().all(|b| *b == 0)
+            && hex(&Sha256::digest(&bytes[..*len])) == *digest
+    })
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn raw_account<R: Reader + ?Sized>(
+    rpc: &R,
+    address: &Pubkey,
+) -> Result<Option<(String, Vec<u8>)>, Error> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let options = json!({"commitment": "confirmed", "encoding": "base64"});
+    let reply = rpc.rpc("getAccountInfo", json!([address.to_string(), options]))?;
+    let account = at(&reply, "value")?;
+    if account.is_null() {
+        return Ok(None);
+    }
+    let invalid = || Error::Invalid("invalid account data".into());
+    let owner = at(account, "owner")?.as_str().ok_or_else(invalid)?;
+    let encoded = at(account, "data")?
+        .get(0)
+        .and_then(Value::as_str)
+        .ok_or_else(invalid)?;
+    let data = STANDARD.decode(encoded).map_err(|_| invalid())?;
+    Ok(Some((owner.to_string(), data)))
 }
 
 /// Refuses a cluster whose genesis hash differs from the profile's.
@@ -107,9 +266,7 @@ pub fn verify_genesis<R: Reader + ?Sized>(rpc: &R, profile: &Profile) -> Result<
         ));
     }
     if rpc.rpc("getGenesisHash", json!([]))? != Value::String(genesis) {
-        return Err(Error::Invalid(
-            "Connected to a different network than expected. Check --local or --devnet.".into(),
-        ));
+        return Err(Error::Invalid(not_this_network(profile)));
     }
     Ok(())
 }
@@ -117,6 +274,9 @@ pub fn verify_genesis<R: Reader + ?Sized>(rpc: &R, profile: &Profile) -> Result<
 /// Checks the cluster and executable identities before signing.
 pub fn verify<R: Reader + ?Sized>(rpc: &R, profile: &Profile) -> Result<(), Error> {
     verify_genesis(rpc, profile)?;
+    if profile.name == "mainnet" {
+        return Ok(());
+    }
     let address = profile.program.to_string();
     let config = json!({"commitment": "confirmed", "encoding": "base64", "dataSlice": {"offset": 0, "length": 0}});
     let result = rpc.rpc("getAccountInfo", json!([address, config]))?;
@@ -302,5 +462,59 @@ pub fn py_repr(value: &Value) -> String {
                 .collect();
             format!("{{{}}}", parts.join(", "))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use basalt_base::Account;
+    use base64::{engine::general_purpose::STANDARD, Engine};
+
+    struct Recorded(Vec<Value>);
+
+    impl Reader for Recorded {
+        fn account(&self, _: &Pubkey) -> Result<Option<Account>, Error> {
+            unreachable!()
+        }
+        fn rpc(&self, method: &str, params: Value) -> Result<Value, Error> {
+            assert_eq!(method, "getAccountInfo");
+            let address = params[0].as_str().unwrap();
+            let found = self.0.iter().find(|a| a["address"] == address);
+            Ok(json!({"value": found.map(|a| a["value"].clone())}))
+        }
+    }
+
+    fn loader_account(address: &str, data: &[u8]) -> Value {
+        json!({"address": address, "value": {"owner": UPGRADEABLE_LOADER, "executable": true, "lamports": 1,
+            "data": [STANDARD.encode(data), "base64"]}})
+    }
+
+    fn deployed(program: &[u8]) -> Recorded {
+        let data_address = Pubkey([7; 32]);
+        let mut header = vec![2, 0, 0, 0];
+        header.extend(data_address.0);
+        let mut data = vec![3, 0, 0, 0];
+        data.extend([0; 41]);
+        data.extend(program);
+        data.extend([0; 300]);
+        Recorded(vec![
+            loader_account(PROGRAM, &header),
+            loader_account(&data_address.to_string(), &data),
+        ])
+    }
+
+    #[test]
+    fn mainnet_program_absent_accepted_other() {
+        let profile = mainnet();
+        let absent = program_check(&Recorded(vec![]), &profile).unwrap_err();
+        assert_eq!(absent, Error::Refused(MAINNET_ABSENT.into()));
+        let program = include_bytes!("../tests/accepted_program.so");
+        assert_eq!(program_check(&deployed(program), &profile), Ok(()));
+        let mut other = program.to_vec();
+        other[100] ^= 1;
+        let refused = program_check(&deployed(&other), &profile).unwrap_err();
+        assert_eq!(refused, Error::Refused(MAINNET_OTHER.into()));
+        assert_eq!(program_check(&Recorded(vec![]), &devnet()), Ok(()));
     }
 }

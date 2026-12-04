@@ -1,5 +1,6 @@
 usage: basalt close-token [-h] [--local] [--devnet] [--verbose] [--key PATH]
-                          [--fees PATH] [--yes] [--priority-fee MICROLAMPORTS]
+                          [--fees PATH] [--network NAME] [--rpc URL] [--yes]
+                          [--priority-fee MICROLAMPORTS]
                           MINT
 
 positional arguments:
@@ -12,6 +13,8 @@ options:
   --verbose
   --key PATH
   --fees PATH
+  --network NAME
+  --rpc URL
   --yes                 confirm without a prompt
   --priority-fee MICROLAMPORTS
                         extra price per unit of work

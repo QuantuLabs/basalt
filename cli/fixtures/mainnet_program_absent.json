@@ -1,0 +1,52 @@
+{
+ "name": "mainnet_program_absent",
+ "argv": [
+  "--rpc",
+  "{RPC}",
+  "send",
+  "US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx",
+  "0.1",
+  "--key",
+  "key.pem",
+  "--fees",
+  "fees.json",
+  "--yes"
+ ],
+ "files": {
+  "fees.json": "[9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,253,23,36,56,90,160,199,91,100,251,120,205,96,47,161,217,145,253,235,247,107,19,197,142,215,2,234,200,53,233,246,24]",
+  "key.pem": "-----BEGIN PRIVATE KEY-----\nMFICAQAwCwYJYIZIAWUDBAMUBEDzbR5DxHuK5VprOzxUyKqLDXsoT6IjlCk2p1XQ\nqkoI0w/JCOr4Fc27kcpcwwMG1rp3bbGlehorvE5+2mjIXcgu\n-----END PRIVATE KEY-----\n"
+ },
+ "genpkey": null,
+ "feekey": null,
+ "signatures": [],
+ "exchanges": [
+  {
+   "method": "getGenesisHash",
+   "params": [],
+   "status": 200,
+   "result": "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"
+  },
+  {
+   "method": "getAccountInfo",
+   "params": [
+    "ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u",
+    {
+     "commitment": "confirmed",
+     "encoding": "base64"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": null
+   }
+  }
+ ],
+ "transactions": [],
+ "stdout": "",
+ "stderr": "Error. Basalt is not on mainnet yet. Use basalt --network devnet for test SOL.\n",
+ "exit_code": 2
+}

@@ -38,6 +38,7 @@ const BACKUP_TITLE: &str = "Back up your keys";
 const CLOSE_TITLE: &str = "Close an empty token account";
 const SEND_TITLE: &str = "Send";
 const RECEIVE_TITLE: &str = "Receive";
+const ENDPOINT: &str = "  Endpoint URL (Enter for the public one) > ";
 
 /// What the screen shows of a wallet.
 pub struct Wallet {
@@ -50,6 +51,8 @@ pub struct Wallet {
     pub no_fee: Option<String>,
     /// True when the last refresh failed and these balances are older.
     pub stale: bool,
+    /// Why sends are refused on this network, when they are.
+    pub notice: Option<String>,
 }
 
 /// What the screen shows of the fee key.
@@ -104,14 +107,19 @@ pub fn valid_amount(text: &str) -> bool {
     crate::guide::amount_like(text) && text.bytes().any(|b| (b'1'..=b'9').contains(&b))
 }
 
-/// The session options when the command line holds nothing else: `--local`, `--devnet`, `--key`, `--fees`.
+/// The session options when the command line holds nothing else: `--local`, `--devnet`, `--network`, `--rpc`, `--key`, `--fees`.
 pub fn options(argv: &[String]) -> Option<Vec<String>> {
     let mut at = 0;
     while let Some(word) = argv.get(at) {
         at += match word.as_str() {
             "--local" | "--devnet" => 1,
-            "--key" | "--fees" if argv.get(at + 1).is_some() => 2,
-            w if w.starts_with("--key=") || w.starts_with("--fees=") => 1,
+            "--key" | "--fees" | "--network" | "--rpc" if argv.get(at + 1).is_some() => 2,
+            w if ["--key=", "--fees=", "--network=", "--rpc="]
+                .iter()
+                .any(|p| w.starts_with(p)) =>
+            {
+                1
+            }
             _ => return None,
         };
     }
@@ -268,8 +276,7 @@ fn paint_cell(run: &str, code: char, level: Level) -> String {
 }
 
 /// The launch drawing: a volcanic stone with an ember vein, the name, the network label and the rule.
-pub fn banner(local: bool, level: Level) -> String {
-    let right = network(local);
+pub fn banner(right: &str, level: Level) -> String {
     let beside = [
         (2, paint("B A S A L T", "1", level), 11),
         (3, paint("post-quantum wallet", "2", level), 19),
@@ -280,8 +287,12 @@ pub fn banner(local: bool, level: Level) -> String {
         let width = 3 + plain.chars().count();
         let mut line = format!("   {}", stone_row(row, level));
         if let Some((_, text, len)) = beside.iter().find(|(at, _, _)| *at == row) {
-            let start = if row == 5 { 64 - len } else { BESIDE };
-            line += &" ".repeat(start - width);
+            let start = if row == 5 {
+                64usize.saturating_sub(*len)
+            } else {
+                BESIDE
+            };
+            line += &" ".repeat(start.saturating_sub(width).max(1));
             line += text;
         }
         out += &line;
@@ -290,11 +301,15 @@ pub fn banner(local: bool, level: Level) -> String {
     out + &format!("  {RULE}\n")
 }
 
-fn network(local: bool) -> &'static str {
-    if local {
-        "local"
-    } else {
-        "devnet · test SOL only"
+/// The network label of the title line, with the host of a chosen endpoint.
+pub fn network(profile: &basalt_net::Profile) -> String {
+    let name = match profile.name {
+        "devnet" => "devnet · test SOL only",
+        name => name,
+    };
+    match profile.custom_host() {
+        Some(host) => format!("{name} · {host}"),
+        None => name.to_string(),
     }
 }
 
@@ -372,9 +387,10 @@ pub fn send_list(wallet: &Wallet, level: Level) -> String {
 }
 
 /// The title line of every screen.
-pub fn header(local: bool, styled: Level) -> String {
-    let right = network(local);
-    let gap = 62 - "Basalt".len() - right.chars().count();
+pub fn header(right: &str, styled: Level) -> String {
+    let gap = 62usize
+        .saturating_sub("Basalt".len() + right.chars().count())
+        .max(2);
     format!(
         "  {}{}{right}\n  {RULE}\n",
         paint("Basalt", "1", styled),
@@ -383,12 +399,12 @@ pub fn header(local: bool, styled: Level) -> String {
 }
 
 /// The main screen.
-pub fn screen(wallet: &Wallet, local: bool, styled: Level, first: bool) -> String {
+pub fn screen(wallet: &Wallet, right: &str, styled: Level, first: bool) -> String {
     let label = |text: &str| paint(&format!("{text:<10}"), "2", styled);
     let mut out = if first {
-        banner(local, styled)
+        banner(right, styled)
     } else {
-        header(local, styled)
+        header(right, styled)
     };
     if wallet.stale {
         out += &format!("{STALE}\n");
@@ -411,8 +427,17 @@ pub fn screen(wallet: &Wallet, local: bool, styled: Level, first: bool) -> Strin
         }
     }
     if wallet.sol == 0 && wallet.tokens.is_empty() {
-        let fund = if local { FUND_LOCAL } else { FUND_DEVNET };
+        let fund = if right.starts_with("devnet") {
+            FUND_DEVNET
+        } else {
+            FUND_LOCAL
+        };
         hints += &format!("  {fund}\n");
+    }
+    if let Some(notice) = &wallet.notice {
+        for part in crate::fit(notice).lines() {
+            hints += &format!("  {part}\n");
+        }
     }
     if let Some(fee) = wallet.fee.as_ref().filter(|f| f.missing > 0) {
         hints += &format!(
@@ -465,9 +490,20 @@ pub fn command(words: &[String], options: &[String]) -> Result<Args, String> {
     }
 }
 
-fn more_entries(close: bool) -> Vec<&'static str> {
-    let first = close.then_some(CLOSE_TOKEN);
-    first.into_iter().chain([BACKUP_TITLE, HELP]).collect()
+fn more_entries(close: bool, network: Option<&basalt_net::Profile>) -> Vec<String> {
+    let first = close.then_some(CLOSE_TOKEN.to_string());
+    let switches = network.map(|p| {
+        let rpc = p.custom_host().unwrap_or("public".into());
+        [
+            format!("Network: {}", p.name),
+            format!("RPC endpoint: {rpc}"),
+        ]
+    });
+    first
+        .into_iter()
+        .chain(switches.into_iter().flatten())
+        .chain([BACKUP_TITLE.to_string(), HELP.to_string()])
+        .collect()
 }
 
 fn words(items: &[&str]) -> Vec<String> {
@@ -476,7 +512,6 @@ fn words(items: &[&str]) -> Vec<String> {
 
 struct Session {
     options: Vec<String>,
-    local: bool,
     styled: Level,
     ended: bool,
     changed: bool,
@@ -612,19 +647,111 @@ impl Session {
         Ok((key.unwrap_or_default(), fees))
     }
 
-    fn profile(&self) -> basalt_net::Profile {
-        if self.local {
-            basalt_net::local()
+    fn args(&self) -> Result<Args, Fail> {
+        command(&words(&["assets"]), &self.options).map_err(|t| Fail {
+            text: t.trim().to_string(),
+            detail: t,
+        })
+    }
+
+    fn profile(&self) -> Result<basalt_net::Profile, Fail> {
+        crate::profile(&self.args()?)
+    }
+
+    fn label(&self) -> String {
+        self.profile().map_or("".into(), |p| network(&p))
+    }
+
+    /// Keeps the session options except the network and endpoint choices, then adds these words.
+    fn choose(&mut self, add: &[&str]) {
+        let mut kept = Vec::new();
+        let mut at = 0;
+        while let Some(word) = self.options.get(at) {
+            at += 1;
+            match word.as_str() {
+                "--devnet" => {}
+                "--network" | "--rpc" => at += 1,
+                w if w.starts_with("--network=") || w.starts_with("--rpc=") => {}
+                w => kept.push(w.to_string()),
+            }
+        }
+        kept.extend(words(add));
+        self.options = kept;
+    }
+
+    /// Saves one setting beside the keys; says why when it cannot.
+    fn save(&self, name: &str, value: Option<&str>) -> bool {
+        let saved = self.args().map(|args| {
+            let path = crate::settings_path(&args);
+            let mut settings = crate::read_settings(&path);
+            match value {
+                Some(value) => settings.insert(name.into(), value.into()),
+                None => settings.remove(name),
+            };
+            crate::write_settings(&path, &settings).map_err(|e| e.to_string())
+        });
+        match saved {
+            Ok(Ok(())) => true,
+            Ok(Err(reason)) => {
+                println!("  The setting could not be saved: {reason}");
+                false
+            }
+            Err(fail) => {
+                self.fail(&fail);
+                false
+            }
+        }
+    }
+
+    /// Switches between mainnet and devnet and saves the choice.
+    fn switch_network(&mut self) {
+        let Ok(profile) = self.profile() else { return };
+        let other = if profile.name == "mainnet" {
+            "devnet"
         } else {
-            basalt_net::devnet()
+            "mainnet"
+        };
+        if self.save("network", Some(other)) {
+            self.choose(&["--network", other]);
+        }
+    }
+
+    /// Asks for an endpoint of the current network, checks it and saves it.
+    fn choose_endpoint(&mut self) -> Option<()> {
+        let profile = self.profile().ok()?;
+        let name = format!("rpc.{}", profile.name);
+        let url = self.read(&ENDPOINT.replace('>', &key(">", self.styled)))?;
+        if url.is_empty() {
+            if self.save(&name, None) {
+                self.choose(&["--network", profile.name]);
+            }
+            return None;
+        }
+        let checked = crate::named(profile.name).and_then(|base| {
+            let chosen = base.with_endpoint(&url)?;
+            basalt_net::verify_genesis(&basalt_net::connect(&chosen), &chosen)?;
+            Ok(())
+        });
+        match checked {
+            Ok(()) => {
+                if self.save(&name, Some(&url)) {
+                    self.choose(&["--network", profile.name]);
+                }
+                None
+            }
+            Err(fail) => {
+                self.fail(&fail);
+                Some(())
+            }
         }
     }
 
     fn wallet(&self) -> Result<Wallet, Fail> {
         let (key_path, fee_path) = self.paths("assets")?;
-        let profile = self.profile();
+        let profile = self.profile()?;
         let (_, key, address) = crate::commands::wallet_key(&key_path, &profile)?;
         let (rpc, program) = basalt_net::open(&profile)?;
+        let notice = crate::commands::send_notice(&profile)?;
         let vault = basalt_flow::vault_state(&rpc, &program, &profile.domain, &key, &address)?;
         let balance = basalt_flow::sol_balance(&rpc, &vault)?;
         let fee = if std::fs::symlink_metadata(&fee_path).is_ok() {
@@ -651,6 +778,7 @@ impl Session {
             fee,
             no_fee,
             stale: false,
+            notice,
             address: address.to_string(),
             sol: balance["spendable_lamports"].as_u64().unwrap_or(0),
             tokens: basalt_assets::list_tokens(&rpc, &vault.address)?,
@@ -687,10 +815,10 @@ impl Session {
     fn receive(&self, wallet: &Wallet) {
         self.title(RECEIVE_TITLE);
         println!("  {}\n", wallet.address);
-        let network = if self.local {
-            "the local network"
-        } else {
-            "devnet (test SOL only)"
+        let network = match self.profile().map(|p| p.name) {
+            Ok("local") => "the local network",
+            Ok("mainnet") => "mainnet",
+            _ => "devnet (test SOL only)",
         };
         println!("  Send SOL, tokens and NFTs to this address on {network}.");
         if let Some(fee) = &wallet.fee {
@@ -705,13 +833,22 @@ impl Session {
             .filter(|t| t.associated && t.amount == 0)
             .collect();
         self.title(MORE);
-        let entries = more_entries(!empty.is_empty());
+        let profile = self.profile().ok().filter(|p| p.name != "local");
+        let entries = more_entries(!empty.is_empty(), profile.as_ref());
         for (at, label) in entries.iter().enumerate() {
             print!("{}", entry(&(at + 1).to_string(), label, self.styled));
         }
         println!("\n{BACK}");
         let line = self.read(&self.prompt(""))?;
-        match pick(&line, entries.len()).map(|at| entries[at]) {
+        match pick(&line, entries.len()).map(|at| entries[at].as_str()) {
+            Some(label) if label.starts_with("Network: ") => {
+                self.switch_network();
+                return None;
+            }
+            Some(label) if label.starts_with("RPC endpoint: ") => {
+                self.title("RPC endpoint");
+                return self.choose_endpoint();
+            }
             Some(CLOSE_TOKEN) => {
                 self.title(CLOSE_TITLE);
                 for (at, t) in empty.iter().enumerate() {
@@ -748,7 +885,7 @@ impl Session {
         if std::fs::symlink_metadata(&key).is_ok() {
             return Ok(true);
         }
-        print!("{}", banner(self.local, self.styled));
+        print!("{}", banner(&self.label(), self.styled));
         let folder = tilde(key.parent().unwrap_or(&key));
         print!("{}", first_text(&folder));
         let answer = self
@@ -796,10 +933,8 @@ impl Session {
 
 /// Runs the session until Quit or the end of input; returns the exit code.
 pub fn run(options: Vec<String>) -> i32 {
-    let local = options.iter().any(|o| o == "--local");
     let mut session = Session {
         options,
-        local,
         styled: styled(),
         ended: false,
         changed: false,
@@ -814,7 +949,12 @@ pub fn run(options: Vec<String>) -> i32 {
     while !session.ended {
         print!(
             "\n{}\n",
-            screen(&wallet, local, session.styled, std::mem::take(&mut banner))
+            screen(
+                &wallet,
+                &session.label(),
+                session.styled,
+                std::mem::take(&mut banner)
+            )
         );
         let line = session
             .read(&session.prompt(""))
@@ -884,6 +1024,7 @@ mod tests {
             deposit,
             fee: None,
             no_fee: None,
+            notice: None,
             stale: false,
         }
     }
@@ -901,7 +1042,12 @@ mod tests {
 
     #[test]
     fn empty_wallet_screen() {
-        let text = screen(&wallet(0, vec![], 0), false, Level::None, false);
+        let text = screen(
+            &wallet(0, vec![], 0),
+            "devnet · test SOL only",
+            Level::None,
+            false,
+        );
         assert!(
             text.starts_with("  Basalt                                  devnet · test SOL only\n")
         );
@@ -918,7 +1064,7 @@ mod tests {
         let tokens = vec![token(M, 20_000_000, 6, "20"), token(A, 1, 0, "1")];
         let text = screen(
             &wallet(1_250_000_000, tokens, 1_538_160),
-            true,
+            "local",
             Level::None,
             false,
         );
@@ -944,7 +1090,6 @@ mod tests {
         ];
         let mut session = Session {
             options,
-            local: true,
             styled: Level::None,
             ended: false,
             changed: false,
@@ -979,19 +1124,24 @@ mod tests {
     fn stale_screen_and_computed_amounts() {
         let mut w = wallet(0, vec![token(M, 100, 2, "99"), token(A, 1, 0, "1")], 0);
         w.stale = true;
-        let text = screen(&w, true, Level::None, false);
+        let text = screen(&w, "local", Level::None, false);
         assert!(text.contains(&format!("{RULE}\n{STALE}\n  Wallet    ")));
         assert!(text
             .contains("  Token     1 (unscaled)  So11…112\n  Token     1             US51…LFx\n"));
         assert_eq!(units(&w.tokens[0]), "1");
         assert!(one_unit(&w.tokens[1]) && !one_unit(&w.tokens[0]));
         w.stale = false;
-        assert!(!screen(&w, true, Level::None, false).contains(STALE));
+        assert!(!screen(&w, "local", Level::None, false).contains(STALE));
     }
 
     #[test]
     fn styled_screen() {
-        let text = screen(&wallet(0, vec![], 0), false, Level::Basic, false);
+        let text = screen(
+            &wallet(0, vec![], 0),
+            "devnet · test SOL only",
+            Level::Basic,
+            false,
+        );
         assert!(text.starts_with("  \x1b[1mBasalt\x1b[0m"));
         assert!(text.contains("\x1b[2mWallet    \x1b[0m"));
         assert_eq!(text.matches("\x1b[").count(), 16);
@@ -1015,13 +1165,13 @@ mod tests {
             sol: 2_000_000,
             missing: 1_500_000,
         });
-        let text = screen(&w, true, Level::None, false);
+        let text = screen(&w, "local", Level::None, false);
         assert!(text.contains(&format!(
             "  SOL       0\n\n  Fee key   {M}\n  SOL       0.002         {FEE_USE}\n\n  {FUND_LOCAL}\n  Add at least 0.0015 SOL to the fee key before your first send.\n\n  1  Send\n"
         )));
         w.sol = 1;
         w.fee.as_mut().unwrap().missing = 0;
-        let text = screen(&w, true, Level::None, false);
+        let text = screen(&w, "local", Level::None, false);
         assert!(text.contains(&format!("{FEE_USE}\n\n  1  Send\n")));
     }
 
@@ -1043,8 +1193,33 @@ mod tests {
             Level::None,
         );
         assert!(long.starts_with("  Wallet key   /Users/someone/.basalt/key.pem\n               needed to spend\n  Fee key      /Users/someone/.basalt/fees.json\n               pays network"));
-        assert_eq!(more_entries(true), vec![CLOSE_TOKEN, BACKUP_TITLE, HELP]);
-        assert_eq!(more_entries(false), vec![BACKUP_TITLE, HELP]);
+        assert_eq!(
+            more_entries(true, None),
+            vec![CLOSE_TOKEN, BACKUP_TITLE, HELP]
+        );
+        assert_eq!(more_entries(false, None), vec![BACKUP_TITLE, HELP]);
+        let custom = basalt_net::mainnet()
+            .with_endpoint("https://rpc.example.com/?api-key=k")
+            .unwrap();
+        assert_eq!(
+            more_entries(false, Some(&custom)),
+            vec![
+                "Network: mainnet",
+                "RPC endpoint: rpc.example.com",
+                BACKUP_TITLE,
+                HELP
+            ]
+        );
+        assert_eq!(network(&custom), "mainnet · rpc.example.com");
+        assert_eq!(network(&basalt_net::devnet()), "devnet · test SOL only");
+        let text = screen(&wallet(0, vec![], 0), "mainnet", Level::None, false);
+        assert!(
+            text.contains(FUND_LOCAL)
+                && text.starts_with(&format!("  Basalt{}mainnet\n", " ".repeat(49)))
+        );
+        let mut absent = wallet(0, vec![], 0);
+        absent.notice = Some(basalt_net::MAINNET_ABSENT.into());
+        assert!(screen(&absent, "mainnet", Level::None, false).contains(basalt_net::MAINNET_ABSENT));
     }
 
     #[test]
@@ -1108,7 +1283,7 @@ mod tests {
 
     #[test]
     fn banner_levels() {
-        let text = banner(false, Level::None);
+        let text = banner("devnet · test SOL only", Level::None);
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(
             lines[..6],
@@ -1123,7 +1298,7 @@ mod tests {
         );
         assert_eq!(
             lines[5].chars().count(),
-            header(false, Level::None)
+            header("devnet · test SOL only", Level::None)
                 .lines()
                 .next()
                 .unwrap()
@@ -1134,10 +1309,10 @@ mod tests {
             assert_eq!(plain.chars().count(), coloured.chars().count());
             assert_eq!(plain.chars().count(), paints.chars().count());
         }
-        let basic = banner(true, Level::Basic);
+        let basic = banner("local", Level::Basic);
         assert!(basic.starts_with("       \x1b[2m▄▄▄▄▄▄▄▄▄▄\x1b[0m\n"));
         assert!(basic.contains("\x1b[1mB A S A L T\x1b[0m"));
-        let full = banner(true, Level::Full);
+        let full = banner("local", Level::Full);
         assert!(full.contains("\x1b[38;5;166m▒▒▒\x1b[0m"));
         assert!(full.contains("\x1b[38;5;208m▒▒▒\x1b[0m"));
         assert!(full.contains("\x1b[38;5;236m▒\x1b[0m"));

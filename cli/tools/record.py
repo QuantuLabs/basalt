@@ -21,6 +21,7 @@ sys.path.insert(0, os.path.join(ROOT, "client"))
 from solders.keypair import Keypair  # noqa: E402
 from solders.pubkey import Pubkey  # noqa: E402
 
+import network  # noqa: E402
 import wallet  # noqa: E402
 from localnet import receipt_address  # noqa: E402
 
@@ -110,7 +111,9 @@ def core_asset(owner):
 class World:
     """Account state answered by the stub while recording."""
 
-    def __init__(self, accounts=(), tokens=(), fee_lamports=50_000_000, busy=None, refuse_simulation=False):
+    def __init__(self, accounts=(), tokens=(), fee_lamports=50_000_000, busy=None, refuse_simulation=False,
+                 genesis=GENESIS, program=None):
+        self.genesis, self.program = genesis, program
         self.accounts = {str(a): (owner, data, lamports) for a, owner, data, lamports in accounts}
         self.accounts.setdefault(str(FEE_ADDRESS), (SYSTEM, b"", fee_lamports))
         self.tokens = list(tokens)
@@ -127,7 +130,7 @@ class World:
         return 200, {"result": getattr(self, method)(*params)}
 
     def getGenesisHash(self):
-        return GENESIS
+        return self.genesis
 
     def getSlot(self, options):
         return SLOT
@@ -148,6 +151,10 @@ class World:
         return self.context(self.accounts.get(address, (None, b"", 0))[2])
 
     def getAccountInfo(self, address, options):
+        if self.program is not None and address in self.program:
+            return self.context({"data": [base64.b64encode(self.program[address]).decode(), "base64"],
+                                 "executable": address == str(MAINNET_PROGRAM), "lamports": 1141440, "owner": LOADER,
+                                 "rentEpoch": 18446744073709551615, "space": len(self.program[address])})
         if address == str(PROGRAM):
             return self.context({"data": ["", "base64"], "executable": True, "lamports": 1141440,
                                  "owner": LOADER, "rentEpoch": 18446744073709551615, "space": 36})
@@ -212,8 +219,27 @@ HEAD, FIRST = plan_state()
 RECEIPT = receipt_address(PAYER, VAULT, 5, PROGRAM)[1]
 SPL_SOURCE = ata(VAULT, MINT, TOKEN)
 SEND = ["--local", "send", *KEY_ARGS, "--yes"]
+MAINNET_PROGRAM = Pubkey.from_bytes(network.PROGRAM)
+MAINNET_VAULT = Pubkey.find_program_address([wallet.VAULT_SEED, bytes(Pubkey.from_string(network.MAINNET_GENESIS)), KEY],
+                                            MAINNET_PROGRAM)[0]
+PROGRAM_DATA = Pubkey.find_program_address([bytes(MAINNET_PROGRAM)], Pubkey.from_string(LOADER))[0]
+with open(os.path.join(ROOT, "cli", "net", "tests", "accepted_program.so"), "rb") as _file:
+    DEPLOYED = {str(MAINNET_PROGRAM): b"\x02\0\0\0" + bytes(PROGRAM_DATA),
+                str(PROGRAM_DATA): b"\x03\0\0\0" + bytes(41) + _file.read() + bytes(512)}
+MAINNET_SEND = ["--rpc", "{RPC}", "send", str(RECIPIENT), "0.1", *KEY_ARGS, "--yes"]
 
 SCENARIOS = {
+    "mainnet_program_absent": (MAINNET_SEND, World(genesis=network.MAINNET_GENESIS, program={}), True),
+    "mainnet_send_sol_first": (MAINNET_SEND, World([(MAINNET_VAULT, SYSTEM, b"", 1_000_000_000)],
+                                                   genesis=network.MAINNET_GENESIS, program=DEPLOYED), True),
+    "mainnet_assets_default": (["--rpc", "{RPC}", "assets", *KEY_ARGS], World(genesis=network.MAINNET_GENESIS), True),
+    "endpoint_wrong_genesis": (["--network", "devnet", "--rpc", "{RPC}", "assets", *KEY_ARGS], World(), True),
+    "endpoint_http_refused": (["--rpc", "http://rpc.example.com/v1/k", "assets", *KEY_ARGS], World(), True),
+    "devnet_flag_assets": (["--devnet", "--rpc", "{RPC}", "assets", *KEY_ARGS],
+                           World(genesis=network.DEVNET_GENESIS, program=DEPLOYED), True),
+    "devnet_network_assets": (["--network", "devnet", "--rpc", "{RPC}", "assets", *KEY_ARGS],
+                              World(genesis=network.DEVNET_GENESIS, program=DEPLOYED), True),
+    "network_unknown_refused": (["--network", "testnet", "assets", *KEY_ARGS], World(), True),
     "new": (["--local", "new", *KEY_ARGS], World(), False),
     "address": (["--local", "address", *KEY_ARGS], World(), True),
     "assets_empty": (["--local", "assets", *KEY_ARGS], World(), True),

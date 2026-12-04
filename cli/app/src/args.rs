@@ -135,12 +135,14 @@ const fn grouped(
     }
 }
 
-const SHARED: [Spec; 5] = [
+const SHARED: [Spec; 7] = [
     opt(&["--local"], "local", Kind::Flag),
     opt(&["--devnet"], "devnet", Kind::Flag),
     opt(&["--verbose"], "verbose", Kind::Flag),
     opt(&["--key"], "key", Kind::Text),
     opt(&["--fees"], "fees", Kind::Text),
+    opt(&["--network"], "network", Kind::Text),
+    opt(&["--rpc"], "rpc", Kind::Text),
 ];
 
 const SENDS: [Spec; 2] = [

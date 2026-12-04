@@ -291,6 +291,8 @@ def command_text(args, verb, fees=None, key=True):
     parts = ["./basalt"]
     if args.local:
         parts.append("--local")
+    elif network_given(args) not in (None, "mainnet"):
+        parts.extend(("--network", network_given(args)))
     parts.append(verb)
     if key and getattr(args, "key", None):
         parts.extend(("--key", args.key))
@@ -298,7 +300,33 @@ def command_text(args, verb, fees=None, key=True):
         parts.extend(("--fees", fees))
     elif getattr(args, "fees", None) or os.environ.get("BASALT_FEES"):
         parts.extend(("--fees", getattr(args, "fees", None) or os.environ["BASALT_FEES"]))
-    return shlex.join(parts)
+    return shlex.join(parts) + (" with the same --rpc" if getattr(args, "rpc", None) is not None else "")
+
+
+def network_given(args):
+    if getattr(args, "network", None) is not None:
+        return args.network
+    if getattr(args, "devnet", False):
+        return "devnet"
+    return os.environ.get("BASALT_NETWORK") or None
+
+
+def choose_profile(args):
+    """The network and endpoint: options, then BASALT_NETWORK and BASALT_RPC, then mainnet."""
+    from network import DEVNET, LOCAL, MAINNET, with_endpoint
+
+    devnet = getattr(args, "devnet", False)
+    option = getattr(args, "network", None) or ("devnet" if devnet else None)
+    if args.local and option is not None or devnet and getattr(args, "network", "devnet") != "devnet":
+        raise ValueError("Choose one network with --local or --devnet.")
+    if args.local:
+        return LOCAL
+    name = network_given(args) or "mainnet"
+    profiles = {"mainnet": MAINNET, "devnet": DEVNET}
+    if name not in profiles:
+        raise ValueError("Choose the network mainnet or devnet.")
+    rpc = getattr(args, "rpc", None) or os.environ.get("BASALT_RPC")
+    return with_endpoint(profiles[name], rpc) if rpc else profiles[name]
 
 
 def fit(text):
@@ -455,7 +483,9 @@ def show_result(rpc, program, wallet, payer, profile, result, token_addresses=()
     earlier = result.get("failed_transactions")
     if earlier:
         print(f"{'Earlier attempts' if len(earlier) > 1 else 'An earlier attempt'} paid a fee: {' '.join(earlier)}")
-    if profile.endpoint is not None:
+    if profile.name == "mainnet":
+        print(f"https://explorer.solana.com/tx/{signature}")
+    elif profile.name == "devnet":
         print(f"https://explorer.solana.com/tx/{signature}?cluster=devnet")
     print()
     try:
@@ -652,7 +682,7 @@ def offline(args, pem, key, profile):
     domain = args.domain or profile.domain
     program = args.program or profile.program
     if profile.endpoint is not None and (domain, program) != (profile.domain, profile.program):
-        raise ValueError("The chosen wallet program does not match devnet. Use --local for a test deployment.")
+        raise ValueError(f"The chosen wallet program does not match {profile.name}. Use --local for a test deployment.")
     address = bytes(vault_address(key, domain, program))
     if args.vault is not None and args.vault != address:
         raise ValueError("The wallet address does not match this key and network.")
@@ -674,6 +704,8 @@ def command_parser():
             parser.add_argument(f"--{name}", action="store_true", default=argparse.SUPPRESS)
         parser.add_argument("--key", metavar="PATH", default=argparse.SUPPRESS)
         parser.add_argument("--fees", metavar="PATH", default=argparse.SUPPRESS)
+        parser.add_argument("--network", metavar="NAME", default=argparse.SUPPRESS)
+        parser.add_argument("--rpc", metavar="URL", default=argparse.SUPPRESS)
 
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     shared(parser)
@@ -729,12 +761,16 @@ def command_parser():
 
 
 def run(args, profile, key_path, fee_path):
-    from localnet import _open, _vault_state, fee_budget, read_account, read_fee_key, receipt_address, reclaim, stored_vault
+    from localnet import _open, _vault_state, connect, fee_budget, read_account, read_fee_key, receipt_address, reclaim, stored_vault
     import localnet
     localnet.RECLAIM = command_text(args, "reclaim", fee_path)
     from assets import list_tokens
 
-    network_label = f"{'Local network' if args.local else 'Devnet'} for test SOL."
+    network_label = {"local": "Local network for test SOL.", "devnet": "Devnet for test SOL."}.get(profile.name, "Mainnet.")
+    if args.command in ("send", "reclaim", "close-token", "plan", "claim") and not (
+            args.command == "plan" and args.request is not None):
+        from network import program_check
+        program_check(connect(profile), profile)
     if args.command in ("new", "address"):
         print(network_label + "\n", file=sys.stderr)
     if args.command == "new":
@@ -830,10 +866,7 @@ def main(argv=None):
     args.local = getattr(args, "local", False)
     verbose = getattr(args, "verbose", False)
     try:
-        if args.local and getattr(args, "devnet", False):
-            raise ValueError("Choose one network with --local or --devnet.")
-        from network import DEVNET, LOCAL
-        args.profile = LOCAL if args.local else DEVNET
+        args.profile = choose_profile(args)
         key_path, fee_path = key_paths(args, args.profile)
         result = run(args, args.profile, key_path, fee_path)
         if verbose and result is not None:

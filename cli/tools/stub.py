@@ -84,6 +84,7 @@ def prepare(work, fixture):
 
 def run_client(command, argv, env, port, cwd, stdin=None):
     env = {**env, "PQS_LOCAL_PORT": str(port)}
+    argv = [word.replace("{RPC}", f"http://127.0.0.1:{port}") for word in argv]
     done = subprocess.run([*command, *argv], cwd=cwd, env=env, input=stdin.encode() if stdin else None,
                           stdin=None if stdin else subprocess.DEVNULL, capture_output=True, timeout=120)
     return done.stdout.decode(), done.stderr.decode(), done.returncode

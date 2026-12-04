@@ -28,7 +28,7 @@ from solders.system_program import (
 from solders.transaction import VersionedTransaction
 
 from keep import SIGNATURE_BYTES, VAULT_SEED, WALLET_CONTEXT
-from network import LOCAL, DEVNET, Profile, verify
+from network import LOCAL, Profile, endpoint_parts, not_this_network, verify
 
 
 COMMITMENT = {"commitment": "confirmed"}
@@ -64,13 +64,14 @@ class Refused(ValueError):
 def _connection(profile: Profile, timeout: float):
     if profile.endpoint is None:
         return http.client.HTTPConnection("127.0.0.1", _local_port(), timeout=timeout)
-    if profile.endpoint != DEVNET.endpoint:
-        raise ValueError("unknown Basalt RPC endpoint")
+    secure, host, port, _ = endpoint_parts(profile.endpoint)
+    if not secure:
+        return http.client.HTTPConnection(host, port, timeout=timeout)
     tls = ssl.create_default_context()
     # The python.org macOS installer may omit its OpenSSL CA bundle.
     if sys.platform == "darwin" and not ssl.get_default_verify_paths().cafile and os.path.isfile("/etc/ssl/cert.pem"):
         tls.load_verify_locations("/etc/ssl/cert.pem")
-    return http.client.HTTPSConnection("api.devnet.solana.com", timeout=timeout, context=tls)
+    return http.client.HTTPSConnection(host, port, timeout=timeout, context=tls)
 
 
 _CONNECTIONS = {}
@@ -102,7 +103,8 @@ def _exchange(profile: Profile, request: str, limit: int, deadline: float, sent:
         try:
             cut.start()
             sent.append(None)
-            connection.request("POST", "/", request, {"Content-Type": "application/json"})
+            path = endpoint_parts(profile.endpoint)[3] if profile.endpoint else "/"
+            connection.request("POST", path, request, {"Content-Type": "application/json"})
             held.append(connection.sock)
             with connection.getresponse() as response:
                 status, body = response.status, response.read(limit + 1)
@@ -120,7 +122,21 @@ def _exchange(profile: Profile, request: str, limit: int, deadline: float, sent:
             cut.cancel()
 
 
+_CHECKED = set()
+
+
 def _rpc(profile: Profile, method: str, params: list[Any], timeout: float = RPC_TIMEOUT + sum(BUSY_PAUSES)) -> Any:
+    if profile.genesis and profile not in _CHECKED:
+        found = _rpc_once(profile, "getGenesisHash", [], timeout)
+        if found != profile.genesis:
+            raise ValueError(not_this_network(profile))
+        _CHECKED.add(profile)
+        if method == "getGenesisHash":
+            return found
+    return _rpc_once(profile, method, params, timeout)
+
+
+def _rpc_once(profile: Profile, method: str, params: list[Any], timeout: float) -> Any:
     request = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
     limit = 8 * 1024 * 1024 if method == "getTokenAccountsByOwner" else 65536
     deadline = time.monotonic() + timeout

@@ -1,7 +1,7 @@
 usage: basalt plan [-h] [--local] [--devnet] [--verbose] [--key PATH]
-                   [--fees PATH] [--yes] [--priority-fee MICROLAMPORTS]
-                   [--request NUMBER] [--expires SLOT]
-                   (--pay RECIPIENT:LAMPORTS | --cancel)
+                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]
+                   [--priority-fee MICROLAMPORTS] [--request NUMBER]
+                   [--expires SLOT] (--pay RECIPIENT:LAMPORTS | --cancel)
 
 options:
   -h, --help            show this help message and exit
@@ -10,6 +10,8 @@ options:
   --verbose
   --key PATH
   --fees PATH
+  --network NAME
+  --rpc URL
   --yes                 confirm without a prompt
   --priority-fee MICROLAMPORTS
                         extra price per unit of work

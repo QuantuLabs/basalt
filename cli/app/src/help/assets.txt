@@ -1,10 +1,12 @@
 usage: basalt assets [-h] [--local] [--devnet] [--verbose] [--key PATH]
-                     [--fees PATH]
+                     [--fees PATH] [--network NAME] [--rpc URL]
 
 options:
-  -h, --help   show this help message and exit
+  -h, --help      show this help message and exit
   --local
   --devnet
   --verbose
   --key PATH
   --fees PATH
+  --network NAME
+  --rpc URL

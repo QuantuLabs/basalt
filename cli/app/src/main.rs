@@ -187,8 +187,12 @@ fn main() {
     if let Some(options) = session::options(&argv).filter(|_| session::wanted()) {
         std::process::exit(session::run(options));
     }
-    if argv.is_empty() || argv == ["--local"] {
-        std::process::exit(guide::start(!argv.is_empty()));
+    let networks_only = |o: &Vec<String>| {
+        !o.iter()
+            .any(|w| w.starts_with("--key") || w.starts_with("--fees"))
+    };
+    if let Some(options) = session::options(&argv).filter(networks_only) {
+        std::process::exit(guide::start(options));
     }
     if argv.len() == 1 && argv[0] == "--version" {
         println!("{VERSION}");
@@ -344,15 +348,98 @@ pub fn execute(mut args: Args) -> Result<Value, Fail> {
     commands::run(&args, &profile, key_path, &fee_path)
 }
 
-/// The network chosen by `--local` or `--devnet`.
+/// The network named by `--network` or `--devnet`.
+fn network_option(args: &Args) -> Option<String> {
+    args.text("network")
+        .map(str::to_string)
+        .or(args.flag("devnet").then(|| "devnet".to_string()))
+}
+
+/// The network named on the command line or in `BASALT_NETWORK`, when one is.
+pub fn network_given(args: &Args) -> Option<String> {
+    network_option(args).or(chosen(&[std::env::var("BASALT_NETWORK").ok()]))
+}
+
+/// The settings file beside the wallet key.
+pub fn settings_path(args: &Args) -> PathBuf {
+    let key = chosen(&[
+        args.text("key").map(str::to_string),
+        std::env::var("BASALT_KEY").ok(),
+    ])
+    .unwrap_or("~/.basalt/key.pem".into());
+    let key = absolute(&expand(&key));
+    key.parent().unwrap_or(&key).join("settings")
+}
+
+/// The saved settings; a missing or unreadable file gives none.
+pub fn read_settings(path: &Path) -> std::collections::BTreeMap<String, String> {
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    text.lines()
+        .filter_map(|line| line.split_once('='))
+        .filter(|(name, _)| matches!(*name, "network" | "rpc.mainnet" | "rpc.devnet"))
+        .map(|(name, value)| (name.to_string(), value.trim().to_string()))
+        .collect()
+}
+
+/// Writes the settings atomically, readable by the owner only.
+pub fn write_settings(
+    path: &Path,
+    settings: &std::collections::BTreeMap<String, String>,
+) -> std::io::Result<()> {
+    use std::io::Write;
+    let text: String = settings
+        .iter()
+        .map(|(name, value)| format!("{name}={value}\n"))
+        .collect();
+    let temporary = path.with_file_name(".settings.tmp");
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut file = options.open(&temporary)?;
+    file.write_all(text.as_bytes())?;
+    file.sync_all()?;
+    std::fs::rename(&temporary, path)
+}
+
+/// The base profile of a network name.
+pub fn named(name: &str) -> Result<Profile, Fail> {
+    match name {
+        "mainnet" => Ok(basalt_net::mainnet()),
+        "devnet" => Ok(basalt_net::devnet()),
+        _ => refuse("Choose the network mainnet or devnet."),
+    }
+}
+
+/// The network and endpoint: options, then `BASALT_NETWORK` and `BASALT_RPC`, then the saved settings, then mainnet.
 pub fn profile(args: &Args) -> Result<Profile, Fail> {
-    if args.flag("local") && args.flag("devnet") {
+    let option = network_option(args);
+    if args.flag("local") && option.is_some()
+        || args.flag("devnet") && args.text("network").is_some_and(|n| n != "devnet")
+    {
         return refuse("Choose one network with --local or --devnet.");
     }
-    Ok(if args.flag("local") {
-        basalt_net::local()
-    } else {
-        basalt_net::devnet()
+    if args.flag("local") {
+        return Ok(basalt_net::local());
+    }
+    let saved = read_settings(&settings_path(args));
+    let name = match network_given(args) {
+        Some(name) => name,
+        None => saved
+            .get("network")
+            .filter(|n| matches!(n.as_str(), "mainnet" | "devnet"))
+            .cloned()
+            .unwrap_or("mainnet".into()),
+    };
+    let profile = named(&name)?;
+    let rpc = chosen(&[
+        args.text("rpc").map(str::to_string),
+        std::env::var("BASALT_RPC").ok(),
+        saved.get(&format!("rpc.{name}")).cloned(),
+    ]);
+    Ok(match rpc {
+        Some(url) => profile.with_endpoint(&url)?,
+        None => profile,
     })
 }
 
