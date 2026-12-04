@@ -1,0 +1,143 @@
+{
+ "name": "assets_no_fee_key",
+ "argv": [
+  "--local",
+  "assets",
+  "--key",
+  "key.pem",
+  "--fees",
+  "fees.json"
+ ],
+ "files": {
+  "key.pem": "-----BEGIN PRIVATE KEY-----\nMFICAQAwCwYJYIZIAWUDBAMUBEAcAb9qBsXm4/RVfzMZUO08xk0xepYjDwCU1E+i\n0/Wry2bb6D1yq4Gv7qo+N3J/INlJq4RJPJh9d/G3Hs8bpN9V\n-----END PRIVATE KEY-----\n"
+ },
+ "genpkey": null,
+ "feekey": null,
+ "signatures": [],
+ "reference": "basalt",
+ "exchanges": [
+  {
+   "method": "getGenesisHash",
+   "params": [],
+   "status": 200,
+   "result": "4uhcVJyU9pJkvQyS88uRDiswHXSCkY3zQawwpjk2NsNY"
+  },
+  {
+   "method": "getAccountInfo",
+   "params": [
+    "7VDNjuhymdWkPh1isgKCw36ESFCKf6uieAyzbVJWiyxs",
+    {
+     "commitment": "confirmed",
+     "encoding": "base64",
+     "dataSlice": {
+      "offset": 0,
+      "length": 0
+     }
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": {
+     "data": [
+      "",
+      "base64"
+     ],
+     "executable": true,
+     "lamports": 1141440,
+     "owner": "BPFLoaderUpgradeab1e11111111111111111111111",
+     "rentEpoch": 18446744073709551615,
+     "space": 36
+    }
+   }
+  },
+  {
+   "method": "getAccountInfo",
+   "params": [
+    "2Fu6LX35aPPFcrxXHXmB4NrLCZfrw3m2CkDx4Q814iKN",
+    {
+     "commitment": "confirmed",
+     "encoding": "base64"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": {
+     "data": [
+      "UUtFRVBWMDFCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQmbb6D1yq4Gv7qo+N3J/INlJq4RJPJh9d/G3Hs8bpN9VAwAAAAAAAAD8",
+      "base64"
+     ],
+     "executable": false,
+     "lamports": 2000000000,
+     "owner": "7VDNjuhymdWkPh1isgKCw36ESFCKf6uieAyzbVJWiyxs",
+     "rentEpoch": 18446744073709551615,
+     "space": 81
+    }
+   }
+  },
+  {
+   "method": "getMinimumBalanceForRentExemption",
+   "params": [
+    81,
+    {
+     "commitment": "confirmed"
+    }
+   ],
+   "status": 200,
+   "result": 1454640
+  },
+  {
+   "method": "getTokenAccountsByOwner",
+   "params": [
+    "2Fu6LX35aPPFcrxXHXmB4NrLCZfrw3m2CkDx4Q814iKN",
+    {
+     "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+    },
+    {
+     "encoding": "jsonParsed",
+     "commitment": "confirmed"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": []
+   }
+  },
+  {
+   "method": "getTokenAccountsByOwner",
+   "params": [
+    "2Fu6LX35aPPFcrxXHXmB4NrLCZfrw3m2CkDx4Q814iKN",
+    {
+     "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+    },
+    {
+     "encoding": "jsonParsed",
+     "commitment": "confirmed"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": []
+   }
+  }
+ ],
+ "transactions": [],
+ "stdout": "Local network for test SOL.\nWallet SOL 2 SOL (2,000,000,000 lamports) total, 1.99854536 SOL (1,998,545,360 lamports) spendable.\nNo fee key at fees.json. If you had one, restore your copy before sending: a deposit from an interrupted send can only be returned with the fee key that paid it.\n",
+ "stderr": "",
+ "exit_code": 0
+}

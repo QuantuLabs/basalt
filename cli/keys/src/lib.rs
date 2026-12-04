@@ -111,7 +111,7 @@ pub fn public_key(pem: &[u8]) -> Result<[u8; 32], Error> {
 }
 
 /// Bytes of a key file, refusing links, anything but a regular file, and files open to others.
-pub fn read_key(path: &Path) -> Result<Vec<u8>, Error> {
+pub fn read_key(path: &Path) -> Result<Zeroizing<Vec<u8>>, Error> {
     let mut file = open_file(path).map_err(os)?;
     let info = file.metadata().map_err(os)?;
     if !info.is_file() {
@@ -126,16 +126,22 @@ pub fn read_key(path: &Path) -> Result<Vec<u8>, Error> {
     if data.len() > KEY_FILE_BYTES {
         return Err(invalid(NOT_A_KEY));
     }
-    Ok(std::mem::take(&mut *data))
+    Ok(data)
 }
 
 /// Refuse a key file not owned by the caller or readable or writable by others.
 #[cfg(unix)]
 fn owned_private(path: &Path, info: &fs::Metadata) -> Result<(), Error> {
     // SAFETY: getuid has no preconditions.
-    if info.uid() != unsafe { getuid() } || info.mode() & 0o077 != 0 {
+    if info.uid() != unsafe { getuid() } {
         return Err(invalid(format!(
-            "The key file {0} must be owned by you and closed to other users. Fix it with: chmod 600 {0}",
+            "The key file {} belongs to another user. Use a key file you own.",
+            path.display()
+        )));
+    }
+    if info.mode() & 0o077 != 0 {
+        return Err(invalid(format!(
+            "The key file {0} must be closed to other users. Fix it with: chmod 600 {0}",
             path.display()
         )));
     }
@@ -215,11 +221,16 @@ pub fn save_key(path: &Path, data: &[u8]) -> Result<(), Error> {
             name.display()
         ))),
         (Ok(()), Err(r)) => Err(invalid(format!(
-            "The key was saved at {}, but the temporary file {} could not be removed ({r}); delete it.",
+            "The key was written to {}, but the temporary file {} could not be removed ({r}); delete it.",
             path.display(),
             name.display()
         ))),
-        (Ok(()), Ok(())) => synced.map_err(os),
+        (Ok(()), Ok(())) => synced.map_err(|e| {
+            invalid(format!(
+                "The key was written to {}, but its folder could not be saved to disk ({e}). Keep this key; do not create another.",
+                path.display()
+            ))
+        }),
     }
 }
 
@@ -255,7 +266,9 @@ pub fn vault_address(key: &[u8], domain: &[u8], program: &[u8]) -> Result<Pubkey
             .try_into()
             .map_err(|_| invalid("expected a 32-byte program"))?,
     );
-    Ok(Pubkey::find_program_address(&[VAULT_SEED, domain, key], &program).0)
+    Pubkey::find_program_address(&[VAULT_SEED, domain, key], &program)
+        .map(|(address, _)| address)
+        .ok_or_else(|| invalid("These seeds give no vault address."))
 }
 
 fn u64_at(bytes: &[u8], offset: usize) -> u64 {
@@ -358,8 +371,13 @@ pub fn private_directory(path: &Path, create: bool) -> Result<(), Error> {
         #[cfg(windows)]
         let created = fs::create_dir(path);
         match created {
+            Ok(()) => sync_directory(match path.parent() {
+                Some(parent) if !parent.as_os_str().is_empty() => parent,
+                _ => Path::new("."),
+            })
+            .map_err(os)?,
             Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return Err(os(e)),
-            _ => {}
+            Err(_) => {}
         }
     }
     let info = match fs::symlink_metadata(path) {
@@ -420,8 +438,9 @@ pub fn create_fee_key() -> Result<SigningKey, Error> {
 }
 
 /// Fee key file text, as Solana tools write it.
-pub fn fee_key_json(key: &SigningKey) -> String {
-    serde_json::to_string(&key.to_keypair_bytes().to_vec()).unwrap()
+pub fn fee_key_json(key: &SigningKey) -> Zeroizing<String> {
+    let bytes = Zeroizing::new(key.to_keypair_bytes());
+    Zeroizing::new(serde_json::to_string(&bytes[..]).unwrap())
 }
 
 /// Ed25519 signature by the fee key.

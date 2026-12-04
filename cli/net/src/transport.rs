@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::net::{TcpStream, ToSocketAddrs};
+use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -133,10 +133,30 @@ fn tls() -> Arc<ClientConfig> {
         .clone()
 }
 
-fn connect(host: &str, port: u16, timeout: Duration) -> io::Result<TcpStream> {
+fn timed_out() -> io::Error {
+    io::Error::new(io::ErrorKind::TimedOut, "timed out")
+}
+
+/// Resolves a host name on a helper thread so a blocked lookup ends at the deadline.
+fn resolve(host: &str, port: u16, deadline: Instant) -> io::Result<Vec<SocketAddr>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let host = host.to_string();
+    std::thread::spawn(move || {
+        let _ = tx.send((host.as_str(), port).to_socket_addrs().map(Vec::from_iter));
+    });
+    let left = deadline.saturating_duration_since(Instant::now());
+    rx.recv_timeout(left).map_err(|_| timed_out())?
+}
+
+/// Tries each address in turn, each attempt within the time left before the deadline.
+fn connect_any(addresses: &[SocketAddr], deadline: Instant) -> io::Result<TcpStream> {
     let mut last = io::Error::new(io::ErrorKind::NotFound, "no address");
-    for address in (host, port).to_socket_addrs()? {
-        match TcpStream::connect_timeout(&address, timeout) {
+    for address in addresses {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(timed_out());
+        }
+        match TcpStream::connect_timeout(address, left) {
             Ok(stream) => {
                 stream.set_nodelay(true)?;
                 return Ok(stream);
@@ -147,7 +167,12 @@ fn connect(host: &str, port: u16, timeout: Duration) -> io::Result<TcpStream> {
     Err(last)
 }
 
-fn read_line(connection: &mut Connection, max: usize) -> Result<String, Failure> {
+fn connect(host: &str, port: u16, deadline: Instant) -> io::Result<TcpStream> {
+    connect_any(&resolve(host, port, deadline)?, deadline)
+}
+
+/// Reads one line of at most `max` raw bytes.
+fn read_line(connection: &mut Connection, max: usize) -> Result<Vec<u8>, Failure> {
     let mut line = Vec::new();
     connection
         .by_ref()
@@ -159,7 +184,7 @@ fn read_line(connection: &mut Connection, max: usize) -> Result<String, Failure>
             "got more than {max} bytes when reading header line"
         )));
     }
-    Ok(String::from_utf8_lossy(&line).into_owned())
+    Ok(line)
 }
 
 /// Reads header or trailer lines up to the empty line, within the shared size and count budget.
@@ -169,8 +194,12 @@ fn header_lines(
 ) -> Result<Vec<String>, Failure> {
     let mut lines = Vec::new();
     loop {
-        let line = read_line(connection, HEADER_BYTES - used.0)?;
+        let max = HEADER_BYTES
+            .checked_sub(used.0)
+            .ok_or_else(|| Failure::Io(format!("got more than {HEADER_BYTES} header bytes")))?;
+        let line = read_line(connection, max)?;
         used.0 += line.len();
+        let line = String::from_utf8_lossy(&line);
         let line = line.trim_end_matches(['\r', '\n']);
         if line.is_empty() {
             return Ok(lines);
@@ -210,7 +239,7 @@ fn read_exact_or(
 
 /// Reads one response; returns its status, at most `limit + 1` body bytes, and whether the connection stays open.
 fn response(connection: &mut Connection, limit: usize) -> Result<(u16, Vec<u8>, bool), Failure> {
-    let line = read_line(connection, HEADER_BYTES)?;
+    let line = String::from_utf8_lossy(&read_line(connection, HEADER_BYTES)?).into_owned();
     if line.is_empty() {
         return Err(Failure::Io(
             "Remote end closed connection without response".into(),
@@ -258,7 +287,7 @@ fn response(connection: &mut Connection, limit: usize) -> Result<(u16, Vec<u8>, 
     let mut body = Vec::new();
     if chunked {
         loop {
-            let size = read_line(connection, 1024)?;
+            let size = String::from_utf8_lossy(&read_line(connection, 1024)?).into_owned();
             let size = size.split(';').next().unwrap_or("").trim();
             let size = usize::from_str_radix(size, 16)
                 .map_err(|_| Failure::Io("IncompleteRead".into()))?;
@@ -266,7 +295,7 @@ fn response(connection: &mut Connection, limit: usize) -> Result<(u16, Vec<u8>, 
                 header_lines(connection, &mut used)?;
                 break;
             }
-            if size > limit - body.len() {
+            if limit.checked_sub(body.len()).is_none_or(|room| size > room) {
                 return Err(Failure::Io(format!("response exceeds {limit} bytes")));
             }
             read_exact_or(connection, size, &mut body)?;
@@ -301,17 +330,16 @@ impl Rpc {
     }
 
     fn open(&self, deadline: Instant) -> Result<Result<Connection, Failure>, Failure> {
-        let timeout = deadline.saturating_duration_since(Instant::now());
         let stream: Box<dyn Stream> = match self.profile.endpoint {
             None => {
                 let port = local_port()?;
-                match connect("127.0.0.1", port, timeout) {
+                match connect("127.0.0.1", port, deadline) {
                     Ok(sock) => Box::new(Timed { sock, deadline }),
                     Err(error) => return Ok(Err(io(error))),
                 }
             }
             Some("https://api.devnet.solana.com") => {
-                let stream = match connect(DEVNET_HOST, 443, timeout) {
+                let stream = match connect(DEVNET_HOST, 443, deadline) {
                     Ok(sock) => Timed { sock, deadline },
                     Err(error) => return Ok(Err(io(error))),
                 };
@@ -603,5 +631,32 @@ mod tests {
             answer(cases[2], Duration::ZERO),
             Err("chunk not followed by CRLF".into())
         );
+    }
+
+    #[test]
+    fn refuses_non_utf8_header_bytes_at_the_budget_edge() {
+        let mut reply = b"HTTP/1.1 200 OK\r\n".to_vec();
+        for _ in 0..40 {
+            reply.extend_from_slice(b"X: ");
+            reply.extend_from_slice(&[0xff; 1995]);
+            reply.extend_from_slice(b"\r\n");
+        }
+        assert!(answer(&reply, Duration::ZERO)
+            .unwrap_err()
+            .starts_with("got more than"));
+    }
+
+    #[test]
+    fn two_addresses_share_one_deadline() {
+        let addresses: Vec<SocketAddr> = vec![
+            "10.255.255.1:9".parse().unwrap(),
+            "10.255.255.2:9".parse().unwrap(),
+        ];
+        let started = Instant::now();
+        assert!(connect_any(&addresses, started + Duration::from_millis(400)).is_err());
+        assert!(started.elapsed() < Duration::from_millis(700));
+        let past = Instant::now() - Duration::from_millis(1);
+        let error = connect_any(&addresses, past).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
     }
 }

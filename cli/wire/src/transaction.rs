@@ -42,14 +42,7 @@ pub fn compile(
     Ok(message)
 }
 
-/// An unsigned transaction with every signer, the largest compute-unit limit and a zero blockhash, for a simulation.
-///
-/// Panics when a count does not fit one byte; `try_unsigned` returns an error instead.
-pub fn unsigned(payer: &Pubkey, instructions: &[Instruction]) -> Vec<u8> {
-    try_unsigned(payer, instructions).expect("every count fits one byte")
-}
-
-/// `unsigned`, refusing a count that does not fit one byte.
+/// An unsigned transaction with every signer, the largest compute-unit limit and a zero blockhash, for a simulation; refuses a count that does not fit one byte.
 pub fn try_unsigned(payer: &Pubkey, instructions: &[Instruction]) -> Result<Vec<u8>, Error> {
     let message = message(payer, instructions, &[0; 32], Some(MAX_CU), 0)?;
     let mut out = message.bytes;
@@ -136,14 +129,7 @@ fn message(
     })
 }
 
-/// Wire bytes of a signed transaction: the message followed by its signatures.
-///
-/// Panics when the signature count differs from the required signer count; `signed_transaction` returns an error instead.
-pub fn transaction(message: &Message, signatures: &[[u8; 64]]) -> Vec<u8> {
-    signed_transaction(message, signatures).expect("one signature per required signer")
-}
-
-/// `transaction`, refusing a signature count different from the required signer count.
+/// Wire bytes of a signed transaction: the message followed by its signatures, refusing a count different from the required signer count.
 pub fn signed_transaction(message: &Message, signatures: &[[u8; 64]]) -> Result<Vec<u8>, Error> {
     if signatures.len() != message.num_required_signatures as usize {
         return Err(Error::Invalid(format!(

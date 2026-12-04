@@ -131,7 +131,8 @@ pub fn vault_state<R: Reader + ?Sized>(
     if key.iter().all(|byte| *byte == 0) {
         return Err(invalid("expected a nonzero 32-byte PQ public key"));
     }
-    let (expected, bump) = Pubkey::find_program_address(&[VAULT_SEED, domain, key], program);
+    let (expected, bump) = Pubkey::find_program_address(&[VAULT_SEED, domain, key], program)
+        .ok_or_else(|| invalid("These seeds give no vault address."))?;
     if *vault != expected {
         return Err(invalid(
             "vault address does not match the deployment domain and PQ public key",
@@ -736,7 +737,7 @@ pub fn payee_cost<R: Reader + ?Sized>(
 pub fn check_spendable<R: Reader + ?Sized>(
     rpc: &R,
     wallet: &Vault,
-    amount: u64,
+    amount: u128,
     size: Option<u64>,
 ) -> Result<(), Error> {
     if wallet.balance == 0 {
@@ -747,11 +748,43 @@ pub fn check_spendable<R: Reader + ?Sized>(
         .find(|space| *space != 0)
         .unwrap();
     let spendable = wallet.balance.saturating_sub(minimum_balance(rpc, space)?);
-    if amount > spendable {
+    if amount > spendable as u128 {
         return Err(invalid(format!(
             "Only {} lamports are spendable. Send less or fund the wallet address.",
             commas(spendable as u128)
         )));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct NoRent;
+
+    impl Reader for NoRent {
+        fn account(&self, _: &Pubkey) -> Result<Option<basalt_base::Account>, Error> {
+            Ok(None)
+        }
+        fn rpc(&self, _: &str, _: Value) -> Result<Value, Error> {
+            Ok(json!(0))
+        }
+    }
+
+    #[test]
+    fn a_total_above_u64_is_not_spendable() {
+        let wallet = Vault {
+            address: Pubkey([1; 32]),
+            domain: [0; 32],
+            key: [2; 32],
+            balance: u64::MAX,
+            nonce: 0,
+            size: 121,
+            head: [0; 32],
+            expiry: 0,
+        };
+        assert!(check_spendable(&NoRent, &wallet, u64::MAX as u128, None).is_ok());
+        assert!(check_spendable(&NoRent, &wallet, u64::MAX as u128 + 1, None).is_err());
+    }
 }

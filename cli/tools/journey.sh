@@ -160,12 +160,39 @@ ROWS="$ROWS$(printf '%-28s %4s %10s %8s %8s' send-stopped '-' '-' '-' \
 "
 echo "ok send-stopped (fee address holds $HELD lamports less)"
 step guided-shows-deposit 0 sh -c "'$BASALT' --local < /dev/null"
-grep -q 'Run basalt reclaim to return it.' "$WORK/guided-shows-deposit.out" || fail "waiting deposit not shown"
+grep -q 'Run basalt --local reclaim to return it.' "$WORK/guided-shows-deposit.out" || fail "waiting deposit not shown"
 [ ! -s "$WORK/guided-shows-deposit.sigs" ] || fail "the guided start sent a transaction"
 step reclaim 0 "$BASALT" --local reclaim --yes
 grep -q '^Returned ' "$WORK/reclaim.out" || fail "no deposit returned"
 AFTER=$(lamports "$FEE")
 echo "fee address: $BEFORE before the stopped send, $AFTER after the return"
 
-printf '\n%-28s %4s %10s %8s %8s\n' step txs CU fees seconds
+# Final balances, read at finalized commitment.
+finalized() { curl -s "$RPC" -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"'"$1"'","params":["'"$2"'",{"commitment":"finalized"}]}'; }
+# final KIND ADDRESS EXPECTED: waits up to 60 s for the finalized SOL or token balance.
+final() {
+  local got=""
+  for _ in $(seq 1 60); do
+    if [ "$1" = sol ]; then got=$(field "$(finalized getBalance "$2")" value)
+    else got=$(finalized getTokenAccountBalance "$2" | grep -o '"uiAmountString":"[^"]*"' | cut -d'"' -f4); fi
+    [ "$got" = "$3" ] && { FINAL="$FINAL$(printf '%-6s %-44s %s' "$1" "$2" "$got")
+"; return 0; }
+    sleep 1
+  done
+  fail "finalized $1 balance of $2 is $got, expected $3"
+}
+FINAL=""
+final sol "$R1" 10000000
+final sol "$R2" 10000000
+final sol "$P1" 2000000
+final sol "$P2" 3000000
+final token "$DEST" 100
+final token "$DEST22" 20
+final token "$DESTF" 9.9
+final sol "$FEE" "$AFTER"
+finalized getAccountInfo "$SOURCE" | grep -q '"value":null' || fail "closed token account still open at finalized"
+
+printf '\nbinary sha256 %s\n' "$(shasum -a 256 "$BASALT" | cut -d' ' -f1)"
+printf '%-28s %4s %10s %8s %8s\n' step txs CU fees seconds
 printf '%s' "$ROWS"
+printf '\nfinalized balances\n%s' "$FINAL"

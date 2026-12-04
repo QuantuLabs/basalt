@@ -105,7 +105,8 @@ fn resume(local: bool) -> Result<(), crate::Fail> {
     let wallet = basalt_flow::vault_state(&rpc, &program, &profile.domain, &key, &address)?;
     let lamports = deposit(&rpc, &program, &wallet, &fee_path)?;
     if lamports > 0 {
-        println!("{}", waiting_line(lamports));
+        let reclaim = crate::commands::command_text(&args, "reclaim", None, true);
+        println!("{}", waiting_line(lamports, &reclaim));
     }
     Ok(())
 }
@@ -125,9 +126,9 @@ pub fn deposit(
 }
 
 /// The line shown when a deposit from an interrupted send is waiting.
-pub fn waiting_line(lamports: u64) -> String {
+pub fn waiting_line(lamports: u64, reclaim: &str) -> String {
     format!(
-        "A deposit of {} lamports from an interrupted send is waiting. Run basalt reclaim to return it.",
+        "A deposit of {} lamports from an interrupted send is waiting. Run {reclaim} to return it.",
         crate::commands::grouped(lamports)
     )
 }
@@ -159,17 +160,19 @@ const VALUED: [&str; 6] = [
 /// Rewrites `send AMOUNT [ASSET] RECIPIENT` and `send RECIPIENT AMOUNT ASSET` into the Python form, with options
 /// anywhere; refuses two different asset selectors.
 pub fn reorder_send(argv: Vec<String>) -> Result<(Vec<String>, bool), String> {
-    if argv.iter().any(|t| t == "--") {
-        return Ok((argv, false));
-    }
     let mut words: Vec<&String> = Vec::new();
     let mut options: Vec<String> = Vec::new();
     let mut mints: Vec<String> = Vec::new();
+    let mut literal = false;
     let mut at = 0;
     while let Some(token) = argv.get(at) {
         at += 1;
-        if !token.starts_with('-') || token == "-" {
+        if literal || !token.starts_with('-') || token == "-" {
             words.push(token);
+            continue;
+        }
+        if token == "--" {
+            literal = true;
             continue;
         }
         let (name, inline) = match token.split_once('=') {
@@ -186,7 +189,7 @@ pub fn reorder_send(argv: Vec<String>) -> Result<(Vec<String>, bool), String> {
             }
             None => None,
         };
-        if let (true, Some(mint)) = (name == "--token", value) {
+        if let (true, Some(mint)) = (matches!(name, "--token" | "--asset"), value) {
             mints.push(mint);
         }
     }
@@ -198,15 +201,26 @@ pub fn reorder_send(argv: Vec<String>) -> Result<(Vec<String>, bool), String> {
     if let Some(other) = mints.iter().find(|m| **m != mints[0]) {
         return conflict(&mints[0], other);
     }
-    let (recipient, amount, asset) = match &words[1..] {
-        [a, r] if amount_like(a) && address_like(r) && !amount_like(r) => (r, a, None),
-        [a, s, r] if amount_like(a) && address_like(r) && (sol(s) || address_like(s)) => {
-            (r, a, Some(*s))
-        }
-        [r, a, s] if address_like(r) && amount_like(a) && (sol(s) || address_like(s)) => {
-            (r, a, Some(*s))
-        }
-        _ => return Ok((argv, false)),
+    let asset_like = |s: &str| sol(s) || address_like(s);
+    let (readings, as_is) = match &words[1..] {
+        [a, r] => (
+            vec![(amount_like(a) && address_like(r)).then_some((r, a, None))],
+            address_like(a) && amount_like(r),
+        ),
+        [a, s, r] => (
+            vec![
+                (amount_like(a) && asset_like(s) && address_like(r)).then_some((r, a, Some(*s))),
+                (address_like(a) && amount_like(s) && asset_like(r)).then_some((a, s, Some(*r))),
+            ],
+            false,
+        ),
+        _ => (vec![], false),
+    };
+    let mut readings = readings.into_iter().flatten();
+    let (recipient, amount, asset) = match (readings.next(), readings.next(), as_is) {
+        (Some(reading), None, false) => reading,
+        (None, None, _) => return Ok((argv, false)),
+        _ => return Err("Write it as: basalt send AMOUNT ASSET RECIPIENT.".into()),
     };
     let mut out = vec![
         "send".to_string(),
@@ -315,6 +329,35 @@ mod tests {
             reorder_send(v(&["send", A, "1", "--token", M, "--token", N])),
             choose(M, N)
         );
+        assert_eq!(
+            reorder_send(v(&["send", A, "1", "--token", M, "--asset", N])),
+            choose(M, N)
+        );
+        assert_eq!(
+            reorder_send(v(&["send", "--token", M, "--", "1", N, A])),
+            choose(N, M)
+        );
+        assert_eq!(
+            reorder_send(v(&["send", "--token", M, "--token", N, "--", A, "1"])),
+            choose(M, N)
+        );
+        assert_eq!(
+            ok(&["send", "--yes", "--", "1", M, A]),
+            (v(&["send", A, "1", "--token", M, "--yes"]), true)
+        );
+    }
+
+    #[test]
+    fn refuses_operands_with_two_readings() {
+        const D: &str = "11111111111111111111111111111111";
+        let write = Err("Write it as: basalt send AMOUNT ASSET RECIPIENT.".to_string());
+        assert_eq!(reorder_send(v(&["send", D, D])), write);
+        assert_eq!(reorder_send(v(&["send", D, D, D])), write);
+        assert_eq!(reorder_send(v(&["send", "--", D, D])), write);
+        assert_eq!(ok(&["send", "5", D]), (v(&["send", D, "5"]), true));
+        assert_eq!(ok(&["send", "5", "SOL", D]), (v(&["send", D, "5"]), true));
+        assert!(!ok(&["send", D, "5"]).1);
+        assert!(!ok(&["send", A, "5"]).1);
     }
 
     #[test]
@@ -325,7 +368,9 @@ mod tests {
             std::path::Path::new("/f.json"),
         );
         assert!(line.starts_with("Copy /k.pem and /f.json"));
-        assert!(waiting_line(1_538_160).contains("1,538,160 lamports"));
+        assert!(waiting_line(1_538_160, "basalt --local reclaim").contains(
+            "1,538,160 lamports from an interrupted send is waiting. Run basalt --local reclaim"
+        ));
         assert_eq!(examples().lines().count(), 3);
     }
 }

@@ -388,13 +388,14 @@ def check_spendable(rpc, wallet, amount, size=None):
 
 
 def execute_builder(wallet, program, payer, call, setup=()):
-    from localnet import _execute_instruction
+    from localnet import _execute_instruction, last_fits
 
     metas = [(bytes(meta.pubkey), meta.is_writable, meta.is_signer) for meta in call.accounts]
 
     def build(receipt, expiry):
         action = _execute_instruction(program, wallet.address, receipt, payer, call, wallet.nonce, expiry)
         request = execute_message(wallet.scope(program), wallet.nonce, expiry, bytes(call.program_id), metas, call.data)
+        last_fits(program, payer, [*setup, action])
         return [*setup, action], request
 
     return build
@@ -404,9 +405,11 @@ def print_sol(rpc, wallet, fee_address):
     from localnet import fee_balance, sol_balance
 
     sol = sol_balance(rpc, wallet)
-    fees = fee_balance(rpc, fee_address)
     print(f"Wallet SOL {describe_sol(sol['total_lamports'])} total, "
           f"{describe_sol(sol['spendable_lamports'])} spendable.")
+    if fee_address is None:
+        return {"sol": sol}
+    fees = fee_balance(rpc, fee_address)
     print(f"Fee address {fee_address} has {describe_sol(fees)}.")
     return {"sol": sol, "fee_lamports": fees}
 
@@ -724,20 +727,24 @@ def run(args, profile, key_path, fee_path):
     if args.command == "plan" and any(getattr(args, field) is not None for field in ("domain", "program", "vault")):
         raise ValueError("Use the selected network to install a plan.")
     rpc, program = _open(profile)
-    payer = read_fee_key(fee_path)
+    payer = None if args.command == "assets" and not os.path.lexists(fee_path) else read_fee_key(fee_path)
     print(network_label, flush=True)
     if explicit_claim:
         wallet = stored_vault(rpc, program, solana_pubkey().from_bytes(args.wallet))
     else:
         wallet = None if explicit_reclaim else _vault_state(rpc, program, profile.domain, key, address)
     if args.command == "assets":
-        balances = print_sol(rpc, wallet, payer.pubkey())
+        balances = print_sol(rpc, wallet, payer and payer.pubkey())
         tokens = list_tokens(rpc, wallet.address)
         for token in tokens:
             print(f"Token {token['mint']} has {token['ui_amount']} ({token['amount']:,} base units) "
                   f"in {token['address']}" + ("." if token["associated"] else
                                               ", a token account that send and close-token do not use."))
-        print_fee_budget(fee_budget(rpc, payer.pubkey()))
+        if payer:
+            print_fee_budget(fee_budget(rpc, payer.pubkey()))
+        else:
+            print(f"No fee key at {fee_path}. If you had one, restore your copy before sending: "
+                  "a deposit from an interrupted send can only be returned with the fee key that paid it.")
         return {"wallet": str(wallet.address), "tokens": tokens, **balances}
     if args.command == "reclaim":
         if explicit_reclaim != (args.request is not None):

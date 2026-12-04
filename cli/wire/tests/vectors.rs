@@ -315,7 +315,10 @@ fn compiling() {
                     .iter()
                     .map(|s| bytes(s).try_into().unwrap())
                     .collect();
-                same_bytes(&case["transaction"], &transaction(&message, &sigs));
+                same_bytes(
+                    &case["transaction"],
+                    &signed_transaction(&message, &sigs).unwrap(),
+                );
             }
             Err(error) => check(case, Err::<(), _>(error), |_| ()),
         }
@@ -479,10 +482,11 @@ fn flows() {
                 text(&expected["message_sha256"]),
                 "{kind}"
             );
-            let wire = transaction(
+            let wire = signed_transaction(
                 &message,
                 &[bytes(&expected["signature"]).try_into().unwrap()],
-            );
+            )
+            .unwrap();
             assert_eq!(wire.len() as u64, num(&expected["size"]));
             assert_eq!(
                 hex(&Sha256::digest(&wire)),
@@ -514,7 +518,10 @@ fn unsigned_transactions() {
             .iter()
             .map(ix)
             .collect();
-        same_bytes(&case["ok"], &unsigned(&key(&case["payer"]), &ixs));
+        same_bytes(
+            &case["ok"],
+            &try_unsigned(&key(&case["payer"]), &ixs).unwrap(),
+        );
     }
 }
 
@@ -588,7 +595,7 @@ fn signatures_must_match_the_signer_count() {
     assert!(signed_transaction(&message, &[[1; 64]]).is_err());
     assert!(signed_transaction(&message, &[[1; 64]; 3]).is_err());
     let signed = signed_transaction(&message, &[[1; 64]; 2]).unwrap();
-    assert_eq!(signed, transaction(&message, &[[1; 64]; 2]));
+    assert_eq!(signed, signed_transaction(&message, &[[1; 64]; 2]).unwrap());
     assert_eq!(signed.len(), 10 + 128);
 }
 

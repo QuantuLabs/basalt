@@ -77,7 +77,9 @@ pub fn associated_address(
     if *token_program != TOKEN && *token_program != TOKEN_2022 {
         return Err(refused("unsupported token program"));
     }
-    Ok(Pubkey::find_program_address(&[&owner.0, &token_program.0, &mint.0], &ASSOCIATED_TOKEN).0)
+    Pubkey::find_program_address(&[&owner.0, &token_program.0, &mint.0], &ASSOCIATED_TOKEN)
+        .map(|(address, _)| address)
+        .ok_or_else(|| refused("This token has no associated account address."))
 }
 
 /// Idempotent creation of the owner's associated token account, paid by the sponsor.
@@ -377,9 +379,6 @@ pub fn prepare_token(
         }
     }
     let mut fee = 0;
-    let mut data = vec![12];
-    data.extend(amount.to_le_bytes());
-    data.push(details.decimals);
     if let Some(config) = mint_extensions.get(&1) {
         let info = reader.rpc("getEpochInfo", json!([{"commitment": "confirmed"}]))?;
         let epoch = info
@@ -394,10 +393,14 @@ pub fn prepare_token(
         }
         fee = maximum.min(((amount as u128 * basis_points as u128).div_ceil(10_000)) as u64);
     }
+    let mut data = if *program == TOKEN_2022 {
+        vec![26, 1]
+    } else {
+        vec![12]
+    };
+    data.extend(amount.to_le_bytes());
+    data.push(details.decimals);
     if *program == TOKEN_2022 {
-        data = vec![26, 1];
-        data.extend(amount.to_le_bytes());
-        data.push(details.decimals);
         data.extend(fee.to_le_bytes());
     }
     let transfer = Instruction {

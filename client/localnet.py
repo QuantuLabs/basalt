@@ -733,12 +733,20 @@ def _execute_instruction(program, vault, receipt, sponsor, call, nonce, expiry):
             indices[address] = len(accounts)
             accounts.append(meta)
         metas.append(indices[address] | flag)
-    count = len({meta.pubkey for meta in accounts} | {sponsor, program})
-    if count > 64:
-        raise ValueError(f"This call needs {count} accounts in one transaction; the limit is 64. "
-                         "Use fewer distinct accounts.")
     data = b"\x04" + struct.pack("<QQB", nonce, expiry, len(metas)) + metas + call.data
-    return Instruction(program, data, accounts)
+    action = Instruction(program, data, accounts)
+    last_fits(program, sponsor, [action])
+    return action
+
+
+def last_fits(program, sponsor, last):
+    """Refuses when the last transaction, with these instructions between its proof step and its receipt close, carries more than 64 keys."""
+    keys = {sponsor, program}
+    for instruction in last:
+        keys |= {instruction.program_id, *(meta.pubkey for meta in instruction.accounts)}
+    if len(keys) > 64:
+        raise ValueError(f"This call needs {len(keys)} accounts in one transaction; the limit is 64. "
+                         "Use fewer distinct accounts.")
 
 
 def sol_balance(rpc, wallet):

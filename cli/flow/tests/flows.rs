@@ -169,7 +169,8 @@ fn fixed() -> Fixed {
     let program = local().program;
     let domain = [0x42; 32];
     let key: [u8; 32] = blob("pq", 32).try_into().unwrap();
-    let (vault, _) = Pubkey::find_program_address(&[b"quantu-keep-v1", &domain, &key], &program);
+    let (vault, _) =
+        Pubkey::find_program_address(&[b"quantu-keep-v1", &domain, &key], &program).unwrap();
     Fixed {
         program,
         domain,

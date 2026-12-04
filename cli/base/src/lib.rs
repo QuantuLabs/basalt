@@ -29,17 +29,17 @@ impl Pubkey {
         (!on_curve).then_some(Pubkey(bytes))
     }
 
-    /// Canonical program-derived address and its bump.
-    pub fn find_program_address(seeds: &[&[u8]], program: &Pubkey) -> (Pubkey, u8) {
+    /// Canonical program-derived address and its bump, or `None` when no bump gives one.
+    pub fn find_program_address(seeds: &[&[u8]], program: &Pubkey) -> Option<(Pubkey, u8)> {
         for bump in (0..=255u8).rev() {
             let last = [bump];
             let mut with_bump: Vec<&[u8]> = seeds.to_vec();
             with_bump.push(&last);
             if let Some(address) = Self::create_program_address(&with_bump, program) {
-                return (address, bump);
+                return Some((address, bump));
             }
         }
-        unreachable!("no off-curve address for these seeds")
+        None
     }
 }
 
@@ -132,7 +132,11 @@ mod tests {
             .parse()
             .unwrap();
         let (address, _) =
-            Pubkey::find_program_address(&[&owner.0, &token.0, &mint.0], &ata_program);
+            Pubkey::find_program_address(&[&owner.0, &token.0, &mint.0], &ata_program).unwrap();
+        assert_eq!(
+            Pubkey::find_program_address(&[&[0u8][..]; 16], &ata_program),
+            None
+        );
         assert_eq!(
             address.to_string(),
             "AY42sK5x8kiZgendEFRxQ795wVBz9pUbY3CGwu2pQdKE"

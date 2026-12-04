@@ -41,6 +41,8 @@ pub struct Wallet {
     pub tokens: Vec<TokenEntry>,
     pub deposit: u64,
     pub fee: Option<Fee>,
+    /// The line shown when the fee key file is missing.
+    pub no_fee: Option<String>,
 }
 
 /// What the screen shows of the fee key.
@@ -227,6 +229,9 @@ pub fn screen(wallet: &Wallet, local: bool, styled: bool) -> String {
         out += &format!("  {}{amount}{FEE_USE}\n", label("SOL"));
     }
     let mut hints = String::new();
+    if let Some(line) = &wallet.no_fee {
+        hints += &format!("  {line}\n");
+    }
     if wallet.sol == 0 && wallet.tokens.is_empty() {
         let fund = if local { FUND_LOCAL } else { FUND_DEVNET };
         hints += &format!("  {fund}\n");
@@ -371,8 +376,12 @@ impl Session {
         } else {
             None
         };
+        let no_fee = fee
+            .is_none()
+            .then(|| crate::commands::no_fee_line(&fee_path));
         Ok(Wallet {
             fee,
+            no_fee,
             address: address.to_string(),
             sol: balance["spendable_lamports"].as_u64().unwrap_or(0),
             tokens: basalt_assets::list_tokens(&rpc, &vault.address)?,
@@ -589,6 +598,7 @@ mod tests {
             tokens,
             deposit,
             fee: None,
+            no_fee: None,
         }
     }
 

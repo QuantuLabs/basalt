@@ -57,8 +57,8 @@ pub fn expand(path: &str) -> PathBuf {
         .unwrap_or_default();
     match path.strip_prefix('~') {
         Some("") => PathBuf::from(home),
-        Some(rest) if rest.starts_with('/') => {
-            PathBuf::from(format!("{}{rest}", home.trim_end_matches('/')))
+        Some(rest) if rest.starts_with(std::path::is_separator) => {
+            PathBuf::from(home).join(rest.trim_start_matches(std::path::is_separator))
         }
         _ => PathBuf::from(path),
     }
@@ -74,7 +74,8 @@ pub fn absolute(path: &Path) -> PathBuf {
                 out.pop();
             }
             Component::Normal(name) => out.push(name),
-            _ => {}
+            Component::Prefix(_) | Component::RootDir => out.push(part),
+            Component::CurDir => {}
         }
     }
     out
@@ -226,4 +227,49 @@ pub fn profile(args: &Args) -> Result<Profile, Fail> {
 /// Prints a failure as `Error. <text>`.
 pub fn show_error(fail: &Fail) {
     eprintln!("Error. {}", fail.text.replace("./basalt", "basalt"));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn unix_paths() {
+        assert_eq!(absolute(Path::new("/a/./b/../c")), PathBuf::from("/a/c"));
+        assert_eq!(absolute(Path::new("/..")), PathBuf::from("/"));
+        let home = std::env::var("HOME").unwrap();
+        assert_eq!(
+            expand("~/.basalt/key.pem"),
+            Path::new(&home).join(".basalt/key.pem")
+        );
+        assert_eq!(expand("~x/k.pem"), PathBuf::from("~x/k.pem"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_paths() {
+        let drive = if std::env::current_dir().unwrap().starts_with(r"C:\") {
+            "Z"
+        } else {
+            "C"
+        };
+        for root in ["C", drive] {
+            let key = PathBuf::from(format!(r"{root}:\Users\x\.basalt\key.pem"));
+            assert_eq!(absolute(&key), key);
+            let folder = PathBuf::from(format!(r"{root}:\Users\x\.basalt"));
+            assert_eq!(absolute(&key).parent(), Some(folder.as_path()));
+        }
+        assert_eq!(
+            absolute(Path::new(r"\\server\share\a\..\k.pem")),
+            PathBuf::from(r"\\server\share\k.pem")
+        );
+        let home = std::env::var("HOME")
+            .or_else(|_| std::env::var("USERPROFILE"))
+            .unwrap();
+        assert_eq!(
+            expand(r"~\.basalt\key.pem"),
+            Path::new(&home).join(r".basalt\key.pem")
+        );
+    }
 }

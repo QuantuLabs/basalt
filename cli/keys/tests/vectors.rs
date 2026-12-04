@@ -72,7 +72,7 @@ fn private_pem_of(secret: &[u8; 64]) -> Vec<u8> {
     save_key(&path, pem.as_bytes()).unwrap();
     let data = read_key(&path).unwrap();
     fs::remove_dir_all(dir).unwrap();
-    data
+    data.to_vec()
 }
 
 #[test]
@@ -345,7 +345,7 @@ fn key_files_open_to_others_are_refused() {
         for path in [&wallet, &fees] {
             set_mode(path, mode);
             let refused = format!(
-                "The key file {0} must be owned by you and closed to other users. Fix it with: chmod 600 {0}",
+                "The key file {0} must be closed to other users. Fix it with: chmod 600 {0}",
                 path.display()
             );
             let error = if path == &wallet {
