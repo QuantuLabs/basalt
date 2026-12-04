@@ -89,7 +89,19 @@ def _exchange(profile: Profile, request: str, limit: int, deadline: float, sent:
             sent.append(None)
             connection.request("POST", "/", request, {"Content-Type": "application/json"})
             with connection.getresponse() as response:
-                status, body = response.status, response.read(limit + 1)
+                status, body = response.status, b""
+                while len(body) <= limit:
+                    left = deadline - time.monotonic()
+                    if left <= 0:
+                        raise TimeoutError("timed out")
+                    if connection.sock is not None:
+                        connection.sock.settimeout(min(RPC_TIMEOUT, left))
+                    chunk = response.read1(limit + 1 - len(body))
+                    if not chunk:
+                        break
+                    body += chunk
+            if time.monotonic() > deadline:
+                raise TimeoutError("timed out")
             if len(body) > limit:
                 raise http.client.HTTPException(f"response exceeds {limit} bytes")
             return status, body
@@ -419,10 +431,17 @@ def settled(rpc, signature, account, fee_payer=False):
     """The lamports the confirmed transaction moved to an account, or None if it is not served."""
     try:
         tx = rpc("getTransaction", [signature, {**COMMITMENT, "encoding": "json", "maxSupportedTransactionVersion": 1}])
-        meta = tx["meta"]
-        index = tx["transaction"]["message"]["accountKeys"].index(str(account))
-        change = meta["postBalances"][index] - meta["preBalances"][index] + (meta["fee"] if fee_payer else 0)
-        if type(change) is not int or not 0 <= change < U64_LIMIT:
+        meta, message = tx["meta"], tx["transaction"]
+        keys = message["message"]["accountKeys"]
+        if (message["signatures"][0] != signature or meta["err"] is not None or type(keys) is not list
+                or not all(type(key) is str for key in keys) or str(account) not in keys):
+            raise ValueError("not the requested transaction")
+        index = keys.index(str(account))
+        values = (meta["postBalances"][index], meta["preBalances"][index], meta["fee"])
+        if not all(type(value) is int and 0 <= value < U64_LIMIT for value in values):
+            raise ValueError("invalid balances")
+        change = values[0] - values[1] + (values[2] if fee_payer and index == 0 else 0)
+        if not 0 <= change < U64_LIMIT:
             raise ValueError("invalid balance change")
         return change
     except (ValueError, LookupError, TypeError):
@@ -551,11 +570,12 @@ def _steps_one_two(rpc, first, second, payer, price, progress, receipt, expiry, 
     except Refused as error:
         if not fast or error.failure != _RECEIPT_RACE:
             raise
+        if two:
+            paid.append(two)
         _confirmed(rpc, one, "step 1")
         _check_expiry(rpc, expiry)
         check_fee_funds(fee_balance(rpc, payer.pubkey()), retry_cost)
         if two:
-            paid.append(two)
             progress(f"Sending step 2 again, {'up to ' if price else ''}{fee:,} lamports more in fees")
         two = _send_step(rpc, "step 2", second, payer, price, receipt=receipt)
         _confirmed(rpc, two, "step 2")
@@ -583,7 +603,7 @@ def _burst(rpc, first, second, third, payer, progress, receipt, expiry, reserve,
     _check_expiry(rpc, expiry)
     balance = fee_balance(rpc, payer.pubkey())
     if balance < reserve + len(paid) * fee:
-        raise ValueError(f"Add {reserve + 3 * fee - balance:,} lamports to the fee address, "
+        raise ValueError(f"Add {reserve + len(paid) * fee - balance:,} lamports to the fee address, "
                          "then run the command again.")
     progress(f"Sending step {'3' if len(paid) == 1 else '2 and 3'} again, "
              f"{len(paid) * fee:,} lamports more in fees")
@@ -660,7 +680,7 @@ def relay(rpc, program, wallet, payer, build, sign, approve, progress, *, price=
             _check_expiry(rpc, expires)
             progress("3/3 Completing the send")
             signature = submit(rpc, "step 3", third, payer, price)
-    except (ValueError, LookupError, TypeError, OSError, KeyboardInterrupt) as error:
+    except (ValueError, LookupError, TypeError, OSError, KeyboardInterrupt, EOFError) as error:
         if not deposit:
             raise
         recover = (f"This request cannot complete after slot {expires}." if expires is not None
@@ -669,7 +689,7 @@ def relay(rpc, program, wallet, payer, build, sign, approve, progress, *, price=
         if paid:
             recover += f" Earlier attempts paid a fee: {' '.join(paid)}."
         text = str(error.args[0]) if isinstance(error, ValueError) and error.args else ""
-        if isinstance(error, KeyboardInterrupt):
+        if isinstance(error, (KeyboardInterrupt, EOFError)):
             raise ValueError(f"Stopped. Check the last send before trying again. {recover}") from error
         if not text or text.startswith("Solana RPC"):
             raise ValueError(f"Could not read the network response. {recover}") from error

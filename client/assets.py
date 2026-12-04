@@ -179,13 +179,21 @@ def _held_elsewhere(rpc, vault, mint):
 
 
 def prepare_close(rpc, read_account, vault, mint):
+    refusal = None
     for program in (TOKEN, TOKEN_2022):
         address = associated_address(vault, mint, program)
         account = read_account(rpc, address)
         if account is not None and account[0] == str(program):
-            break
-    else:
-        _held_elsewhere(rpc, vault, mint)
+            try:
+                return _close_account(account, address, program, mint, vault)
+            except ValueError as error:
+                refusal = refusal or error
+    if refusal:
+        raise refusal
+    _held_elsewhere(rpc, vault, mint)
+
+
+def _close_account(account, address, program, mint, vault):
     extensions = _token_account(account, program, mint, vault, frozen=True)
     raw = account[1]
     if int.from_bytes(raw[109:113], 'little') == 0 and int.from_bytes(raw[64:72], 'little') != 0:

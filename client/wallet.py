@@ -260,15 +260,17 @@ def _private_directory(path, create):
 
 def key_paths(args, profile):
     directory = os.path.expanduser("~/.basalt")
-    key = os.path.expanduser(getattr(args, "key", None) or os.environ.get("BASALT_KEY") or f"{directory}/key.pem")
+    key = None if args.command in ("claim", "reclaim") and args.wallet is not None else os.path.expanduser(
+        getattr(args, "key", None) or os.environ.get("BASALT_KEY") or f"{directory}/key.pem")
     fees = os.path.expanduser(getattr(args, "fees", None) or os.environ.get("BASALT_FEES")
                               or os.environ.get(profile.payer_env) or f"{directory}/fees.json")
     uses_fees = args.command not in ("address", "keygen", "sign") and not (
         args.command == "plan" and args.request is not None
     )
-    if uses_fees and os.path.realpath(key) == os.path.realpath(fees):
+    if uses_fees and key is not None and os.path.realpath(key) == os.path.realpath(fees):
         raise ValueError("Choose different paths for the wallet key and fee key.")
-    if any(os.path.dirname(os.path.abspath(path)) == directory for path in ((key, fees) if uses_fees else (key,))):
+    paths = [path for path in (key, fees if uses_fees else None) if path is not None]
+    if any(os.path.dirname(os.path.abspath(path)) == directory for path in paths):
         _private_directory(directory, args.command in ("new", "keygen"))
     return key, fees
 
@@ -282,9 +284,10 @@ def command_text(args, verb, fees=None, key=True):
     parts.append(verb)
     if key and getattr(args, "key", None):
         parts.extend(("--key", args.key))
-    fees = fees or getattr(args, "fees", None)
-    if fees and fees != os.path.expanduser("~/.basalt/fees.json"):
+    if fees:
         parts.extend(("--fees", fees))
+    elif getattr(args, "fees", None) and args.fees != os.path.expanduser("~/.basalt/fees.json"):
+        parts.extend(("--fees", args.fees))
     return shlex.join(parts)
 
 
@@ -329,6 +332,8 @@ def payee_cost(rpc, vault, program, recipient, amount):
     if recipient in (vault, SYSTEM, program):
         raise ValueError("Choose a different recipient address.")
     account = read_account(rpc, recipient)
+    if account is not None and account[0] == "Sysvar1111111111111111111111111111111111111":
+        raise ValueError("This address cannot receive SOL. Choose another recipient.")
     if account is None:
         minimum = _minimum_balance(rpc, 0)
         if amount < minimum:
@@ -410,6 +415,9 @@ def show_result(rpc, program, wallet, payer, profile, result, token_addresses=()
 
     signature = result["signature"]
     print(f"Confirmed {signature}")
+    earlier = result.get("failed_transactions")
+    if earlier:
+        print(f"{'Earlier attempts' if len(earlier) > 1 else 'An earlier attempt'} paid a fee: {' '.join(earlier)}")
     if profile.endpoint is not None:
         print(f"https://explorer.solana.com/tx/{signature}?cluster=devnet")
     try:
@@ -470,6 +478,9 @@ def send(args, rpc, program, wallet, payer, sign):
             extra_rent = max(0, rent - (account[2] if account else 0))
             description += (f"\nThe recipient needs a token account. It keeps {rent:,} lamports, "
                             f"with {extra_rent:,} from the fee address.")
+        else:
+            description += (f"\nIf the recipient closes that token account before the send lands, "
+                            f"reopening it takes {_minimum_balance(rpc, space):,} lamports from the fee address.")
         build = execute_builder(wallet, program, fee_address, call, [setup])
         token_addresses = (("Wallet", call.accounts[0].pubkey, decimals),
                            ("Recipient", call.accounts[2].pubkey, decimals))
@@ -517,8 +528,10 @@ def install_plan(args, rpc, program, wallet, payer, sign):
             if recipient not in opened:
                 payee_cost(rpc, wallet.address, program, solana_pubkey().from_bytes(recipient), amount)
                 opened.add(recipient)
-        description = "Install this payment plan. Run each payment when it is due."
-        description += f"\nPayments can run until slot {expires} (about {max(0, expires - slot) // 150} minutes)."
+        description = "Install this payment plan. Its payments run in order, each when it is submitted."
+        minutes = max(0, expires - slot) // 150
+        description += (f"\nPayments can run through slot {expires}, "
+                        f"{f'about {minutes} minutes' if minutes else 'less than a minute'} from now. Submit them earlier.")
         for item in details["payments"]:
             description += f"\nPay {describe_sol(item['amount'])} to {item['recipient']}."
         if wallet.size < 121:
@@ -582,7 +595,8 @@ def close_token(args, rpc, program, wallet, payer, sign):
     mint = solana_pubkey().from_bytes(args.token)
     call, address, rent = prepare_close(rpc, read_account, wallet.address, mint)
     dry_run(rpc, payer.pubkey(), [call])
-    description = f"Close empty token account {address} and return {rent:,} lamports to {wallet.address}."
+    native = int.from_bytes(read_account(rpc, address)[1][109:113], "little")
+    description = f"Close {'' if native else 'empty '}token account {address} and return {rent:,} lamports to {wallet.address}."
     if any(wallet.head):
         description += "\nThis also cancels the remaining payments of the current plan."
     build = execute_builder(wallet, program, payer.pubkey(), call)
@@ -698,10 +712,14 @@ def run(args, profile, key_path, fee_path):
         key = public_key(pem)
         address = vault_address(key, profile.domain, profile.program)
     if args.command == "address":
-        print("Wallet address, where you receive:", file=sys.stderr, flush=True)
-        print(address, flush=True)
+        lines = [f"Wallet address, where you receive: {address}"]
         if os.path.exists(fee_path):
-            print(f"Fee address, pays for your sends:\n{read_fee_key(fee_path).pubkey()}", file=sys.stderr)
+            lines.append(f"Fee address, pays for your sends: {read_fee_key(fee_path).pubkey()}")
+        if sys.stdout.isatty():
+            print("\n".join(lines), flush=True)
+        else:
+            print(address, flush=True)
+            print("\n".join(lines), file=sys.stderr)
         return
     if args.command == "sign" or (args.command == "plan" and args.request is not None):
         return offline(args, pem, key, profile)

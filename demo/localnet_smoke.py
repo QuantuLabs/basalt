@@ -565,6 +565,8 @@ def smoke(state, elf, fixture, prefund_key):
     pay_flags = [piece for address, amount in payees for piece in ("--pay", f"{address}:{amount}")]
     cli("plan", "--key", plan_pem, *pay_flags, "--expires", 1, "--yes", error="can no longer land")
     cli("plan", "--key", plan_pem, "--pay", f"{Keypair().pubkey()}:1", "--yes", error="Send at least")
+    cli("plan", "--key", plan_pem, "--pay", "SysvarC1ock11111111111111111111111111111111:1000000", "--yes",
+        error="cannot receive SOL")
     plan = action("install_plan", plan_pem, "plan", *pay_flags, "--yes")["result"]
     require(vault_state(plan_vault, CONFIRMED)["data_bytes"] == 121, "plan did not extend the wallet")
     for number, (item, (payee, amount)) in enumerate(zip(plan["payments"], payees, strict=True), 1):
