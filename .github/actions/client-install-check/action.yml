@@ -61,6 +61,8 @@ runs:
           & ./scripts/install.ps1
           $basalt = Join-Path $env:BASALT_INSTALL_DIR 'basalt.exe'
           & $basalt --version; if ($LASTEXITCODE -ne 0) { throw 'version failed' }
+          & basalt --version; if ($LASTEXITCODE -ne 0) { throw 'basalt is not found by name after the install' }
+          if (-not (([Environment]::GetEnvironmentVariable('Path', 'User') -split ';') -contains (Resolve-Path $env:BASALT_INSTALL_DIR).ProviderPath)) { throw 'the install folder is not on the user Path' }
           & $basalt keygen; if ($LASTEXITCODE -ne 0) { throw 'keygen at the default path failed' }
           if (-not (Test-Path (Join-Path $env:USERPROFILE '.basalt\key.pem'))) { throw 'no key at the default path' }
           & $basalt address; if ($LASTEXITCODE -ne 0) { throw 'address failed' }

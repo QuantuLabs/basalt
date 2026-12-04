@@ -15,8 +15,8 @@ transports. It holds no authority over a vault.
 | Receipt | `SHA-256(sponsor ∥ seed ∥ program id)`, the address `CreateAccountWithSeed` gives the sponsor for a 16-byte seed | 93 bytes: stage, key (32), binding (32), node (16), tree index (u64), leaf index (u32) |
 
 Integers are unsigned 64-bit little-endian unless a layout gives another
-width. On devnet the client uses the genesis hash of the cluster as the
-deployment domain. Local tests use a fixed test domain and program id. Each
+width. On mainnet and devnet the client uses the genesis hash of the cluster
+as the deployment domain. Local tests use a fixed test domain and program id. Each
 cluster gets its own program id and its own domain, and a request is valid
 only under the pair it was signed for. The program accepts any nonzero domain: a
 vault under another domain has another address and obeys the same key.
@@ -187,7 +187,9 @@ it, and its sponsor may restart or close it afterwards. See the
 The client checks the genesis hash of the cluster and that the wallet program
 account is executable and owned by the upgradeable loader. It takes balances,
 rent, simulation results and the program bytes from the RPC endpoint it is
-given. On devnet the program's upgrade authority can upgrade the program.
+given. On mainnet it also compares the program bytes with the digest it was
+built with before each send. Until the final release removes it, the upgrade
+authority can upgrade the program on both networks.
 
 ## Verification scope
 

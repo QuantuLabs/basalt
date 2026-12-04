@@ -58,8 +58,9 @@ creates `~/.basalt/fees.json` when none is named. Back up the wallet key
 before receiving funds. `--key PATH` and `--fees PATH`, or `BASALT_KEY` and
 `BASALT_FEES`, select another wallet. `address` prints the wallet address,
 with the fee address beside it in a terminal. `--local` selects your
-validator. The default is devnet, where `BASALT_DEVNET_FEE_PAYER` can name
-the fee key.
+validator. The default is mainnet and `--network devnet` selects devnet;
+`BASALT_MAINNET_FEE_PAYER` and `BASALT_DEVNET_FEE_PAYER` can name the fee key
+of each.
 
 `send` covers the three asset types. Amounts are display amounts; `--raw`
 selects lamports or token base units. An SPL NFT takes amount 1. `fees` as a

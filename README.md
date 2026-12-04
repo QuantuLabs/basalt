@@ -20,6 +20,7 @@ signature.
 - [Use it](#use-it)
   - [The wallet screen](#the-wallet-screen)
   - [The command line](#the-command-line)
+  - [Network and RPC](#network-and-rpc)
   - [Keys](#keys)
 - [Program](#program)
 - [Measured](#measured)
@@ -47,8 +48,9 @@ sequenceDiagram
 ```
 
 The 7,856-byte signature crosses in the data of three transactions, and the
-program keeps 93 bytes of verification state between them. The request number advances in the same instruction as the payment, so a
-settled request cannot be replayed. The full rules are in the
+program keeps 93 bytes of verification state between them. The request number
+advances in the same instruction as the payment, so a settled request cannot be
+replayed. The full rules are in the
 [authorization contract](DESIGN.md).
 
 ## Install
@@ -61,7 +63,7 @@ macOS and Linux:
 curl -fsSL https://raw.githubusercontent.com/QuantuLabs/basalt/main/scripts/install.sh | sh
 ```
 
-Windows (PowerShell):
+Windows, in the PowerShell that ships with it:
 
 ```powershell
 irm https://raw.githubusercontent.com/QuantuLabs/basalt/main/scripts/install.ps1 | iex
@@ -86,25 +88,12 @@ cargo build --release --locked -p basalt   # binary at cli/target/release/basalt
 `basalt` alone, or a double click on the executable, opens the wallet. On first
 start it creates the wallet key and a fee key in `~/.basalt`.
 
-```text
-  Basalt                                  devnet · test SOL only
-  ──────────────────────────────────────────────────────────────
-
-  Wallet    qb1LqgUyqoLyRihp99Vd5AApdxh9AetL9WaG8ghV3sq
-
-  SOL       1.25
-
-  Fee key   8BRnY6F4RrLTu7qmWv8n5ivs4aNtsqXwiRMt7bjCdG8X
-  SOL       0.05          pays the network fees of your sends
-
-  1  Send
-  2  Receive
-  3  Refresh
-  4  More
-  q  Quit
-
-  >
-```
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/wallet-dark.svg">
+    <img alt="The Basalt wallet screen on mainnet" src="docs/wallet-light.svg" width="640">
+  </picture>
+</p>
 
 - **Receiving** is an ordinary transfer: send SOL to the wallet address.
   Tokens go to the wallet's associated token account and Core assets name the
@@ -123,6 +112,7 @@ basalt send RECIPIENT --asset ASSET       # Metaplex Core asset
 basalt address                            # the wallet address and the fee address
 basalt assets                             # balances
 basalt send fees 0.01                     # refill the fee key from the wallet
+basalt --network devnet assets            # devnet: same key, its own wallet address, test SOL
 ```
 
 | Command | What it does |
@@ -138,6 +128,21 @@ Python client in `client/` is the reference implementation the tests compare
 the executable against; it needs Python 3.12 and OpenSSL 3.5 or later with
 SLH-DSA-SHA2-128s.
 
+### Network and RPC
+
+`basalt` runs on mainnet. `--network devnet` selects devnet and its test SOL.
+In the wallet screen, **More → Network** switches and remembers the choice.
+
+Requests go to the public endpoint of the network, `api.mainnet.solana.com` or
+`api.devnet.solana.com`. `--rpc URL`, or `BASALT_RPC`, or **More → RPC
+endpoint** in the wallet screen, gives your own. The client checks the genesis
+hash of the endpoint and, on mainnet, compares the program with the bytes below
+before each send.
+
+The public endpoints allow each address about 40 requests per 10 seconds, 10
+of them token listings. `basalt` follows the count the endpoint announces and
+stays under it, so a busy moment shows as a short wait.
+
 ### Keys
 
 - **`~/.basalt/key.pem` is the wallet.** Back it up before receiving funds: it
@@ -152,10 +157,13 @@ SLH-DSA-SHA2-128s.
 
 | Network | Address | ELF SHA-256 | Size |
 | --- | --- | --- | ---: |
+| Mainnet | [`BASALLukwuXwv7d2iNsg1DeC6wmooo5GuoUfLzuRdQrz`](https://explorer.solana.com/address/BASALLukwuXwv7d2iNsg1DeC6wmooo5GuoUfLzuRdQrz) | `1ff4557ff6b1942ae4fe881c431d87863ef8179eab9399dc61a838e4b676cca8` | 35,712 bytes |
 | Devnet | [`ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u`](https://explorer.solana.com/address/ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u?cluster=devnet) | `1ff4557ff6b1942ae4fe881c431d87863ef8179eab9399dc61a838e4b676cca8` | 35,712 bytes |
 
-The build is reproducible: `scripts/elf-digest.sh` rebuilds the program and
-compares its digest with [`program/ELF.sha256`](program/ELF.sha256).
+Both networks run the same bytes. Each has its own address, so a request
+signed for one network is not valid on the other. The build is reproducible:
+`scripts/elf-digest.sh` rebuilds the program and compares its digest with
+[`program/ELF.sha256`](program/ELF.sha256).
 
 ## Measured
 
@@ -170,10 +178,11 @@ compares its digest with [`program/ELF.sha256`](program/ELF.sha256).
 
 Compute units vary with the signature: 334,273 to 357,095 for the SOL sends
 measured on devnet. A send confirms in 1.7 s on devnet through the public RPC
-(median of six) and holds a deposit of 569,075 lamports, returned by its third
-transaction.
+(median of six). It holds a deposit, 1,122,680 lamports on mainnet and 569,075
+on devnet, returned by its third transaction.
 
 Records: [local validator](demo/localnet.json), [devnet](demo/devnet.json),
+[mainnet](demo/mainnet.json),
 [program test suite](demo/measurements.jsonl).
 
 ## For other programs
@@ -216,8 +225,8 @@ working [example](examples/session) that opens a trading session.
 
 ## Scope
 
-- **Devnet.** The program stays upgradeable until its final release, which
-  removes the upgrade authority.
+- **Upgrade authority.** On both networks the program stays upgradeable
+  until its final release, which removes the upgrade authority.
 - **Assets.** SOL, SPL Token and Token-2022 tokens, Metaplex NFTs and Core
   assets. Programmable NFTs, compressed NFTs and tokens with an active transfer
   hook need calls the client does not build yet.

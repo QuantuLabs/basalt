@@ -1,11 +1,13 @@
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
 $repo = 'QuantuLabs/basalt'
 $target = 'x86_64-pc-windows-msvc'
 $dir = if ($env:BASALT_INSTALL_DIR) { $env:BASALT_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'Programs\basalt' }
 
-if ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64') {
+$arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+if ($arch -ne 'AMD64') {
     throw "basalt install: no prebuilt binary for this architecture; build from source (docs/INSTALL.md)"
 }
 
@@ -56,7 +58,8 @@ if ($found -and $found.Source -ne $dest) {
 
 $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 if (-not (($userPath -split ';') -contains $dir)) {
-    Write-Host "Note: $dir is not on your PATH. To add it for your user, run:"
-    Write-Host "  [Environment]::SetEnvironmentVariable('Path', `"$dir;`$([Environment]::GetEnvironmentVariable('Path','User'))`", 'User')"
+    [Environment]::SetEnvironmentVariable('Path', (@($dir, $userPath) | Where-Object { $_ }) -join ';', 'User')
+    Write-Host "Added $dir to your user Path."
 }
+if (-not (($env:Path -split ';') -contains $dir)) { $env:Path = "$dir;$env:Path" }
 Write-Host 'Type basalt to open your wallet.'
