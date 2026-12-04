@@ -93,6 +93,26 @@ successful execution a matching Shell dispatch, represented post-pop accounts an
 positive, rent-covered vault. The runtime model executes the stores, checks the account
 setters and reads the buffers back through the loader.
 
+## Authorization and sponsored receipts
+
+The compiled SDK and selected program must meet the copied ABI-v1 event contract
+`Basalt.RuntimeBridge.UpdateBytes.Emits`. Account reads use the original two frame
+slots. Loads and pure syscalls carry their actual replies. Normalized source copies
+issue the specified input-region stores, with optional borrow-marker writes to either
+account. Event normalization and compilation to SBF remain external.
+
+`Basalt.RuntimeBridge.Authorization.proc_instruction` uses the parser, loaded vault,
+signed-message result, authorization decision and encoder observations for the bank
+clock and projected ledger. The runtime checks the stores and the loader setters.
+An extended result on an 81-byte entry grows to 121 bytes. Clearing a base vault
+retains its allocation. The translated dispatcher returns the same updated ledger.
+
+`Basalt.RuntimeBridge.ReceiptUpdates.begin_proc_instruction` and
+`Basalt.RuntimeBridge.ReceiptUpdates.advance_proc_instruction` require the actual
+field parse, sponsored-account checks and a successful result from the linked verifier.
+The normalized stores carry its six field payloads. Runtime read-back and pop install
+all 93 bytes and preserve every other complete record, including a writable sponsor.
+
 ## Initialization and external System operations
 
 The native System model gives separate results for the three operations used in
@@ -116,10 +136,54 @@ readonly executable System account, an empty nonexecutable System-owned vault, l
 PDA operations with successful search, the specified top-up, native account bounds,
 the System key at assignment and the `max 1 (rent 81)` post-balance check. It proves
 successful Shell initialization and matching native payer and assigned-vault records
-before enrollment bytes are written. CPI preparation takes translated account infos
-and actual caller privileges as inputs. Correspondence of the outer caller buffer
-through the three CPIs and the final enrollment stores remains an external obligation.
+before enrollment bytes are written.
+
+For ABI v1 in copied memory, `Basalt.RuntimeBridge.initialize_proc_instruction`
+takes a represented input ledger, three distinct transaction roles and the
+initializer's checked input facts. It requires unique message keys, coherent
+Instructions-sysvar metadata, ordinary payer and vault indices, and a
+native-loader-owned System account with its builtin registered. The loaded
+program supplies the SDK event sequence. A positive top-up requests Transfer.
+Both paths request Allocate and Assign with the source seeds. The nonexecutable
+translated accounts use pointer checks
+and the current SDK lengths. The five source stores may be surrounded by
+vault borrow-marker writes.
+
+For each successful invocation the runtime supplies privilege preparation,
+copy-in, native processing, copy-back and returned lengths. The 81-byte
+vault stays in its original serialized reservation. Loader read-back and pop
+produce the two complete runtime records and preserve every other account.
+The public initializer produces the certificate for this ledger. Public
+dispatch and the translated dispatcher under the ledger runtime return it.
+
 Concrete fixtures apply only to their stated inputs and primitives.
+
+## Signed external calls
+
+For a successful copied-memory CPI, `Basalt.RuntimeBridge.execute_call` derives
+all six clauses of the public callee permission for the synchronized child
+entry and return. The loaded program supplies the ordered instruction and seed
+groups. The input and output ledgers represent those two tables. The current
+program is the Basalt caller, its key differs from the sysvar owner, the child
+entry has a coherent Instructions sysvar, and caller references and flags match
+the frame. The runtime validates the PDA and privileges. Its reentry rule,
+setters, System processor, loader and nested invocation semantics establish the
+two ownership clauses. A different target can invoke the owner of another
+account, as `ExternalOwnerFixture.nested_owner_changes` shows.
+
+`ExecuteTrace.ordered_call` uses a normalized store and load schedule supplied
+by the loaded SDK. It recovers the actual child execution, caller copy-back and
+two balance words. `ExecuteCopyIn.accounts` identifies the indices copied into
+the child table. An omitted vault can still have pending encoded bytes in the
+caller buffer. `ExecuteCopyBack.ordered_return` identifies the writes and
+length replies at return. The individual copy-back field theorem also covers
+shortening. `ExecuteTrace.failed_transaction` connects an actual failed
+instruction to the bank's rollback after an arbitrary successful prefix.
+
+`ExecuteSource.returned` derives public and translated dispatch for a selector
+returning the witnessed child ledger and the successful held comparison. Connecting
+the pending outer stores, every returned slot, loader read-back and pop to that
+same ledger for arbitrary opcode-four metadata remains an external obligation.
 
 ## Bank storage
 

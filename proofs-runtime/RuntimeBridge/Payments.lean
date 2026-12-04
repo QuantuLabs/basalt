@@ -88,7 +88,8 @@ structure PaymentWrites (W : World) (ts : TxState) (f : Frame) (v r : Shell.Ref 
     (recordOffset .v1 W.prof ts f 0 + 72, u64le paid.vault.lamports.val),
     (recordOffset .v1 W.prof ts f 1 + 72, u64le paid.recipient_lamports.val)]) steps
 
-private theorem stores_append {c : InvCtx} {st out : InvState} {xs ys : List (Nat × Bytes)}
+/-- Successful consecutive store lists meet at the state left by the first list. -/
+theorem stores_append {c : InvCtx} {st out : InvState} {xs ys : List (Nat × Bytes)}
     (run : PaymentBuffer.stores c st (xs ++ ys) = .ok out) :
     ∃ mid, PaymentBuffer.stores c st xs = .ok mid ∧ PaymentBuffer.stores c mid ys = .ok out := by
   induction xs generalizing st with
