@@ -575,7 +575,9 @@ impl Rpc {
         let found = self.call_once(method, params, timeout)?;
         let mut answers = brief().lock().unwrap();
         answers.retain(|_, (at, _)| at.elapsed() < BRIEF);
-        answers.insert(key, (Instant::now(), found.clone()));
+        if !found.get("value").is_some_and(Value::is_null) {
+            answers.insert(key, (Instant::now(), found.clone()));
+        }
         Ok(found)
     }
 

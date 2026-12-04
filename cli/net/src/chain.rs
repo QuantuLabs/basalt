@@ -84,16 +84,29 @@ pub fn blockhash<R: Reader + ?Sized>(rpc: &R, commitment: &str) -> Result<[u8; 3
         .ok_or_else(|| invalid("Could not read the latest block. Try again."))
 }
 
+/// A node that has not seen the blockhash yet answers a null fee; the read is repeated this many times.
+const FEE_READS: usize = 4;
+const FEE_PAUSE: Duration = Duration::from_millis(400);
+
 /// The base fee of one signature; `compile` turns a blockhash into the serialized empty message.
 pub fn base_fee<R: Reader + ?Sized>(
     rpc: &R,
     compile: impl FnOnce(&[u8; 32]) -> Result<Vec<u8>, Error>,
 ) -> Result<u64, Error> {
-    let message = compile(&blockhash(rpc, "confirmed")?)?;
-    let reply = rpc.rpc("getFeeForMessage", json!([encode(&message), commitment()]))?;
-    match at(&reply, "value")?.as_u64() {
-        Some(value) if value > 0 => Ok(value),
-        _ => Err(invalid("Could not read the network fee. Try again.")),
+    let message = encode(&compile(&blockhash(rpc, "confirmed")?)?);
+    let mut left = FEE_READS;
+    loop {
+        let reply = rpc.rpc("getFeeForMessage", json!([message, commitment()]))?;
+        let value = at(&reply, "value")?;
+        left -= 1;
+        if value.is_null() && left > 0 {
+            std::thread::sleep(FEE_PAUSE);
+            continue;
+        }
+        return match value.as_u64() {
+            Some(value) if value > 0 => Ok(value),
+            _ => Err(invalid("Could not read the network fee. Try again.")),
+        };
     }
 }
 

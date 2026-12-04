@@ -43,6 +43,8 @@ LAYER_LEN = 704
 MAX_CU = 1_400_000
 POLL_INTERVAL = 0.1
 REMOTE_POLL_INTERVAL = 1.2
+FEE_READS = 4
+FEE_PAUSE = 0.4
 REMOTE_FIRST_POLL = 0.8
 REMOTE_RESEND_INTERVAL = 1.0
 BUSY_WAIT = 10.0
@@ -256,8 +258,12 @@ def _encode(data):
 
 
 def base_fee(rpc, payer):
-    message = _compile(payer, [], _blockhash(rpc))
-    value = rpc("getFeeForMessage", [_encode(to_bytes_versioned(message)), COMMITMENT])["value"]
+    message = _encode(to_bytes_versioned(_compile(payer, [], _blockhash(rpc))))
+    for left in reversed(range(FEE_READS)):
+        value = rpc("getFeeForMessage", [message, COMMITMENT])["value"]
+        if value is not None or not left:
+            break
+        time.sleep(FEE_PAUSE)
     if type(value) is not int or not 0 < value < U64_LIMIT:
         raise ValueError("Could not read the network fee. Try again.")
     return value
