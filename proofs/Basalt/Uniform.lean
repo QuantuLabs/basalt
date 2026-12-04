@@ -1,4 +1,17 @@
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
 import BasaltCore
+
+/-! # Invocation metadata uniformity
+
+Characterizes metadata uniformity as equality of complete metadata bytes whenever their low six
+account-index bits agree, and proves totality and exact true and false results for the extracted
+byte predicate.
+-/
+
 open Aeneas Aeneas.Std Result WP basalt_core
 namespace Basalt
 /-- Rust `uniform`: pairwise equality when low six index bits agree; no account resolution. -/
@@ -133,19 +146,18 @@ private theorem uniform_spec (s : Slice U8) :
       intro k hk
       exact inv.2 k hk (by omega)
   · exact ⟨by simp, by intro k hk h; simp at h⟩
-/-- Rust `uniform` terminates without an extraction error on every representable slice. Account
-lookup is external. -/
+/-- For every metadata slice, uniform returns a Boolean indicating whether entries with the same
+low-six-bit index agree. -/
 theorem uniform_total (s : Slice U8) :
     ∃ b, uniform s = ok b ∧ (b = true ↔ Uniform s) := by
   have h := uniform_spec s
   cases e : uniform s <;> simp_all
-/-- Rust `uniform` accepts exactly pairwise consistent flags for equal low six bits. Account lookup
-is external. -/
+/-- Uniform returns true exactly when metadata entries sharing a low-six-bit index agree. -/
 theorem uniform_true_iff (s : Slice U8) : uniform s = ok true ↔ Uniform s := by
   obtain ⟨b, hb, hp⟩ := uniform_total s
   cases b <;> simp_all
-/-- Rust `uniform` rejects exactly slices containing inconsistent flags for one index. Account
-lookup is external. -/
+/-- Uniform returns false exactly when some metadata entries sharing a low-six-bit index disagree.
+-/
 theorem uniform_false_iff (s : Slice U8) : uniform s = ok false ↔ ¬ Uniform s := by
   obtain ⟨b, hb, hp⟩ := uniform_total s
   cases b <;> simp_all

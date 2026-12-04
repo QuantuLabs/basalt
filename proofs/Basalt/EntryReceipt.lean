@@ -6,12 +6,13 @@ Authors: Lean Colada Engine Contributors
 import Basalt.EntryLedger
 import Basalt.EntryBytes
 
-/-! # Extracted receipt handlers on the account ledger
+/-! # Receipt sponsorship and lifecycle correspondence
 
-Correspondence for `program/src/entry.rs` at source digest 17235294f2dd: sponsorship and
-receipt close and advance, and begin on truncated fixed prefixes. Runtime account access
-follows `EntryLedger.runtime`; receipt operations use the world's cryptographic functions.
+Relates translated sponsorship, close and advance to the account-ledger receipt model and proves
+begin refusal on truncated fixed prefixes. Runtime account access uses the ledger interpretation
+and receipt operations use the world's cryptographic interface.
 -/
+
 open Aeneas Aeneas.Std Result Basalt.Shell
 
 namespace Basalt.EntryLedger

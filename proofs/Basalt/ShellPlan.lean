@@ -1,12 +1,24 @@
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
 import Basalt.Commitment
+
+/-! # Intended payment-chain semantics
+
+Defines payment encoding folds, tracked plan suffixes and abstract authorization, claim,
+clearing and preserving events. Traces starting from an installed intended commitment conform to
+the intended payments or exhibit a concrete hash collision.
+-/
 
 open Aeneas Aeneas.Std Result basalt_core
 
-set_option maxHeartbeats 2000000
-
 namespace Basalt.ShellPlan
 
+/-- A 32-byte link in the intended payment chain. -/
 abbrev Head := Array U8 32#usize
+/-- The byte-list to 32-byte function used for commitment links. -/
 abbrev Hash := List U8 → Head
 
 /-- Intended fields; expiry belongs to the installed plan. -/
@@ -15,6 +27,7 @@ structure Pay where
   amount : U64
   nonce : U64
 
+/-- Returns the canonical payment message produced by the extracted encoder. -/
 @[irreducible] noncomputable def payBytes (s : Scope) (p : Pay) (e : U64) (next : Head) : Array U8 228#usize :=
   Classical.choose (pay_message_total s p.recipient p.amount p.nonce e next)
 
@@ -28,10 +41,13 @@ theorem payBytes_result (s : Scope) (p : Pay) (e : U64) (next : Head) :
 noncomputable def root (s : Scope) (hash : Hash) (e : U64) (ps : List Pay) : Head :=
   ps.foldr (fun p next => hash (payBytes s p e next).val) zeroHead
 
+/-- The installed expiry and remaining intended payments. -/
 structure Tracked where
   expiry : U64
   payments : List Pay
 
+/-- Relates the stored head to the fold of the intended list and, for an active head, to its expiry.
+-/
 def Consistent (s : Scope) (hash : Hash) (v : Vault) (t : Tracked) : Prop :=
   v.head = root s hash t.expiry t.payments ∧ (v.head ≠ zeroHead → v.expiry = t.expiry)
 
@@ -45,9 +61,8 @@ inductive Event where
   | refused
   | preserving
 
-/-- Shell mapping supplies core results and receipt decision `true`. Refusal is a
-core Err observation; rollback and the receipt check remain shell obligations.
-Preserving observations may change other fields but preserve head and expiry. -/
+/-- A plan step records a successful install, cancel, withdrawal, execution, or canonical claim, a
+core refusal leaving both states unchanged, or an observation preserving head and expiry. -/
 inductive Step (s : Scope) (hash : Hash) : Vault → Tracked → Event → Vault → Tracked → Prop where
   | install {v t n e ps slot rent out}
       (success : authorize v n e (root s hash e ps) slot rent true = .ok (.Ok out)) :
@@ -77,6 +92,8 @@ inductive Step (s : Scope) (hash : Hash) : Vault → Tracked → Event → Vault
   | preserving {v t out} (head : out.head = v.head) (expiry : out.expiry = v.expiry) :
       Step s hash v t .preserving out t
 
+/-- Requires an observed payment to equal the first intended recipient, amount and nonce and to
+carry the remaining payment fold as its next head, with other events unconstrained. -/
 def Matches (s : Scope) (hash : Hash) (t : Tracked) : Event → Prop
   | .paid recipient p next _ => ∃ intended rest,
       t.payments = intended :: rest ∧ recipient = intended.recipient ∧
@@ -84,8 +101,8 @@ def Matches (s : Scope) (hash : Hash) (t : Tracked) : Event → Prop
       next = root s hash t.expiry rest
   | _ => True
 
-/-- Both preimages are canonical extracted results; actual bytes are carried by
-this claim observation. Their equal hash is derived from core success. -/
+/-- A collision event is a paid observation whose supplied payment bytes differ from the next
+tracked payment's canonical bytes but have the same hash. -/
 def Collision (s : Scope) (hash : Hash) (t : Tracked) : Event → Prop
   | .paid _ _ _ actual => ∃ intended rest bytes,
       t.payments = intended :: rest ∧
@@ -167,8 +184,9 @@ theorem trace_conformance {s : Scope} {hash : Hash} {v out : Vault} {t final : T
         exact .inr ⟨entry, List.mem_cons_of_mem _ member, proof⟩
     · exact .inr ⟨(t, event), List.mem_cons_self, collision⟩
 
-/-- Public entry point roots the tracked chain in a successful extracted authorize.
-Receipt conformance, scope identity, rollback, account decoding and CPI are external. -/
+/-- A tracked run rooted in successful plan authorization ends consistently with every event
+matching its tracked plan, or contains a paid event with distinct canonical payment preimages
+sharing a hash. -/
 theorem trace_matches_or_collision {s : Scope} {hash : Hash} {before start out : Vault}
     {n e slot rent : U64} {ps : List Pay} {events : List (Tracked × Event)} {final : Tracked}
     (authorized : authorize before n e (root s hash e ps) slot rent true = .ok (.Ok start))

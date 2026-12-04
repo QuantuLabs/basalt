@@ -1,10 +1,22 @@
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
 import BasaltCore
+
+/-! # Extracted wallet decision contracts
+
+Proves totality and success conditions for extracted nonce, expiry, settlement, withdrawal and
+execute decisions. Successful updates expose consumed nonce, admitted expiry, paid balances and
+plan-reset fields.
+-/
+
 open Aeneas Aeneas.Std Aeneas.Std.Result
-set_option linter.unusedSimpArgs false
-set_option linter.unusedTactic false
-set_option linter.unnecessarySeqFocus false
+
 namespace Basalt
 open basalt_core Aeneas.Std.WP
+/-- The all-zero 32-byte head marking an inactive plan. -/
 abbrev zeroHead := Array.repeat 32#usize 0#u8
 /-- Array equality in Rust `authorize` and `claim` compares the complete bytes. Hashing is
 external. -/
@@ -42,7 +54,8 @@ theorem wallet_nonce_success (v : Vault) (n out : U64)
   split at h
   · simp_all
   · rename_i hn
-    cases ha : U64.checked_add n 1#u64 <;> simp_all [lift] <;> scalar_tac
+    cases ha : U64.checked_add n 1#u64 <;> simp_all [lift]
+    scalar_tac
 /-- Rust live — unconditional Rust-result totality. The shell supplies the current state and slot. -/
 theorem wallet_live_total (s e : U64) : ∃ r, live s e = .ok r := by
   unfold live
@@ -79,8 +92,8 @@ structure WalletPaidFacts (v : Vault) (p : Payment) (kept credit n : U64) : Prop
   credited : credit.val = p.recipient_lamports.val + p.amount.val
   rent : p.rent_floor.val ≤ kept.val
   retained : 0 < kept.val
-/-- Rust settle — all successful payment effects, with natural-number arithmetic. The caller
-supplies balances and rent. -/
+/-- Successful settlement uses the current nonce, increments it once, debits and credits the same
+positive amount without wrapping, and leaves a positive vault balance covering rent. -/
 theorem wallet_settle_success (v : Vault) (p : Payment) (k c n : U64)
     (h : settle v p = .ok (.Ok (k,c,n))) : WalletPaidFacts v p k c n := by
   obtain ⟨nr, hn⟩ := wallet_nonce_total v p.nonce
@@ -102,7 +115,7 @@ theorem wallet_settle_success (v : Vault) (p : Payment) (k c n : U64)
       split at h
       · simp_all
       next rent =>
-        cases ha : U64.checked_add p.recipient_lamports p.amount <;> simp [ha, lift] at h
+        cases ha : U64.checked_add p.recipient_lamports p.amount <;> simp [ha] at h
         simp only [hs] at sub
         simp only [ha] at add
         obtain ⟨rfl,rfl,rfl⟩ := h
@@ -115,8 +128,7 @@ structure WalletWithdrawFacts (v : Vault) (p : Payment) (e s : U64) (signed : Bo
   extended : out.vault.extended = v.extended
   head : out.vault.head = zeroHead
   expiry : out.vault.expiry = 0#u64
-/-- Rust withdraw — unconditional Rust-result totality. The caller supplies the verification
-answer. -/
+/-- Withdraw returns a normal success or refusal result for every input. -/
 theorem wallet_withdraw_total (v : Vault) (p : Payment) (e s : U64) (signed : Bool) :
     ∃ r, withdraw v p e s signed = .ok r := by
   obtain ⟨lr, hl⟩ := wallet_live_total s e
@@ -126,8 +138,9 @@ theorem wallet_withdraw_total (v : Vault) (p : Payment) (e s : U64) (signed : Bo
     simp [core.result.Result.Insts.CoreOpsTry.branch,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual]
   all_goals rename_i u triple; rcases triple with ⟨k,c,n⟩; exact ⟨_,rfl⟩
-/-- Rust withdraw — successful effects are authorized, live, exact and rent-safe. The caller
-supplies the verification answer. -/
+/-- A successful withdrawal requires the supplied verification answer to be true and a nonzero
+inclusive expiry, makes an exact positive rent-safe payment using and incrementing the current
+nonce, preserves allocation, and clears the plan. -/
 theorem wallet_withdraw_success (v : Vault) (p : Payment) (e s : U64) (signed : Bool) (out : Paid)
     (h : withdraw v p e s signed = .ok (.Ok out)) : WalletWithdrawFacts v p e s signed out := by
   obtain ⟨lr, hl⟩ := wallet_live_total s e
@@ -156,7 +169,7 @@ structure WalletExecuteFacts (v : Vault) (n e s : U64) (signed : Bool) (out : Va
   extended : out.extended = v.extended
   head : out.head = zeroHead
   expiry : out.expiry = 0#u64
-/-- Rust execute — unconditional Rust-result totality. CPI execution is external. -/
+/-- Execute returns a normal success or refusal result for every input. -/
 theorem wallet_execute_total (v : Vault) (n e s : U64) (signed : Bool) :
     ∃ r, execute v n e s signed = .ok r := by
   obtain ⟨lr, hl⟩ := wallet_live_total s e
@@ -165,8 +178,9 @@ theorem wallet_execute_total (v : Vault) (n e s : U64) (signed : Bool) :
   cases lr <;> cases nr <;> cases signed <;>
     simp [core.result.Result.Insts.CoreOpsTry.branch,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual]
-/-- Rust execute — successful nonce/plan effects require the supplied verification answer. CPI
-execution is external. -/
+/-- Successful core execution requires the supplied verification answer to be true and a
+current-nonce request with nonzero inclusive expiry, increments the nonce, preserves funds and
+allocation, and clears the head and expiry. -/
 theorem wallet_execute_success (v : Vault) (n e s : U64) (signed : Bool) (out : Vault)
     (h : execute v n e s signed = .ok (.Ok out)) : WalletExecuteFacts v n e s signed out := by
   obtain ⟨lr, hl⟩ := wallet_live_total s e

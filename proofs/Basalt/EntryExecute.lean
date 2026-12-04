@@ -10,12 +10,11 @@ import Basalt.EntryExecuteParse
 import Basalt.EntryHash
 import Basalt.Uniform
 
-/-! # Production execute correspondence
+/-! # Signed invocation correspondence
 
-The translated `program/src/entry.rs::execute` at source 17235294f2dd has the complete
-account-ledger outcome of `Shell.walletExecute`, including refusal outcomes.
-The post-parser continuation uses the actual runtime helpers and invocation oracle.
-This result concerns the linked ledger runtime; SBF execution is separate.
+The translated execute handler in `program/src/entry.rs` agrees with the account model on the
+complete outcome under the ledger runtime, including refusals, the post-parser runtime helpers
+and the invocation oracle's exit ledger. SBF execution is a separate boundary.
 -/
 
 open Aeneas Aeneas.Std Aeneas.Std.WP Basalt.Shell basalt
@@ -23,29 +22,6 @@ namespace Basalt.EntryLedger
 section
 set_option autoImplicit false
 variable {n : Nat}
-
-private theorem res_cases {α : Type} (m : Res α) :
-    (∃ e, m = .error e) ∨ ∃ a, m = .ok a := by
-  cases m with
-  | error e => exact .inl ⟨e, rfl⟩
-  | ok a => exact .inr ⟨a, rfl⟩
-private theorem array_eq_result (a b : Addr) :
-    core.array.equality.PartialEqArray.eq core.cmp.PartialEqU8 a b =
-      .ok (decide (a = b)) := by
-  have hs := core.slice.cmp.PartialEqSlice.eq_homo_spec
-    core.cmp.PartialEqU8 a.to_slice b.to_slice (by
-      intro x y
-      simp [core.cmp.impls.PartialEqU8.ne])
-  have he : core.array.equality.PartialEqArray.eq core.cmp.PartialEqU8 a b
-      ⦃ r => r ↔ a = b ⦄ := by
-    simpa [core.slice.cmp.PartialEqSlice.eq, core.array.equality.PartialEqArray.eq,
-      Array.length_to_slice, Array.length, Slice.eq_iff, Array.eq_iff] using hs
-  cases hr : core.array.equality.PartialEqArray.eq core.cmp.PartialEqU8 a b with
-  | ret r =>
-    rw [hr, WP.spec_ok] at he
-    cases r <;> simp_all
-  | vis e k => simp [hr] at he
-  | div => simp [hr] at he
 
 private theorem run_writable (w : World n) {c : Callee n} (o : Oracle w c)
     (slot : U64) (v : Option (Fin n)) (l : Ledger n) (a : Ref n) :
@@ -220,6 +196,7 @@ def executeParsed (w : World n) {c : Callee n} (o : Oracle w c) (slot : U64)
     Result.ok (core.result.Result.Err
       solana_program_error.ProgramError.InvalidArgument, h)
 
+-- The extracted branches share a simp list for their Rust result and ledger equations.
 set_option linter.unusedSimpArgs false in
 /-- The actual execute parser reaches its continuation on the exact local slice equations. -/
 theorem execute_fields_continue (w : World n) {c : Callee n} (o : Oracle w c)
@@ -259,6 +236,7 @@ theorem execute_fields_continue (w : World n) {c : Callee n} (o : Oracle w c)
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1800000 in
+-- The extracted branches share a simp list for their Rust result and ledger equations.
 set_option linter.unusedSimpArgs false in
 /-- The production post-parser continuation retains every outcome under its local hash equation. -/
 theorem execute_parsed_result (w : World n) {c : Callee n} (o : Oracle w c)
@@ -303,7 +281,7 @@ theorem execute_parsed_result (w : World n) {c : Callee n} (o : Oracle w c)
   simp only [walletExecute, hp, hux, Bind.bind, Except.bind]
   simp only [executeParsed, hu, Aeneas.Std.bind_ok, Bind.bind, run_writable,
     run_executable, run_address, run_program,
-    array_eq_result, load_result]
+    Basalt.wallet_array_eq, load_result]
   cases u with
   | false => simp [check, Except.map, errorClass]
   | true =>
@@ -360,7 +338,7 @@ theorem execute_parsed_result (w : World n) {c : Callee n} (o : Oracle w c)
               rw [Array.val_to_slice] at hsigned
               simp only [hsigned, hflags, Shell.observe_of_ok hrs, Aeneas.Std.bind_ok,
                 Bind.bind, uncurry_apply_pair, Except.bind, Array.val_to_slice]
-              rcases res_cases (Shell.signed w (l receipt.idx) loaded.record.key
+              rcases Basalt.Shell.error_or_ok (Shell.signed w (l receipt.idx) loaded.record.key
                   (header.val ++ executeSuffix w flags rs ++ req.data)) with
                 ⟨err, hs⟩ | ⟨valid, hs⟩
               · rw [Shell.observe_error hs]
@@ -386,7 +364,7 @@ theorem execute_parsed_result (w : World n) {c : Callee n} (o : Oracle w c)
                   simp only [ha, Shell.decision_ok ha, core.result.Result.map_err,
                     core.result.Result.Insts.CoreOpsTry.branch, Aeneas.Std.bind_ok, Bind.bind,
                     Except.bind, store_result]
-                  rcases res_cases (Shell.store (l v.idx).data next) with
+                  rcases Basalt.Shell.error_or_ok (Shell.store (l v.idx).data next) with
                     ⟨err, stored⟩ | ⟨bytes, stored⟩
                   ·
                     simp [stored, Except.bind, Except.map, writeResult,
@@ -427,7 +405,7 @@ theorem execute_parsed_result (w : World n) {c : Callee n} (o : Oracle w c)
                     rw [hinvoke rs, data_eq]
                     rw [show put l v.idx { l v.idx with data := bytes.val } =
                       executeStored l v.idx bytes.val from rfl]
-                    rcases res_cases (o ⟨target.idx, v.idx, loaded.record.domain,
+                    rcases Basalt.Shell.error_or_ok (o ⟨target.idx, v.idx, loaded.record.domain,
                         loaded.record.key, loaded.record.bump, rs.entries, req.data⟩
                         (executeStored l v.idx bytes.val)) with ⟨err, invoked⟩ | ⟨out, invoked⟩
                     · rw [invoked]
@@ -478,7 +456,6 @@ theorem execute_parsed_result (w : World n) {c : Callee n} (o : Oracle w c)
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1800000 in
-set_option linter.unusedSimpArgs false in
 /-- Production execute has the shell's complete ledger outcome on its full account list. -/
 theorem execute_result (w : World n) {c : Callee n} (o : Oracle w c)
     (slot : U64) (l : Ledger n) (v receipt target : Ref n) (extras : List (Ref n))
@@ -493,7 +470,7 @@ theorem execute_result (w : World n) {c : Callee n} (o : Oracle w c)
   dsimp only
   let accounts := Slice.from (v :: receipt :: target :: extras)
     (bound.trans (by change 64 ≤ _; scalar_tac))
-  rcases res_cases (readExecute fields.val) with ⟨e, parsed⟩ | ⟨req, parsed⟩
+  rcases Basalt.Shell.error_or_ok (readExecute fields.val) with ⟨e, parsed⟩ | ⟨req, parsed⟩
   · obtain ⟨rfl, refused⟩ := execute_parse_refusal (runtime w o slot (some v.idx))
       l v receipt target accounts fields e parsed
     dsimp only [accounts] at refused

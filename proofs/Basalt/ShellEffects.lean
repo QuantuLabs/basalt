@@ -1,5 +1,18 @@
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
 import Basalt.Shell
 import Basalt.ShellAuth
+
+/-! # Successful instruction effects and authority
+
+Proves lamport conservation and, for other program-owned decodable vaults, unchanged owner and
+data with nondecreasing balances. Under receipt integrity, layout and soundness premises, a
+successful noninitialization action that changes an owned vault's data, debits it or lends its
+signer identifies that active vault and its signature or plan authority.
+-/
 
 open Aeneas Aeneas.Std basalt_core
 
@@ -72,7 +85,7 @@ theorem Success.outside_vault (x : Success w c l slot) (i : Fin n)
                       | exact h.1.symm ▸ Nat.le_add_right _ _
     · simp [Success.ledger, x.others i hs hr]
 
-/-- Global conservation over the finite account map. The ledger contains each address once. -/
+/-- Every successful shell instruction preserves the total balance of the finite account ledger. -/
 theorem Success.conserved (x : Success w c l slot) : total x.ledger = total l := by
   cases x with
   | init d x => exact x.total d
@@ -82,8 +95,8 @@ theorem Success.conserved (x : Success w c l slot) : total x.ledger = total l :=
   | execute x => exact x.conservation
   | receipt d x => exact x.conservation d
 
-/-- All four wallet success records retain the nonce and the expiry actually checked by Rust.
-Claim takes its expiry from the loaded account. -/
+/-- Successful wallet actions expose their checked nonce and expiry, using the loaded expiry for
+claims and no terms for initialization or receipt operations. -/
 def Success.terms : Success w c l slot → Option (U64 × U64)
   | .withdraw _ x => some (x.nonce,x.expiry)
   | .authorize x => some (x.nonce,x.expiry)
@@ -126,8 +139,10 @@ def SignedEvidence (crypto : Crypto) (key : Addr) (msg : Bytes) : Prop :=
   (∃ sig, crypto.slhVerify key WALLET_CONTEXT.val (crypto.sha256 msg).val sig = true) ∨
     AttestedCollision crypto key msg
 
-/-- Signed actions use the actual encoder, enrolled key and receipt. The claim alternative uses the
-active head and the actual canonical payment bytes, including the stored expiry. -/
+/-- For withdrawal, authorization, and execution, wallet authority requires canonical action bytes
+and either an accepted signature for their digest under the enrolled key in the wallet context or
+attested framing collision evidence, while claims require a nonzero head matching the canonical
+payment hash at the loaded expiry. -/
 def Success.authority : Success w c l slot → Prop
   | .withdraw (r := r) _ x =>
     CanonicalSigned (.withdraw x.loaded.scope (w.addr r.idx) x.amount x.nonce x.expiry) x.message.val ∧

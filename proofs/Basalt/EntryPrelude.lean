@@ -6,11 +6,12 @@ Authors: Lean Colada Engine Contributors
 import Basalt.Entry
 import Basalt.Shell
 
-/-! # Entry account prelude
+/-! # Entry account-count and duplicate checks
 
-Correspondence for `program/src/entry.rs` at source digest 17235294f2dd: account counts and
-Pinocchio duplicate flags. Account loading and the loader's parsing remain external.
+Relates entry account-count validation and duplicate flags to the modeled account reader.
+Runtime loading and parsing of the loader's account representation remain external premises.
 -/
+
 open Aeneas Aeneas.Std Result WP
 
 namespace Basalt.EntryLedger
@@ -48,8 +49,8 @@ theorem account_count_eq (count : Usize) :
     · have hle : count.val ≤ 64 := by simpa using hb
       simp [hz, hb, hn, hle]
 
-/-- Pinocchio's flag is false precisely when the current identity occurs in the prior prefix.
-An out-of-range query has no current account and returns true; the generated loop never uses it. -/
+/-- An account reference is fresh when its ledger index has not appeared earlier, with out-of-range
+positions treated as fresh. -/
 def accountFresh {n : Nat} (refs : List (Shell.Ref n)) (i : Nat) : Bool :=
   match (refs.map Shell.Ref.idx)[i]? with
   | none => true

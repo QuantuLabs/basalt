@@ -7,11 +7,11 @@ import Basalt.EntryAccess
 import Basalt.EntryParse
 import Basalt.EntryLoad
 
-/-! # Authorize handler correspondence
+/-! # Plan authorization correspondence
 
-The translated `program/src/entry.rs::authorize` at source 17235294f2dd is related to
-its account-ledger shell, including refusal classes and bytes after optional growth.
-The runtime operations are interpreted on the ledger; SBF execution is outside this result.
+The translated authorization handler in `program/src/entry.rs` agrees with the account model on
+refusal classes and vault bytes after optional growth under the ledger runtime. SBF execution is
+a separate boundary.
 -/
 
 open Aeneas Aeneas.Std Basalt.Shell basalt
@@ -48,6 +48,7 @@ def authorizeStore (w : World n) {c : Callee n} (o : Oracle w c)
   else entry.store (runtime w o slot first) l a next
 
 set_option backward.isDefEq.respectTransparency false in
+-- The extracted branches share a simp list for their Rust result and ledger equations.
 set_option linter.unusedSimpArgs false in
 /-- Optional resize and storage produce exactly the shell's input and final data on all returns. -/
 theorem authorize_store_result (w : World n) {c : Callee n} (o : Oracle w c)
@@ -102,9 +103,10 @@ theorem authorize_store_result (w : World n) {c : Callee n} (o : Oracle w c)
         rw [dite_eq_right hs]]
 
 set_option backward.isDefEq.respectTransparency false in
-set_option linter.unusedSimpArgs false in
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
+-- The extracted branches share a simp list for their Rust result and ledger equations.
+set_option linter.unusedSimpArgs false in
 private theorem authorize_result_of_helpers (w : World n) {c : Callee n}
     (o : Oracle w c) (slot : U64) (first : Option (Fin n)) (l : Ledger n)
     (vault receipt : Ref n) (fields : Slice U8)

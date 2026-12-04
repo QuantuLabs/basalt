@@ -1,4 +1,16 @@
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
 import Basalt.EncodingLayout
+
+/-! # Signed message injectivity
+
+Proves that each canonical wallet message encoding uniquely determines its scope and action
+fields, using little-endian word and fixed-array injectivity.
+-/
+
 open Aeneas Aeneas.Std Result
 namespace Basalt
 /-- Rust u64 little-endian bytes determine the integer; no hash assumption. -/

@@ -5,11 +5,11 @@ Authors: Lean Colada Engine Contributors
 -/
 import Basalt.EntryLedger
 
-/-! # Initialization byte and System operations
+/-! # Enrollment bytes and System operations
 
-The byte writes of `program/src/entry.rs::initialize` (source 17235294f2dd) use the extracted
-slice primitives. Canonical seed tuples, System callbacks, ledger transfers and refusal classes
-are related to `Basalt.Shell`. The handler's preceding checks and their composition are separate.
+Relates initialization's extracted byte writes, canonical seed tuples, System callbacks, ledger
+transfers and refusal classes to the account model. The enclosing handler composes these
+operations with its preceding checks.
 -/
 
 open Aeneas Aeneas.Std Basalt.Shell basalt
@@ -119,6 +119,7 @@ private theorem observed_option_error {α : Type} (v : Option α) (expected e : 
     (h : observe (fromOption v expected) = .error e) : e = expected := by
   cases v <;> simp_all [observe, fromOption]
 
+-- The extracted branches share a simp list for their Rust result and ledger equations.
 set_option linter.unusedSimpArgs false in
 /-- The transfer model can refuse only source, funding, arithmetic or owner checks. -/
 theorem init_transfer_error {payer vault : Cell} {amount : U64} {e : Err}
@@ -192,6 +193,7 @@ def initialWrite (state : Slice U8) (domain key : Addr) (bump : U8) : Result (Sl
 
 set_option maxRecDepth 4096 in
 set_option maxHeartbeats 2000000 in
+-- The extracted branches share a simp list for their Rust result and ledger equations.
 set_option linter.unusedSimpArgs false in
 /-- The writes replace every byte, independently of the original 81-byte contents. -/
 theorem initial_write_spec (state : Slice U8) (domain key : Addr) (bump : U8)
@@ -256,7 +258,4 @@ theorem initialize_fields_split (fields : Slice U8) (size : fields.length = 64) 
       pure, Except.pure]
 
 end Basalt.EntryLedger
-
-
-
 

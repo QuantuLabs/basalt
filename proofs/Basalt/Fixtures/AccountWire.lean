@@ -5,9 +5,10 @@ Authors: Lean Colada Engine Contributors
 -/
 import Basalt.ShellWire
 
-/-! # Account-model examples
+/-! # Empty-plan core claim example
 
-Concrete model fixtures and boundary witnesses, separate from general correspondence results.
+Checks that the extracted core claim decision refuses an extended vault whose payment-plan head
+is zero.
 -/
 
 open Aeneas Aeneas.Std Result WP basalt_core

@@ -7,9 +7,10 @@ import Basalt.ShellLedger
 import Basalt.Fixtures.WalletWitness
 import Basalt.Fixtures.AccountStorage
 
-/-! # Account-model examples
+/-! # Vault identity and nonce examples
 
-Concrete model fixtures and boundary witnesses, separate from general correspondence results.
+Checks nonce advancement and replay refusal for a concrete extracted withdrawal, and
+enrollment-identity byte preservation for a concrete extended vault encoding.
 -/
 
 open Aeneas Aeneas.Std Result WP basalt_core

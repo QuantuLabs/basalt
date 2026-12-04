@@ -7,11 +7,12 @@ import Basalt.Fixtures.ShellNomInit
 import Basalt.Fixtures.ShellNomReceipt
 import Basalt.Fixtures.ShellNomPay
 
-/-! # Account-model fixtures
+/-! # Complete receipt-backed withdrawal journey
 
-Concrete accounts, test cryptography and model journeys.
+Composes initialization, receipt begin and advances, withdrawal and receipt closure into a
+successful account-model journey and carries reachability across its stages. The journey uses
+the nominal fixture's test cryptographic interface.
 -/
-
 
 open Aeneas Aeneas.Std basalt_core
 
@@ -23,8 +24,9 @@ private theorem next_reachable {l out : Ledger 6} {refs : List (Ref 6)} {data : 
     Reachable (world withdrawBytes) unchangedCallee out := by
   simpa only [step, commit] using Reachable.dispatch entry unusedOracle 90#u64 refs data
 
-/-- All six raw instructions succeed. The last row is reachable from System allocation,
-the nonce is decoded from the vault, and the balance and account fields are read from the exit ledger. -/
+/-- The six-instruction fixture has sound conforming receipts and reaches a ledger with balances
+1007, 97, 43, and zero at positions zero, one, three, and four, a cleared System-owned receipt, and
+decoded vault nonce one. -/
 theorem nominal_complete :
     ReceiptSound (world withdrawBytes).crypto ∧ ReceiptLayout (world withdrawBytes).crypto ∧
     ∃ (final : Ledger 6) (record : Record),

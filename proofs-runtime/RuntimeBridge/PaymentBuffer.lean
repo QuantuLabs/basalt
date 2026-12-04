@@ -6,11 +6,11 @@ Authors: Lean Colada Engine Contributors
 import Solanalib.Runtime.ReadBack
 import Solanalib.Runtime.Memory
 
-/-! # Payment buffer writes
+/-! # Withdrawal and claim buffer writes
 
-The ABI-v1/L boundary for the vault encoding and ordered payment balance stores of
-`program/src/lib.rs::withdraw` and `claim` (2d148fe1). Source encoding determines the
-logical vault bytes; runtime account mutation and transaction admission are separate.
+Specifies encoded vault bytes and ordered paired-balance stores at the ABI-v1 account-buffer
+boundary. Proves changed and preserved records from disjoint layout conditions while runtime
+authority and transaction admission remain separate.
 -/
 
 open Solanalib.Runtime
@@ -180,8 +180,9 @@ private theorem balances_slice {c : InvCtx} {encoded debited out : InvState}
   rw [store_slice hc rc (by simpa only [u64le, length_leBytes] using r),
     store_slice hc vd (by simpa only [u64le, length_leBytes] using v)]
 
-/-- Source-encoded vault bytes and the two real balance stores determine vault observations.
-Prefix guard writes are admitted when disjoint from the vault owner/balance/length header. -/
+/-- For an ABI v1 vault record in memory mode L, width-bounded ordered balance stores after encoding
+and header-disjoint prefix writes yield the specified vault balance and data with its original owner
+and length. -/
 theorem vault_vals (p : Profile) (ts : TxState) (f : Frame) (j : Nat) (ia : InstrAcct)
     (hj : j < (records .v1 p ts f).length)
     (record : (records .v1 p ts f)[j] = recordV1 ia.signer ia.writable
@@ -212,8 +213,9 @@ theorem vault_vals (p : Profile) (ts : TxState) (f : Frame) (j : Nat) (ia : Inst
   · rw [balances_slice hc vd rc (Or.inr (by omega)) (Or.inl (by omega))]
     exact encode
 
-/-- The paid recipient retains its serialized owner, length and data after actual stores.
-Prefix guard writes may occur outside its owner-through-data span. -/
+/-- For an ABI v1 recipient record in memory mode L, width-bounded ordered balance stores after
+prefix writes disjoint from its owner-through-data span yield the credited balance while preserving
+owner, length, and data. -/
 theorem recipient_vals (p : Profile) (ts : TxState) (f : Frame) (j : Nat) (ia : InstrAcct)
     (hj : j < (records .v1 p ts f).length)
     (record : (records .v1 p ts f)[j] = recordV1 ia.signer ia.writable
@@ -323,8 +325,9 @@ def expected (ts : TxState) (v r : Nat) (debit credit : Nat) (bytes : Bytes)
     ⟨credit, (ts.acct i).data.length, (ts.acct i).data, (ts.acct i).owner⟩
   else ⟨(ts.acct i).lamports, (ts.acct i).data.length, (ts.acct i).data, (ts.acct i).owner⟩
 
-/-- Actual two- or three-account payment layouts observe the source encoding and balances.
-Every other serialized record, including the optional signed receipt, retains its values. -/
+/-- For distinct ABI v1 payment accounts in memory mode L with u64-bounded balances and lengths,
+encoding and ordered balance stores respecting the stated disjoint regions yield the expected vault
+and recipient loader values and preserve the optional receipt's owner, balance, length, and data. -/
 theorem payment_records (p : Profile) (ts : TxState) (f : Frame)
     (v r : InstrAcct) (receipt : Option InstrAcct) (bytes : Bytes)
     (ha : f.accounts = v :: r :: receipt.toList)

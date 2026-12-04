@@ -5,19 +5,19 @@ Authors: Lean Colada Engine Contributors
 -/
 import RuntimeBridge.Representation
 
-/-! # Loader execution on copied account data
+/-! # Loader execution and ordered readback
 
-The stores issued by `program/src/lib.rs::close` (2d148fe1) can be separated by input
-loads and SHA-256 calls. Successful Solanalib execution applies the stores in order and
-runs the loader's read-back on the resulting buffer.
+Models ordered close stores interleaved with input loads and SHA-256 queries on copied account
+data. Successful execution applies the writes and checks loader readback against the resulting
+buffer.
 -/
 
 open Solanalib.Runtime
 
 namespace Basalt.RuntimeBridge
 
-/-- Projection of an SBF run onto its ordered account stores. Loads and SHA-256 calls
-retain their actual replies in the run checked by the runtime. -/
+/-- A store trace records ordered stores interleaved with loads and SHA-256 calls carrying their
+observed replies. -/
 inductive StoreTrace : List (Nat × Bytes) → List (Event × Reply) → Prop where
   | done : StoreTrace [] []
   | load {ops evs} (addr len : Nat) (bs : Bytes) : StoreTrace ops evs →
@@ -27,8 +27,8 @@ inductive StoreTrace : List (Nat × Bytes) → List (Event × Reply) → Prop wh
   | store {ops evs} (addr : Nat) (bs : Bytes) : StoreTrace ops evs →
       StoreTrace ((addr, bs) :: ops) ((.store addr bs, .unit) :: evs)
 
-/-- In an admitted execution, the loader reads the state obtained from the actual
-ordered stores. Read-only operations cannot supply a different buffer to read-back. -/
+/-- An admitted execution with a store trace reads back exactly the invocation state obtained by
+applying those stores in order. -/
 theorem trace_readback {W : World} {c : InvCtx} {st : InvState} {post : TxState}
     {ops : List (Nat × Bytes)} {evs : List (Event × Reply)} {fin : Final}
     (trace : StoreTrace ops evs) (run : Exec W (.invoke c st evs fin (.ok post))) :
@@ -97,8 +97,8 @@ theorem Represents.of_accounts {n : Nat} {w : Shell.World n} {l : Shell.Ledger n
     fun i => by simpa only [TxState.key, keys] using rep.key i,
     fun i => by simpa only [TxState.acct, accounts] using rep.cell i⟩
 
-/-- The SDK does not take a new guard in close. A fresh loader store is free.
-Releasing the last shared or exclusive lease leaves the same in-place logical bytes. -/
+/-- Initial in-place storage is unborrowed, and releasing an exclusive or final shared lease changes
+only that account's lease to free. -/
 theorem close_guard_release (ts : TxState) (store : Store) (i : Nat)
     (last : (store i).lease = .exclusive ∨ (store i).lease = .shared 1) :
     (initialStore ts i).lease = .free ∧

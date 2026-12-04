@@ -8,9 +8,10 @@ import Basalt.EntryClaim
 import Basalt.EntryExecute
 import Basalt.EntryReceipt
 
-/-! # Account-model examples
+/-! # Entry parser and account-reader examples
 
-Concrete model fixtures and boundary witnesses, separate from general correspondence results.
+Checks fixed-array conversion, initial byte writes, withdrawal and execute fields, account-count
+limits and duplicate-reference admission on concrete inputs.
 -/
 
 open Aeneas Aeneas.Std Result WP Basalt.Shell basalt

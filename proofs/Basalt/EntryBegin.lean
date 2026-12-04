@@ -7,8 +7,8 @@ import Basalt.EntryReceipt
 
 /-! # Receipt begin correspondence
 
-The production `program/src/entry.rs::begin` at source 17235294f2dd agrees with
-`Shell.beginReceipt` on all representable fields and runtime receipt results.
+Proves that the translated receipt-begin handler agrees with the account model on representable
+payloads and runtime receipt results.
 -/
 
 open Aeneas Aeneas.Std Result Basalt.Shell
@@ -45,9 +45,10 @@ private theorem begin_chunk (s first rest : Slice U8) (width : Usize)
     pure, Except.pure]
 
 set_option autoImplicit false in
-set_option linter.unusedSimpArgs false in
 set_option maxHeartbeats 2000000 in
 set_option maxRecDepth 4096 in
+-- The extracted branches share a simp list for their Rust result and ledger equations.
+set_option linter.unusedSimpArgs false in
 /-- Begin agrees for every field layout, sponsorship refusal and delegated start result. -/
 theorem begin_result {n : Nat} (w : World n) {c : Callee n} (o : Oracle w c)
     (slot : U64) (v : Option (Fin n)) (l : Ledger n) (sponsor receipt : Ref n)

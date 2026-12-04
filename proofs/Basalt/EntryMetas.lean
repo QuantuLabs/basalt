@@ -6,10 +6,10 @@ Authors: Lean Colada Engine Contributors
 import Basalt.EntryLedger
 import Basalt.Uniform
 
-/-! # Ordered invocation accounts
+/-! # Ordered invocation account resolution
 
-The bounded loops in `program/src/entry.rs` (source 17235294f2dd) resolve each instruction
-index, preserve order and pass the requested signer and writable flags to the invocation.
+Proves that bounded metadata loops resolve outer account indices in order and preserve requested
+writable and signer flags, with corresponding refusal classifications.
 -/
 
 open Aeneas Aeneas.Std Aeneas.Std.WP Basalt.Shell basalt

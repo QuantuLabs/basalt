@@ -1,12 +1,23 @@
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
 import Basalt.EncodingSeparation
 import Basalt.Fixtures.EncodingLayout
+
+/-! # Action message separation examples
+
+Instantiates canonical message separation on fixed action inputs, including execute suffixes and
+pairwise distinct fixed messages.
+-/
 
 open Aeneas Aeneas.Std Result
 
 namespace Basalt
 
-/-- Rust `execute_header` with 8 suffix bytes differs from this `withdraw_message`. The comparison
-precedes hashing. -/
+/-- In the zero-field encoding fixture, the execution header followed by eight zero bytes differs
+from the withdrawal message. -/
 theorem execute_suffix_ne_withdraw_message_witness :
     ∃ (header : Std.Array U8 193#usize) (out : Std.Array U8 201#usize),
       basalt_core.execute_header encodingScope 0#u64 0#u64 encodingZero 0#u8 = ok header ∧
@@ -18,8 +29,8 @@ theorem execute_suffix_ne_withdraw_message_witness :
     encodingScope encodingScope 0#u64 0#u64 0#u64 0#u64 encodingZero 0#u8
     encodingZero 0#u64 header out _ hh ho⟩
 
-/-- Rust `execute_header` with 0 suffix bytes differs from this `plan_message`. The comparison
-precedes hashing. -/
+/-- In the zero-field encoding fixture, the execution header with an empty suffix differs from the
+plan message. -/
 theorem execute_suffix_ne_plan_message_witness :
     ∃ (header : Std.Array U8 193#usize) (out : Std.Array U8 189#usize),
       basalt_core.execute_header encodingScope 0#u64 0#u64 encodingZero 0#u8 = ok header ∧
@@ -31,8 +42,8 @@ theorem execute_suffix_ne_plan_message_witness :
     encodingScope encodingScope 0#u64 0#u64 0#u64 0#u64 encodingZero 0#u8
     encodingZero header out _ hh ho⟩
 
-/-- Rust `execute_header` with 35 suffix bytes differs from this `pay_message`. The comparison
-precedes hashing. -/
+/-- In the zero-field encoding fixture, the execution header followed by 35 zero bytes differs from
+the payment message. -/
 theorem execute_suffix_ne_pay_message_witness :
     ∃ (header : Std.Array U8 193#usize) (out : Std.Array U8 228#usize),
       basalt_core.execute_header encodingScope 0#u64 0#u64 encodingZero 0#u8 = ok header ∧
@@ -44,8 +55,8 @@ theorem execute_suffix_ne_pay_message_witness :
     encodingScope encodingScope 0#u64 0#u64 0#u64 0#u64 encodingZero 0#u8
     encodingZero encodingZero 0#u64 header out _ hh ho⟩
 
-/-- Concrete Rust `withdraw_message`, `plan_message` and `pay_message` outputs
-have different lengths on the same scope. The digest is computed externally. -/
+/-- The fixture's zero-field withdrawal, plan, and payment messages encode successfully and are
+pairwise unequal. -/
 theorem fixed_messages_distinct_witness :
     ∃ w p link,
       basalt_core.withdraw_message encodingScope encodingZero 0#u64 0#u64 0#u64 = ok w ∧

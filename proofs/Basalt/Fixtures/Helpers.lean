@@ -1,15 +1,22 @@
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
 import Basalt.Helpers
 
-/-! # Helpers fixtures
+/-! # Balance and metadata helper examples
 
-Concrete examples of the extracted wallet core. -/
+Checks concrete extracted balance arithmetic and metadata decoding against their general helper
+specifications.
+-/
 
 open Aeneas Aeneas.Std Aeneas.Std.Result Aeneas.Std.WP basalt_core
 
 namespace Basalt
 
-/-- Rust `held` and `refund` exercise exact equality, a decrease, a credit and overflow.
-Balances are scalar inputs from the caller. -/
+/-- The scalar fixtures accept an unchanged balance of ten, reject a drop to nine, refund five plus
+seven as twelve, and reject adding one to the maximum u64 balance. -/
 theorem balances_witness :
     held 10#u64 10#u64 = ok (.Ok ()) ∧ held 10#u64 9#u64 = ok (.Err .Funds) ∧
     refund 5#u64 7#u64 = ok (.Ok 12#u64) ∧
@@ -25,8 +32,8 @@ theorem balances_witness :
       scalar_tac
     · exact h
 
-/-- Rust `meta` and `meta_flags` decode both flags at the last valid index.
-The same byte is refused for a shorter account list. Actual accounts are supplied externally. -/
+/-- In the fixture, byte 195 decodes as writable signer index three with four accounts and flag byte
+three, but returns Meta with only three accounts. -/
 theorem meta_witness :
     «meta» 195#u8 4#usize = ok (.Ok ⟨3#usize, true, true⟩) ∧
     meta_flags ⟨3#usize, true, true⟩ = ok 3#u8 ∧

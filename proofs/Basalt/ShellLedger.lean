@@ -1,5 +1,17 @@
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
 import Basalt.ShellEffects
 import Basalt.ShellWire
+
+/-! # Committed vault persistence
+
+Proves participant balance conservation, enrollment-identity preservation, rent consequences and
+nonce monotonicity for successful instructions and committed traces. Separates active-vault
+changes from preserved accounts and derives refusal of separated replay.
+-/
 
 open Aeneas Aeneas.Std basalt_core
 
@@ -7,6 +19,7 @@ namespace Basalt.Shell
 
 variable {n : Nat} {w : World n} {c : Callee n} {l : Ledger n} {slot : U64}
 
+/-- The participating indices selected by the successful opcode branch. -/
 def Success.participants (x : Success w c l slot) : Finset (Fin n) :=
   (x.inputs.map Ref.idx).toFinset
 
@@ -148,6 +161,8 @@ theorem Withdrawn.exit_rent {v r t : Ref n} (x : Withdrawn w l slot v r t) (d : 
   rw [size]
   exact (x.balances d).2.2
 
+/-- Given Claimed and distinct vault/recipient indices, the exit vault has positive lamports and
+covers modeled rent for its actual exit data length. -/
 theorem Claimed.exit_rent {v r : Ref n} (x : Claimed w l slot v r) (d : v.idx ≠ r.idx) :
     0 < (x.ledger v.idx).lamports.val ∧
       (w.rent (x.ledger v.idx).data.length).val ≤ (x.ledger v.idx).lamports.val := by
@@ -162,8 +177,8 @@ private theorem decoded_unique {s : Slice U8} {a b : Record}
   have h := ha.symm.trans hb
   simpa only [Aeneas.Std.Result.ok.injEq, Option.some.injEq] using h
 
-/-- The exit cell still decodes under the enrolled key with at least the stated nonce.
-A positive entry balance stays positive, including when rent is zero. -/
+/-- Vault persistence requires final program ownership, a decodable record with the enrolled key and
+minimum nonce, and a positive final balance whenever the entry balance was positive. -/
 structure VaultPersists (w : World n) (entry final : Cell) (key : Addr) (minNonce : Nat) : Prop where
   owned : final.owner = w.program
   record : ∃ after, decode final.data = .ok (some after) ∧ after.key = key ∧ minNonce ≤ after.nonce.val
@@ -211,6 +226,9 @@ theorem Success.consumed_vault (x : Success w c l slot) {i : Fin n} (active : x.
     exact ⟨_, x.loaded.decoded, (x.basalt_preserved _ x.loaded.owned).1,
       ⟨_, x.decoder, rfl, x.core_facts.advanced.ge⟩, fun h => h.trans_le x.nondecrease⟩
 
+/-- Given Success, Basalt ownership and a decoded input record at i, the exit remains Basalt-owned
+and decodes with the same key and nonce at least the input nonce, and positive input balance implies
+positive exit balance. -/
 theorem Success.vault_persists (x : Success w c l slot) (i : Fin n) (before : Record)
     (owned : (l i).owner = w.program) (read : decode (l i).data = .ok (some before)) :
     VaultPersists w (l i) (x.ledger i) before.key before.nonce.val := by

@@ -6,9 +6,10 @@ Authors: Lean Colada Engine Contributors
 import Basalt.ShellAuth
 import Basalt.Fixtures.EncodingLayout
 
-/-! # Account-model examples
+/-! # Receipt context and action examples
 
-Concrete model fixtures and boundary witnesses, separate from general correspondence results.
+Explicit constant-hash cryptography and a one-account ledger exhibit receipt acceptance,
+distinct signing contexts and collision alternatives for different actions.
 -/
 
 open Aeneas Aeneas.Std Result WP basalt_core
@@ -21,6 +22,8 @@ namespace AuthWitness
 /-- Finite contract models exercise both alternatives; hashes and verification remain parameters. -/
 def data : Slice U8 := Slice.from (List.replicate 93 1#u8) (by scalar_tac)
 
+/-- Defines constant-hash test cryptography whose signature predicate accepts exactly the supplied
+context and message with signature byte 7. -/
 def crypto (context message : Bytes) : Crypto where
   sha256 := fun _ => Basalt.zeroHead
   start := fun _ _ _ _ _ => .ok data
@@ -62,6 +65,8 @@ theorem sound (context message : Bytes) (hc : context.length ≤ 255) (hm : mess
   · simp [crypto, hc, hm, hb.2]
   · simp [crypto]
 
+/-- Provides a one-account world with test cryptography, no derivable PDA and zero modeled rent for
+context-binding examples. -/
 def world (context message : Bytes) : World 1 where
   addr := fun _ => Basalt.zeroHead
   distinct := fun _ _ _ => Subsingleton.elim _ _
@@ -72,6 +77,8 @@ def world (context message : Bytes) : World 1 where
   derivePda := fun _ _ _ _ => none
   rent := fun _ => 0#u64
 
+/-- Places the fixed reachable test receipt in the sole program-owned, nonexecutable account with
+zero lamports. -/
 def ledger (context message : Bytes) : Ledger 1 := fun _ =>
   ⟨(world context message).program, 0#u64, data, false⟩
 

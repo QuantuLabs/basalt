@@ -1,6 +1,16 @@
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
 import BasaltCore
-set_option maxRecDepth 4096
-set_option maxHeartbeats 2000000
+
+/-! # Signed wallet message encoders
+
+Specifies the extracted scope writer under slice-length and arithmetic bounds, and proves
+totality of the withdrawal, plan, payment and execute-header encoders.
+-/
+
 open Aeneas Aeneas.Std Result
 namespace Basalt
 /-- Rust `put` — bounded slice copies preserve the exact list update. The shell performs hashing. -/
@@ -35,8 +45,8 @@ hashing. -/
   step
   step
   simp_all [Array.to_slice, Slice.length, Nat.add_assoc]
-/-- Rust `pay_message` — arbitrary fields produce a successful fixed-size preimage. The shell
-performs hashing. -/
+/-- Payment message encoding succeeds for every scope, recipient, amount, nonce, expiry, and
+successor head. -/
 theorem pay_message_total (scope : basalt_core.Scope) (recipient : Array U8 32#usize)
     (amount nonce expiry : U64) (next : Array U8 32#usize) :
     ∃ out, basalt_core.pay_message scope recipient amount nonce expiry next = ok out := by
@@ -44,8 +54,7 @@ theorem pay_message_total (scope : basalt_core.Scope) (recipient : Array U8 32#u
     unfold basalt_core.pay_message
     repeat' step
   cases he : basalt_core.pay_message scope recipient amount nonce expiry next <;> simp_all
-/-- Rust `withdraw_message` — arbitrary fields produce a successful fixed-size preimage. The shell
-performs hashing. -/
+/-- Withdrawal message encoding succeeds for every scope, recipient, amount, nonce, and expiry. -/
 theorem withdraw_message_total (scope : basalt_core.Scope) (recipient : Array U8 32#usize)
     (amount nonce expiry : U64) :
     ∃ out, basalt_core.withdraw_message scope recipient amount nonce expiry = ok out := by
@@ -53,8 +62,7 @@ theorem withdraw_message_total (scope : basalt_core.Scope) (recipient : Array U8
     unfold basalt_core.withdraw_message
     repeat' step
   cases he : basalt_core.withdraw_message scope recipient amount nonce expiry <;> simp_all
-/-- Rust `plan_message` — arbitrary fields produce a successful fixed-size preimage. The shell
-performs hashing. -/
+/-- Plan message encoding succeeds for every scope, nonce, expiry, and head. -/
 theorem plan_message_total (scope : basalt_core.Scope) (nonce expiry : U64)
     (head : Array U8 32#usize) :
     ∃ out, basalt_core.plan_message scope nonce expiry head = ok out := by
@@ -62,8 +70,7 @@ theorem plan_message_total (scope : basalt_core.Scope) (nonce expiry : U64)
     unfold basalt_core.plan_message
     repeat' step
   cases he : basalt_core.plan_message scope nonce expiry head <;> simp_all
-/-- Rust `execute_header` — arbitrary fields produce a successful fixed-size preimage. The shell
-performs hashing. -/
+/-- Execution header encoding succeeds for every scope, nonce, expiry, target, and account count. -/
 theorem execute_header_total (scope : basalt_core.Scope) (nonce expiry : U64)
     (target : Array U8 32#usize) (count : U8) :
     ∃ out, basalt_core.execute_header scope nonce expiry target count = ok out := by

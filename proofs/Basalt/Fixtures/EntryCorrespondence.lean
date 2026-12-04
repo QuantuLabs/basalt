@@ -6,9 +6,10 @@ Authors: Lean Colada Engine Contributors
 import Basalt.EntryCorrespondence
 import Basalt.Fixtures.ShellCases
 
-/-! # Account-model examples
+/-! # Raw entry correspondence examples
 
-Concrete model fixtures and boundary witnesses, separate from general correspondence results.
+Instantiates complete entry correspondence with a successful signed invocation and a malformed
+instruction refusal in a concrete account ledger.
 -/
 
 open Aeneas Aeneas.Std Result WP Basalt.Shell basalt

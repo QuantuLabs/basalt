@@ -5,9 +5,10 @@ Authors: Lean Colada Engine Contributors
 -/
 import Basalt.ShellIntegrity
 
-/-! # Account-model examples
+/-! # Receipt allocation and reallocation examples
 
-Concrete model fixtures and boundary witnesses, separate from general correspondence results.
+Provides concrete reachability witnesses for System allocation of a blank receipt and for
+closing and reallocating a receipt account.
 -/
 
 open Aeneas Aeneas.Std Result WP basalt_core

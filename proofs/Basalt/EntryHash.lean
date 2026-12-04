@@ -6,10 +6,10 @@ Authors: Lean Colada Engine Contributors
 import Basalt.EntryMetas
 import Basalt.EntryAccess
 
-/-! # Complete signed metadata buffer correspondence
+/-! # Signed invocation metadata bytes
 
-The translated `program/src/entry.rs` at source digest 17235294f2dd constructs the exact
-header, resolved metadata suffix, and data consumed by the existing receipt check.
+Proves that translated metadata construction produces the exact execute header, ordered resolved
+account suffix and call data consumed by receipt authorization.
 -/
 
 open Aeneas Aeneas.Std Aeneas.Std.WP Basalt.Shell basalt

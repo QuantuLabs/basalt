@@ -1,6 +1,18 @@
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
 import Basalt.ShellReceipt
 import Basalt.ShellAuth
 import Basalt.ShellLoad
+
+/-! # Vault and receipt identity separation
+
+Proves account isolation consequences of program ownership, distinct contexts, PDA uniqueness
+and sponsored receipt addresses, including explicit collision alternatives for shared
+sponsorship addresses.
+-/
 
 open Aeneas Aeneas.Std basalt_core
 
@@ -44,8 +56,8 @@ theorem vault_cannot_prove {w : World n} (layout : ReceiptLayout w.crypto)
   have sizes := ((Basalt.decode_accepts_iff _).mp valid).1
   omega
 
-/-- Reusing a receipt with another signing sponsor or another seed gives the two distinct
-SHA-256 inputs. Both include the program id, and the 32/16-byte field split is fixed. -/
+/-- If two sponsored receipts share an account but differ in sponsor or seed, their
+sponsor-seed-program byte strings are distinct SHA-256 preimages with the same hash. -/
 theorem sponsors_share_only_collision {w : World n} {l t : Ledger n}
     {s s' r : Ref n} {a b : ReceiptSeed} (one : SponsoredReceipt w l s r a)
     (two : SponsoredReceipt w t s' r b) (different : s.idx ≠ s'.idx ∨ a ≠ b) :

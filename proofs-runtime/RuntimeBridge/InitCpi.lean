@@ -5,11 +5,11 @@ Authors: Lean Colada Engine Contributors
 -/
 import RuntimeBridge.Representation
 
-/-! # System instruction data and PDA privileges
+/-! # Enrollment System instruction and signer preparation
 
-The System CPIs issued by `program/src/lib.rs::initialize` (8c5ef62) use the payer
-signer for a positive transfer and the vault seeds for allocation and assignment.
-Preparation determines the callee frame before any native account setter runs.
+Specifies initialization's System instruction data and prepares callee frames using the payer
+signer for positive transfers and vault seeds for allocation and assignment. Relates prepared
+privileges and native execution to the requested account operations.
 -/
 
 open Aeneas.Std Solanalib.Runtime
@@ -20,8 +20,8 @@ namespace Basalt.RuntimeBridge.InitCpi
 def vaultSeeds (domain key : Shell.Addr) (b : U8) : List Bytes :=
   seeds domain key ++ [[UInt8.ofBitVec b.bv]]
 
-/-- The stored-bump address equals the signer that Solanalib derives from the exact
-seed group and caller program. An unsuccessful derivation cannot grant that signer. -/
+/-- Deriving the sole PDA signer from the vault seed group and caller program succeeds with the
+vault address exactly when stored-bump derivation returns that address. -/
 theorem signer_iff (P : Prims) (pid domain key vault : Shell.Addr) (b : U8) :
     pdaSigners P (pubkey pid) [vaultSeeds domain key b] = .ok [pubkey vault] ↔
       derivePda P pid domain key b = some vault := by
@@ -58,8 +58,9 @@ def vaultInstruction (vault : Pubkey) (bytes : Bytes) : CpiInstruction :=
 def transferInstruction (payer vault : Pubkey) (amount : Nat) : CpiInstruction :=
   ⟨Ids.systemProgram, [⟨payer, 1, 1⟩, ⟨vault, 0, 1⟩], u32le 2 ++ u64le amount⟩
 
-/-- The writable vault obtains signer privilege from derivation even when the caller
-frame's vault reference is a nonsigner. All three native instruction fields are determined. -/
+/-- Given correct vault lookup, caller access and writability, and System-program lookup, preparing
+a native vault instruction with the vault signer produces the System frame with one writable signer
+vault and unchanged instruction bytes. -/
 theorem prepare_vault (ts : TxState) (f : Frame) (vaultIdx : Nat) (sys : InstrAcct) (bytes : Bytes)
     (lookup : txIndexOf ts (ts.key vaultIdx) = some vaultIdx)
     (has : f.hasTx vaultIdx = true) (writable : f.writableTx vaultIdx = true)

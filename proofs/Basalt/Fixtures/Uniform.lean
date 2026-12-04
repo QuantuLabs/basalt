@@ -1,8 +1,15 @@
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
 import Basalt.Uniform
 
-/-! # Uniform fixtures
+/-! # Invocation metadata uniformity examples
 
-Concrete examples of the extracted wallet core. -/
+Checks the extracted uniformity predicate on empty, duplicate, admitted and refused metadata
+byte slices.
+-/
 
 open Aeneas Aeneas.Std Result WP basalt_core
 
@@ -12,12 +19,12 @@ private def emptyMetas : Slice U8 := Slice.from [] (by simp)
 private def duplicateMetas : Slice U8 := Slice.from [7#u8, 7#u8] (by scalar_tac)
 private def positiveMetas : Slice U8 := Slice.from [1#u8, 66#u8] (by scalar_tac)
 private def negativeMetas : Slice U8 := Slice.from [1#u8, 65#u8] (by scalar_tac)
-/-- Rust `uniform` — empty input is accepted. Account lookup is external. -/
+/-- Uniform accepts the empty metadata fixture. -/
 theorem uniform_empty : uniform emptyMetas = ok true := by
   apply (uniform_true_iff _).mpr
   intro i j hi
   simp [emptyMetas] at hi
-/-- Rust `uniform` — repeated identical metadata is accepted. Account lookup is external. -/
+/-- Uniform accepts the fixture containing two identical metadata bytes equal to seven. -/
 theorem uniform_duplicates : uniform duplicateMetas = ok true := by
   apply (uniform_true_iff _).mpr
   intro i j hi hj _
@@ -26,8 +33,8 @@ theorem uniform_duplicates : uniform duplicateMetas = ok true := by
   have ii : i = 0 ∨ i = 1 := by omega
   have jj : j = 0 ∨ j = 1 := by omega
   rcases ii with rfl | rfl <;> rcases jj with rfl | rfl <;> rfl
-/-- Rust `uniform` — different low-six-bit indices allow different flags. Account lookup is
-external. -/
+/-- Uniform accepts the fixture bytes one and sixty-six, which request different flags for different
+indices. -/
 theorem uniform_positive : uniform positiveMetas = ok true := by
   apply (uniform_true_iff _).mpr
   intro i j hi hj heq
@@ -42,7 +49,8 @@ theorem uniform_positive : uniform positiveMetas = ok true := by
        exact False.elim ((by decide : ¬ (1#u8 &&& 63#u8) = (66#u8 &&& 63#u8)) heq))
     | (change (66#u8 &&& 63#u8) = (1#u8 &&& 63#u8) at heq
        exact False.elim ((by decide : ¬ (66#u8 &&& 63#u8) = (1#u8 &&& 63#u8)) heq))
-/-- Rust `uniform` — equal indices with different flags are refused. Account lookup is external. -/
+/-- Uniform rejects the fixture bytes one and sixty-five, which request different flags for the same
+index. -/
 theorem uniform_negative : uniform negativeMetas = ok false := by
   apply (uniform_false_iff _).mpr
   intro h

@@ -13,10 +13,12 @@ import Basalt.EntryBegin
 import Basalt.Link
 import Basalt.ShellVerification
 
-/-! # Production dispatch on the account ledger
+/-! # Complete account-ledger dispatch correspondence
 
-The loader checks and dispatcher in `program/src/entry.rs` (source 17235294f2dd) determine
-the refusal class or the complete exit ledger for every account and instruction slice.
+Proves equality between translated raw entry dispatch and the account model for account and
+instruction slices, preserving both refusals and complete exit ledgers. Derives success,
+conservation, authorization, replay and annotated plan-history consequences under their stated
+ledger and cryptographic premises.
 -/
 
 open Aeneas Aeneas.Std Basalt.Shell
@@ -126,7 +128,7 @@ theorem raw_authorization
   rw [wire] at accepted
   exact reachable_instruction_authorization history layout sound accepted nonzero i vault effect
 
--- The verifier takes its hash interpretation as a local instance.
+-- The caller supplies the hash interpretation as a local verifier instance.
 set_option linter.concreteInstances false in
 /-- On a reachable ledger with the linked verifier, an effective non-init instruction identifies
 the active vault and the authority for its change, debit or signer privilege. -/

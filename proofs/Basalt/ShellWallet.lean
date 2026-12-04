@@ -1,5 +1,18 @@
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
 import Basalt.ShellLoad
 import Basalt.ShellStorage
+
+/-! # Withdrawal authorization and claim account handlers
+
+Models withdrawal, plan authorization and claim by composing field parsing, loaded vaults,
+extracted decisions and storage equations. Certificates expose receipt authentication for signed
+actions, and decoded output, paired balances and conservation for payments between distinct
+vault and recipient indices.
+-/
 
 open Aeneas Aeneas.Std basalt_core
 
@@ -27,6 +40,7 @@ def paymentLedger (l : Ledger n) (vault recipient : Ref n) (paid : Paid)
   put (put l vault.idx { l vault.idx with data := data, lamports := paid.vault.lamports })
     recipient.idx { l recipient.idx with lamports := paid.recipient_lamports }
 
+/-- Evidence retained after a successful modeled withdrawal. -/
 structure Withdrawn (w : World n) (l : Ledger n) (slot : U64)
     (vault recipient receipt : Ref n) where
   fields : Bytes
@@ -47,6 +61,7 @@ structure Withdrawn (w : World n) (l : Ledger n) (slot : U64)
   data : Slice U8
   encode_eq : encode (l vault.idx).data paid.vault = .ok (true, data)
 
+/-- Applies a successful withdrawal to its vault and recipient cells. -/
 def Withdrawn.ledger (x : Withdrawn w l slot vault recipient receipt) : Ledger n :=
   paymentLedger l vault recipient x.paid x.data
 
@@ -76,6 +91,7 @@ def walletWithdraw (w : World n) (l : Ledger n) (slot : U64)
     signed_true := answer.property.trans (congrArg Except.ok facts.authorized),
     data := data.val, encode_eq := data.property }
 
+/-- Evidence retained after a successful modeled plan authorization. -/
 structure Authorized (w : World n) (l : Ledger n) (slot : U64) (vault receipt : Ref n) where
   fields : Bytes
   nonce : U64
@@ -94,6 +110,7 @@ structure Authorized (w : World n) (l : Ledger n) (slot : U64) (vault receipt : 
   data : Slice U8
   encode_eq : encode (storeInput (l vault.idx).data true next) next = .ok (true, data)
 
+/-- Applies the authorized plan to its vault cell. -/
 def Authorized.ledger (x : Authorized w l slot vault receipt) : Ledger n :=
   put l vault.idx { l vault.idx with data := x.data }
 
@@ -120,6 +137,7 @@ def walletAuthorize (w : World n) (l : Ledger n) (slot : U64)
     signed_true := answer.property.trans (congrArg Except.ok facts.authorized),
     data := data.val, encode_eq := data.property }
 
+/-- Evidence retained after a successful modeled plan claim. -/
 structure Claimed (w : World n) (l : Ledger n) (slot : U64) (vault recipient : Ref n) where
   fields : Bytes
   amount : U64
@@ -136,6 +154,7 @@ structure Claimed (w : World n) (l : Ledger n) (slot : U64) (vault recipient : R
   data : Slice U8
   encode_eq : encode (l vault.idx).data paid.vault = .ok (true, data)
 
+/-- Applies a successful claim to the vault and recipient cells. -/
 def Claimed.ledger (x : Claimed w l slot vault recipient) : Ledger n :=
   paymentLedger l vault recipient x.paid x.data
 
@@ -270,6 +289,9 @@ theorem Claimed.decoded (x : Claimed w l slot vault recipient)
     (Basalt.wallet_claim_base _ _ _ _ _ _ x.decision_eq)).1
   simpa only [Claimed.ledger, paymentLedger_vault _ _ _ _ _ distinct] using read
 
+/-- Given Withdrawn and distinct vault/recipient indices, the exit vault plus amount equals its old
+balance, recipient receives that exact amount, and the vault remains positive and covers modeled
+rent for its input allocation length. -/
 theorem Withdrawn.balances (x : Withdrawn w l slot vault recipient receipt)
     (distinct : vault.idx ≠ recipient.idx) :
     (x.ledger vault.idx).lamports.val + x.amount.val = (l vault.idx).lamports.val ∧
@@ -280,6 +302,9 @@ theorem Withdrawn.balances (x : Withdrawn w l slot vault recipient receipt)
   simpa only [Withdrawn.ledger, paymentLedger_vault _ _ _ _ _ distinct,
     paymentLedger_recipient, paymentAt, Loaded.vault] using ⟨f.spent, f.credited, f.retained, f.rent⟩
 
+/-- Given Claimed and distinct vault/recipient indices, the exit vault plus amount equals its old
+balance, recipient receives that exact amount, and the vault remains positive and covers modeled
+rent for its input allocation length. -/
 theorem Claimed.balances (x : Claimed w l slot vault recipient)
     (distinct : vault.idx ≠ recipient.idx) :
     (x.ledger vault.idx).lamports.val + x.amount.val = (l vault.idx).lamports.val ∧

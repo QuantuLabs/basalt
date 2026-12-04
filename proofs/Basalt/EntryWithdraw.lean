@@ -7,11 +7,10 @@ import Basalt.EntryAccess
 import Basalt.EntryLoad
 import Basalt.EntryParse
 
-/-! # Withdrawal on the account ledger
+/-! # Withdrawal ledger correspondence
 
-The result of `program/src/entry.rs::withdraw` includes the vault write and both balances.
-The loader's duplicate check gives the separation of the two payment accounts.
-The instruction source is pinned at SHA-256 prefix 17235294f2dd.
+Proves that translated withdrawal returns the account model's vault bytes and paired balances or
+matching refusal. The loader's duplicate check supplies separation of the payment accounts.
 -/
 
 open Aeneas Aeneas.Std Result Basalt.Shell basalt
@@ -20,14 +19,9 @@ namespace Basalt.EntryLedger
 
 set_option autoImplicit false
 
-private theorem result_cases {α : Type} (m : Res α) :
-    (∃ e, m = .error e) ∨ ∃ a, m = .ok a := by
-  cases m with
-  | error e => exact .inl ⟨e, rfl⟩
-  | ok a => exact .inr ⟨a, rfl⟩
-
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1500000 in
+-- The extracted branches share a simp list for their Rust result and ledger equations.
 set_option linter.unusedSimpArgs false in
 /-- Withdrawal returns the same refusal or the same full ledger as its account transition. -/
 theorem withdraw_result {n : Nat} (w : World n) {c : Callee n} (o : Oracle w c)
@@ -61,7 +55,7 @@ theorem withdraw_result {n : Nat} (w : World n) {c : Callee n} (o : Oracle w c)
         simp only [runtime, loadedRecord, hm, lift, core.result.Result.Insts.CoreOpsTry.branch,
           Array.val_to_slice, Array.make_val, List.flatMap_cons, List.flatMap_nil, List.append_nil,
           Slice.len_val, uncurry_apply_pair, bind_ok, Bind.bind, Except.bind]
-        rcases result_cases (Shell.signed w (l t.idx) x.record.key msg.val) with
+        rcases Basalt.Shell.error_or_ok (Shell.signed w (l t.idx) x.record.key msg.val) with
           ⟨err, hs⟩ | ⟨valid, hs⟩
         · simp [Shell.observe_error hs, hs, Except.bind, Except.map, uncurry_apply_pair,
             core.result.Result.Insts.CoreOpsTry.branch,

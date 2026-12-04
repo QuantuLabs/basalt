@@ -1,6 +1,17 @@
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
 import Basalt.CodecDecode
 import Basalt.CodecWrites
 import Basalt.Helpers
+
+/-! # Vault write readback
+
+Proves that successful extracted vault writes decode to the written fields while preserving
+enrollment identity under the stated size and base-allocation invariants.
+-/
 
 open Aeneas Aeneas.Std Result WP basalt_core
 
@@ -62,9 +73,9 @@ private theorem decoded_word {b : Array U8 8#usize} {v : U64}
     (bytes : b.val = (core.num.U64.to_le_bytes v).val) : core.num.U64.from_le_bytes b = v := by
   rw [Std.Array.ext _ _ bytes, word_readback]
 
-/-- Rust `decode` after `encode` preserves the old domain, key and bump, reads the new
-nonce, and reads the plan when allocated. The caller supplies valid initial bytes and
-matching storage. Base storage always reads back zero head and expiry. -/
+/-- Encoding into already decodable storage of the allocation-selected size preserves identity and
+reads back the new nonce and allocation, with written plan fields for extended storage and zero plan
+fields for base storage. -/
 theorem vault_roundtrip (s : Slice U8) (v : Vault) (before : Record)
     (readBefore : decode s = ok (some before))
     (size : s.length = if v.extended then 121 else 81) :
@@ -110,8 +121,8 @@ theorem vault_roundtrip (s : Slice U8) (v : Vault) (before : Record)
   simp only [Record.mk.injEq]
   exact ⟨hd, hk, hn, hbump, he, plans⟩
 
-/-- Rust `encode`/`decode` read back all written fields on matching, valid storage
-when a base vault carries its invariant. Lamports are held by the runtime. -/
+/-- With already decodable storage of matching size and zero plan fields for a base vault, encoding
+and decoding preserve identity and recover every written vault field. -/
 theorem vault_roundtrip_written (s : Slice U8) (v : Vault) (before : Record)
     (readBefore : decode s = ok (some before))
     (size : s.length = if v.extended then 121 else 81)

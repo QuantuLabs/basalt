@@ -9,12 +9,11 @@ import Basalt.ShellWire
 import RuntimeBridge.PaymentEntry
 import RuntimeBridge.Fixtures.Close
 
-/-! # Payment nonvacuity
+/-! # Concrete payment source and setter witnesses
 
-The public fixtures for `program/src/lib.rs::withdraw` and `claim` (2d148fe1)
-provide actual successful source observations. A separate finite ABI-v1/L setter
-example projects the withdrawal fixture's owned vault and foreign recipient. It
-checks debit, credit and encoded-record copying, not a full cryptographic runtime run.
+The withdrawal and claim fixtures exhibit successful source observations. A separate ABI-v1
+setter fixture checks vault debits, recipient credits, encoded-byte copying and refusal of
+foreign-account debits and data writes.
 -/
 
 open Aeneas Aeneas.Std basalt_core

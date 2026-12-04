@@ -1,8 +1,21 @@
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
 import Basalt.ShellIntegrity
 import Basalt.ShellIsolation
 import Basalt.ShellHistory
 import Basalt.ShellLedger
 import Basalt.ShellWire
+
+/-! # Raw instruction authorization and replay
+
+Under receipt-layout and soundness assumptions, connects an observed successful
+noninitialization raw instruction that changes an owned vault's data, debits it or lends its
+signer to its active vault, authority and original fields. A successful wallet instruction's
+consumed nonce prevents a raw retry after an intervening committed trace.
+-/
 
 open Aeneas Aeneas.Std basalt_core
 
@@ -11,8 +24,9 @@ namespace Basalt.Shell
 variable {n : Nat} {w : World n} {c : Callee n} {o : Oracle w c}
   {l out : Ledger n} {slot laterSlot : U64} {refs : List (Ref n)} {data : Bytes}
 
-/-- A reachable non-init instruction that affects an enrolled vault identifies its authority.
-The original envelope also identifies the opcode, fields and participating accounts. -/
+/-- With conforming sound receipts, a successful non-initialization instruction changing, debiting,
+or lending a reachable enrolled vault identifies that vault as active, preserves the submitted
+opcode and fields, and carries wallet authority. -/
 theorem reachable_instruction_authorization (history : Reachable w c l)
     (layout : ReceiptLayout w.crypto) (sound : ReceiptSound w.crypto)
     {tag : U8} {fields : Bytes} {x : Success w c l slot}

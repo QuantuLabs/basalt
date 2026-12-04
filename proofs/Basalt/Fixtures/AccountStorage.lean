@@ -5,25 +5,29 @@ Authors: Lean Colada Engine Contributors
 -/
 import Basalt.ShellStorage
 
-/-! # Account-model examples
+/-! # Vault growth and readback examples
 
-Concrete model fixtures and boundary witnesses, separate from general correspondence results.
+Exhibits initialized and grown vault storage and an extended encode-decode round trip with nonce
+258 and expiry 513 while enrollment identity bytes remain unchanged.
 -/
 
 open Aeneas Aeneas.Std Result WP basalt_core
 
 namespace Basalt.Shell
 
-set_option maxRecDepth 4096
-set_option maxHeartbeats 2000000
-
+/-- Uses 32 repetitions of byte 11 as the storage fixture's enrollment domain. -/
 def witnessDomain : Aeneas.Std.Array U8 32#usize := Array.repeat 32#usize 11#u8
+/-- Uses 32 repetitions of byte 22 as the storage fixture's signing key. -/
 def witnessKey : Aeneas.Std.Array U8 32#usize := Array.repeat 32#usize 22#u8
 
+/-- Supplies an unextended enrollment record with nonce zero, bump 254 and no active plan for codec
+readback. -/
 def witnessRecord : Record :=
   { domain := witnessDomain, key := witnessKey, nonce := 0#u64, bump := 254#u8,
     extended := false, head := Array.repeat 32#usize 0#u8, expiry := 0#u64 }
 
+/-- Supplies an extended vault with 1000 lamports, nonce 258, head byte 3 and expiry 513 for growth
+and storage checks. -/
 def witnessVault : Vault :=
   { lamports := 1000#u64, nonce := 258#u64, extended := true,
     head := Array.repeat 32#usize 3#u8, expiry := 513#u64 }
@@ -40,6 +44,8 @@ theorem grown_witness :
         expiry := 0#u64 }) :=
   grown_decode _ _ (initialData_length _ _ _) initialized_witness
 
+/-- Growing and encoding the initialized fixture produces a 121-byte vault with nonce 258, a head of
+repeated byte 3 and expiry 513 while preserving bytes below offset 72 and the bump at offset 80. -/
 theorem store_witness :
     ∃ out,
       encode (storeInput (initialData witnessDomain witnessKey 254#u8) true witnessVault)

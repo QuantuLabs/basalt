@@ -7,10 +7,10 @@ import Basalt.EntryAccess
 import Basalt.EntryParse
 import Basalt.EntryLoad
 
-/-! # Production claim correspondence
+/-! # Plan claim correspondence
 
-The translated `program/src/entry.rs::claim` at source 17235294f2dd agrees with the
-account-ledger claim, including refusals and payment updates. SBF execution is outside this result.
+Relates the translated claim handler to the account-ledger claim, including refusal classes,
+encoded vault data and payment balances. SBF execution is outside these equalities.
 -/
 
 open Aeneas Aeneas.Std Basalt.Shell basalt
@@ -18,9 +18,10 @@ open Aeneas Aeneas.Std Basalt.Shell basalt
 namespace Basalt.EntryLedger
 
 set_option autoImplicit false in
-set_option linter.unusedSimpArgs false in
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
+-- The extracted branches share a simp list for their Rust result and ledger equations.
+set_option linter.unusedSimpArgs false in
 private theorem claim_result_of_helpers {n : Nat} (w : World n) {c : Callee n}
     (o : Oracle w c) (slot : U64) (first : Option (Fin n)) (l : Ledger n)
     (vault recipient : Ref n) (fields : Slice U8) (distinct : vault.idx ≠ recipient.idx)
@@ -122,7 +123,6 @@ theorem claim_result {n : Nat} (w : World n) {c : Callee n} (o : Oracle w c)
   · exact loaded_scope_result w o slot first l vault
 
 set_option autoImplicit false in
-set_option linter.unusedSimpArgs false in
 /-- The production claim refuses empty fields before observing account state. -/
 theorem claim_empty_refused {n : Nat} (w : World n) {c : Callee n} (o : Oracle w c)
     (slot : U64) (first : Option (Fin n)) (l : Ledger n) (vault recipient : Ref n) :
@@ -134,6 +134,5 @@ theorem claim_empty_refused {n : Nat} (w : World n) {c : Callee n} (o : Oracle w
     core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
     outcome, errorClass]
   rfl
-
 
 end Basalt.EntryLedger

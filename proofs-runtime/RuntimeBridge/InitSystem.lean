@@ -5,11 +5,11 @@ Authors: Lean Colada Engine Contributors
 -/
 import Solanalib.Runtime
 
-/-! # Native System calls during initialization
+/-! # Native System enrollment effects
 
-Successful Solanalib System transfer, allocate and assign calls expose the account effects
-used by `program/src/lib.rs::initialize` (8c5ef62). PDA signer construction and the enclosing
-instruction execution are separate boundaries.
+Derives transfer, allocation and assignment account effects from successful native System calls
+and supplies concrete success and refusal examples. PDA signer construction and enclosing
+instruction execution remain separate premises.
 -/
 
 open Solanalib.Runtime

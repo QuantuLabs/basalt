@@ -6,12 +6,12 @@ Authors: Lean Colada Engine Contributors
 import Basalt.Entry
 import Basalt.Shell
 
-/-! # Extracted instruction byte primitives
+/-! # Instruction byte primitives
 
-Exact results for `program/src/entry.rs` array conversion and shared array comparison.
-These lemmas concern byte parsing and comparison, independently of runtime account operations.
-The instruction source is pinned at SHA-256 prefix 17235294f2dd.
+Proves exact results for translated fixed-array conversion, little-endian word parsing and
+shared array comparison independently of runtime account operations.
 -/
+
 open Aeneas Aeneas.Std
 
 namespace Basalt.EntryLedger

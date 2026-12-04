@@ -1,5 +1,18 @@
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
 import Basalt.Shell
 import Basalt.ShellStorage
+
+/-! # Reachable account origins and receipt integrity
+
+Under the supplied receipt-layout contract, proves that reachable program-owned 93-byte receipt
+accounts are blank or produced by successful verifier transitions, and that reachable
+program-owned decodable vaults originate in enrollment. System allocation and receipt closure
+are included in the reachability analysis.
+-/
 
 open Aeneas Aeneas.Std basalt_core
 
@@ -145,9 +158,11 @@ structure SystemAllocation (w : World n) (l : Ledger n) (i : Fin n) where
   length : Usize
   owner : Addr
 
+/-- The zero-filled byte slice produced by the modeled allocation. -/
 def SystemAllocation.data (a : SystemAllocation w l i) : Slice U8 :=
   Slice.from (List.replicate a.length.val 0#u8) (by scalar_tac)
 
+/-- Applies the modeled System allocation to the account ledger. -/
 def SystemAllocation.ledger (a : SystemAllocation w l i) : Ledger n :=
   put l i { l i with owner := a.owner, data := a.data }
 

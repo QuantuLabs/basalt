@@ -5,19 +5,15 @@ Authors: Lean Colada Engine Contributors
 -/
 import Basalt.Fixtures.ShellWitness
 
-/-! # Account-model fixtures
+/-! # Nominal receipt lifecycle transitions
 
-Concrete accounts, test cryptography and model journeys.
+Proves sponsored begin, five-layer and two-layer advances and close on the nominal account
+fixture, including the resulting receipt ledgers.
 -/
-
 
 open Aeneas Aeneas.Std basalt_core
 
 namespace Basalt.Shell.Fixture
-
-set_option linter.unusedSimpArgs false
-set_option maxRecDepth 8192
-set_option maxHeartbeats 1500000
 
 private theorem sponsored_ok {w : World n} {l : Ledger n} {s r : Ref n} {sd : ReceiptSeed}
     (q : SponsoredReceipt w l s r sd) : sponsoredReceipt w l s r sd = .ok q := by
@@ -92,7 +88,7 @@ theorem nominal_begin :
     simp only [beginReceipt, observe_of_ok begin_parse, Bind.bind, Except.bind]
     have chk : sponsoredReceipt (world withdrawBytes) initializedLedger sponsorRef receiptRef beginParsed.seed = .ok q := sponsored_ok q
     rw [chk]
-    simp only [observe_of_ok st, Except.bind, pure, Except.pure, change]
+    simp only [observe_of_ok st, pure, Except.pure, change]
   have hraw := begin_raw _ _ _ h
   change _ = (Except.ok (ε := Err) (put initializedLedger 4 {initializedLedger 4 with data := started})) at hraw
   rw [cell] at hraw
@@ -113,7 +109,7 @@ private theorem nominal_advance (l : Ledger 6) (d out : Slice U8) (layers : Byte
   have h : advanceReceipt (world withdrawBytes) l sponsorRef receiptRef (seed ++ layers) = .ok change := by
     simp only [advanceReceipt, observe_of_ok parsed, Bind.bind, Except.bind]
     rw [sponsored_ok q]
-    simp only [observe_of_ok step, Except.bind, pure, Except.pure, change]
+    simp only [observe_of_ok step, pure, Except.pure, change]
   have hraw := advance_raw _ _ _ h
   change _ = (Except.ok (ε := Err) (put l 4 {l 4 with data := out})) at hraw
   rw [cell] at hraw
@@ -156,7 +152,7 @@ theorem nominal_close (l : Ledger 6) (s : l 0 = initial 0)
   have h : closeReceipt (world withdrawBytes) l sponsorRef receiptRef seed = .ok change := by
     simp only [closeReceipt, observe_of_ok parsed, Bind.bind, Except.bind]
     rw [sponsored_ok q]
-    simp only [Except.bind, check, dite_eq_left (show sponsorRef.writable = true from rfl),
+    simp only [check, dite_eq_left (show sponsorRef.writable = true from rfl),
       dec, pure, Except.pure, change]
   have hraw := close_raw _ _ _ h
   change _ = (Except.ok (ε := Err) (put (put l 0 {l 0 with lamports := 1007#u64}) 4 (closedReceipt (l 4)))) at hraw

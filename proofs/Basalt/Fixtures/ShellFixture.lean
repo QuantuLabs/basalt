@@ -6,44 +6,64 @@ Authors: Lean Colada Engine Contributors
 import Basalt.ShellBase
 import Basalt.EncodingLayout
 
-/-! # Account-model fixtures
+/-! # Nominal receipt and account fixtures
 
-Concrete accounts, test cryptography and model journeys.
+Defines six distinct account roles, fixed test signature fragments and cryptography for a
+receipt-backed withdrawal. Checks receipt stages, soundness and layout within that interface and
+refusal of wrong keys, bindings and signing scopes.
 -/
-
 
 open Aeneas Aeneas.Std basalt_core
 
 namespace Basalt.Shell.Fixture
 
-set_option linter.unusedSimpArgs false
-set_option maxRecDepth 8192
-set_option maxHeartbeats 4000000
-
+/-- Constructs a 32-byte fixture address by repeating the supplied natural number reduced modulo
+256. -/
 def address (n : Nat) : Addr := Array.repeat 32#usize ⟨BitVec.ofNat 8 n⟩
+/-- Uses 32 repetitions of byte 7 as the nominal fixture's signing key. -/
 def key : Addr := address 7
+/-- Uses 32 repetitions of byte 6 as the nominal fixture's enrollment domain. -/
 def domain : Addr := address 6
+/-- Uses 32 repetitions of byte 8 as the nominal fixture's program address. -/
 def program : Addr := address 8
+/-- Uses 32 repetitions of byte 10 as the nominal request's test digest. -/
 def digest : Addr := address 10
+/-- Uses 32 repetitions of byte 11 as the nominal receipt's context-message binding. -/
 def bound : Addr := address 11
+/-- Supplies the sixteen byte-48 values used to derive the sponsored receipt address. -/
 def seed : Bytes := List.replicate 16 48#u8
+/-- Supplies 2928 byte-1 values as the test signature head consumed by receipt begin. -/
 def head : Bytes := List.replicate 2928 1#u8
+/-- Supplies 3520 byte-2 values as the five-layer fragment advancing the test receipt from stage 1
+to stage 6. -/
 def fiveLayers : Bytes := List.replicate 3520 2#u8
+/-- Supplies 1408 byte-3 values as the two-layer fragment advancing the test receipt from stage 6 to
+stage 8. -/
 def twoLayers : Bytes := List.replicate 1408 3#u8
+/-- Concatenates the test signature head and the five-layer and two-layer fragments. -/
 def signature : Bytes := head ++ fiveLayers ++ twoLayers
 
+/-- Constructs a 93-byte test receipt containing the supplied stage, fixed key and binding, and 28
+zero trailing bytes. -/
 def receipt (stage : U8) : Slice U8 :=
   Slice.from ([stage] ++ key.val ++ bound.val ++ List.replicate 28 0#u8) (by scalar_tac)
+/-- Provides the stage-1 receipt returned by the nominal test begin operation. -/
 def started : Slice U8 := receipt 1#u8
+/-- Provides the stage-6 receipt returned after the nominal five-layer fragment. -/
 def intermediate : Slice U8 := receipt 6#u8
+/-- Provides the stage-8 receipt accepted by the nominal test verifier. -/
 def verified : Slice U8 := receipt 8#u8
 
+/-- Assigns fixed test digests to the sponsored-address preimage, nominal request and wallet binding
+frame, with a separate fallback digest. -/
 def hash (request bs : Bytes) : Addr :=
   if bs = (address 1).val ++ seed ++ program.val then address 4
   else if bs = request then digest
   else if bs = frame WALLET_CONTEXT.val digest.val then bound
   else address 12
 
+/-- Defines fixture-only cryptography admitting the fixed signature and its begin, five-layer and
+two-layer receipt sequence for the chosen request. -/
 def crypto (request : Bytes) : Crypto where
   sha256 := hash request
   binding := fun ctx msg =>
@@ -128,6 +148,8 @@ theorem inhabited_request (request : Bytes) :
     (crypto request).slhVerify key WALLET_CONTEXT.val digest.val signature = true := by
   simp [crypto]
 
+/-- For every request parameter, the test crypto slhVerify predicate returns false for the fixed
+key/digest/signature when context is empty. -/
 theorem context_refused (request : Bytes) :
     (crypto request).slhVerify key [] digest.val signature = false := by
   simp [crypto, WALLET_CONTEXT, digest, address, Array.repeat]
@@ -147,6 +169,8 @@ theorem stages (request : Bytes) :
   · have ne : intermediate ≠ started := by decide
     simp [crypto, ne]
 
+/-- Assigns distinct fixture addresses to the payer, vault, System program, recipient, receipt and
+invocation target. -/
 def addresses (i : Fin 6) : Addr :=
   match i.val with
   | 0 => address 1
@@ -165,6 +189,8 @@ theorem addresses_distinct : Function.Injective addresses := by
     norm_num [addresses, address, systemId, Basalt.zeroHead, Array.repeat] at hx
   all_goals exact absurd hx (by decide)
 
+/-- Provides the nominal six-account world with test cryptography, a unique admitted vault seed
+tuple and constant rent of 10 lamports. -/
 def world (request : Bytes) : World 6 where
   addr := addresses
   distinct := addresses_distinct
@@ -177,6 +203,8 @@ def world (request : Bytes) : World 6 where
     some (address 2) else none
   rent := fun _ => 10#u64
 
+/-- In the fixture world the returned bump derives the requested address and is the greatest
+successful bump for that program, domain and key. -/
 theorem canonical (request : Bytes) : Canonical (world request) := by
   intro p d k a b h
   simp only [world] at h ⊢
@@ -188,7 +216,10 @@ theorem canonical (request : Bytes) : Canonical (world request) := by
       exact Nat.le_of_lt_succ (show other.val < 256 from other.hmax)
   · cases h
 
+/-- Provides an empty bounded byte slice for fixture accounts without data. -/
 def empty : Slice U8 := Slice.from [] (by scalar_tac)
+/-- Starts the six-account journey with payer balance 997, vault balance 100, recipient balance 40
+and a funded blank receipt. -/
 def initial : Ledger 6 := fun i =>
   match i.val with
   | 0 => ⟨systemId, 997#u64, empty, false⟩
@@ -206,7 +237,10 @@ theorem initial_integrity (request : Bytes) : Integrity (crypto request) program
   intro i _ hs
   fin_cases i <;> simp_all [initial, empty, Slice.length]
 
+/-- Combines the fixed domain, program, vault address and key into the nominal signing scope. -/
 def scope : Scope := ⟨domain, program, address 2, key⟩
+/-- Encodes the signed three-lamport withdrawal to the fixture recipient using nonce zero and expiry
+90. -/
 def withdrawBytes : Bytes :=
   WITHDRAW_TAG.val ++ Basalt.scopeBytes scope ++ (address 3).val ++
     Basalt.leBytes 3#u64 ++ Basalt.leBytes 0#u64 ++ Basalt.leBytes 90#u64
@@ -267,12 +301,16 @@ theorem nominal_signature :
   rw [nominal_hash, nominal_binding]
   simp [fromOption, crypto, Bind.bind, Except.bind, pure, Except.pure]
 
+set_option maxRecDepth 8192 in
 theorem wrong_key_refused :
     (crypto withdrawBytes).proves verified (address 9) bound = false := by decide
 
+set_option maxRecDepth 8192 in
 theorem wrong_binding_refused :
     (crypto withdrawBytes).proves verified key (address 9) = false := by decide
 
+/-- Encodes the same fixture withdrawal with domain byte 9 in place of its original signing domain.
+-/
 def otherScopeBytes : Bytes :=
   WITHDRAW_TAG.val ++ Basalt.scopeBytes {scope with domain := address 9} ++ (address 3).val ++
     Basalt.leBytes 3#u64 ++ Basalt.leBytes 0#u64 ++ Basalt.leBytes 90#u64
@@ -303,6 +341,8 @@ theorem other_scope_hash : (crypto withdrawBytes).sha256 otherScopeBytes = addre
   unfold hash
   rw [ite_eq_right h1, ite_eq_right other_scope_different, ite_eq_right h2]
 
+/-- Unconditionally the nominal verified receipt returns signed false for the fixed withdrawal bytes
+whose domain is changed to address 9. -/
 theorem cross_scope_refused :
     signed (world withdrawBytes) {initial 4 with data := verified} key otherScopeBytes = .ok false := by
   have h80 : ((address 1).val ++ seed ++ program.val).length = 80 := by decide

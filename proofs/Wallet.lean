@@ -1,3 +1,8 @@
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
 import Basalt.Sequence
 import Basalt.Commitment
 import Basalt.Uniform
@@ -21,18 +26,21 @@ import Basalt.Fixtures.ShellJourney
 import Basalt.Fixtures.Uniform
 import Basalt.Fixtures.Wallet
 
-/-! Properties of the extracted Rust wallet. The account runtime supplies the
-ledger, rent, hash, and verifier inputs to the core. -/
+/-! # Finite wallet traces
+
+Under supplied rent, hash and verifier inputs, composes the four extracted wallet decisions over
+a finite recipient ledger and proves lamport conservation and nonce monotonicity. Initial rent
+safety and positivity persist under their respective hypotheses.
+-/
 
 open Aeneas Aeneas.Std Result
 open Basalt.Sequence
 
 namespace Basalt
 
-/-- Every finite list of Rust `withdraw`, `authorize`, `claim` and `execute`
-requests returns a state. Its nonce cannot decrease, its complete ledger
-conserves lamports, and a positive, rent-safe start stays positive and rent-safe. This projection
-ends before any external CPI or deposit. -/
+/-- Every finite timed wallet-request list returns a projected final state with nondecreasing nonce
+and conserved funds, preserving rent safety and positive vault balance whenever each holds
+initially. -/
 theorem wallet_trace (c : Context n) (initial : State n) (inputs : List (U64 × Request n)) :
     ∃ final, trace c initial inputs = ok final ∧
       initial.vault.nonce.val ≤ final.vault.nonce.val ∧ total final = total initial ∧

@@ -1,4 +1,16 @@
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
 import Basalt.ShellBase
+
+/-! # Checked vault loading and storage
+
+Defines vault loading with ownership, executable, decoding and PDA checks and projects the
+loaded vault and signing scope. Connects successful storage to the extracted encoder and
+excludes receipt-sized input from vault loading.
+-/
 
 open Aeneas Aeneas.Std basalt_core
 

@@ -1,5 +1,17 @@
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
 import Basalt.ShellBase
 import Basalt.Helpers
+
+/-! # Sponsored receipt lifecycle
+
+Sponsorship, derived addresses, account ownership and length constrain receipt begin, advance
+and close. The supplied verifier controls fragment and stage admission. The lifecycle results
+track verification data and the sponsor refund.
+-/
 
 open Aeneas Aeneas.Std basalt_core
 
@@ -7,10 +19,13 @@ namespace Basalt.Shell
 
 variable {n : Nat} {w : World n} {l : Ledger n} {sponsor receipt : Ref n}
 
-/-! Receipt lifecycle for `program/src/entry.rs`. The verifier owns fragment and stage checks. -/
 
+
+/-- The sixteen-byte sponsorship seed used by the receipt handlers. -/
 abbrev ReceiptSeed := Aeneas.Std.Array U8 16#usize
 
+/-- Collects the signer, address, writable, ownership and data checks required for the specified
+sponsorship. -/
 structure SponsoredReceipt (w : World n) (l : Ledger n) (sponsor receipt : Ref n)
     (seed : ReceiptSeed) : Type where
   signer : sponsor.signer = true
@@ -32,6 +47,8 @@ def sponsoredReceipt (w : World n) (l : Ledger n) (sponsor receipt : Ref n)
     w.crypto.sha256 ((w.addr sponsor.idx).val ++ seed.val ++ w.program.val)) .seeds
   return ⟨hs.down, hw.down, ha.down.1, ha.down.2.1, ha.down.2.2, hd.down⟩
 
+/-- Carries a sixteen-byte sponsorship seed, 32-byte key, 2928-byte signature head, context bytes
+and message bytes for receipt begin. -/
 structure ReceiptBeginFields where
   seed : ReceiptSeed
   key : Addr
@@ -39,6 +56,8 @@ structure ReceiptBeginFields where
   context : Bytes
   message : Bytes
 
+/-- Parses the sponsor seed, public key and signature-head/context/message fields supplied to begin.
+-/
 def parseReceiptBegin (fields : Bytes) : Res ReceiptBeginFields := do
   let (seed, rest) ← chunk 16#usize fields
   let (key, rest) ← chunk 32#usize rest
@@ -49,6 +68,7 @@ def parseReceiptBegin (fields : Bytes) : Res ReceiptBeginFields := do
     let _ ← check (count.val ≤ rest.length) .instruction
     return ⟨seed, key, head, rest.take count.val, rest.drop count.val⟩
 
+/-- Distinguishes receipt begin, fragment advance and close transitions. -/
 inductive ReceiptKind where
   | begin | advance | close
   deriving DecidableEq
@@ -74,16 +94,21 @@ inductive ReceiptChange (w : World n) (l : Ledger n) (sponsor receipt : Ref n) w
       (refunded : basalt_core.refund (l sponsor.idx).lamports (l receipt.idx).lamports =
         .ok (.Ok credited))
 
+/-- The begin, advance or close tag of a receipt change. -/
 def ReceiptChange.kind : ReceiptChange w l sponsor receipt → ReceiptKind
   | .begin .. => .begin
   | .advance .. => .advance
   | .close .. => .close
 
+/-- The empty account data installed in the modeled close path. -/
 def emptyReceiptData : Slice U8 := Slice.from [] (by scalar_tac)
 
+/-- Resets a closed receipt's owner to the System program, balance to zero and data to empty while
+preserving its executable flag. -/
 def closedReceipt (c : Cell) : Cell :=
   { c with owner := systemId, lamports := 0#u64, data := emptyReceiptData }
 
+/-- Applies the prescribed receipt or sponsor update to the ledger. -/
 def ReceiptChange.ledger : ReceiptChange w l sponsor receipt → Ledger n
   | .begin _ _ _ _ out _ => put l receipt.idx { l receipt.idx with data := out }
   | .advance _ _ _ _ _ out _ => put l receipt.idx { l receipt.idx with data := out }
@@ -148,7 +173,8 @@ theorem ReceiptChange.vault_unchanged (change : ReceiptChange w l sponsor receip
     · subst i; simp [ReceiptChange.ledger, hr]
     · simp [ReceiptChange.ledger, hr, hs]
 
-/-- A receipt operation has the stated sponsor and receipt balances. The instruction-wide account check supplies the distinct ledger positions. -/
+/-- For distinct sponsor and receipt positions, begin and advance preserve both balances, while
+close refunds the entire receipt balance to the sponsor and leaves the receipt at zero. -/
 theorem ReceiptChange.balances (change : ReceiptChange w l sponsor receipt)
     (distinct : sponsor.idx ≠ receipt.idx) :
     match change.kind with
@@ -223,6 +249,7 @@ def ReceiptChange.seed : ReceiptChange w l sponsor receipt → ReceiptSeed
   | .advance _ seed .. => seed
   | .close _ seed .. => seed
 
+/-- Projects the sponsorship certificate already carried by a successful receipt change. -/
 def ReceiptChange.sponsored (change : ReceiptChange w l sponsor receipt) :
     SponsoredReceipt w l sponsor receipt change.seed :=
   match change with

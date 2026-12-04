@@ -6,9 +6,9 @@ Authors: Lean Colada Engine Contributors
 import Basalt.ShellReceipt
 import Basalt.Fixtures.Helpers
 
-/-! # Account-model examples
+/-! # Receipt seed and refund examples
 
-Concrete model fixtures and boundary witnesses, separate from general correspondence results.
+Checks concrete sponsored receipt seed and close-refund values in the account model.
 -/
 
 open Aeneas Aeneas.Std Result WP basalt_core

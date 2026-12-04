@@ -1,6 +1,19 @@
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
 import Basalt.Shell
 import Basalt.ShellPlan
 import Basalt.ShellEffects
+
+/-! # Annotated payment-plan account histories
+
+Tracks intended payment suffixes through observed successful instructions and refusals, allowing
+later authorization to replace or drop intent tracking. When an observed authorization installs
+the fold of the supplied intended payments, its annotated continuation history conforms or
+supplies unequal payment encodings with equal hashes.
+-/
 
 open Aeneas Aeneas.Std basalt_core
 open Basalt.Shell Basalt.ShellPlan
@@ -9,9 +22,13 @@ namespace Basalt.ShellHistory
 
 variable {n : Nat} {w : World n} {c : Callee n} {l : Ledger n} {slot : U64}
 
+/-- Builds the signing scope from a decoded enrollment, the program and the selected vault address.
+-/
 def scopeAt (w : World n) (i : Fin n) (r : Record) : Scope :=
   ⟨r.domain, w.program, w.addr i, r.key⟩
 
+/-- Requires a tracked intent's payment fold to equal the stored head and its expiry to match when
+that head is nonzero, with untracked states unconstrained. -/
 def Fields (s : Scope) (hash : Hash) (head : Head) (expiry : U64)
     (intent : Option Tracked) : Prop :=
   match intent with
@@ -52,6 +69,7 @@ def Annotation (i : Fin n) (x : Success w c l slot) (ps : Option (List Pay)) : P
     else ps = none
   | _ => ps = none
 
+/-- Updates the tracked payment suffix according to the observed successful action. -/
 def nextIntent (i : Fin n) (x : Success w c l slot) (ps : Option (List Pay))
     (t : Option Tracked) : Option Tracked :=
   match x with
@@ -61,6 +79,7 @@ def nextIntent (i : Fin n) (x : Success w c l slot) (ps : Option (List Pay))
   | .claim (v := v) _ _ => if v.idx = i then t.map (fun q => ⟨q.expiry, q.payments.tail⟩) else t
   | _ => t
 
+/-- Classifies a successful account action as an event for the selected vault. -/
 def event (i : Fin n) (x : Success w c l slot) : Event :=
   match x with
   | .claim (v := v) (r := r) _ a => if v.idx = i then
@@ -68,6 +87,8 @@ def event (i : Fin n) (x : Success w c l slot) : Event :=
     else .preserving
   | _ => .preserving
 
+/-- Requires any tracked claim to match the first intended payment and remaining commitment and to
+use the tracked expiry at the selected vault. -/
 def Matches (s : Scope) (i : Fin n) (t : Option Tracked) (x : Success w c l slot) : Prop :=
   match t with
   | none => True
@@ -76,6 +97,7 @@ def Matches (s : Scope) (i : Fin n) (t : Option Tracked) (x : Success w c l slot
       | .claim (v := v) _ a => v.idx = i → a.loaded.vault.expiry = q.expiry
       | _ => True
 
+/-- Records a disagreement between the relevant preimages with the same hash. -/
 def Collision (s : Scope) (i : Fin n) (t : Option Tracked) (x : Success w c l slot) : Prop :=
   ∃ q, t = some q ∧ ShellPlan.Collision s w.crypto.sha256 q (event i x)
 
@@ -193,6 +215,7 @@ def Conforms {s i l t out final} : History w c s i l t out final → Prop
   | .success (x := x) (t := t) _ _ rest => Matches s i t x ∧ Conforms rest
   | .refusal _ rest => Conforms rest
 
+/-- Some tracked step in this account history supplies collision evidence. -/
 def HasCollision {s i l t out final} : History w c s i l t out final → Prop
   | .nil => False
   | .success (x := x) (t := t) _ _ rest => Collision s i t x ∨ HasCollision rest
@@ -239,8 +262,8 @@ theorem Matches.claim_fields {s : Scope} {v r : Ref n} {q : Tracked}
   obtain ⟨intended, rest, list, recipient, amount, nonce, next⟩ := fields
   exact ⟨intended, rest, list, recipient, amount, nonce, matched.2 rfl, next⟩
 
-/-- A successful claim against a tracked plan pays its next recipient, amount, nonce and
-expiry and installs its successor, or the actual and intended encodings exhibit a hash collision. -/
+/-- A successful tracked claim matches the intended recipient, amount, nonce, stored expiry and
+successor, or the two distinct payment encodings have the same digest. -/
 theorem claim_fields_or_collision {s : Scope} {v r : Ref n} {q : Tracked}
     (a : Claimed w l slot v r) (initial : State w s v.idx l (some q)) :
     (∃ intended rest, q.payments = intended :: rest ∧
@@ -269,6 +292,9 @@ def CollisionEvidence (w : World n) (c : Callee n) (s : Scope)
     pay_message s intended.recipient intended.amount intended.nonce expiry next = .ok bytes ∧
     a.message.val ≠ bytes.val ∧ w.crypto.sha256 a.message.val = w.crypto.sha256 bytes.val
 
+/-- Given an annotated History and a HasCollision proof for it, there exist an oracle, entry ledger,
+slot, references and raw instruction for a successful claim at the selected vault, plus actual and
+intended successful payment encodings that differ but hash equally. -/
 theorem collision_evidence {s i l t out final}
     (history : History w c s i l t out final) (found : HasCollision history) :
     CollisionEvidence w c s i := by
@@ -306,7 +332,9 @@ theorem refused_commit {o : Oracle w c} {refs data e}
     commit l (dispatch w c o l slot refs data) = l := by
   simp [dispatch, observed, commit, Bind.bind, Except.bind]
 
-/-- An observed authorize starts a plan whose annotated history conforms or exhibits a collision. -/
+/-- Given an observed authorization installing the supplied intended payment fold and an annotated
+continuation history, that history preserves tracked state and conforms to the payments or supplies
+unequal payment encodings with equal hashes. -/
 theorem plan_history_conforms_or_collision {o : Oracle w c} {v receipt : Ref n} {refs : List (Ref n)} {data : Bytes}
     (a : Authorized w l slot v receipt)
     (_observed : run w c o l slot refs data = .ok (.authorize a))

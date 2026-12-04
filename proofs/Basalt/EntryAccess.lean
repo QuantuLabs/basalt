@@ -5,11 +5,10 @@ Authors: Lean Colada Engine Contributors
 -/
 import Basalt.EntryLedger
 
-/-! # Production wallet helper correspondence
+/-! # Wallet helper correspondence
 
-The generated `program/src/entry.rs` helpers use the account-ledger runtime.
-These equalities cover normal results and refusals, without asserting SBF execution.
-The instruction source is pinned at SHA-256 prefix 17235294f2dd.
+The signing, store, refusal and payee helpers in `program/src/entry.rs` have the stated return
+values and refusal classes under the ledger interpretation.
 -/
 
 open Aeneas Aeneas.Std Basalt.Shell basalt

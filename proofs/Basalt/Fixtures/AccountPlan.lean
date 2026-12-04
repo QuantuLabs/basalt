@@ -7,25 +7,36 @@ import Basalt.ShellPlan
 import Basalt.Fixtures.WalletWitness
 import Basalt.Fixtures.EncodingLayout
 
-/-! # Account-model examples
+/-! # Installed payment-chain examples
 
-Concrete model fixtures and boundary witnesses, separate from general correspondence results.
+Instantiates a two-payment plan with a constant test hash and demonstrates successive claims,
+replacement, clearing and preservation of tracked intent.
 -/
 
 open Aeneas Aeneas.Std Result WP basalt_core
 
 namespace Basalt.ShellPlan
 
-set_option maxHeartbeats 2000000
-
+/-- Maps every payment encoding to the fixture's fixed nonzero commitment head. -/
 def fixtureHash : Hash := fun _ => walletFixture.head
 
+/-- Specifies a three-lamport payment to the zero address with nonce 5 in the two-payment plan. -/
 def firstPay : Pay := ⟨encodingZero, 3#u64, 5#u64⟩
+/-- Specifies a one-lamport payment to the zero address with nonce 6 in the two-payment plan. -/
 def secondPay : Pay := ⟨encodingZero, 1#u64, 6#u64⟩
+/-- Tracks the two fixture payments with expiry 90. -/
 def fixturePlan : Tracked := ⟨90#u64, [firstPay, secondPay]⟩
+/-- Records the first claim's 17 vault lamports, nonce 6, retained nonzero head and expiry 90, and
+recipient balance 43. -/
 def afterFirst : Paid := ⟨⟨17#u64, 6#u64, true, walletFixture.head, 90#u64⟩, 43#u64⟩
+/-- Supplies amount 1, nonce 6, recipient balance zero and rent floor zero for the final fixture
+claim. -/
 def secondPayment : Payment := ⟨1#u64, 6#u64, 0#u64, 0#u64⟩
+/-- Records the final claim's 16 vault lamports, nonce 7, cleared plan head and expiry, and
+recipient balance 1. -/
 def afterSecond : Paid := ⟨⟨16#u64, 7#u64, true, zeroHead, 0#u64⟩, 1#u64⟩
+/-- Clears the fixture vault's head and expiry and sets nonce 4 before installing the payment plan.
+-/
 def beforeInstall : Vault := {walletFixture with nonce := 4#u64, head := zeroHead, expiry := 0#u64}
 
 private theorem fixtureRooted :
@@ -36,7 +47,6 @@ private theorem fixtureRooted :
   have nz : Array.repeat 32#usize 1#u8 ≠ Array.repeat 32#usize 0#u8 := by decide
   simp [authorize, live, next_nonce, beforeInstall, root, fixtureHash, walletFixture,
     wallet_array_ne, lift, ar, nz, core.result.Result.Insts.CoreOpsTry.branch]
-
 
 private theorem fixtureFirst :
     claim walletFixture walletPayment walletFixture.head 90#u64 walletFixture.head =
@@ -49,7 +59,6 @@ private theorem fixtureFirst :
     wallet_array_eq, wallet_array_ne, lift, ar, debit, credit, nz,
     core.result.Result.Insts.CoreOpsTry.branch]
 
-
 private theorem fixtureSecond :
     claim afterFirst.vault secondPayment zeroHead 90#u64 walletFixture.head =
       .ok (.Ok afterSecond) := by
@@ -61,9 +70,12 @@ private theorem fixtureSecond :
     wallet_array_eq, wallet_array_ne, lift, ar, debit, credit, nz,
     core.result.Result.Insts.CoreOpsTry.branch]
 
-
+/-- Pairs the first observed claim with its exact payment encoding and remaining nonzero chain head.
+-/
 noncomputable def firstEvent : Event := .paid encodingZero walletPayment walletFixture.head
   (payBytes encodingScope firstPay 90#u64 walletFixture.head)
+/-- Pairs the final observed claim with its exact payment encoding and zero terminating chain head.
+-/
 noncomputable def secondEvent : Event := .paid encodingZero secondPayment zeroHead
   (payBytes encodingScope secondPay 90#u64 zeroHead)
 
@@ -83,7 +95,6 @@ theorem successive_claims_witness :
   · exact ⟨firstPay, [secondPay], rfl, rfl, rfl, rfl, rfl⟩
   · exact ⟨secondPay, [], rfl, rfl, rfl, rfl, rfl⟩
 
-
 /-- Replacement is receipt-authorized and overwrites both commitment and expiry. -/
 theorem replacement_witness : ∃ out,
     Step encodingScope (fun _ => Array.repeat 32#usize 2#u8) walletFixture fixturePlan
@@ -91,7 +102,6 @@ theorem replacement_witness : ∃ out,
     out.head ≠ walletFixture.head ∧ out.expiry = 100#u64 := by
   obtain ⟨out, success, changed, expiry⟩ := wallet_replace_witness
   exact ⟨out, Step.install success, changed, expiry⟩
-
 
 /-- Cancellation and both signed clearing operations are real extracted successes. -/
 theorem clearing_witness :
@@ -109,7 +119,6 @@ theorem clearing_witness :
     exact ⟨out.vault, Step.withdraw success, f.head, f.expiry⟩
   · obtain ⟨out, success, head, expiry⟩ := wallet_execute_witness
     exact ⟨out, Step.execute success, head, expiry⟩
-
 
 /-- Refusal and a non-plan balance change leave the tracked list untouched. -/
 theorem preserving_witness :

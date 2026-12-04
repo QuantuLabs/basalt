@@ -1,13 +1,23 @@
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
 import Basalt.CodecRoundTrip
 import Basalt.WalletConsequences
+
+/-! # Vault enrollment and plan storage bytes
+
+Constructs base enrollment data, grows it for an extended plan and selects the extracted encoder
+input. Proves decoded readback, preserved identity bytes and allocation bounds, with growth
+confined to authorization.
+-/
 
 open Aeneas Aeneas.Std Result WP basalt_core
 
 namespace Basalt.Shell
 
-set_option maxRecDepth 4096
-set_option maxHeartbeats 2000000
-
+/-- Builds the base vault's magic, domain, key, initial nonce and bump bytes. -/
 def initialData (domain key : Aeneas.Std.Array U8 32#usize) (bump : U8) : Slice U8 :=
   Slice.from (MAGIC.val ++ domain.val ++ key.val ++ List.replicate 8 0#u8 ++ [bump])
     (by scalar_tac)
@@ -47,6 +57,8 @@ theorem initialized_decode (domain key : Aeneas.Std.Array U8 32#usize) (bump : U
   simp only [Record.mk.injEq]
   exact ⟨hd, hk, hn0, hbum, z⟩
 
+/-- Appends forty zero bytes to an 81-byte base allocation and otherwise preserves the input slice.
+-/
 def growData (s : Slice U8) : Slice U8 :=
   if h : s.length = 81 then
     Slice.from (s.val ++ List.replicate 40 0#u8) (by scalar_tac)
@@ -121,6 +133,7 @@ theorem grown_decode (s : Slice U8) (before : Record)
   simp only [Record.mk.injEq]
   exact ⟨hd, hk, hn0, hbump, he, hh, exp⟩
 
+/-- Selects the encoder input, including growth for an extended authorize result. -/
 def storeInput (s : Slice U8) (isAuthorize : Bool) (v : Vault) : Slice U8 :=
   if isAuthorize && v.extended then growData s else s
 

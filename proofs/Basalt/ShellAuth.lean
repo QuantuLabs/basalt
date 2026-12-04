@@ -1,6 +1,18 @@
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
 import Basalt.ShellBase
 import Basalt.EncodingInjectivity
 import Basalt.EncodingSeparation
+
+/-! # Receipt-backed wallet authorization
+
+Derives valid wallet signatures or explicit hash-collision evidence from receipt acceptance
+under integrity, layout and soundness premises. Canonical request injectivity separates actions
+and signing scopes accepted by the same receipt.
+-/
 
 open Aeneas Aeneas.Std basalt_core
 
@@ -51,6 +63,9 @@ def AttestedCollision (c : Crypto) (key : Addr) (msg : Bytes) : Prop :=
     c.binding ctx m = c.binding WALLET_CONTEXT.val (c.sha256 msg).val ∧
     HashCollision c (frame ctx m) (frame WALLET_CONTEXT.val (c.sha256 msg).val)
 
+/-- Given Integrity, ReceiptLayout, ReceiptSound and signed acceptance of key/message at a ledger
+cell, either a signature verifies under that key for WALLET_CONTEXT and hash(message), or an
+attested valid signature has a distinct context/message frame with the same binding and hash. -/
 theorem signed_valid_or_collision {w : World n} {l : Ledger n} {i : Fin n}
     {key : Addr} {msg : Bytes} (integrity : Integrity w.crypto w.program l)
     (layout : ReceiptLayout w.crypto) (sound : ReceiptSound w.crypto)
@@ -96,6 +111,7 @@ inductive SignedRequest where
   | plan (scope : Scope) (nonce expiry : U64) (head : Addr)
   | execute (scope : Scope) (nonce expiry : U64) (target : Addr) (count : U8) (suffix : Bytes)
 
+/-- Selects the signing scope from the canonical request variant. -/
 def SignedRequest.scope : SignedRequest → Scope
   | .withdraw s _ _ _ _ | .plan s _ _ _ | .execute s _ _ _ _ _ => s
 
@@ -203,6 +219,9 @@ theorem signed_request_crossing {w : World n} {cell : Cell} {key : Addr}
   exact signed_distinct_preimages_collision layout
     (fun he => different (canonical_signed_injective ca cb he)) ha hb
 
+/-- Given ReceiptLayout, two canonical signed requests with unequal scopes, and acceptance of both
+byte strings by the same receipt cell under the same key, either those request byte strings form a
+hash collision or their distinct wallet frames form one. -/
 theorem signed_scope_crossing {w : World n} {l : Ledger n} {i : Fin n} {key : Addr}
     {r r' : SignedRequest} {a b : Bytes} (layout : ReceiptLayout w.crypto)
     (ca : CanonicalSigned r a) (cb : CanonicalSigned r' b) (different : r.scope ≠ r'.scope)

@@ -7,11 +7,12 @@ import RuntimeBridge.Representation
 import RuntimeBridge.Commit
 import Basalt.ShellLedger
 
-/-! # Payment rent and bank storage
+/-! # Payment rent and committed vault presence
 
-The exit of `program/src/lib.rs::{withdraw,claim}` (2d148fe1) retains rent at the
-actual vault length. At transaction commit the bank deletes a saved account only at
-zero. Positivity at enrollment controls this conclusion even under a zero-rent profile.
+Connects successful withdrawal and claim exits to rent coverage at the actual vault allocation
+length. In represented committed traces, an enrolled vault stays positive even under zero
+modeled rent and remains present at bank commit when it was already present or is selected for
+saving, with aligned unique message keys.
 -/
 
 open Aeneas.Std Solanalib.Runtime
@@ -49,9 +50,9 @@ theorem claim_exit_rent (x : Shell.Claimed w l slot v r) (d : v.idx ≠ r.idx)
       p.rent.minBalance (post.acct v.idx.val).data.length ≤ (post.acct v.idx.val).lamports :=
   cell_rent (rep.cell _) price fits (x.exit_rent d)
 
-/-- At the end of a represented committed trace a funded enrolled vault is positive.
-Saving stores its entire final account; skipping a previously present vault keeps its
-bank record. Either branch leaves a bank record at the vault's address. -/
+/-- After a represented committed trace from a positive enrolled vault, aligned unique transaction
+keys and either an existing bank record or a save decision ensure a positive final vault and bank
+presence, with the full final account stored when saved. -/
 theorem committed_vault_present {c : Shell.Callee n} {out : Shell.Ledger n}
     (trace : Shell.CommittedTrace w c l out) (rep : Represents w out post)
     (i : Fin n) (record : basalt_core.Record) (owned : (l i).owner = w.program)
@@ -83,8 +84,9 @@ theorem committed_vault_present {c : Shell.Callee n} {out : Shell.Ledger n}
     simpa only [committed, saved, Bool.false_eq_true, ite_false] using oldPresent
   · exact ⟨positive, by simp [committed, saved], fun _ => by simpa [saved] using committed⟩
 
-/-- On the modelled mainnet rent schedule, initialization itself supplies the positive
-balance. Every represented committed prefix after enrollment has a surviving bank vault. -/
+/-- With mainnet base rent, a represented committed trace after enrollment leaves a positive
+bank-present vault when transaction keys are aligned and unique and the bank already contains it or
+saves it. -/
 theorem enrolled_vault_committed {c : Shell.Callee n} {out : Shell.Ledger n}
     {payer system : Shell.Ref n} (x : Shell.Initialized w l payer v system)
     (trace : Shell.CommittedTrace w c x.ledger out) (rep : Represents w out post)

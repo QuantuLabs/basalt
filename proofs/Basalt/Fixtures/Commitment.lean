@@ -1,16 +1,23 @@
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
 import Basalt.Commitment
 import Basalt.Fixtures.WalletWitness
 
-/-! # Commitment fixtures
+/-! # Claim commitment example
 
-Concrete examples of the extracted wallet core. -/
+Instantiates the claim commitment theorem on concrete wallet fields to exhibit the
+agreement-or-collision conclusion.
+-/
 
 open Aeneas Aeneas.Std Result basalt_core
 
 namespace Basalt
 
-/-- A successful Rust `claim` has the same `pay_message` as one intended payment and
-differs in amount from a second with the same hash. The example uses a constant hash. -/
+/-- With the fixture's constant hash, a claim succeeds although its canonical payment bytes differ
+from a four-lamport payment's bytes and both hash to the stored head. -/
 theorem claim_commitment_witness :
     let scope : Scope := ⟨Array.repeat 32#usize 1#u8, Array.repeat 32#usize 2#u8,
       Array.repeat 32#usize 3#u8, Array.repeat 32#usize 4#u8⟩

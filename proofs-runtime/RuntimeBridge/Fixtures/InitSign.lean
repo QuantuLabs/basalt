@@ -6,12 +6,11 @@ Authors: Lean Colada Engine Contributors
 import RuntimeBridge.InitSystem
 import RuntimeBridge.InitCpi
 
-/-! # Concrete initialization signer preparation
+/-! # Concrete enrollment signer preparation
 
-The Allocate(81) request of `program/src/lib.rs::initialize` (8c5ef62) uses the caller
-serialization pointers and vault seed group.
-Its fixture-only hash returns the vault key and its curve predicate is false. These mocks
-exercise signer preparation; they do not represent deployed SHA-256 or curve primitives.
+Constructs an Allocate(81) signer-preparation fixture using actual serialized account pointers
+and the vault seed group, including refusal without seeds. Its fixture-only hash returns the
+vault key and its curve predicate is false, independently of deployed primitive behavior.
 -/
 
 open Aeneas.Std Solanalib.Runtime

@@ -1,4 +1,16 @@
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
 import Basalt.Shell
+
+/-! # Raw instruction fields and account envelopes
+
+Reconstructs raw fields and account references from success certificates and relates parsed
+nonces and account counts to instruction routing. Proves refusal controls for repeated
+references, unknown opcodes, malformed plan fields and empty-plan claims.
+-/
 
 open Aeneas Aeneas.Std basalt_core
 
@@ -7,6 +19,7 @@ namespace Basalt.Shell
 variable {n : Nat} {w : World n} {c : Callee n} {o : Oracle w c}
   {l : Ledger n} {slot : U64} {p v r t g : Ref n} {fields : Bytes}
 
+/-- Reconstructs the instruction fields corresponding to the recorded receipt change. -/
 def ReceiptChange.fieldBytes : ReceiptChange w l p r → Bytes
   | .begin fields .. => fields
   | .advance fields .. => fields
@@ -77,6 +90,7 @@ def Success.inputs : Success w c l slot → List (Ref n)
   | .execute (v := v) (t := t) (g := g) (extras := extras) .. => v :: t :: g :: extras
   | .receipt (s := s) (r := r) .. => [s,r]
 
+/-- Reconstructs the modeled successful branch's raw payload fields. -/
 def Success.fieldBytes : Success w c l slot → Bytes
   | .init _ x => x.fields
   | .withdraw _ x => x.fields
@@ -186,6 +200,8 @@ def Success.wireNonce : Success w c l slot → Option U64
   | .execute x => some x.request.nonce
   | .init .. | .receipt .. => none
 
+/-- Parses the nonce position appropriate to withdrawal, authorization, claim or execute and returns
+no nonce for other opcodes. -/
 def parsedWireNonce (opcode : Nat) (fields : Bytes) : Res (Option U64) :=
   match opcode with
   | 1 => do return some (← withdrawFields fields).2.1
@@ -300,6 +316,8 @@ theorem run_active_role {refs : List (Ref n)} {data : Bytes}
   rw [← hr]
   exact x.active_role i active
 
+/-- Requires three references for initialization and withdrawal, at least three for execute and two
+for other routed opcodes. -/
 def wireCount (opcode count : Nat) : Prop :=
   match opcode with
   | 0 | 1 => count = 3

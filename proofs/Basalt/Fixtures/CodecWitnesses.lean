@@ -1,10 +1,22 @@
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
 import Basalt.CodecRoundTrip
+
+/-! # Vault codec admission examples
+
+Exercises wrong magic, short allocations, noncanonical base state and valid base and extended
+layouts with explicit byte slices. Includes written-field roundtrip and receipt-length exclusion
+examples.
+-/
+
 open Aeneas Aeneas.Std Result WP basalt_core
 namespace Basalt
 /-- An 81-byte zero header is a concrete invalid-magic Rust `decode` input. -/
 def badMagic : Slice U8 := Slice.from (List.replicate 81 0#u8) (by scalar_tac)
-/-- Rust `decode` refuses a correctly sized record with invalid magic. The fixture covers the
-supplied bytes only. -/
+/-- Decoding rejects the correctly sized fixture record with invalid magic. -/
 theorem bad_magic_witness : basalt_core.decode badMagic = ok none := by
   have bad : badMagic.val.take 8 ≠ basalt_core.MAGIC.val := by
     intro eq
@@ -20,8 +32,7 @@ theorem bad_magic_witness : basalt_core.decode badMagic = ok none := by
 def noncanonicalBase : basalt_core.Vault :=
   { lamports := 0#u64, nonce := 7#u64, extended := false,
     head := Array.repeat 32#usize 1#u8, expiry := 9#u64 }
-/-- Rust `encode` succeeds on arbitrary base plan fields even with bad magic. The fixture covers
-the supplied bytes only. -/
+/-- Encoding the fixture's noncanonical base vault succeeds on its invalid-magic record. -/
 theorem bad_magic_encode_witness :
     ∃ out, basalt_core.encode badMagic noncanonicalBase = ok (true, out) := by
   have h := encode_base_spec badMagic noncanonicalBase (by rfl) (by rfl)
@@ -37,13 +48,12 @@ theorem noncanonical_base_not_roundtrip (state : Slice U8) (r : basalt_core.Reco
 /-- A concrete valid base record for Rust `decode` acceptance. -/
 def validBase : Slice U8 := Slice.from
   (basalt_core.MAGIC.val ++ List.replicate 73 0#u8) (by scalar_tac)
-/-- Rust `decode` accepts this base record with valid magic. The account owner is outside the
-format. -/
+/-- The fixture's valid base record decodes successfully. -/
 theorem valid_base_witness : ∃ r, basalt_core.decode validBase = ok (some r) := by
   apply (decode_accepts_iff validBase).mpr
   norm_num [validBase, Slice.length, basalt_core.MAGIC]
-/-- Rust `encode` does not repair bad magic, even while accepting noncanonical base fields. The
-fixture covers the supplied bytes only. -/
+/-- Encoding the noncanonical base fixture into its invalid-magic record still leaves bytes that
+decoding rejects. -/
 theorem bad_magic_not_repaired (out : Slice U8)
     (encoded : basalt_core.encode badMagic noncanonicalBase = ok (true, out)) :
     basalt_core.decode out = ok none := by
@@ -59,13 +69,12 @@ theorem bad_magic_not_repaired (out : Slice U8)
 /-- A concrete valid extended record for Rust `decode` acceptance. -/
 def validPlan : Slice U8 := Slice.from
   (basalt_core.MAGIC.val ++ List.replicate 113 0#u8) (by scalar_tac)
-/-- Rust `decode` accepts this extended record with valid magic. The account owner is outside the
-format. -/
+/-- The fixture's valid extended record decodes successfully. -/
 theorem valid_plan_witness : ∃ r, basalt_core.decode validPlan = ok (some r) := by
   apply (decode_accepts_iff validPlan).mpr
   norm_num [validPlan, Slice.length, basalt_core.MAGIC]
-/-- A valid base Rust `encode` accepts nonzero plan fields and `decode` reads zeros. Those fields
-have no base storage. -/
+/-- Encoding and decoding the valid base fixture succeeds but reads zero head and expiry, with the
+expiry differing from the noncanonical input vault's expiry. -/
 theorem valid_noncanonical_base_witness : ∃ out r,
     basalt_core.encode validBase noncanonicalBase = ok (true, out) ∧
     basalt_core.decode out = ok (some r) ∧
@@ -88,14 +97,13 @@ theorem valid_noncanonical_base_witness : ∃ out r,
     decoded, zero.2.1, zero.2.2, by simp [zero.2.2, noncanonicalBase]⟩
 /-- A concrete short base slice is neither accepted nor partially written. -/
 def shortBase : Slice U8 := Slice.from (List.replicate 80 0#u8) (by scalar_tac)
-/-- Rust `encode` refuses an undersized base slice without writing it. The fixture covers the
-supplied bytes only. -/
+/-- Encoding the noncanonical base fixture into the undersized slice refuses and returns that slice
+unchanged. -/
 theorem short_base_encode_witness :
     basalt_core.encode shortBase noncanonicalBase = ok (false, shortBase) := by
   apply (encode_refused_iff shortBase noncanonicalBase).mpr
   norm_num [shortBase, noncanonicalBase, Slice.length]
-/-- Rust `decode` refuses an undersized base slice before reading its fields. The fixture covers
-the supplied bytes only. -/
+/-- Decoding rejects the undersized base fixture slice. -/
 theorem short_base_decode_witness : basalt_core.decode shortBase = ok none := by
   apply decode_wrong_length <;>
     norm_num [shortBase, Slice.len, Slice.length, basalt_core.VAULT_LEN,
@@ -106,8 +114,8 @@ private def roundtripBytes : Slice U8 := Slice.from
   (MAGIC.val ++ List.replicate 32 11#u8 ++ List.replicate 32 22#u8 ++
     List.replicate 8 0#u8 ++ [254#u8] ++ List.replicate 40 0#u8) (by scalar_tac)
 
-/-- Rust `encode` and `decode` round-trip a multi-byte nonce, active head and expiry
-while retaining distinct identity fields. Lamports are absent from this format. -/
+/-- The extended round-trip fixture writes nonce 258, a repeated-three head, and expiry 513 while
+preserving its repeated-eleven domain, repeated-twenty-two key, and bump 254. -/
 theorem vault_roundtrip_witness :
     let v : Vault := ⟨0#u64, 258#u64, true, Array.repeat 32#usize 3#u8, 513#u64⟩
     ∃ before out, decode roundtripBytes = ok (some before) ∧
@@ -134,8 +142,7 @@ theorem vault_roundtrip_witness :
   · simpa [roundtripBytes, List.drop_append, List.take_append] using k
   · simpa [roundtripBytes, List.getElem?_append] using b.symm
 
-/-- A concrete Rust `decode` call rejects a 93-byte receipt before interpreting
-any bytes as a vault. Receipt ownership and derivation are shell checks. -/
+/-- Vault decoding rejects the fixture consisting of 93 zero bytes. -/
 theorem receipt_length_witness :
     decode (Slice.from (List.replicate 93 0#u8) (by scalar_tac)) = ok none := by
   apply decode_receipt_exclusion

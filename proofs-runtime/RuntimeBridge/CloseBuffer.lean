@@ -6,11 +6,11 @@ Authors: Lean Colada Engine Contributors
 import Solanalib.Runtime.ReadBack
 import Solanalib.Runtime.Memory
 
-/-! # Close receipt buffer writes
+/-! # Receipt close buffer writes
 
-The three ordered ABI-v1 writes of `close` in `program/src/lib.rs`
-(ff81d8b0), including the account-view close header and signed resize counter.
-The results concern the serialized buffer; transaction admission is separate.
+Specifies the three ordered ABI-v1 close writes, including the receipt's closed header and
+signed resize counter. Proves buffer layout, backing-data and preserved-slice properties
+independently of transaction admission.
 -/
 
 namespace Basalt.RuntimeBridge

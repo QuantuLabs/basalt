@@ -1,13 +1,25 @@
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
 import Basalt.EncodingInjectivity
 import Basalt.WalletPlans
+
+/-! # Claim commitment binding
+
+When actual and intended payment messages encode and the stored head hashes the intended bytes,
+a claim succeeding with the actual message hash matches every intended payment field or supplies
+distinct encoded byte strings with equal supplied hashes.
+-/
 
 open Aeneas Aeneas.Std Result basalt_core
 
 namespace Basalt
 
-/-- Rust `claim` with the hash of its actual `pay_message`: a stored commitment to an
-intended message binds every payment field or yields two different byte strings with
-the same hash. The hash is a parameter. Rent and account balances come from the caller. -/
+/-- A successful claim against an intended canonical payment commitment matches its scope,
+recipient, amount, nonce, stored expiry, and successor, or yields distinct actual and intended bytes
+with the same hash. -/
 theorem claim_matches_or_collision
     (hash : List U8 → Array U8 32#usize)
     {v : Vault} {p : Payment} {slot : U64} {out : Paid}

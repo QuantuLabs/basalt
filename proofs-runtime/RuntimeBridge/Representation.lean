@@ -6,12 +6,11 @@ Authors: Lean Colada Engine Contributors
 import Basalt.Link
 import Solanalib.Runtime
 
-/-! # Accounts and invocation inputs
+/-! # Runtime accounts and wallet invocation views
 
-The views used by `process_instruction` in `program/src/lib.rs` (2d148fe1) come
-from a bounded transaction account and an ordered invocation frame. The Shell hash,
-PDA search, rent and slot below take their inputs from one runtime environment.
-Account rent epochs, instruction-stack metadata and bank fees are outside the cell projection.
+Projects bounded transaction accounts and ordered invocation frames into the wallet account
+ledger, with hash, PDA search, rent and clock inputs from one runtime environment. Account rent
+epochs, instruction-stack metadata and bank fees are outside the cell projection.
 -/
 
 open Aeneas.Std Solanalib.Runtime
@@ -136,7 +135,8 @@ theorem find_pda_canonical (P : Prims) (pid domain key a : Shell.Addr) (b : U8)
       | error e => rw [h] at success; cases success
       | ok x => rw [h] at impossible; cases impossible
 
-/-- The u64 read by the SDK. Equality to the natural-number input requires the width bound. -/
+/-- Word64 converts a natural number to an unsigned 64-bit value modulo two to the sixty-fourth
+power. -/
 def word64 (v : Nat) : U64 := ⟨BitVec.ofNat 64 v⟩
 
 /-- The SDK conversion is exact for every representable runtime value. -/
