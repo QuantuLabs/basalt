@@ -108,8 +108,13 @@ def on_network(call, args):
 
 def hex32(value):
     if not re.fullmatch(r"[0-9a-fA-F]{64}", value):
-        raise argparse.ArgumentTypeError(f"{value} is not 64 hex digits.")
+        raise argparse.ArgumentTypeError(f"{shown(value)} is not 64 hex digits.")
     return bytes.fromhex(value)
+
+
+def shown(value):
+    safe = "".join(c if " " <= c <= "~" else "?" for c in value)
+    return safe[:61] + "..." if len(safe) > 64 else safe
 
 
 def recipient_address(value):
@@ -120,22 +125,22 @@ def recipient_address(value):
             return bytes(solana_pubkey().from_string(value))
     except ValueError:
         pass
-    raise argparse.ArgumentTypeError(f"{value} is not a Solana address.")
+    raise argparse.ArgumentTypeError(f"{shown(value)} is not a Solana address.")
 
 
 def uint64(value):
     if not re.fullmatch(r"[0-9]+", value):
-        raise argparse.ArgumentTypeError(f"{value} is not a whole number. Enter digits only, such as 1000.")
+        raise argparse.ArgumentTypeError(f"{shown(value)} is not a whole number. Enter digits only, such as 1000.")
     digits = value.lstrip("0") or "0"
     if len(digits) > 20 or int(digits) >= 1 << 64:
-        raise argparse.ArgumentTypeError(f"{value} is too large.")
+        raise argparse.ArgumentTypeError(f"{shown(value)} is too large.")
     return int(digits)
 
 
 def payment(value):
     recipient, separator, amount = value.partition(":")
     if not separator:
-        raise argparse.ArgumentTypeError(f"{value} is not a payment. Write it as RECIPIENT:LAMPORTS.")
+        raise argparse.ArgumentTypeError(f"{shown(value)} is not a payment. Write it as RECIPIENT:LAMPORTS.")
     amount = uint64(amount)
     if not amount:
         raise argparse.ArgumentTypeError("Enter a positive amount, such as 0.25.")

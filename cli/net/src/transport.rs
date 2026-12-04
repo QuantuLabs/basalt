@@ -248,6 +248,11 @@ struct Hints {
     all_left: Option<i64>,
 }
 
+/// A limit or count announced in a header, when it lies in `0..=pace::MOST`.
+fn bounded(value: &str) -> Option<u64> {
+    value.parse().ok().filter(|value| *value <= pace::MOST)
+}
+
 /// Reads one response; returns its status, at most `limit + 1` body bytes, whether the connection stays open, and its hints.
 fn response(
     connection: &mut Connection,
@@ -296,11 +301,11 @@ fn response(
                 chunked = true;
             }
             "connection" => keep = !value.eq_ignore_ascii_case("close"),
-            "x-ratelimit-method-limit" => hints.method_limit = value.parse().ok(),
-            "x-ratelimit-method-remaining" => hints.method_left = value.parse().ok(),
+            "x-ratelimit-method-limit" => hints.method_limit = bounded(value),
+            "x-ratelimit-method-remaining" => hints.method_left = bounded(value).map(|v| v as i64),
             "x-ratelimit-tier" => hints.free = Some(value.eq_ignore_ascii_case("free")),
-            "x-ratelimit-rps-limit" => hints.all_limit = value.parse().ok(),
-            "x-ratelimit-rps-remaining" => hints.all_left = value.parse().ok(),
+            "x-ratelimit-rps-limit" => hints.all_limit = bounded(value).map(|v| v as i64),
+            "x-ratelimit-rps-remaining" => hints.all_left = bounded(value).map(|v| v as i64),
             "retry-after" => {
                 hints.retry = value
                     .parse::<f64>()
@@ -684,6 +689,14 @@ impl Reader for Rpc {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn out_of_range_rate_headers_are_dropped() {
+        assert_eq!(bounded("40"), Some(40));
+        for value in ["-1", "100001", "18446744073709551615", "nan"] {
+            assert_eq!(bounded(value), None, "{value}");
+        }
+    }
 
     #[test]
     fn builds_tls_and_reads_endpoints() {
