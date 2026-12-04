@@ -76,7 +76,7 @@ theorem plan_history_examples :
       (t := some ⟨plan.expiry, [paymentIntent 4#u64]⟩) (ps := none) raw (by rfl)
       ShellHistory.History.nil
     rcases ShellHistory.plan_history_conforms_or_collision plan authorize_run [paymentIntent 4#u64] (fold_at _) tr with yes | collision
-    · have h := (ShellHistory.matched_claim _ a yes.2.1)
+    · have h := (ShellHistory.Matches.claim_fields _ a yes.2.1)
       obtain ⟨p,_,list,_,different,_⟩ := h
       have value := congrArg Pay.amount (List.cons.inj list).1
       have bad : 3#u64 = 4#u64 := eq.1.symm.trans (different.trans value.symm)

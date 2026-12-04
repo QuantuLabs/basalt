@@ -122,7 +122,8 @@ theorem resolved_flags (f : MetaFlag count byte) (r : ResolvedMeta accounts coun
 @[simp] abbrev maxCpiAccounts : Nat := 61
 @[simp] abbrev maxAccounts : Nat := 3 + maxCpiAccounts
 
-theorem execute_account_bounds :
+/-- The modeled account limits agree with the extracted CPI constant and the six-bit index. -/
+theorem execute_limit_constants :
     maxCpiAccounts = MAX_CPI_ACCOUNTS.val ∧ maxAccounts = 2 ^ 6 := by
   simp [MAX_CPI_ACCOUNTS]
 

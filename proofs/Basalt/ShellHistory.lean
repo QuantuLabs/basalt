@@ -226,7 +226,7 @@ theorem authorized_state {v receipt : Ref n} (a : Authorized w l slot v receipt)
 
 
 /-- The matching branch includes the stored expiry and every requested payment field. -/
-theorem matched_claim {s : Scope} {v r : Ref n} {q : Tracked}
+theorem Matches.claim_fields {s : Scope} {v r : Ref n} {q : Tracked}
     (d : v.idx ≠ r.idx) (a : Claimed w l slot v r)
     (matched : Matches (c := c) s v.idx (some q) (.claim d a)) :
     ∃ intended rest, q.payments = intended :: rest ∧
@@ -238,6 +238,25 @@ theorem matched_claim {s : Scope} {v r : Ref n} {q : Tracked}
     simpa [event] using matched.1
   obtain ⟨intended, rest, list, recipient, amount, nonce, next⟩ := fields
   exact ⟨intended, rest, list, recipient, amount, nonce, matched.2 rfl, next⟩
+
+/-- A successful claim against a tracked plan pays its next recipient, amount, nonce and
+expiry and installs its successor, or the actual and intended encodings exhibit a hash collision. -/
+theorem claim_fields_or_collision {s : Scope} {v r : Ref n} {q : Tracked}
+    (a : Claimed w l slot v r) (initial : State w s v.idx l (some q)) :
+    (∃ intended rest, q.payments = intended :: rest ∧
+      w.addr r.idx = intended.recipient ∧ a.amount = intended.amount ∧
+      a.nonce = intended.nonce ∧ a.loaded.record.expiry = q.expiry ∧
+      a.next = root s w.crypto.sha256 q.expiry rest) ∨
+    ShellPlan.Collision s w.crypto.sha256 q
+      (.paid (w.addr r.idx) (paymentAt w l v r a.amount a.nonce) a.next a.message) := by
+  obtain ⟨scope, consistent⟩ := loaded_state initial a.loaded
+  have message := a.message_eq
+  rw [scope] at message
+  have step := Step.paid (t := q) (p := paymentAt w l v r a.amount a.nonce) message a.decision_eq
+  rcases step_conformance step consistent with good | collision
+  · obtain ⟨pay, rest, list, recipient, amount, nonce, next⟩ := good.2
+    exact .inl ⟨pay, rest, list, recipient, amount, nonce, consistent.2 a.core.active, next⟩
+  · exact .inr collision
 
 /-- A collision verdict names an actual raw successful claim and both canonical messages. -/
 def CollisionEvidence (w : World n) (c : Callee n) (s : Scope)

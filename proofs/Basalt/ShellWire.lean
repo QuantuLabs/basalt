@@ -230,6 +230,18 @@ theorem run_count_refused (refs : List (Ref n)) (data : Bytes)
     run w c o l slot refs data = .error .argument := by
   simp [run, check, -maxAccounts, bad, Bind.bind, Except.bind]
 
+/-- An admitted execute instruction has at most 64 outer accounts and at most 61 CPI entries. -/
+theorem execute_account_bounds {refs : List (Ref n)} {data : Bytes} {v r target extras fields}
+    {x : Executed w c l slot v r target extras fields}
+    (accepted : run w c o l slot refs data = .ok (.execute x)) :
+    refs.length ≤ 64 ∧ x.request.count.val ≤ 61 := by
+  refine ⟨?_, x.request.bounded⟩
+  by_contra tooMany
+  have refused := run_count_refused (w := w) (c := c) (o := o) (l := l) (slot := slot)
+    refs data (fun bounds => tooMany bounds.2)
+  rw [accepted] at refused
+  cases refused
+
 /-- Repeated positions are refused before tag dispatch. -/
 theorem run_repeated_refused (refs : List (Ref n)) (data : Bytes)
     (bad : ¬ (refs.map Ref.idx).Nodup) :
