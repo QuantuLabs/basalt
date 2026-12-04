@@ -188,8 +188,13 @@ The decisions and arithmetic of `withdraw`, `authorize`, `claim` and `execute`,
 the message encoders and the vault byte codec live in the dependency-free
 crate [core](core/src/lib.rs). The verifier and the receipt live in the crate
 [slh](slh/src/lib.rs), in safe Rust. The Lean proofs are stated on those Rust
-sources, extracted with Aeneas. Initialization and the account effects of
-every instruction are proved on a Lean model read against the program entry
-code: wallet [theorems](proofs/THEOREMS.md) and [assumptions](proofs/TRUST.md),
+sources, extracted with Aeneas. The program's dispatcher and its eight
+handlers are extracted the same way and proved equal to the ledger model of
+initialization and account effects on every input
+(`Basalt.EntryLedger.raw_eq_dispatch`). Outside the proofs remain the
+210-line adapter to the Solana SDK, the compiler and the runtime; for
+`close`, `withdraw` and `claim` the runtime is covered by the bridge in
+[proofs-runtime](proofs-runtime/TRUST.md). Wallet
+[theorems](proofs/THEOREMS.md) and [assumptions](proofs/TRUST.md),
 verifier [theorems](slh/proofs/THEOREMS.md) and
 [assumptions](slh/proofs/TRUST.md).
