@@ -9,18 +9,18 @@ The source digests in `scripts/shell.sha256` identify the hand-reviewed Rust she
 Use the Aeneas release `nightly-2026.11.25-fb44cb4`, its bundled Charon `0.1.324` (`695be3d6292e988eedd8afcb7a709146a0ff4f01`), Rust `nightly-2026-09-17`, and Lean `v4.36.0`. Put Lean and Lake on `PATH`. Set `AENEAS_BIN` to the directory containing the two translators or put that directory on `PATH`. Set `RUSTUP_HOME` if the pinned Rust installation uses a separate rustup directory.
 
 ```bash
-zsh proofs/scripts/link-aeneas.sh "$AENEAS_BIN/backends/lean"
+bash proofs/scripts/link-aeneas.sh "$AENEAS_BIN/backends/lean"
 bash proofs/scripts/extract.sh --check
 bash proofs/scripts/check.sh
 ```
 
-The link helper verifies the backend source digest. Lake uses `proofs/.lake/packages` and the backend's compiled artifacts. An existing cache for the same source revisions and Lean version can be reused. A fresh installation can use the bootstrap below.
+The link helper verifies the backend source digest. Lake uses `proofs/.lake/packages` and the backend's compiled artifacts. An existing cache for the same source revisions and Lean version can be reused. Reused compiled files carry the provenance of that cache: the Git check covers tracked sources only. A run that serves as release evidence starts from a fresh checkout with empty dependency and build directories, as the hosted job does. A fresh installation can use the bootstrap below.
 
 `extract.sh` runs Charon on the locked Rust library with Cargo offline, then runs the Aeneas Lean backend in a temporary build directory. The explicit roots cover all fifteen public functions in `core/src/lib.rs`, the vault magic and the FIPS context. Dependencies are extracted transitively. The default `--check` compares the complete generated file, including its constants, private helpers and source locations. To record a source change, run `bash proofs/scripts/extract.sh --write`, inspect the diff, and run the complete check again.
 
 ## Clean Ubuntu 24.04
 
-The workflow uses a fresh x86-64 runner, installs zsh and zstd, and frees runner tool space for the source build. Git, curl, rustup, Python 3, Perl's shasum and the native build tools come from the runner image. For a separate Ubuntu checkout with those utilities installed, run the following in Bash.
+The workflow uses a fresh x86-64 runner, installs zstd, and frees runner tool space for the source build. Git, curl, rustup, Python 3, Perl's shasum and the native build tools come from the runner image. The hosted image and the distributor's `zstd` package are the platform this check trusts. For a separate Ubuntu checkout with those utilities installed, run the following in Bash.
 
 ```bash
 export RUNNER_TEMP="$(mktemp -d)"
@@ -35,11 +35,11 @@ bash proofs/scripts/check.sh
 
 | Input | Verification |
 | --- | --- |
-| The checkout action and repository revision selected by the event | Action commit `11d5960a326750d5838078e36cf38b85af677262`, read-only checkout |
-| Ubuntu package metadata, `zsh`, `zstd` and their distribution dependencies | Ubuntu's signed apt indices and package hashes |
+| The checkout action and repository revision selected by the event | Action commit `11d5960a326750d5838078e36cf38b85af677262` (release v4.4.0), read-only checkout |
+| Ubuntu package metadata, `zstd` and its distribution dependencies | Ubuntu's signed apt indices and package hashes |
 | [Lean 4.36.0 Linux x86-64 archive](https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.tar.zst) | SHA-256 `2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb` |
 | [Aeneas and Charon Linux x86-64 archive](https://github.com/AeneasVerif/aeneas/releases/download/nightly-2026.11.25-fb44cb4/aeneas-linux-x86_64.tar.gz) | SHA-256 `5d67d93ed92c50f9d0206c96b437b48d59281c42b8a088512faa1326199d6b40`; Lean backend source digest `74e8db1e0d1479de100f7daf2b7e0f9c35c6b6317c9fae3b3a70664425cdb07e` |
-| Rust distribution manifest for `nightly-2026-09-17` and its minimal Linux toolchain (rustc, cargo, rust-std), rust-src, rustc-dev and llvm-tools | rustup verifies component hashes against the dated distribution manifest |
+| Rust distribution manifest for `nightly-2026-09-17` and its minimal Linux toolchain (rustc, cargo, rust-std), rust-src, rustc-dev and llvm-tools | Manifest SHA-256 `9cec46bc6224bd0ff346b0a01a951ba07f9ccb806f89842b897a5a182d0aaccd`. The bootstrap downloads the six component archives the manifest names, checks each against its SHA-256 there, and rustup installs from that local copy only. |
 | Rust crates used by the verifier | Cargo fetches the versions and verifies the registry checksums in `slh/Cargo.lock` during bootstrap. |
 | Git source objects for the packages below | Shallow fetch by full commit with object checking. Each checked-out revision and its tracked files are verified before the build. |
 

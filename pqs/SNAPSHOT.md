@@ -14,7 +14,10 @@ The wallet binds this program's local fixture address in its withdrawal
 intent. A public deployment requires the deployment address and executable
 to be pinned through an independently reviewed release.
 
-To reproduce the verifier benchmark, run the commands below from `pqs/`.
+These figures are those of the standalone verifier at that revision. Its
+build script, `scripts/build-sbf.sh`, is not part of this repository: that
+line records how they were produced. The other commands run against the
+unified wallet program built by `scripts/build.sh`.
 Use the versions in the wallet quickstart. Generate the OpenSSL and NIST corpus
 with [the conformance instructions](tests/CONFORMANCE.md). The optional
 [published positive](tests/OFFICIAL_POSITIVE.md) adds an independent signature.

@@ -14,7 +14,7 @@ fn main() {
     }
 
     let llvm = PathBuf::from(
-        env::var_os("PQS_LLVM_BIN").expect("set PQS_LLVM_BIN with scripts/build-sbf.sh"),
+        env::var_os("PQS_LLVM_BIN").expect("set PQS_LLVM_BIN to the llvm/bin directory of platform-tools"),
     );
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo OUT_DIR"));
     let object = out.join("qsign.o");

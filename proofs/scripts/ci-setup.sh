@@ -20,9 +20,25 @@ tar -xzf "$RUNNER_TEMP/aeneas.tar.gz" -C "$RUNNER_TEMP/aeneas"
 rm "$RUNNER_TEMP/aeneas.tar.gz"
 aeneas_dir=$(dirname "$(find "$RUNNER_TEMP/aeneas" -type f -name aeneas -print -quit)")
 export PATH="$RUNNER_TEMP/lean/bin:$aeneas_dir:$PATH"
-zsh scripts/link-aeneas.sh "$aeneas_dir/backends/lean"
+bash scripts/link-aeneas.sh "$aeneas_dir/backends/lean"
+# rustup installs from a local mirror: the dated manifest and each component it names, checked here.
+rust_dist="$RUNNER_TEMP/rust-dist/dist/2026-09-17"
+mkdir -p "$rust_dist"
+fetch https://static.rust-lang.org/dist/2026-09-17/channel-rust-nightly.toml "$rust_dist/channel-rust-nightly.toml" \
+  9cec46bc6224bd0ff346b0a01a951ba07f9ccb806f89842b897a5a182d0aaccd
+python3 - "$rust_dist/channel-rust-nightly.toml" <<'PYRUST' | while read -r url hash; do fetch "$url" "$rust_dist/${url##*/}" "$hash"; done
+import sys, tomllib
+packages = tomllib.load(open(sys.argv[1], 'rb'))['pkg']
+for name in ('rustc', 'cargo', 'rust-std', 'rust-src', 'rustc-dev', 'llvm-tools-preview'):
+    targets = packages[name]['target']
+    entry = targets.get('x86_64-unknown-linux-gnu') or targets['*']
+    print(entry['xz_url'], entry['xz_hash'])
+PYRUST
+(cd "$rust_dist" && sha256sum channel-rust-nightly.toml > channel-rust-nightly.toml.sha256)
 rustup set auto-self-update disable
-timeout 900 rustup toolchain install nightly-2026-09-17 --profile minimal --component rust-src --component rustc-dev --component llvm-tools
+RUSTUP_DIST_SERVER="file://$RUNNER_TEMP/rust-dist" timeout 900 rustup toolchain install nightly-2026-09-17 \
+  --profile minimal --component rust-src --component rustc-dev --component llvm-tools
+rm -r "$RUNNER_TEMP/rust-dist"
 cargo +nightly-2026-09-17 fetch --locked --manifest-path ../slh/Cargo.toml
 # Fetch only manifest-pinned source commits; never invoke package update hooks.
 python3 - <<'PYDEPS'
