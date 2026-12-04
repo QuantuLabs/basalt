@@ -420,7 +420,7 @@ NET_ARGS = ("--local",)
 HINT = "basalt --local"
 if NETWORK != "local":
     # The network and endpoint chosen by environment: the session refuses a send when they are given as options.
-    NET_ARGS, HINT = (), "basalt" if NETWORK == "mainnet" else f"basalt --network {NETWORK}"
+    NET_ARGS, HINT = (), f"basalt --network {NETWORK}"
     J.env.update(BASALT_NETWORK=NETWORK, BASALT_RPC=f"http://127.0.0.1:{J.relay.server_port}")
 FUND_TEXT = "Send test SOL to the wallet address to start." if NETWORK == "devnet" else \
     "Send SOL to the wallet address to start."

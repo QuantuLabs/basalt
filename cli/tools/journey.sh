@@ -150,7 +150,7 @@ step() {
 
 # Without a terminal the guided start only explains; new creates the wallet.
 step guided-start 0 sh -c "'$BASALT' ${NET[*]} < /dev/null"
-if [ "$NETWORK" = local ]; then HINT='basalt --local new'; elif [ "$NETWORK" = mainnet ]; then HINT='basalt new'; else HINT="basalt --network $NETWORK new"; fi
+if [ "$NETWORK" = local ]; then HINT='basalt --local new'; else HINT="basalt --network $NETWORK new"; fi
 grep -qF "Run $HINT to create your wallet." "$WORK/guided-start.out" || fail "no hint to create the wallet"
 [ ! -e "$HOME/.basalt" ] || fail "the guided start created files"
 step new 0 "$BASALT" "${NET[@]}" new
