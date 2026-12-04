@@ -29,13 +29,10 @@ cp program/Cargo.lock "$src/Cargo.lock"
   sed -n '/^\[profile.release\]/,/^$/p' program/Cargo.toml
 } > "$src/Cargo.toml"
 export CARGO_HOME=$(cd -- "${CARGO_HOME:-"$HOME/.cargo"}" && pwd -P)
-registry="$CARGO_HOME/registry/src"
-unset CARGO_ENCODED_RUSTFLAGS
-export RUSTFLAGS="--remap-path-prefix=$registry=/cargo-registry --remap-path-prefix=$src=/basalt"
+unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
 (cd "$src" && CARGO_TARGET_DIR="$wallet_out" "$builder" \
   --manifest-path program/Cargo.toml --tools-version v1.57 \
   --skip-tools-install --offline --arch v3 --sbf-out-dir "$wallet_out" -- --locked) 2>&1 | tee "$out/wallet-build.log" >&2
-unset RUSTFLAGS
 if grep -q "maximum allowed frame space" "$out/wallet-build.log"; then
   echo "a stack frame exceeds the 4,096-byte limit" >&2
   exit 1
