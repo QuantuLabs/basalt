@@ -1,7 +1,7 @@
 import Basalt.Sequence
 import Basalt.CodecRoundTrip
 
-/-! Hand-written account model of `program/src/lib.rs`. Immutable address keys index a finite map.
+/-! Ledger for `program/src/entry.rs`. Immutable address keys index a finite map.
 The runtime supplies one position for each account, including empty System accounts. -/
 open Aeneas Aeneas.Std basalt_core
 
@@ -18,7 +18,7 @@ inductive Err where
 
 abbrev Res := Except Err
 
-/-- Lines 67–77. -/
+/-- Refusal classes for the extracted core decisions. -/
 def refuse : Refusal → Err
   | .Amount | .Expired | .Plan | .Meta => .argument
   | .Nonce => .account
@@ -174,7 +174,7 @@ def Integrity (c : Crypto) (program : Addr) (l : Ledger n) : Prop :=
   ∀ i, (l i).owner = program → (l i).data.length = 93 →
     (l i).data = blank ∨ ReceiptReach c (l i).data
 
-/-- Lines 205–218. The owner check precedes the binding and the receipt call. -/
+/-- The owner check precedes the binding and the receipt call. -/
 def signed (w : World n) (r : Cell) (key : Addr) (msg : Bytes) : Res Bool := do
   if r.owner ≠ w.program then return false
   let b ← fromOption (w.crypto.binding WALLET_CONTEXT.val (w.crypto.sha256 msg).val) .argument

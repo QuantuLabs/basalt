@@ -3,7 +3,7 @@ import Basalt.ShellWallet
 import Basalt.ShellExecute
 import Basalt.ShellReceipt
 
-/-! Hand-written instruction entry and application-account commit for `program/src/lib.rs`. -/
+/-! Instruction success certificates and application-account commit for `program/src/entry.rs`. -/
 open Aeneas Aeneas.Std basalt_core
 
 namespace Basalt.Shell
@@ -49,7 +49,7 @@ private theorem first_two {a b : Ref n} {rest : List (Ref n)}
   intro same
   exact (List.nodup_cons.mp distinct).1 (by simp [same])
 
-/-- Lines 51–64. Count errors for recognized tags and unknown tags have distinct results. -/
+/-- Count errors for recognized tags and unknown tags have distinct results. -/
 def route (w : World n) (callee : Callee n) (oracle : Oracle w callee) (l : Ledger n)
     (slot : U64) (opcode : Nat) (fields : Bytes) (refs : List (Ref n))
     (distinct : (refs.map Ref.idx).Nodup) (bound : refs.length ≤ maxAccounts) :
@@ -90,8 +90,8 @@ def route (w : World n) (callee : Callee n) (oracle : Oracle w callee) (l : Ledg
     | _ => exact malformed
   | _ => exact .error .instruction
 
-/-- Lines 30–34 count accounts; 35–44 reject duplicate positions; 45–49 read the tag;
-51–64 dispatch. The address map is injective, so position equality is account identity. -/
+/-- The account-count and duplicate checks precede the opcode read in `entry::dispatch`.
+The address map is injective, so position equality is account identity. -/
 def run (w : World n) (callee : Callee n) (oracle : Oracle w callee) (l : Ledger n)
     (slot : U64) (refs : List (Ref n)) (data : Bytes) : Res (Success w callee l slot) := do
   let bound ← check (0 < refs.length ∧ refs.length ≤ maxAccounts) .argument

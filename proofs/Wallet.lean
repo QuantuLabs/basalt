@@ -5,6 +5,7 @@ import Basalt.CodecWitnesses
 import Basalt.CodecRoundTrip
 import Basalt.EncodingSeparation
 import Basalt.Link
+import Basalt.EntryCorrespondence
 import Basalt.ShellJourney
 import Basalt.ShellHistoryWitness
 import Basalt.ShellActive

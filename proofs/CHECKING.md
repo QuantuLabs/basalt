@@ -1,8 +1,8 @@
 # Checking the wallet proofs
 
-From the repository root, run `bash proofs/scripts/check.sh`. With the pinned inputs installed it runs offline. It checks the dependency revisions, regenerates both Rust extractions, builds the wallet and verifier modules with warnings as errors, and reports the transitive axioms of every declaration in both projects. The `../slh/proofs` Lake path uses the verifier sources in the same checkout and shares the pinned Aeneas and Mathlib dependencies.
+From the repository root, run `bash proofs/scripts/check.sh`. With the pinned inputs installed it runs offline. It checks the dependency revisions, regenerates the core, instruction and verifier translations, builds the wallet and verifier modules with warnings as errors, and reports the transitive axioms of every declaration in both projects. The `../slh/proofs` Lake path uses the verifier sources in the same checkout and shares the pinned Aeneas and Mathlib dependencies.
 
-The source digests in `scripts/shell.sha256` identify the hand-reviewed Rust shell and receipt layout. Recheck the correspondence table when those source bytes change. The verifier project pins its entire Rust source, including its hashing internals, in its own extraction manifest. The link proves the instruction-head and receipt length constants against that extraction.
+The source digests in `scripts/shell.sha256` identify the entrypoint, instruction handlers, Pinocchio adapter, core and receipt layout. The verifier project pins its entire Rust source, including its hashing internals, in its own extraction manifest. The link proves the instruction-head and receipt length constants against that extraction.
 
 ## Reproduce the extraction
 
@@ -16,7 +16,7 @@ bash proofs/scripts/check.sh
 
 The link helper verifies the backend source digest. Lake uses `proofs/.lake/packages` and the backend's compiled artifacts. An existing cache for the same source revisions and Lean version can be reused. Reused compiled files carry the provenance of that cache: the Git check covers tracked sources only. A run that serves as release evidence starts from a fresh checkout with empty dependency and build directories and a rustup home that does not hold the dated toolchain yet, as the hosted job does: rustup reuses a toolchain already installed under that name. The bootstrap and the link helpers take absolute paths. A fresh installation can use the bootstrap below.
 
-`extract.sh` runs Charon on the locked Rust library with Cargo offline, then runs the Aeneas Lean backend in a temporary build directory. The explicit roots cover all fifteen public functions in `core/src/lib.rs`, the vault magic and the FIPS context. Dependencies are extracted transitively. The default `--check` compares the complete generated file, including its constants, private helpers and source locations. To record a source change, run `bash proofs/scripts/extract.sh --write`, inspect the diff, and run the complete check again.
+`extract.sh` runs Charon on the locked core and program libraries with Cargo offline. Aeneas translates their reachable functions in a temporary build directory. Core roots include the decisions, codec, message builders, vault magic and FIPS context. The program roots are `entry::account_count`, `read_accounts`, `dispatch` and `fault`. The dispatcher reaches all eight handlers. The linker resolves calls to the existing core definitions and checks the shared type and constant definitions. The default `--check` compares both `BasaltCore.lean` and `Basalt/Entry.lean` byte for byte. To record a source change, run `bash proofs/scripts/extract.sh --write`, inspect the diff, and run the complete check again.
 
 ## Clean Ubuntu 24.04
 
@@ -55,7 +55,7 @@ bash proofs/scripts/check.sh
 | batteries | [`b4b25a3886a16daacaf6615c2eea7170a6e8f458`](https://github.com/leanprover-community/batteries/tree/b4b25a3886a16daacaf6615c2eea7170a6e8f458) |
 | Cli | [`50810f72af7618bee62fe9800dc26e806c188703`](https://github.com/leanprover/lean4-cli/tree/50810f72af7618bee62fe9800dc26e806c188703) |
 
-CI compiles the necessary import closure from these sources. ProofWidgets includes its JavaScript bundles and build traces at its pinned revision. The wallet core has no registry dependencies. Both extractions run with Cargo offline after bootstrap. The build disables remote Lake caches and uses npm's offline setting. Local checking can reuse the matching compiled Mathlib and Aeneas artifacts.
+CI compiles the necessary import closure from these sources. ProofWidgets includes its JavaScript bundles and build traces at its pinned revision. The wallet core has no registry dependencies. All three translations run with Cargo offline after bootstrap. The build disables remote Lake caches and uses npm's offline setting. Local checking can reuse the matching compiled Mathlib and Aeneas artifacts.
 
 ## Kernel and source gates
 

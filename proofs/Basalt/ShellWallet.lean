@@ -50,15 +50,7 @@ structure Withdrawn (w : World n) (l : Ledger n) (slot : U64)
 def Withdrawn.ledger (x : Withdrawn w l slot vault recipient receipt) : Ledger n :=
   paymentLedger l vault recipient x.paid x.data
 
-/-! Withdraw correspondence.
-
-| Rust lines | Model operation |
-| --- | --- |
-| 234–241 | Parse exactly three little-endian u64 words. |
-| 220–225, 242–243 | Check writable vault/recipient and non-executable recipient, then load the vault. |
-| 244–257 | Build the extracted withdrawal message, read the recipient balance and rent at the original size, then check the receipt. |
-| 258–263 | Call the extracted decision with the slot, encode the returned vault and set both balances. |
--/
+/-- The withdrawal certificate records the verified message, vault bytes and both balances. -/
 def walletWithdraw (w : World n) (l : Ledger n) (slot : U64)
     (vault recipient receipt : Ref n) (fields : Bytes) : Res (Withdrawn w l slot vault recipient receipt) := do
   let f ← observe (withdrawFields fields)
@@ -105,14 +97,7 @@ structure Authorized (w : World n) (l : Ledger n) (slot : U64) (vault receipt : 
 def Authorized.ledger (x : Authorized w l slot vault receipt) : Ledger n :=
   put l vault.idx { l vault.idx with data := x.data }
 
-/-! Authorize correspondence.
-
-| Rust lines | Model operation |
-| --- | --- |
-| 266–281, 289–293 | Parse two words and exactly 32 head bytes, require a writable vault and load it. |
-| 294–305 | Build the extracted plan message, check the receipt, then run authorize with slot and 121-byte rent. |
-| 306–309 | Grow a base vault only when the result is extended, then encode the returned vault. |
--/
+/-- The authorization certificate includes the installed head and any vault growth. -/
 def walletAuthorize (w : World n) (l : Ledger n) (slot : U64)
     (vault receipt : Ref n) (fields : Bytes) : Res (Authorized w l slot vault receipt) := do
   let f ← observe (planFields fields)
@@ -154,14 +139,7 @@ structure Claimed (w : World n) (l : Ledger n) (slot : U64) (vault recipient : R
 def Claimed.ledger (x : Claimed w l slot vault recipient) : Ledger n :=
   paymentLedger l vault recipient x.paid x.data
 
-/-! Claim correspondence.
-
-| Rust lines | Model operation |
-| --- | --- |
-| 266–281, 318–320 | Parse amount, nonce and successor, check the payment accounts and load the vault. |
-| 321–334 | Build the extracted pay message with stored expiry, actual recipient and successor. Read its balance and the actual allocation rent. |
-| 335–347 | Hash the message, call claim with the slot and hash, encode the returned vault and set both balances. |
--/
+/-- The claim certificate retains the payment link, successor and committed balances. -/
 def walletClaim (w : World n) (l : Ledger n) (slot : U64)
     (vault recipient : Ref n) (fields : Bytes) : Res (Claimed w l slot vault recipient) := do
   let f ← observe (planFields fields)

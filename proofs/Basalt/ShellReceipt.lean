@@ -7,7 +7,7 @@ namespace Basalt.Shell
 
 variable {n : Nat} {w : World n} {l : Ledger n} {sponsor receipt : Ref n}
 
-/-! Hand-written receipt lifecycle from `program/src/lib.rs`. The verifier owns fragment and stage checks. -/
+/-! Receipt lifecycle for `program/src/entry.rs`. The verifier owns fragment and stage checks. -/
 
 abbrev ReceiptSeed := Aeneas.Std.Array U8 16#usize
 
@@ -91,14 +91,7 @@ def ReceiptChange.ledger : ReceiptChange w l sponsor receipt → Ledger n
     put (put l sponsor.idx { l sponsor.idx with lamports := credited }) receipt.idx
       (closedReceipt (l receipt.idx))
 
-/-! Begin correspondence.
-
-| Rust lines | Model operation |
-| --- | --- |
-| 522–531 | Read 16 seed bytes, 32 key bytes, the 2,928-byte head, the context-length byte, context and remaining message. |
-| 532, 500–513 | Require signer, writable receipt, program owner, size 93, non-executable receipt, then compare the SHA-256 seeded address. |
-| 533 | Pass the borrowed state, key, context, message and head to start and retain its successful state. |
--/
+/-- A begin certificate records the sponsor and the verifier’s initial receipt bytes. -/
 def beginReceipt (w : World n) (l : Ledger n) (sponsor receipt : Ref n)
     (fields : Bytes) : Res (ReceiptChange w l sponsor receipt) := do
   let p ← observe (parseReceiptBegin fields)
@@ -107,14 +100,7 @@ def beginReceipt (w : World n) (l : Ledger n) (sponsor receipt : Ref n)
     p.val.head.val)
   return .begin fields p.val p.property checks out.val out.property
 
-/-! Advance correspondence.
-
-| Rust lines | Model operation |
-| --- | --- |
-| 542–544 | Split the 16-byte seed and layer bytes. |
-| 545, 500–513 | Run the sponsor and receipt checks in order. |
-| 546 | Pass the remaining bytes to step and retain its successful state. |
--/
+/-- An advance certificate records the sponsored receipt and its verifier transition. -/
 def advanceReceipt (w : World n) (l : Ledger n) (sponsor receipt : Ref n)
     (fields : Bytes) : Res (ReceiptChange w l sponsor receipt) := do
   let p ← observe (chunk 16#usize fields)
@@ -122,14 +108,7 @@ def advanceReceipt (w : World n) (l : Ledger n) (sponsor receipt : Ref n)
   let out ← observe (w.crypto.step (l receipt.idx).data p.val.2)
   return .advance fields p.val.1 p.val.2 p.property checks out.val out.property
 
-/-! Close correspondence.
-
-| Rust lines | Model operation |
-| --- | --- |
-| 555–557 | Require exactly 16 seed bytes. |
-| 558–561 | Run the sponsor and receipt checks, then require a writable sponsor. |
-| 562–563 | Use the extracted checked refund, credit the sponsor, and close to zero balance, zero length and System ownership. |
--/
+/-- A close certificate records the checked refund and the closed receipt. -/
 def closeReceipt (w : World n) (l : Ledger n) (sponsor receipt : Ref n)
     (fields : Bytes) : Res (ReceiptChange w l sponsor receipt) := do
   let seed ← observe (fixed 16#usize fields)

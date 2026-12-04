@@ -229,19 +229,7 @@ variable {n : Nat} {w : World n} {callee : Callee n} {l : Ledger n} {slot : U64}
 def Executed.ledger (x : Executed w callee l slot vault receipt target extras fields) : Ledger n :=
   x.invoked.ledger
 
-/-! Execute correspondence.
-
-| Rust lines | Model operation |
-| --- | --- |
-| 20, 30–44 | The dispatch bound admits 64 input slots, indexed by the low six bits of a meta byte. |
-| 358–367 | Parse nonce, expiry, count (at most 61), the exact meta prefix and remaining call bytes. |
-| 368–376 | Run extracted uniform, require the writable vault and require an executable target distinct from Basalt. |
-| 378–385 | Load and call the extracted execute-header builder. |
-| 386–394, 421–450 | Resolve up to 61 flags and ordered addresses with meta and meta_flags. The header, address/flag pairs and call data occupy at most 124 hash parts passed to the receipt check. |
-| 395–405 | Call the extracted execute decision, store its result, read the before balance and supply loaded domain, key and bump. |
-| 406, 462–482 | Resolve the metas again into the 61-entry view and instruction-account arrays, then invoke the target on the used prefixes and the call data. |
-| 407 | Read the returned balance and run the extracted held post-check. A refusal rolls back the earlier store. |
--/
+/-- The execute certificate records the signed message, ordered invocation and post-call balance. -/
 def walletExecute (w : World n) (callee : Callee n) (oracle : Oracle w callee)
     (l : Ledger n) (slot : U64) (vault receipt target : Ref n)
     (extras : List (Ref n)) (fields : Bytes)

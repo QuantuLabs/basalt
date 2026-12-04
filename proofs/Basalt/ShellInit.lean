@@ -83,17 +83,7 @@ structure Initialized (w : World n) (l : Ledger n) (payer vault system : Ref n) 
 
 variable {n : Nat} {w : World n} {l : Ledger n} {payer vault system : Ref n}
 
-/-! Initialization in `program/src/lib.rs`. The two signed System calls use the same seeds.
-
-| Rust lines | Model operation |
-| --- | --- |
-| 86–89 | Split exactly two 32-byte fields. |
-| 89–100 | Require payer signature, writable payer/vault, read-only executable System id, and empty non-executable System-owned vault. |
-| 101–108 | Require nonzero domain/key, perform canonical PDA search, compare the account address. |
-| 110–127 | Compute saturating rent top-up. A positive amount invokes a System transfer. |
-| 128–137 | Allocate 81 zero bytes and assign the vault to Basalt using the stored seed tuple. |
-| 139–148 | Check owner, size and rent, then write magic, domain, key, zero nonce and bump. |
--/
+/-- The initialization certificate records the canonical PDA, System calls and enrollment bytes. -/
 def «initialize» (w : World n) (l : Ledger n) (payer vault system : Ref n) (fields : Bytes) :
     Res (Initialized w l payer vault system) := do
   let parsed ← observe (initFields fields)
