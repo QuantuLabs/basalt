@@ -26,14 +26,14 @@ Windows (PowerShell):
 irm https://raw.githubusercontent.com/QuantuLabs/basalt/main/scripts/install.ps1 | iex
 ```
 
-To run the installer of a given release instead of the one on `main`:
+To install a given release with that release's own installer:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/QuantuLabs/basalt/v0.1.0/scripts/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/QuantuLabs/basalt/v0.1.0/scripts/install.sh | BASALT_VERSION=0.1.0 sh
 ```
 
 ```powershell
-irm https://raw.githubusercontent.com/QuantuLabs/basalt/v0.1.0/scripts/install.ps1 | iex
+$env:BASALT_VERSION = '0.1.0'; irm https://raw.githubusercontent.com/QuantuLabs/basalt/v0.1.0/scripts/install.ps1 | iex
 ```
 
 The script downloads the binary for your platform from the latest GitHub release, checks its SHA-256 against the release's `SHA256SUMS`, and refuses to install on a mismatch. It downloads into the install directory and moves the file into place only after the check, so a failed install keeps the previous `basalt`. It installs to `~/.local/bin/basalt` (Windows: `%LOCALAPPDATA%\Programs\basalt\basalt.exe`), prints the full path it installed, and tells you if that directory is not on your `PATH` or if another `basalt` comes first on it. It never uses `sudo`.

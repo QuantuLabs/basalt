@@ -50,7 +50,7 @@ jobs:
       matrix:
         include:
           - { os: macos-15, target: aarch64-apple-darwin, test: true, install: true }
-          - { os: macos-15, target: x86_64-apple-darwin, test: false, install: false }
+          - { os: macos-15, target: x86_64-apple-darwin, test: false, install: true, run: arch -x86_64 }
           - { os: ubuntu-24.04, target: x86_64-unknown-linux-musl, test: false, install: true }
           - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, test: false, install: true }
           - { os: windows-2022, target: x86_64-pc-windows-msvc, test: true, install: true, ext: .exe }
@@ -97,11 +97,6 @@ jobs:
           if command -v sha256sum >/dev/null; then sha256sum basalt-* > SHA256SUMS; else shasum -a 256 basalt-* > SHA256SUMS; fi
           echo "BASALT_VERSION=$version" >> "$GITHUB_ENV"
           echo "BASALT_DOWNLOAD_URL=http://127.0.0.1:8765" >> "$GITHUB_ENV"
-      - name: Run the binary
-        if: steps.changed.outputs.run == 'true' && !matrix.install
-        shell: bash
-        run: |
-          "$RUNNER_TEMP"/rel/basalt-* --version
       - name: Install with install.sh and use the installed command
         if: steps.changed.outputs.run == 'true' && matrix.install && runner.os != 'Windows'
         shell: bash
@@ -112,13 +107,20 @@ jobs:
           sleep 2
           export BASALT_INSTALL_DIR="$RUNNER_TEMP/bin" HOME="$RUNNER_TEMP/home"
           mkdir -p "$HOME"
-          sh scripts/install.sh
-          "$BASALT_INSTALL_DIR/basalt" --version
-          "$BASALT_INSTALL_DIR/basalt" keygen --key "$RUNNER_TEMP/key.pem"
-          "$BASALT_INSTALL_DIR/basalt" address --key "$RUNNER_TEMP/key.pem"
+          run="${{ matrix.run }}"
+          basalt="$BASALT_INSTALL_DIR/basalt"
+          digest() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d ' ' -f 1; }
+          $run sh scripts/install.sh
+          $run "$basalt" --version
+          $run "$basalt" keygen
+          test -f "$HOME/.basalt/key.pem"
+          $run "$basalt" address
+          before=$(digest "$basalt")
           echo "0000000000000000000000000000000000000000000000000000000000000000  $(cd "$RUNNER_TEMP/rel" && ls basalt-*)" > "$RUNNER_TEMP/rel/SHA256SUMS"
-          if sh scripts/install.sh; then echo "a wrong checksum was accepted" >&2; exit 1; fi
-          "$BASALT_INSTALL_DIR/basalt" --version
+          if $run sh scripts/install.sh 2> "$RUNNER_TEMP/refusal.txt"; then echo "a wrong checksum was accepted" >&2; exit 1; fi
+          grep -q "checksum mismatch" "$RUNNER_TEMP/refusal.txt"
+          test "$(digest "$basalt")" = "$before"
+          $run "$basalt" --version
       - name: Zip the binary as a release would and run it from the unzipped folder
         if: steps.changed.outputs.run == 'true' && matrix.target == 'aarch64-apple-darwin'
         shell: bash
@@ -143,14 +145,16 @@ jobs:
             & ./scripts/install.ps1
             $basalt = Join-Path $env:BASALT_INSTALL_DIR 'basalt.exe'
             & $basalt --version; if ($LASTEXITCODE -ne 0) { throw 'version failed' }
-            $key = Join-Path $env:RUNNER_TEMP 'key.pem'
-            & $basalt keygen --key $key; if ($LASTEXITCODE -ne 0) { throw 'keygen failed' }
-            & $basalt address --key $key; if ($LASTEXITCODE -ne 0) { throw 'address failed' }
+            & $basalt keygen; if ($LASTEXITCODE -ne 0) { throw 'keygen at the default path failed' }
+            if (-not (Test-Path (Join-Path $env:USERPROFILE '.basalt\key.pem'))) { throw 'no key at the default path' }
+            & $basalt address; if ($LASTEXITCODE -ne 0) { throw 'address failed' }
+            $before = (Get-FileHash $basalt -Algorithm SHA256).Hash
             $name = (Get-ChildItem $rel -Filter 'basalt-*').Name
             Set-Content -Path (Join-Path $rel 'SHA256SUMS') -Value ('0' * 64 + '  ' + $name)
-            $refused = $false
-            try { & ./scripts/install.ps1 } catch { $refused = $true }
-            if (-not $refused) { throw 'a wrong checksum was accepted' }
+            $refusal = ''
+            try { & ./scripts/install.ps1 } catch { $refusal = "$_" }
+            if ($refusal -notmatch 'checksum mismatch') { throw "a wrong checksum was not refused as such: $refusal" }
+            if ((Get-FileHash $basalt -Algorithm SHA256).Hash -ne $before) { throw 'the previous binary changed' }
             & $basalt --version; if ($LASTEXITCODE -ne 0) { throw 'the previous binary is gone' }
             cmd /c "`"$basalt`" --version < NUL"; if ($LASTEXITCODE -ne 0) { throw 'the run with stdin closed failed' }
           } finally {

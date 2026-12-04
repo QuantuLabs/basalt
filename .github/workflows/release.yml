@@ -71,6 +71,10 @@ jobs:
           mkdir -p dist
           cp "cli/target/${{ matrix.target }}/release/basalt${{ matrix.ext }}" \
             "dist/basalt-${{ needs.version.outputs.version }}-${{ matrix.target }}${{ matrix.ext }}"
+      - name: Run the built binary
+        shell: bash
+        run: |
+          "cli/target/${{ matrix.target }}/release/basalt${{ matrix.ext }}" --version
       - name: Check the Linux binary is static
         if: contains(matrix.target, 'musl')
         run: file dist/* | tee /dev/stderr | grep -q 'statically linked'
