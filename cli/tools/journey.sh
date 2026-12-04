@@ -140,8 +140,8 @@ step() {
 
 # Without a terminal the guided start only explains; new creates the wallet.
 step guided-start 0 sh -c "'$BASALT' ${NET[*]} < /dev/null"
-if [ "$NETWORK" = local ]; then HINT='basalt --local new'; TAIL=''; else HINT="basalt --network $NETWORK new"; TAIL=' with the same --rpc'; fi
-grep -qF "Run $HINT$TAIL to create your wallet." "$WORK/guided-start.out" || fail "no hint to create the wallet"
+if [ "$NETWORK" = local ]; then HINT='basalt --local new'; elif [ "$NETWORK" = mainnet ]; then HINT='basalt new'; else HINT="basalt --network $NETWORK new"; fi
+grep -qF "Run $HINT to create your wallet." "$WORK/guided-start.out" || fail "no hint to create the wallet"
 [ ! -e "$HOME/.basalt" ] || fail "the guided start created files"
 step new 0 "$BASALT" "${NET[@]}" new
 [ -f "$HOME/.basalt/key.pem" ] || fail "no wallet key"
@@ -235,7 +235,7 @@ logged send-token-2022-fee 'Instruction: TransferCheckedWithFee' || fail "fee se
 P1=$(fresh p1)
 P2=$(fresh p2)
 step plan 0 "$BASALT" "${NET[@]}" plan --yes --pay "$P1:$PAY1" --pay "$P2:$PAY2"
-CLAIMS=$(sed "s/ claim$TAIL / claim /" "$WORK/plan.out" | grep -E ' claim [1-9A-HJ-NP-Za-km-z]+ [0-9]+ --request' |
+CLAIMS=$(grep -E ' claim [1-9A-HJ-NP-Za-km-z]+ [0-9]+ --request' "$WORK/plan.out" |
   sed 's/.* claim //' || true)
 [ "$(echo "$CLAIMS" | wc -l | tr -d ' ')" = 2 ] || fail "plan printed no claims"
 FIRST=$(echo "$CLAIMS" | sed -n 1p)
@@ -288,7 +288,7 @@ ROWS="$ROWS$(printf '%-28s %4s %10s %8s %8s' send-stopped '-' '-' '-' \
 "
 echo "ok send-stopped (fee address holds $HELD lamports less)"
 step guided-shows-deposit 0 sh -c "'$BASALT' ${NET[*]} < /dev/null"
-grep -qF "Run ${HINT% new} reclaim$TAIL to return it." "$WORK/guided-shows-deposit.out" || fail "waiting deposit not shown"
+grep -qF "Run ${HINT% new} reclaim to return it." "$WORK/guided-shows-deposit.out" || fail "waiting deposit not shown"
 [ ! -s "$WORK/guided-shows-deposit.sigs" ] || fail "the guided start sent a transaction"
 step reclaim 0 "$BASALT" "${NET[@]}" reclaim --yes --verbose
 grep -q '^Returned ' "$WORK/reclaim.out" || fail "no deposit returned"

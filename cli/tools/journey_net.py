@@ -146,8 +146,9 @@ class RelayHandler(http.server.BaseHTTPRequestHandler):
                            headers=limits))
         self.send_response(status)
         self.send_header("content-type", headers.get("content-type", "application/json"))
-        if headers.get("retry-after"):
-            self.send_header("retry-after", headers["retry-after"])
+        for name in ("retry-after", "x-ratelimit-method-limit", "x-ratelimit-method-remaining"):
+            if headers.get(name):
+                self.send_header(name, headers[name])
         self.send_header("content-length", str(len(reply)))
         self.end_headers()
         self.wfile.write(reply)

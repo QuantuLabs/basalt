@@ -406,10 +406,10 @@ class Journey:
 
 J = Journey()
 NET_ARGS = ("--local",)
-HINT, TAIL = "basalt --local", ""
+HINT = "basalt --local"
 if NETWORK != "local":
     # The network and endpoint chosen by environment: the session refuses a send when they are given as options.
-    NET_ARGS, HINT = (), f"basalt --network {NETWORK}"
+    NET_ARGS, HINT = (), "basalt" if NETWORK == "mainnet" else f"basalt --network {NETWORK}"
     J.env.update(BASALT_NETWORK=NETWORK, BASALT_RPC=f"http://127.0.0.1:{J.relay.server_port}")
 FUND_TEXT = "Send test SOL to the wallet address to start." if NETWORK == "devnet" else \
     "Send SOL to the wallet address to start."
@@ -820,7 +820,7 @@ def no_terminal():
                               timeout=60).returncode
     text = open(log).read()
     check(code == 0, f"exited {code}")
-    check(re.search(rf"Run {re.escape(HINT)} new( with the same --rpc)? to create your wallet\.", text), f"no hint:\n{text}")
+    check(re.search(rf"Run {re.escape(HINT)} new to create your wallet\.", text), f"no hint:\n{text}")
     check(os.listdir(home) == [], f"created {os.listdir(home)}")
 
 
