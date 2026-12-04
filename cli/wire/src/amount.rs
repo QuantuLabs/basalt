@@ -15,9 +15,29 @@ fn digits(text: &str) -> bool {
     !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit())
 }
 
+/// `value` as a refusal shows it: characters other than printable ASCII as `?`, cut to 61 characters and
+/// `...` when longer than 64.
+pub fn shown(value: &str) -> String {
+    let safe: Vec<char> = value
+        .chars()
+        .map(|c| {
+            if c == ' ' || c.is_ascii_graphic() {
+                c
+            } else {
+                '?'
+            }
+        })
+        .collect();
+    if safe.len() > 64 {
+        safe[..61].iter().collect::<String>() + "..."
+    } else {
+        safe.into_iter().collect()
+    }
+}
+
 /// Exactly 64 hex digits as 32 bytes.
 pub fn hex32(value: &str) -> Result<[u8; 32], Error> {
-    hex(value).ok_or_else(|| Error::Invalid(format!("{value} is not 64 hex digits.")))
+    hex(value).ok_or_else(|| Error::Invalid(format!("{} is not 64 hex digits.", shown(value))))
 }
 
 /// A recipient given as 64 hex digits or a base58 address.
@@ -28,7 +48,10 @@ pub fn recipient_address(value: &str) -> Result<[u8; 32], Error> {
     let mut bytes = [0u8; 32];
     match bs58::decode(value).onto(&mut bytes) {
         Ok(32) if value.len() <= 44 => Ok(bytes),
-        _ => Err(Error::Invalid(format!("{value} is not a Solana address."))),
+        _ => Err(Error::Invalid(format!(
+            "{} is not a Solana address.",
+            shown(value)
+        ))),
     }
 }
 
@@ -36,24 +59,26 @@ pub fn recipient_address(value: &str) -> Result<[u8; 32], Error> {
 pub fn uint64(value: &str) -> Result<u64, Error> {
     if !digits(value) {
         return Err(Error::Invalid(format!(
-            "{value} is not a whole number. Enter digits only, such as 1000."
+            "{} is not a whole number. Enter digits only, such as 1000.",
+            shown(value)
         )));
     }
     let trimmed = value.trim_start_matches('0');
     let trimmed = if trimmed.is_empty() { "0" } else { trimmed };
     if trimmed.len() > 20 {
-        return Err(Error::Invalid(format!("{value} is too large.")));
+        return Err(Error::Invalid(format!("{} is too large.", shown(value))));
     }
     trimmed
         .parse()
-        .map_err(|_| Error::Invalid(format!("{value} is too large.")))
+        .map_err(|_| Error::Invalid(format!("{} is too large.", shown(value))))
 }
 
 /// `RECIPIENT:LAMPORTS` with a positive amount.
 pub fn payment(value: &str) -> Result<([u8; 32], u64), Error> {
     let Some((recipient, amount)) = value.split_once(':') else {
         return Err(Error::Invalid(format!(
-            "{value} is not a payment. Write it as RECIPIENT:LAMPORTS."
+            "{} is not a payment. Write it as RECIPIENT:LAMPORTS.",
+            shown(value)
         )));
     };
     let amount = uint64(amount)?;
@@ -143,4 +168,18 @@ pub fn describe_token(amount: u64, decimals: u8) -> String {
         display_amount(amount, decimals),
         grouped(amount)
     )
+}
+
+#[cfg(test)]
+mod shown_tests {
+    use super::*;
+
+    #[test]
+    fn refusals_show_typed_values_bounded_and_printable() {
+        let text = |value: &str| recipient_address(value).unwrap_err().to_string();
+        assert!(text("a\x1b[2Jb").contains("a?[2Jb is not a Solana address."));
+        let long = text(&"x".repeat(5000));
+        assert!(long.contains(&format!("{}... is not a Solana address.", "x".repeat(61))));
+        assert!(!long.contains(&"x".repeat(62)));
+    }
 }

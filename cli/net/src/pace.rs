@@ -21,6 +21,9 @@ const BOUNDARIES: usize = 40;
 const STEP: f64 = 0.1;
 /// The key of the count over all methods.
 const ALL: &str = "";
+/// The largest limit or count taken from an endpoint or from a kept file.
+pub const MOST: u64 = 100_000;
+const FORMAT: &str = "basalt-requests-1";
 
 /// The requests sent to one endpoint over the last two windows and what it announced.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -188,29 +191,48 @@ impl Window {
     fn to_json(&self) -> Value {
         let times: HashMap<&String, &VecDeque<f64>> =
             self.times.iter().filter(|(key, _)| *key != ALL).collect();
-        json!({"limits": self.limits, "free": self.free, "counts": self.counts, "times": times})
+        json!({"format": FORMAT, "limits": self.limits, "free": self.free, "counts": self.counts, "times": times})
     }
 
-    fn from_json(value: &Value) -> Option<Window> {
+    /// True when `value` is a window written by this code, with or without its format field.
+    fn ours(value: &Value) -> bool {
+        let Some(fields) = value.as_object() else {
+            return false;
+        };
+        let mut keys: Vec<&str> = fields.keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        match fields.get("format") {
+            Some(format) => format == FORMAT,
+            None => keys == ["counts", "free", "limits", "times"],
+        }
+    }
+
+    fn from_json(value: &Value, now: f64) -> Option<Window> {
         let mut window = Window::default();
+        let time =
+            |time: f64| (time.is_finite() && time >= 0.0 && time <= now + 1.0).then_some(time);
+        let count_ = |count: f64| (count >= 0.0 && count <= MOST as f64).then_some(count);
         for (method, limit) in value.get("limits")?.as_object()? {
-            window.limits.insert(method.clone(), limit.as_u64()?);
+            window.limits.insert(
+                method.clone(),
+                limit.as_u64().filter(|limit| *limit <= MOST)?,
+            );
         }
         window.free = value.get("free").and_then(Value::as_bool);
         for (key, counts) in value.get("counts")?.as_object()? {
             for count in counts.as_array()?.iter().rev().take(KEPT_COUNTS).rev() {
-                let (at, count) = (count.get(0)?.as_f64()?, count.get(1)?.as_f64()?);
-                if !at.is_finite() || !count.is_finite() {
-                    return None;
-                }
+                let (at, count) = (
+                    time(count.get(0)?.as_f64()?)?,
+                    count_(count.get(1)?.as_f64()?)?,
+                );
                 let counts = window.counts.entry(key.clone()).or_default();
                 counts.push_back((at, count));
             }
         }
         let mut all = Vec::new();
         for (method, times) in value.get("times")?.as_object()? {
-            for time in times.as_array()?.iter().rev().take(KEPT_TIMES).rev() {
-                let time = time.as_f64().filter(|time| time.is_finite())?;
+            for kept in times.as_array()?.iter().rev().take(KEPT_TIMES).rev() {
+                let time = time(kept.as_f64()?)?;
                 window
                     .times
                     .entry(method.clone())
@@ -228,10 +250,10 @@ impl Window {
     }
 }
 
-/// Reads the window kept at `path`; a missing, large or malformed file, or anything but a plain file, gives
-/// an empty one.
-pub fn load(path: &Path, now: f64) -> Window {
-    let read = || -> Option<Window> {
+/// Reads the window kept at `path` and whether the file may be replaced: only when it is absent or holds a
+/// window written by this code. A large or malformed window, or other content, gives an empty one.
+pub fn load(path: &Path, now: f64) -> (Window, bool) {
+    let read = || -> Option<Value> {
         use std::io::Read;
         let found = std::fs::symlink_metadata(path).ok()?;
         if !found.is_file() || found.len() > FILE_BYTES {
@@ -243,11 +265,16 @@ pub fn load(path: &Path, now: f64) -> Window {
             .take(FILE_BYTES)
             .read_to_end(&mut bytes)
             .ok()?;
-        Window::from_json(&serde_json::from_slice(&bytes).ok()?)
+        serde_json::from_slice(&bytes).ok()
     };
-    let mut window = read().unwrap_or_default();
+    let absent = matches!(std::fs::symlink_metadata(path), Err(error) if error.kind() == std::io::ErrorKind::NotFound);
+    let value = read().filter(Window::ours);
+    let writable = absent || value.is_some();
+    let mut window = value
+        .and_then(|value| Window::from_json(&value, now))
+        .unwrap_or_default();
     window.drop_old(now);
-    window
+    (window, writable)
 }
 
 /// Writes the window to `path` through a new file beside it.
@@ -296,16 +323,16 @@ pub fn now() -> f64 {
 
 /// Runs `f` on the window of `endpoint`, read from its file on first use and written back when it changed.
 pub fn with<T>(endpoint: &str, f: impl FnOnce(&mut Window) -> T) -> T {
-    static WINDOWS: OnceLock<Mutex<HashMap<String, Window>>> = OnceLock::new();
+    static WINDOWS: OnceLock<Mutex<HashMap<String, (Window, bool)>>> = OnceLock::new();
     let mut windows = WINDOWS.get_or_init(Default::default).lock().unwrap();
     let path = path(endpoint);
-    let window = windows.entry(endpoint.to_string()).or_insert_with(|| {
+    let (window, writable) = windows.entry(endpoint.to_string()).or_insert_with(|| {
         path.as_deref()
-            .map_or_else(Window::default, |path| load(path, now()))
+            .map_or_else(|| (Window::default(), false), |path| load(path, now()))
     });
     let before = window.clone();
     let out = f(window);
-    if let Some(path) = path.filter(|_| *window != before) {
+    if let Some(path) = path.filter(|_| *writable && *window != before) {
         save(&path, window);
     }
     out
@@ -458,7 +485,8 @@ mod tests {
         window.learn("sendTransaction", Some((20, 16)), Some(true), Some(7), 50.1);
         window.record("getSlot", 1.0);
         save(&path, &window);
-        let read = load(&path, 52.0);
+        let (read, writable) = load(&path, 52.0);
+        assert!(writable);
         assert_eq!(read.limits.get("sendTransaction"), Some(&20));
         assert_eq!(read.free, Some(true));
         assert_eq!(read.counts[ALL], VecDeque::from([(50.1, 7.0)]));
@@ -471,9 +499,47 @@ mod tests {
         assert_eq!(read.times[ALL], VecDeque::from([50.0]));
         for bad in ["{", "[]", r#"{"limits":{"a":"x"},"counts":{},"times":{}}"#] {
             std::fs::write(&path, bad).unwrap();
-            assert_eq!(load(&path, 52.0), Window::default());
+            assert_eq!(load(&path, 52.0), (Window::default(), false));
         }
         std::fs::remove_file(&path).unwrap();
-        assert_eq!(load(&path, 52.0), Window::default());
+        assert_eq!(load(&path, 52.0), (Window::default(), true));
+    }
+
+    #[test]
+    fn other_content_at_the_window_path_is_never_replaced() {
+        let path =
+            std::env::temp_dir().join(format!("basalt-pace-other-{}.json", std::process::id()));
+        for other in [
+            "[1,2,3]",
+            "key text",
+            r#"{"limits":{},"counts":{},"times":{},"x":1}"#,
+        ] {
+            std::fs::write(&path, other).unwrap();
+            assert!(!load(&path, 52.0).1);
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), other);
+        }
+        std::fs::write(
+            &path,
+            r#"{"limits":{"a":3},"free":null,"counts":{},"times":{}}"#,
+        )
+        .unwrap();
+        let (read, writable) = load(&path, 52.0);
+        assert!(writable && read.limits["a"] == 3);
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn out_of_range_values_do_not_delay_the_next_request() {
+        let path =
+            std::env::temp_dir().join(format!("basalt-pace-future-{}.json", std::process::id()));
+        let future = format!(
+            r#"{{"format":"{FORMAT}","limits":{{"getSlot":1}},"free":true,"counts":{{"":[[500.0,39]]}},"times":{{"getSlot":[500.0,500.0]}}}}"#
+        );
+        std::fs::write(&path, future).unwrap();
+        let (mut read, writable) = load(&path, 52.0);
+        assert!(writable);
+        assert_eq!(read, Window::default());
+        assert_eq!(read.wait("getSlot", 52.0, false), 0.0);
+        std::fs::remove_file(&path).unwrap();
     }
 }

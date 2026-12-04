@@ -199,7 +199,10 @@ pub fn by_prefix(tokens: &[TokenEntry], text: &str) -> Result<usize, String> {
         [at] => Ok(at),
         [] => Err(NOT_CHOICE.into()),
         _ => Err(found.iter().fold(
-            format!("  Several tokens start with {text}. Type more characters:\n"),
+            format!(
+                "  Several tokens start with {}. Type more characters:\n",
+                basalt_wire::shown(text)
+            ),
             |out, &at| out + &format!("  {}\n", tokens[at].mint),
         )),
     }
