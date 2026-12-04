@@ -128,7 +128,8 @@ with the last slot of the request when one is set, the `reclaim` command for
 its deposit with the fee key it needs, and the signature of any earlier
 attempt known to have paid a fee. Each
 RPC call has one time limit that covers its retries and its pauses when the
-RPC is busy.
+RPC is busy, and a reply still arriving at that limit is dropped. An
+`--expires` slot that has already been reached is refused before the approval.
 
 ## Transaction costs and proof
 
@@ -161,16 +162,16 @@ account reserve, for a starting balance of 2,444,040 lamports. The first
 send needs a 1,454,640-lamport wallet reserve, which a prior SOL deposit can
 cover. An initialized wallet keeps that reserve in its displayed total.
 
-The first SOL send used 3,491, 3,753 and 1,760 bytes and totaled 347,820 CU.
-The command returned at confirmation after 0.476 seconds, key signing
-included. Finalization was observed at 9.459 seconds. The 32-account execute
+The first SOL send used 3,491, 3,753 and 1,760 bytes and totaled 343,258 CU.
+The command returned at confirmation after 0.475 seconds, key signing
+included. Finalization was observed at 9.817 seconds. The 32-account execute
 sample used 2,925 bytes for the last step.
 
 | Scheduling, slots of about 240 ms | Finalized sends | Median (s) | Min (s) | Max (s) |
 | --- | ---: | ---: | ---: | ---: |
-| Wait for each confirmation | 10 | 1.127 | 1.035 | 1.240 |
-| Allow step 2 from processed state | 10 | 1.124 | 1.012 | 1.439 |
-| Three steps back to back (default) | 10 | 0.577 | 0.471 | 0.690 |
+| Wait for each confirmation | 10 | 1.150 | 1.112 | 1.272 |
+| Allow step 2 from processed state | 10 | 1.118 | 1.006 | 1.454 |
+| Three steps back to back (default) | 10 | 0.539 | 0.366 | 0.716 |
 
 Each time is the whole command, from start to confirmation. The ten
 back-to-back sends each landed in one block.
