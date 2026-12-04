@@ -28,6 +28,8 @@ token_amount() { spl balance --address "$1" 2>/dev/null || echo 0; }
 history() { sol transaction-history "$FEE" | grep -E '^[1-9A-HJ-NP-Za-km-z]{64,88}$' | sort || true; }
 meta() { curl -s "$RPC" -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"getTransaction","params":["'"$1"'",{"encoding":"base64","commitment":"confirmed","maxSupportedTransactionVersion":1}]}'; }
 field() { echo "$1" | grep -o "\"$2\":[0-9]*" | head -n 1 | cut -d: -f2; }
+# logged NAME TEXT: one of the step's transactions logged TEXT.
+logged() { local sig; for sig in $(cat "$WORK/$1.sigs"); do meta "$sig" | grep -q "$2" && return 0; done; return 1; }
 fresh() { solana-keygen new --config /dev/null --no-bip39-passphrase --silent --force --outfile "$WORK/$1.json" >/dev/null
           solana-keygen pubkey "$WORK/$1.json"; }
 
@@ -43,6 +45,7 @@ step() {
   [ "$code" = "$expected" ] || { cat "$WORK/$name.out" >&2; fail "$name exited $code, expected $expected"; }
   history > "$WORK/after.txt"
   sigs=$(comm -13 "$WORK/before.txt" "$WORK/after.txt")
+  echo "$sigs" | sed '/^$/d' > "$WORK/$name.sigs"
   for sig in $sigs; do
     detail=$(meta "$sig")
     count=$((count + 1))
@@ -97,6 +100,22 @@ step send-token-2022-new 0 "$BASALT" --local send "$R4" 20 --token "$MINT22" --y
 DEST22=$(spl address --program-id "$TOKEN_2022" --token "$MINT22" --owner "$R4" --verbose |
   sed -n 's/^Associated token address: *//p')
 [ "$(token_amount "$DEST22")" = 20 ] || fail "token-2022 received"
+logged send-token-2022-new 'Instruction: TransferCheckedWithFee' || fail "token-2022 send without the fee-checked transfer"
+
+# A Token-2022 token with a 1% transfer fee: the recipient gets the amount less the fee, as the confirmation said.
+MINTF=$(spl create-token --program-id "$TOKEN_2022" --mint-authority "$FEE" --decimals 2 \
+  --transfer-fee-basis-points 100 --transfer-fee-maximum-fee 1000 | sed -n 's/^Address: *//p')
+spl create-account "$MINTF" --owner "$FP" >/dev/null
+spl mint "$MINTF" 100 --mint-authority "$FP" >/dev/null
+spl transfer --owner "$FP" "$MINTF" 100 "$VAULT" --fund-recipient --allow-unfunded-recipient \
+  --allow-non-system-account-recipient >/dev/null
+R5=$(fresh r5)
+step send-token-2022-fee 0 "$BASALT" --local send "$R5" 10 --token "$MINTF" --yes
+grep -q 'The recipient gets 9.9 (990 base units)' "$WORK/send-token-2022-fee.out" || fail "fee not shown"
+DESTF=$(spl address --program-id "$TOKEN_2022" --token "$MINTF" --owner "$R5" --verbose |
+  sed -n 's/^Associated token address: *//p')
+[ "$(token_amount "$DESTF")" = 9.9 ] || fail "token-2022 with fee: recipient did not get 9.9"
+logged send-token-2022-fee 'Instruction: TransferCheckedWithFee' || fail "fee send without the fee-checked transfer"
 
 # A plan of two payments, then both claims.
 P1=$(fresh p1)
@@ -118,7 +137,7 @@ BEFORE=$(lamports "$FEE")
 step send-refused 2 "$BASALT" --local send "$R1" 1000 --yes
 [ "$(lamports "$FEE")" = "$BEFORE" ] || fail "refused send paid something"
 
-# A send stopped after its first transaction, then the guided start returns its deposit.
+# A send stopped after its first transaction; the guided start only reports the deposit, reclaim returns it.
 BEFORE=$(lamports "$FEE")
 start=$(now)
 "$BASALT" --local send "$R1" 0.001 --yes --priority-fee 1 > "$WORK/interrupted.out" 2>&1 &
@@ -127,13 +146,24 @@ while kill -0 "$PID" 2>/dev/null && ! grep -q '^2/3' "$WORK/interrupted.out"; do
 kill -9 "$PID" 2>/dev/null || true
 wait "$PID" 2>/dev/null || true
 grep -q '^2/3' "$WORK/interrupted.out" || fail "the send finished before it could be stopped"
+# A step sent just before the stop can still land: wait until the fee address history stops changing.
+history > "$WORK/settled.txt"
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  sleep 2
+  history > "$WORK/settling.txt"
+  cmp -s "$WORK/settled.txt" "$WORK/settling.txt" && break
+  mv "$WORK/settling.txt" "$WORK/settled.txt"
+done
 HELD=$((BEFORE - $(lamports "$FEE")))
 ROWS="$ROWS$(printf '%-28s %4s %10s %8s %8s' send-stopped '-' '-' '-' \
   "$(awk -v a="$start" -v b="$(now)" 'BEGIN { printf "%.1f", b - a }')")
 "
 echo "ok send-stopped (fee address holds $HELD lamports less)"
-step guided-returns-deposit 0 sh -c "'$BASALT' --local < /dev/null"
-grep -q '^Returned ' "$WORK/guided-returns-deposit.out" || fail "no deposit returned"
+step guided-shows-deposit 0 sh -c "'$BASALT' --local < /dev/null"
+grep -q 'Run basalt reclaim to return it.' "$WORK/guided-shows-deposit.out" || fail "waiting deposit not shown"
+[ ! -s "$WORK/guided-shows-deposit.sigs" ] || fail "the guided start sent a transaction"
+step reclaim 0 "$BASALT" --local reclaim --yes
+grep -q '^Returned ' "$WORK/reclaim.out" || fail "no deposit returned"
 AFTER=$(lamports "$FEE")
 echo "fee address: $BEFORE before the stopped send, $AFTER after the return"
 

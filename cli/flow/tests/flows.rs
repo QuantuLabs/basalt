@@ -382,7 +382,10 @@ fn flows_match_the_python_client() {
         );
         let expected = match case.get("ok") {
             Some(ok) => json!({"ok": ok}),
-            None => json!({"error": case["error"], "refused": case["refused"]}),
+            None => json!({
+                "error": case["error"].as_str().unwrap().replace("./basalt", "basalt"),
+                "refused": case["refused"]
+            }),
         };
         assert_eq!(result, expected, "{name}: result");
         checked += 1;

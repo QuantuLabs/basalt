@@ -75,6 +75,7 @@ def prepare(work, fixture):
         path = os.path.join(work, "..", "feekey.json")
         with open(path, "w") as file:
             file.write(fixture["feekey"])
+        os.chmod(path, 0o600)
         env["BASALT_TEST_FEEKEY"] = os.path.abspath(path)
     return env
 

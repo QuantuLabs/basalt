@@ -163,6 +163,7 @@ def prepare_token(rpc, read_account, vault, sponsor, mint, recipient, amount, de
         if basis_points > 10_000:
             raise ValueError('This token has an invalid fee schedule.')
         fee = min(maximum, (amount * basis_points + 9999) // 10_000)
+    if program == TOKEN_2022:
         data = struct.pack('<BBQBQ', 26, 1, amount, decimals, fee)
     transfer = Instruction(program, data, [
         AccountMeta(source, False, True), AccountMeta(mint, False, False),

@@ -12,6 +12,7 @@
   "fees.json": "[9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,253,23,36,56,90,160,199,91,100,251,120,205,96,47,161,217,145,253,235,247,107,19,197,142,215,2,234,200,53,233,246,24]"
  },
  "genpkey": "-----BEGIN PRIVATE KEY-----\nMFICAQAwCwYJYIZIAWUDBAMUBEACnZ8SzcZu2WX7RuMGBjkqqHk2uQXwdotkAWQd\naOUoSYAJ5BQE6SCO0XmRYvndwDgPuWAGhNyJYjA3nw7WNDbO\n-----END PRIVATE KEY-----\n",
+ "feekey": null,
  "signatures": [],
  "exchanges": [
   {
@@ -97,7 +98,7 @@
   }
  ],
  "transactions": [],
- "stdout": "Wallet address CzP5uKkchC3QMffmmv6nCBwiQXEDMCBDbED6yNrQoXbg\nFee address J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf pays for your sends.\nKeep 2,444,040 lamports at the fee address for one send (15,000 in fees, 1,538,160 returned after the send, 890,880 kept in the address). Its 50,000,000 lamports cover 3,171 sends.\nBack up your wallet key at key.pem. You need it to spend.\nFund the wallet address, then run\n./basalt --local assets --key key.pem --fees fees.json\n",
+ "stdout": "Wallet address CzP5uKkchC3QMffmmv6nCBwiQXEDMCBDbED6yNrQoXbg\nFee address J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf pays for your sends.\nKeep 2,444,040 lamports at the fee address for one send (15,000 in fees, 1,538,160 returned after the send, 890,880 kept in the address). Its 50,000,000 lamports cover 3,171 sends.\nBack up your wallet key at key.pem (needed to spend) and your fee key at fees.json (needed to return a deposit from an interrupted send).\nFund the wallet address, then run\n./basalt --local assets --key key.pem --fees fees.json\n",
  "stderr": "Local network for test SOL.\n",
  "exit_code": 0
 }

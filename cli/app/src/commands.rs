@@ -50,7 +50,7 @@ pub fn quote(part: &str) -> String {
 
 /// The command line that runs `verb` with the same network and key choices.
 pub fn command_text(args: &Args, verb: &str, fees: Option<&str>, key: bool) -> String {
-    let mut parts = vec!["./basalt".to_string()];
+    let mut parts = vec!["basalt".to_string()];
     if args.flag("local") {
         parts.push("--local".into());
     }
@@ -112,7 +112,7 @@ pub fn create_key(path: &Path) -> Result<[u8; 32], Fail> {
 pub fn open_key(path: &Path) -> Result<Vec<u8>, Fail> {
     if !lexists(path) {
         return refuse(format!(
-            "Could not open {}. Check the path or run ./basalt new.",
+            "Could not open {}. Check the path or run basalt new.",
             path.display()
         ));
     }
@@ -145,8 +145,9 @@ pub fn new(args: &Args, profile: &Profile, key_path: &Path, fee_path: &Path) -> 
     println!("Fee address {} pays for your sends.", fee_pubkey(&payer));
     print_fee_budget(&budget);
     println!(
-        "Back up your wallet key at {}. You need it to spend.",
-        key_path.display()
+        "Back up your wallet key at {} (needed to spend) and your fee key at {} (needed to return a deposit from an interrupted send).",
+        key_path.display(),
+        fee_path.display()
     );
     if n(&budget, "sends") > 0 {
         println!("Fund the wallet address, then run");
@@ -242,7 +243,7 @@ pub fn approve(args: &Args, description: &str, cost: &Map<String, Value>) -> Res
             grouped(n(cost, "vault_top_up"))
         );
     }
-    let required: u64 = [
+    let required: u128 = [
         "fees",
         "priority_max",
         "fee_reserve",
@@ -251,23 +252,62 @@ pub fn approve(args: &Args, description: &str, cost: &Map<String, Value>) -> Res
         "new_account_rent",
     ]
     .iter()
-    .map(|name| n(cost, name))
+    .map(|name| n(cost, name) as u128)
     .sum();
-    flow::check_fee_funds(n(cost, "fee_balance") as u128, required as u128)?;
+    flow::check_fee_funds(n(cost, "fee_balance") as u128, required)?;
     if args.flag("guided") {
-        println!("{}", total_line(cost, required));
+        let ceiling = required + n(cost, "retry_fees") as u128 + n(cost, "reopen_rent") as u128;
+        println!("{}", total_line(cost, ceiling));
     }
     confirm(args)
 }
 
-/// The total a send takes from the fee address and what comes back.
-pub fn total_line(cost: &Map<String, Value>, required: u64) -> String {
-    let held = n(cost, "receipt_top_up") + n(cost, "fee_reserve");
+/// The most a send can take from the fee address, retries and a reopened token account included, and what comes back.
+pub fn total_line(cost: &Map<String, Value>, ceiling: u128) -> String {
+    let held = n(cost, "receipt_top_up") as u128 + n(cost, "fee_reserve") as u128;
     format!(
         "Total cost: up to {} lamports from the fee address, {} of them returned or kept there after the send.",
-        grouped(required),
-        grouped(held)
+        flow::commas(ceiling),
+        flow::commas(held)
     )
+}
+
+fn network() -> Error {
+    Error::Invalid("Could not read the network response. Check the network and try again.".into())
+}
+
+/// The refusal for an account given twice with different flags.
+pub const CONFLICTING: &str = "The same account appears twice with different signer or writable flags. Give both entries the same flags.";
+
+/// The wallet's execute instruction for `call`; refuses when its last transaction would carry more than 64 account keys.
+pub fn execute_action(
+    program: &Pubkey,
+    vault: &Pubkey,
+    receipt: &Pubkey,
+    payer: &Pubkey,
+    call: &Instruction,
+    nonce: u64,
+    expiry: u64,
+) -> Result<Instruction, Error> {
+    let action =
+        basalt_wire::execute_instruction(program, vault, receipt, payer, call, nonce, expiry)
+            .map_err(|error| match error {
+                Error::Refused(text) if text.contains("conflicting permissions") => {
+                    Error::Refused(CONFLICTING.into())
+                }
+                other => other,
+            })?;
+    let mut keys: Vec<Pubkey> = action.accounts.iter().map(|m| m.pubkey).collect();
+    keys.extend([*payer, *program]);
+    keys.sort_by_key(|key| key.0);
+    keys.dedup();
+    if keys.len() > 64 {
+        return Err(basalt_base::Error::Refused(format!(
+            "This call needs {} accounts in one transaction; the limit is 64. Use fewer distinct accounts.",
+            keys.len()
+        )));
+    }
+    Ok(action)
 }
 
 fn execute_builder<'a>(
@@ -278,7 +318,7 @@ fn execute_builder<'a>(
     setup: Vec<Instruction>,
 ) -> impl FnMut(&Pubkey, u64) -> Result<(Vec<Instruction>, Vec<u8>), basalt_base::Error> + 'a {
     move |receipt, expiry| {
-        let action = basalt_wire::execute_instruction(
+        let action = execute_action(
             program,
             &wallet.address,
             receipt,
@@ -369,7 +409,7 @@ pub fn show_result(
         Ok(())
     })();
     if refreshed.is_err() {
-        println!("Balances could not be refreshed. Run ./basalt assets.");
+        println!("Balances could not be refreshed. Run basalt assets.");
     }
 }
 
@@ -393,6 +433,7 @@ pub fn send(
 ) -> Out {
     let fee_address = fee_pubkey(payer);
     let mut extra_rent = 0;
+    let mut reopen_rent = 0;
     let mut token_addresses: Vec<(&str, Pubkey, u8)> = Vec::new();
     let named = args.text("recipient").unwrap_or_default();
     let (token, asset, collection) = (
@@ -473,9 +514,10 @@ pub fn send(
                 grouped(extra_rent)
             );
         } else {
+            reopen_rent = minimum_balance(rpc, details.space)?;
             description += &format!(
                 "\nIf the recipient closes that token account before the send lands, reopening it takes {} lamports from the fee address.",
-                grouped(minimum_balance(rpc, details.space)?)
+                grouped(reopen_rent)
             );
         }
         token_addresses.push(("Wallet", prepared.transfer.accounts[0].pubkey, decimals));
@@ -518,7 +560,11 @@ pub fn send(
     if wallet.head != [0; 32] {
         description += "\nThis also cancels the remaining payments of the current plan.";
     }
-    let mut approve_send = |cost: &Map<String, Value>| approve(args, &description, cost);
+    let mut approve_send = |cost: &Map<String, Value>| {
+        let mut cost = cost.clone();
+        cost.insert("reopen_rent".into(), json!(reopen_rent));
+        approve(args, &description, &cost)
+    };
     let price = args.number("priority_fee").unwrap_or(0);
     let mut result = object(
         flow::relay(
@@ -595,16 +641,20 @@ pub fn install_plan(
 ) -> Out {
     let payments = args.payments();
     let slot = basalt_net::current_slot(rpc)?;
-    let expires = args.number("expires").unwrap_or(slot + 1500);
+    let expires = match args.number("expires") {
+        Some(expires) => expires,
+        None => slot.checked_add(1500).ok_or_else(network)?,
+    };
     let scope: [u8; 128] = wallet.scope(program).try_into().unwrap();
     let (request, plan) = payment_plan(&scope, wallet.nonce, expires, &payments)?;
     let details = plan_json(&plan);
     let mut description = "Cancel the current payment plan.".to_string();
     if !payments.is_empty() {
+        let total: u128 = payments.iter().map(|(_, a)| *a as u128).sum();
         check_spendable(
             rpc,
             wallet,
-            payments.iter().map(|(_, a)| a).sum(),
+            u64::try_from(total).unwrap_or(u64::MAX),
             Some(121),
         )?;
         let mut opened = Vec::new();
@@ -630,7 +680,9 @@ pub fn install_plan(
             description += &format!("\nPay {} to {}.", describe_sol(item.amount), item.recipient);
         }
         if wallet.size < 121 {
-            let extra = minimum_balance(rpc, 121)? - minimum_balance(rpc, 81)?;
+            let extra = minimum_balance(rpc, 121)?
+                .checked_sub(minimum_balance(rpc, 81)?)
+                .ok_or_else(network)?;
             description += &format!(
                 "\nKeep {} more lamports at the wallet address to store the plan.",
                 grouped(extra)
@@ -705,7 +757,7 @@ pub fn install_plan(
 /// Sends the next payment of an installed plan.
 pub fn claim(args: &Args, rpc: &Rpc, program: &Pubkey, wallet: &Vault, payer: &SigningKey) -> Out {
     if wallet.head == [0; 32] {
-        return refuse("There is no active payment plan. Run ./basalt plan to install one.");
+        return refuse("There is no active payment plan. Run basalt plan to install one.");
     }
     basalt_net::check_expiry(rpc, wallet.expiry)?;
     let recipient = Pubkey(args.bytes("recipient").unwrap());
@@ -725,7 +777,7 @@ pub fn claim(args: &Args, rpc: &Rpc, program: &Pubkey, wallet: &Vault, payer: &S
     let digest: [u8; 32] = <sha2::Sha256 as sha2::Digest>::digest(&request).into();
     if wallet.nonce != number || digest != wallet.head {
         return refuse(
-            "That payment is not next in the plan. Check the commands printed by ./basalt plan.",
+            "That payment is not next in the plan. Check the commands printed by basalt plan.",
         );
     }
     check_spendable(rpc, wallet, amount, None)?;
@@ -987,7 +1039,11 @@ pub fn run(args: &Args, profile: &Profile, key_path: Option<PathBuf>, fee_path: 
         return refuse("Use the selected network to install a plan.");
     }
     let (rpc, program) = basalt_net::open(profile)?;
-    let payer = ensure_fee_key(&rpc, fee_path)?;
+    let payer = if command == "reclaim" {
+        read_fee_key(fee_path)?
+    } else {
+        ensure_fee_key(&rpc, fee_path)?
+    };
     progress_line(&network_label);
     let wallet = if explicit_claim {
         Some(flow::stored_vault(
@@ -1106,7 +1162,7 @@ pub fn reclaim_command(
             fee_pubkey(payer)
         );
     } else {
-        println!("No send deposit to return.");
+        println!("No deposit is waiting for fee key {}.", fee_pubkey(payer));
     }
     Ok(Value::Object(result))
 }
@@ -1117,8 +1173,8 @@ fn token_json(token: &basalt_assets::TokenEntry) -> Value {
            "decimals": token.decimals, "ui_amount": token.ui_amount})
 }
 
-/// Returns the deposit an interrupted send left behind, printing one line; `Ok(0)` when none.
-pub fn return_interrupted_deposit(
+/// Lamports of the deposit an interrupted send left behind for this wallet and fee key; 0 when none.
+pub fn waiting_deposit(
     rpc: &Rpc,
     program: &Pubkey,
     wallet: &Vault,
@@ -1131,35 +1187,10 @@ pub fn return_interrupted_deposit(
         wallet.nonce,
         program,
     );
-    match read_account(rpc, &receipt)? {
-        Some(account) if account.owner == *program && account.lamports > 0 => {}
-        _ => return Ok(0),
-    }
-    let mut accept = |cost: &Map<String, Value>| {
-        let required = ["fees", "priority_max", "fee_reserve"]
-            .iter()
-            .map(|name| n(cost, name) as u128)
-            .sum();
-        flow::check_fee_funds(n(cost, "fee_balance") as u128, required)
-    };
-    let result = object(flow::reclaim(
-        rpc,
-        program,
-        payer,
-        &wallet.address,
-        wallet.nonce,
-        &mut accept,
-        0,
-    )?);
-    let refunded = n(&result, "refunded_lamports");
-    if refunded > 0 {
-        println!(
-            "Returned {} lamports from an interrupted send to {}.",
-            grouped(refunded),
-            fee_pubkey(payer)
-        );
-    }
-    Ok(refunded)
+    Ok(match read_account(rpc, &receipt)? {
+        Some(account) if account.owner == *program => account.lamports,
+        _ => 0,
+    })
 }
 
 /// The fee key; when its file is missing, creates it and prints its address and the lamports to put on it.
@@ -1183,4 +1214,68 @@ pub fn ensure_fee_key(rpc: &Rpc, fee_path: &Path) -> Result<SigningKey, Fail> {
         fee_pubkey(&payer)
     );
     Ok(payer)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use basalt_base::AccountMeta;
+
+    fn key(byte: u8) -> Pubkey {
+        Pubkey([byte; 32])
+    }
+
+    fn call(count: u32) -> Instruction {
+        let target = key(9);
+        let mut accounts = vec![AccountMeta {
+            pubkey: target,
+            is_signer: false,
+            is_writable: false,
+        }];
+        for i in 1..count {
+            let mut address = [0; 32];
+            address[..4].copy_from_slice(&i.to_le_bytes());
+            accounts.push(AccountMeta {
+                pubkey: Pubkey(address),
+                is_signer: false,
+                is_writable: true,
+            });
+        }
+        Instruction {
+            program_id: target,
+            data: b"ix".to_vec(),
+            accounts,
+        }
+    }
+
+    fn action(call: &Instruction) -> Result<Instruction, Error> {
+        execute_action(&key(1), &key(2), &key(3), &key(4), call, 7, 8)
+    }
+
+    #[test]
+    fn counts_the_accounts_of_the_last_transaction() {
+        assert_eq!(action(&call(60)).unwrap().accounts.len(), 62);
+        assert_eq!(
+            action(&call(61)).unwrap_err().to_string(),
+            "This call needs 65 accounts in one transaction; the limit is 64. Use fewer distinct accounts."
+        );
+        let mut twice = call(2);
+        twice.accounts.push(AccountMeta {
+            is_writable: false,
+            ..twice.accounts[1]
+        });
+        assert_eq!(action(&twice).unwrap_err().to_string(), CONFLICTING);
+    }
+
+    #[test]
+    fn ceiling_counts_retries_and_reopened_account() {
+        let cost = json!({"receipt_top_up": 10, "fee_reserve": 5})
+            .as_object()
+            .unwrap()
+            .clone();
+        assert_eq!(
+            total_line(&cost, (u64::MAX as u128) * 2),
+            "Total cost: up to 36,893,488,147,419,103,230 lamports from the fee address, 15 of them returned or kept there after the send."
+        );
+    }
 }

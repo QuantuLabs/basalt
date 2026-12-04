@@ -9,7 +9,7 @@ use basalt_net::{
 };
 use basalt_wire::{
     close, compile, expected_receipt, initialize, packets, priority, receipt_address,
-    receipt_setup, transaction, BURST_LIMITS, MAX_CU, RECEIPT_LEN, SIGNATURE_BYTES, SYSTEM,
+    receipt_setup, signed_transaction, BURST_LIMITS, MAX_CU, RECEIPT_LEN, SIGNATURE_BYTES, SYSTEM,
     VAULT_SEED,
 };
 use ed25519_dalek::SigningKey;
@@ -52,7 +52,8 @@ fn invalid(text: impl Into<String>) -> Error {
     Error::Invalid(text.into())
 }
 
-fn commas(value: u128) -> String {
+/// Writes a number with comma separators.
+pub fn commas(value: u128) -> String {
     let digits = value.to_string();
     let mut out = String::new();
     for (index, digit) in digits.chars().enumerate() {
@@ -77,7 +78,7 @@ fn builder<'a>(payer: &'a SigningKey, instructions: &'a [Instruction]) -> Box<Bu
             [0; 64]
         };
         Ok((
-            transaction(&message, &[signature]),
+            signed_transaction(&message, &[signature])?,
             bs58::encode(signature).into_string(),
         ))
     })
@@ -109,7 +110,7 @@ pub fn submit(
 
 /// Simulates the token or asset call at top level before anything is signed.
 pub fn dry_run(rpc: &Rpc, payer: &Pubkey, instructions: &[Instruction]) -> Result<(), Fault> {
-    basalt_net::dry_run(rpc, &basalt_wire::unsigned(payer, instructions))
+    basalt_net::dry_run(rpc, &basalt_wire::try_unsigned(payer, instructions)?)
 }
 
 fn failed(label: &str, signature: &str, failure: &Value) -> Fault {
@@ -296,7 +297,9 @@ pub fn fee_budget<R: Reader + ?Sized>(
     );
     let rent = minimum_balance(rpc, RECEIPT_LEN)? as u128;
     quote.insert("receipt_rent".into(), json!(rent as u64));
-    quote.insert("minimum".into(), json!(fees + rent + reserve));
+    let minimum = u64::try_from(fees + rent + reserve)
+        .map_err(|_| invalid("Could not read the network fee. Try again."))?;
+    quote.insert("minimum".into(), json!(minimum));
     quote.insert(
         "sends".into(),
         json!(balance.saturating_sub(rent + reserve) / fees),
@@ -338,6 +341,7 @@ pub fn steps_one_two(
         confirmed(rpc, &one, "step 1")?;
     }
     progress("2/3 Checking the send");
+    check_expiry(rpc, expiry)?;
     let fast = pipeline && state["confirmationStatus"] == "processed";
     let mut two = None;
     let attempt = (|| {
@@ -439,6 +443,7 @@ pub fn burst(
         };
         two = step(rpc, "step 2", payer, second, 0, options)?;
         confirmed(rpc, &two, "step 2")?;
+        check_expiry(rpc, expiry)?;
     }
     let three = submit(rpc, "step 3", third, payer, 0)?;
     Ok([one, two, three])
@@ -553,7 +558,7 @@ pub fn relay_timed(
         };
         let mut cost = quote.clone();
         for (name, value) in [
-            ("receipt_refund", existing as u128 + top_up as u128),
+            ("receipt_refund", rent.max(existing) as u128),
             ("receipt_top_up", top_up as u128),
             ("vault_rent", vault_rent as u128),
             ("vault_top_up", vault_top_up as u128),
@@ -579,7 +584,12 @@ pub fn relay_timed(
         }
         let last_slot = || -> Result<u64, Error> {
             let slot = current_slot(rpc)?;
-            let last = expiry.unwrap_or(slot + EXPIRY_SLOTS);
+            let last = match expiry {
+                Some(last) => last,
+                None => slot
+                    .checked_add(EXPIRY_SLOTS)
+                    .ok_or_else(|| invalid("Could not read the network clock. Try again."))?,
+            };
             if last <= slot {
                 return Err(invalid(format!(
                     "This request can no longer land before its last slot {last}. Choose a later expiry and run the command again."

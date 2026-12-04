@@ -317,7 +317,8 @@ def new(args, profile, key_path, fee_path):
     print(f"Wallet address {address}")
     print(f"Fee address {payer.pubkey()} pays for your sends.")
     print_fee_budget(budget)
-    print(f"Back up your wallet key at {key_path}. You need it to spend.")
+    print(f"Back up your wallet key at {key_path} (needed to spend) and your fee key at {fee_path} "
+          "(needed to return a deposit from an interrupted send).")
     if budget["sends"]:
         print("Fund the wallet address, then run")
     else:
@@ -751,7 +752,7 @@ def run(args, profile, key_path, fee_path):
             print(f"Returned {'' if result['settled'] else 'about '}{result['refunded_lamports']:,} lamports "
                   f"to {payer.pubkey()}.")
         else:
-            print("No send deposit to return.")
+            print(f"No deposit is waiting for fee key {payer.pubkey()}.")
         return result
 
     def sign(request):

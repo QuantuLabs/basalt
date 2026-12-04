@@ -89,6 +89,11 @@ def mint_data(decimals, supply, extensions=b""):
     return data + bytes(83) + b"\x01" + extensions if extensions else data
 
 
+def transfer_fee(basis_points, maximum):
+    newer = struct.pack("<QQH", 0, maximum, basis_points)
+    return struct.pack("<HH", 1, 108) + bytes(72) + newer + newer
+
+
 def token_data(mint, owner, amount, state=1):
     return bytes(mint) + bytes(owner) + struct.pack("<Q", amount) + bytes(36) + bytes([state]) + bytes(56)
 
@@ -126,6 +131,9 @@ class World:
 
     def getSlot(self, options):
         return SLOT
+
+    def getEpochInfo(self, options):
+        return {"absoluteSlot": SLOT, "blockHeight": SLOT, "epoch": 5, "slotIndex": 0, "slotsInEpoch": 432_000}
 
     def getLatestBlockhash(self, options):
         return self.context({"blockhash": BLOCKHASH, "lastValidBlockHeight": SLOT + 150})
@@ -262,6 +270,15 @@ SCENARIOS = {
                                World([opened(), recipient()]), True),
     "send_sol_below_minimum_verbose": ([*SEND[:2], str(RECIPIENT), "1.999", *SEND[2:], "--verbose"],
                                        World([opened(), recipient()]), True),
+    "send_token2022_fee": ([*SEND[:2], str(RECIPIENT), "7", "--token", str(MINT22), *SEND[2:]], World([
+        opened(), (MINT22, TOKEN_2022, mint_data(2, 10**6, transfer_fee(250, 10**6)), rent(278)),
+        (ata(VAULT, MINT22, TOKEN_2022), TOKEN_2022, token_data(MINT22, VAULT, 5_000), rent(165)),
+    ]), True),
+    "plan_sum_too_large": (["--local", "plan", *KEY_ARGS, "--yes", "--pay", f"{RECIPIENT}:{2**63}",
+                            "--pay", f"{OTHER}:{2**63}"], World([opened(), recipient()]), True),
+    "reclaim_none": (["--local", "reclaim", *KEY_ARGS, "--yes"], World([opened(nonce=5)]), True),
+    "reclaim_no_fee_key": (["--local", "reclaim", "--key", "key.pem", "--fees", "missing.json", "--yes"],
+                           World([opened(nonce=5)]), True),
     "send_after_interrupted": ([*SEND[:2], str(RECIPIENT), "0.25", *SEND[2:]], World([
         opened(nonce=5), recipient(), (RECEIPT, str(PROGRAM), b"\x03" + bytes(range(92)), rent(93)),
     ]), True),
@@ -272,9 +289,13 @@ BASALT_ONLY = {
     "guided_start_with_key": (["--local"], World([
         opened(nonce=5), (RECEIPT, str(PROGRAM), b"\x03" + bytes(92), rent(93)),
     ]), {".basalt/key.pem": PEM, ".basalt/fees.json": PAYER.to_json()}),
+    "send_guided_spl": (["--local", "send", "0.5", str(MINT), str(RECIPIENT), *KEY_ARGS, "--yes"],
+                        SCENARIOS["send_spl_existing"][1], {"key.pem": PEM, "fees.json": PAYER.to_json()}),
     "fee_key_created": ([*SEND[:2], str(RECIPIENT), "0.25", *SEND[2:]], World([opened(), recipient()]),
                         {"key.pem": PEM}),
 }
+
+BORROWED = {"fee_key_created": "send_sol_later", "send_guided_spl": "send_spl_existing"}
 
 
 def record(name):
@@ -296,8 +317,8 @@ def record(name):
     log = os.path.join(STATE, "run", "signatures.log")
     if os.path.exists(log):
         os.remove(log)
-    if name == "fee_key_created":
-        with open(os.path.join(FIXTURES, "send_sol_later.json")) as file:
+    if name in BORROWED:
+        with open(os.path.join(FIXTURES, f"{BORROWED[name]}.json")) as file:
             fixture["signatures"] = json.load(file)["signatures"]
         env["BASALT_TEST_SIGNATURES"] = os.path.join(STATE, "run", "signatures.txt")
         with open(env["BASALT_TEST_SIGNATURES"], "w") as file:

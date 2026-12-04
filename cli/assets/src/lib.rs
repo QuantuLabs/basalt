@@ -16,7 +16,7 @@ pub const MPL_CORE: Pubkey = Pubkey(bs("CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZN
 pub const SYSTEM: Pubkey = Pubkey([0; 32]);
 
 const NOT_HELD: &str =
-    "No token account holds this token at that address. Check the mint with ./basalt assets.";
+    "No token account holds this token at that address. Check the mint with basalt assets.";
 
 const fn bs(text: &str) -> [u8; 32] {
     const ALPHABET: &[u8] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
@@ -393,6 +393,8 @@ pub fn prepare_token(
             return Err(refused("This token has an invalid fee schedule."));
         }
         fee = maximum.min(((amount as u128 * basis_points as u128).div_ceil(10_000)) as u64);
+    }
+    if *program == TOKEN_2022 {
         data = vec![26, 1];
         data.extend(amount.to_le_bytes());
         data.push(details.decimals);

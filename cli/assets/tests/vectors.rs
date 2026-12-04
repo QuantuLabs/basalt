@@ -114,7 +114,9 @@ fn matches_the_python_client() {
         match case.get("err") {
             Some(text) => assert_eq!(
                 got,
-                Err(Error::Refused(text.as_str().unwrap().into())),
+                Err(Error::Refused(
+                    text.as_str().unwrap().replace("./basalt", "basalt")
+                )),
                 "{name}"
             ),
             None => assert_eq!(got.as_ref().ok(), Some(&case["ok"]), "{name}"),

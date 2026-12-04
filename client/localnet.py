@@ -564,6 +564,7 @@ def _steps_one_two(rpc, first, second, payer, price, progress, receipt, expiry, 
     if state["err"] is not None:
         _confirmed(rpc, one, "step 1")
     progress("2/3 Checking the send")
+    _check_expiry(rpc, expiry)
     fast = PIPELINE and state["confirmationStatus"] == "processed"
     two = None
     try:
@@ -615,6 +616,7 @@ def _burst(rpc, first, second, third, payer, progress, receipt, expiry, reserve,
     if failed[1] is not None:
         two = _send_step(rpc, "step 2", second, payer, 0, receipt=receipt)
         _confirmed(rpc, two, "step 2")
+        _check_expiry(rpc, expiry)
     return [one, two, submit(rpc, "step 3", third, payer)]
 
 
@@ -725,11 +727,16 @@ def _execute_instruction(program, vault, receipt, sponsor, call, nonce, expiry):
             raise ValueError("This asset requires an additional signature.")
         flag = (meta.is_writable << 6) | (meta.is_signer << 7)
         if flags.setdefault(address, flag) != flag:
-            raise ValueError("This asset's transfer request gives conflicting permissions.")
+            raise ValueError("The same account appears twice with different signer or writable flags. "
+                             "Give both entries the same flags.")
         if address not in indices:
             indices[address] = len(accounts)
             accounts.append(meta)
         metas.append(indices[address] | flag)
+    count = len({meta.pubkey for meta in accounts} | {sponsor, program})
+    if count > 64:
+        raise ValueError(f"This call needs {count} accounts in one transaction; the limit is 64. "
+                         "Use fewer distinct accounts.")
     data = b"\x04" + struct.pack("<QQB", nonce, expiry, len(metas)) + metas + call.data
     return Instruction(program, data, accounts)
 

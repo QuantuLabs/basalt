@@ -5,6 +5,7 @@ Usage: replay_check.py [--client CMD] [FIXTURE.json ...]   (default: the Python 
 
 The client runs with --local against 127.0.0.1:$PQS_LOCAL_PORT, HOME and cwd set to a fresh work directory,
 and honours BASALT_TEST_SIGNATURES and BASALT_TEST_GENPKEY (see pyclient.py).
+A Python recording names its launcher ./basalt; the executable's output is compared with basalt in its place.
 """
 
 import argparse
@@ -71,6 +72,8 @@ def replay(command, fixture, python):
     for label, got, want in (("stdout", stdout, fixture["stdout"].replace("{HOME}", work)),
                              ("stderr", stderr, (fixture["stderr"] if python else fixture.get("stderr_basalt", fixture["stderr"])).replace("{HOME}", work)),
                              ("exit code", code, fixture["exit_code"])):
+        if not python and isinstance(want, str):
+            want = want.replace("./basalt", "basalt")
         if not differences and got != want:
             if isinstance(got, str):
                 got_lines, want_lines = got.splitlines(), want.splitlines()

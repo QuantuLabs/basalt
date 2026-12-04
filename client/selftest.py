@@ -59,4 +59,23 @@ if __name__ == "__main__":
         except argparse.ArgumentTypeError:
             continue
         raise AssertionError(f"accepted invalid argument {value!r}")
+    from solders.instruction import AccountMeta, Instruction
+    from localnet import _execute_instruction
+    sponsor, receipt, target = payer.pubkey(), Pubkey.from_bytes(b"c" * 32), Pubkey.from_bytes(b"t" * 32)
+
+    def call(count):
+        metas = [AccountMeta(target, False, False)] + [
+            AccountMeta(Pubkey.from_bytes(i.to_bytes(32, "little")), False, True) for i in range(1, count)]
+        return Instruction(target, b"ix", metas)
+
+    assert len(_execute_instruction(program, vault, receipt, sponsor, call(60), 7, 8).accounts) == 62
+    for bad, text in ((call(61), "This call needs 65 accounts in one transaction; the limit is 64."),
+                      (Instruction(target, b"", [AccountMeta(target, False, True), AccountMeta(target, False, False)]),
+                       "The same account appears twice with different signer or writable flags.")):
+        try:
+            _execute_instruction(program, vault, receipt, sponsor, bad, 7, 8)
+        except ValueError as error:
+            assert str(error).startswith(text), error
+            continue
+        raise AssertionError("accepted an invalid call")
     print("Basalt client self-test passed")

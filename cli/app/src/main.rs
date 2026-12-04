@@ -139,7 +139,7 @@ pub fn key_paths(args: &Args, profile: &Profile) -> Result<(Option<PathBuf>, Pat
     {
         let create = matches!(args.command.as_str(), "new" | "keygen");
         if create {
-            let _ = basalt_keys::private_directory(&directory, true);
+            basalt_keys::private_directory(&directory, true)?;
         }
         basalt_keys::private_directory(&directory, false)?;
     }
@@ -155,7 +155,13 @@ fn main() {
         println!("{VERSION}");
         return;
     }
-    let (argv, guided) = guide::reorder_send(argv);
+    let (argv, guided) = match guide::reorder_send(argv) {
+        Ok(reordered) => reordered,
+        Err(text) => {
+            eprintln!("Error. {text}");
+            std::process::exit(2);
+        }
+    };
     let mut args = match parse(&argv) {
         Parsed::Help(text) => {
             print!("{text}");
@@ -199,9 +205,9 @@ pub fn run_main(mut args: Args) -> i32 {
             0
         }
         Err(fail) => {
-            eprintln!("Error. {}", fail.text);
+            eprintln!("Error. {}", fail.text.replace("./basalt", "basalt"));
             if verbose {
-                eprintln!("Details {}", fail.detail);
+                eprintln!("Details {}", fail.detail.replace("./basalt", "basalt"));
             }
             2
         }
