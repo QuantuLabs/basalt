@@ -1,4 +1,5 @@
 import Basalt.Sequence
+import Basalt.EncodingLayout
 import Basalt.CodecRoundTrip
 
 /-! Ledger for `program/src/entry.rs`. Immutable address keys index a finite map.
@@ -17,6 +18,13 @@ inductive Err where
   deriving DecidableEq, Repr
 
 abbrev Res := Except Err
+
+theorem exists_ok_of_bind_ok {α β : Type} {m : Res α} {f : α → Res β} {out : β}
+    (h : (m >>= f) = .ok out) : ∃ a, m = .ok a ∧ f a = .ok out := by
+  cases hm : m with
+  | error e => simp [hm, Bind.bind, Except.bind] at h
+  | ok a => exact ⟨a, rfl, by simpa [hm, Bind.bind, Except.bind] using h⟩
+
 
 /-- Refusal classes for the extracted core decisions. -/
 def refuse : Refusal → Err
@@ -191,5 +199,48 @@ theorem signed_true {w : World n} {r : Cell} {key : Addr} {msg : Bytes}
     | some b =>
       exact ⟨ho, b, rfl, by simpa [signed, ho, hb, fromOption, Bind.bind, Except.bind, pure, Except.pure] using h⟩
   · simp [signed, ho, pure, Except.pure] at h
+
+theorem fixed_array (a : Array U8 size) : fixed size a.val = .ok a := by
+  unfold fixed
+  split
+  · congr 1
+    apply Std.Array.ext
+    simp only [Std.Array.from_val]
+  · rename_i h
+    exact False.elim (h a.property)
+
+theorem chunk_array (a : Array U8 size) (rest : Bytes) :
+    chunk size (a.val ++ rest) = .ok (a, rest) := by
+  have ht : (a.val ++ rest).take size.val = a.val := by
+    simp [a.property]
+  have hd : (a.val ++ rest).drop size.val = rest := by
+    simp [a.property]
+  simp [chunk, ht, hd, fixed_array, Bind.bind, Except.bind, pure, Except.pure]
+
+theorem observe_of_ok {m : Res α} {a : α} (h : m = .ok a) :
+    observe m = .ok ⟨a, h⟩ := by
+  cases h
+  rfl
+
+theorem word_le (v : U64) (rest : Bytes) :
+    Basalt.Shell.word (Basalt.leBytes v ++ rest) = .ok (v, rest) := by
+  have le : (core.num.U64.to_le_bytes v).val = Basalt.leBytes v := by
+    simp [core.num.U64.to_le_bytes, Basalt.leBytes]
+  rw [← le]
+  simp [Basalt.Shell.word, chunk_array, Basalt.word_readback, Bind.bind, Except.bind, pure, Except.pure]
+
+theorem extracted_ok {m : Aeneas.Std.Result α} {a : α} (h : m = .ok a) :
+    extracted m = .ok ⟨a, h⟩ := by cases h; rfl
+
+theorem decision_ok {m : Aeneas.Std.Result (core.result.Result α Refusal)} {a : α}
+    (h : m = .ok (.Ok a)) : decision m = .ok ⟨a, h⟩ := by cases h; rfl
+
+
+theorem observe_error {α : Type} {m : Res α} {e : Err} (h : m = .error e) :
+    observe m = .error e := by cases h; rfl
+
+theorem decision_error {α : Type}
+    {m : Aeneas.Std.Result (core.result.Result α Refusal)} {e : Refusal}
+    (h : m = .ok (.Err e)) : decision m = .error (refuse e) := by cases h; rfl
 
 end Basalt.Shell

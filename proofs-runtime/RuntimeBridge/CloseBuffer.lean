@@ -317,7 +317,7 @@ theorem close_buffer_receipt_tail (p : Profile) (ts : TxState) (f : Frame)
     (Or.inr (by omega)) (Or.inr (by omega)) (Or.inr (by omega))
 
 /-- The two-record layout premises hold for distinct concrete account indices. -/
-theorem close_layout_witness (p : Profile) (ts : TxState) :
+theorem Fixtures.close_layout_witness (p : Profile) (ts : TxState) :
     let s : InstrAcct := ⟨0, true, true⟩
     let r : InstrAcct := ⟨1, false, true⟩
     let f := closeFrame 2 [7] s r

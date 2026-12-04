@@ -1,6 +1,5 @@
-import Basalt.CodecDecode
-import Basalt.CodecWrites
-open Aeneas Aeneas.Std Result
+import Basalt.CodecRoundTrip
+open Aeneas Aeneas.Std Result WP basalt_core
 namespace Basalt
 /-- An 81-byte zero header is a concrete invalid-magic Rust `decode` input. -/
 def badMagic : Slice U8 := Slice.from (List.replicate 81 0#u8) (by scalar_tac)
@@ -101,4 +100,45 @@ theorem short_base_decode_witness : basalt_core.decode shortBase = ok none := by
   apply decode_wrong_length <;>
     norm_num [shortBase, Slice.len, Slice.length, basalt_core.VAULT_LEN,
       basalt_core.PLAN_VAULT_LEN, UScalar.eq_equiv]
+/-- A 121-byte record for Rust `encode` and `decode`, with distinct domain/key bytes
+and a nonzero bump. Account address derivation is external. -/
+private def roundtripBytes : Slice U8 := Slice.from
+  (MAGIC.val ++ List.replicate 32 11#u8 ++ List.replicate 32 22#u8 ++
+    List.replicate 8 0#u8 ++ [254#u8] ++ List.replicate 40 0#u8) (by scalar_tac)
+
+/-- Rust `encode` and `decode` round-trip a multi-byte nonce, active head and expiry
+while retaining distinct identity fields. Lamports are absent from this format. -/
+theorem vault_roundtrip_witness :
+    let v : Vault := ⟨0#u64, 258#u64, true, Array.repeat 32#usize 3#u8, 513#u64⟩
+    ∃ before out, decode roundtripBytes = ok (some before) ∧
+      before.domain.val = List.replicate 32 11#u8 ∧
+      before.key.val = List.replicate 32 22#u8 ∧ before.bump = 254#u8 ∧
+      encode roundtripBytes v = ok (true, out) ∧
+      decode out = ok (some { before with
+        nonce := v.nonce
+        extended := true
+        head := v.head
+        expiry := v.expiry }) := by
+  intro v
+  have length : roundtripBytes.length = 121 := by simp [roundtripBytes, Slice.length]
+  have magic : roundtripBytes.val.take 8 = MAGIC.val := by simp [roundtripBytes]
+  obtain ⟨before, read⟩ := (decode_accepts_iff roundtripBytes).mpr ⟨Or.inr length, magic⟩
+  have h := decode_spec roundtripBytes
+  rw [read] at h
+  simp only [spec_ok] at h
+  obtain ⟨d, k, _, b, _, _⟩ := h.2.2
+  obtain ⟨out, enc, dec⟩ := vault_roundtrip_written roundtripBytes v before read length
+    (by intro impossible; contradiction)
+  refine ⟨before, out, read, ?_, ?_, ?_, enc, dec⟩
+  · simpa [roundtripBytes, List.drop_append, List.take_append] using d
+  · simpa [roundtripBytes, List.drop_append, List.take_append] using k
+  · simpa [roundtripBytes, List.getElem?_append] using b.symm
+
+/-- A concrete Rust `decode` call rejects a 93-byte receipt before interpreting
+any bytes as a vault. Receipt ownership and derivation are shell checks. -/
+theorem receipt_length_witness :
+    decode (Slice.from (List.replicate 93 0#u8) (by scalar_tac)) = ok none := by
+  apply decode_receipt_exclusion
+  simp only [Slice.length, Slice.from_val, List.length_replicate]
+
 end Basalt

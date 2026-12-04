@@ -1,6 +1,17 @@
-import Basalt.ShellCases
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
+import Basalt.Fixtures.ShellCases
 import Basalt.ShellIsolation
-import Basalt.ShellNomInit
+import Basalt.Fixtures.ShellNomInit
+
+/-! # Account-model fixtures
+
+Concrete accounts, test cryptography and model journeys.
+-/
+
 
 open Aeneas Aeneas.Std basalt_core
 
@@ -57,7 +68,7 @@ theorem initialize_dispatch :
     let x ← «initialize» world initial sponsorRef vaultRef systemRef (domain.val ++ key.val)
     pure x.ledger) = .ok initializedLedger
   unfold «initialize»
-  rw [Fixture.observe_of_ok Fixture.initialize_fields]
+  rw [Basalt.Shell.observe_of_ok Fixture.initialize_fields]
   dsimp only [Bind.bind, Except.bind]
   simp [observe, check, world, Fixture.world, addresses, sponsorRef, vaultRef, systemRef,
     empty, Slice.length, nzD, nzK, fromOption, topup, initTransfer, initAllocate, initAssign,
@@ -79,7 +90,7 @@ theorem begin_parse : parseReceiptBegin beginFields = .ok beginParsed := by
   unfold beginFields
   rw [← sd, ← hd]
   simp only [List.append_assoc]
-  simp [parseReceiptBegin, Fixture.chunk_array, check, List.take_append, List.drop_append,
+  simp [parseReceiptBegin, Basalt.Shell.chunk_array, check, List.take_append, List.drop_append,
     beginParsed, Cases.digest, address, Bind.bind, Except.bind, pure, Except.pure]
 
 def begunLedger : Ledger 6 :=
@@ -107,11 +118,11 @@ theorem begin_dispatch :
       beginParsed.context beginParsed.message beginParsed.head.val = .ok AuthWitness.data := rfl
   let q := ReceiptChange.begin beginFields beginParsed begin_parse sponsorChecks AuthWitness.data st
   have handler : beginReceipt world initializedLedger sponsorRef receiptRef beginFields = .ok q := by
-    simp only [beginReceipt, Fixture.observe_of_ok begin_parse, Bind.bind, Except.bind]
+    simp only [beginReceipt, Basalt.Shell.observe_of_ok begin_parse, Bind.bind, Except.bind]
     have chk : sponsoredReceipt world initializedLedger sponsorRef receiptRef beginParsed.seed =
         .ok sponsorChecks := checks
     rw [chk]
-    simp only [Fixture.observe_of_ok st, Except.bind, pure, Except.pure, q]
+    simp only [Basalt.Shell.observe_of_ok st, Except.bind, pure, Except.pure, q]
   have raw : dispatch world callee oracle initializedLedger 90#u64 [sponsorRef, receiptRef]
       (5#u8 :: beginFields) = .ok q.ledger := by
     simp only [sponsorRef, receiptRef] at handler
@@ -141,17 +152,6 @@ theorem signed_accepts (msg : Bytes) :
   simp [signed, world, Fixture.world, begunLedger, Cases.crypto, fromOption,
     Bind.bind, Except.bind, pure, Except.pure]
 
-private theorem extracted_ok {m : Aeneas.Std.Result α} {a : α} (h : m = .ok a) :
-    extracted m = .ok ⟨a, h⟩ := by cases h; rfl
-
-private theorem decision_ok {m : Aeneas.Std.Result (core.result.Result α Refusal)} {a : α}
-    (h : m = .ok (.Ok a)) : decision m = .ok ⟨a, h⟩ := by cases h; rfl
-
-private theorem store_ok {s out : Slice U8} {v : Vault} (h : encode s v = .ok (true, out)) :
-    store s v = .ok ⟨out, h⟩ := by
-  simp only [store, extracted_ok h, Bind.bind, Except.bind]
-  rfl
-
 theorem auth_core : authorize loaded.vault 0#u64 90#u64 Cases.digest 90#u64 10#u64 true =
     .ok (.Ok Cases.nextVault) := by
   have hn : U64.checked_add 0#u64 1#u64 = some 1#u64 := by decide
@@ -175,19 +175,19 @@ theorem authorize_handler : ∃ x : Authorized world begunLedger 90#u64 vaultRef
   have hs : signed world (begunLedger receiptRef.idx) loaded.record.key msg.val = .ok true :=
     signed_accepts _
   unfold walletAuthorize
-  simp only [Fixture.observe_of_ok Cases.auth_parse, Bind.bind, Except.bind]
+  simp only [Basalt.Shell.observe_of_ok Cases.auth_parse, Bind.bind, Except.bind]
   simp only [vaultRef, check, ↓reduceDIte, Bind.bind, Except.bind]
   simp only [load_complete loaded, Bind.bind, Except.bind]
-  simp only [extracted_ok hm, Bind.bind, Except.bind]
-  simp only [Fixture.observe_of_ok hs, Bind.bind, Except.bind]
+  simp only [Basalt.Shell.extracted_ok hm, Bind.bind, Except.bind]
+  simp only [Basalt.Shell.observe_of_ok hs, Bind.bind, Except.bind]
   have hc : authorize loaded.vault 0#u64 90#u64 Cases.digest 90#u64 (world.rent 121) true =
       .ok (.Ok Cases.nextVault) := auth_core
-  simp only [decision_ok hc, Bind.bind, Except.bind]
+  simp only [Basalt.Shell.decision_ok hc, Bind.bind, Except.bind]
   have input : storeInput (begunLedger 1).data true Cases.nextVault =
       growData (begunLedger 1).data := by simp [storeInput, Cases.nextVault]
   have encoded : encode (storeInput (begunLedger 1).data true Cases.nextVault) Cases.nextVault =
       .ok (true, out) := by rw [input]; exact ho
-  simp only [store_ok encoded, Bind.bind, Except.bind]
+  simp only [Basalt.Shell.store_ok encoded, Bind.bind, Except.bind]
   exact ⟨_, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 noncomputable def plan : Authorized world begunLedger 90#u64 vaultRef receiptRef :=

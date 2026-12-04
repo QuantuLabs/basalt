@@ -249,12 +249,12 @@ theorem represented_invocation (rt : World) (s : TxState) (f : Frame)
   simp [shellWorld, TxState.key, List.getD_eq_getElem?_getD, programIdx]
 
 /-- A missing ordinary account projects to the empty, nonexecutable System account. -/
-theorem missing_cell_witness :
+theorem Fixtures.missing_cell_witness :
     CellRep ⟨Shell.systemId, 0#u64, Shell.emptyReceiptData, false⟩ Account.missing := by
   exact ⟨system_pubkey.symm, rfl, rfl, rfl⟩
 
 /-- Two ordered views of the same transaction key fail the Shell duplicate check. -/
-theorem repeated_frame_witness :
+theorem Fixtures.repeated_frame_witness :
     let a : InstrAcct := ⟨0, false, true⟩
     let f : Frame := ⟨1, [a, a], [7]⟩
     ¬ ((frameRefs 2 f (by simp [f, a])).map Shell.Ref.idx).Nodup := by decide

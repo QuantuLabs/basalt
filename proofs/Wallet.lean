@@ -1,14 +1,25 @@
 import Basalt.Sequence
 import Basalt.Commitment
 import Basalt.Uniform
-import Basalt.CodecWitnesses
 import Basalt.CodecRoundTrip
 import Basalt.EncodingSeparation
 import Basalt.Link
 import Basalt.EntryCorrespondence
-import Basalt.ShellJourney
-import Basalt.ShellHistoryWitness
-import Basalt.ShellActive
+import Basalt.Fixtures.AccountIntegrity
+import Basalt.Fixtures.AccountLedger
+import Basalt.Fixtures.AccountPlan
+import Basalt.Fixtures.AccountReceipt
+import Basalt.Fixtures.AccountWire
+import Basalt.Fixtures.CodecWitnesses
+import Basalt.Fixtures.Commitment
+import Basalt.Fixtures.EncodingSeparation
+import Basalt.Fixtures.EntryCorrespondence
+import Basalt.Fixtures.EntryExamples
+import Basalt.Fixtures.ShellActive
+import Basalt.Fixtures.ShellHistoryWitness
+import Basalt.Fixtures.ShellJourney
+import Basalt.Fixtures.Uniform
+import Basalt.Fixtures.Wallet
 
 /-! Properties of the extracted Rust wallet. The account runtime supplies the
 ledger, rent, hash, and verifier inputs to the core. -/
@@ -29,25 +40,5 @@ theorem wallet_trace (c : Context n) (initial : State n) (inputs : List (U64 × 
       (0 < initial.vault.lamports.val → 0 < final.vault.lamports.val) := by
   obtain ⟨final, run⟩ := runs_exist c initial inputs
   exact ⟨final, runs_trace run, runs_nonce run, runs_total run, runs_rent run, runs_positive run⟩
-
-/-- Two Rust `withdraw` successes and a refused replay reach the rent floor.
-The verifier and rent schedule here are concrete parameters to the pure core. -/
-theorem wallet_trace_witness :
-    trace witnessContext witnessInitial [(1#u64, witnessRequest 0#u64),
-      (2#u64, witnessRequest 1#u64), (3#u64, witnessRequest 0#u64)] = ok witnessFinal ∧
-    witnessFinal.vault.nonce.val = 2 ∧ total witnessFinal = total witnessInitial ∧
-    RentSafe witnessContext witnessFinal :=
-  ⟨runs_trace witness_trace, rfl, witness_conservation, witness_rent⟩
-
-/-- In a two-recipient ledger a successful Rust `withdraw` leaves the other balance
-untouched and conserves the sum of all three balances. No external transfer occurs. -/
-theorem wallet_other_recipient_witness :
-    let s : State 2 := ⟨walletFixture, fun i => if i = 0 then 40#u64 else 25#u64⟩
-    ∃ p, basalt_core.withdraw s.vault walletPayment 90#u64 90#u64 true = ok (.Ok p) ∧
-      (paidState s 0 p).balances 1 = 25#u64 ∧ total (paidState s 0 p) = total s := by
-  intro s
-  obtain ⟨p, paid, _⟩ := wallet_withdraw_witness
-  refine ⟨p, paid, other_recipient s 0 1 p (by decide), paid_total s 0 p ?_⟩
-  exact wallet_withdraw_conservation _ _ _ _ _ _ paid
 
 end Basalt

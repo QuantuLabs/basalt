@@ -343,27 +343,4 @@ theorem close_reallocate_receipt (x : ReceiptChange w l s r)
     apply system_allocate_receipt
     simp [ReceiptChange.ledger, closedReceipt, emptyReceiptData, Slice.length, checks.nonexec]
 
-/-- A one-cell empty System ledger admits the explicit 93-byte allocation. -/
-theorem system_allocate93_witness (w : World 1) :
-    let l : Ledger 1 := fun _ => ⟨systemId, 7#u64, emptyReceiptData, false⟩
-    ∃ a : SystemAllocation w l ⟨0, by decide⟩,
-      (a.ledger ⟨0, by decide⟩).owner = w.program ∧
-      (a.ledger ⟨0, by decide⟩).data = blank := by
-  dsimp
-  apply system_allocate_receipt
-  simp [emptyReceiptData, Slice.length]
-
-/-- The concrete close transformer clears a seven-lamport receipt before reallocation. -/
-theorem close_reallocate93_witness (w : World 1) :
-    let l : Ledger 1 := fun _ => closedReceipt ⟨w.program, 7#u64, blank, false⟩
-    (l ⟨0, by decide⟩).lamports = 0#u64 ∧
-    ∃ a : SystemAllocation w l ⟨0, by decide⟩,
-      (a.ledger ⟨0, by decide⟩).owner = w.program ∧
-      (a.ledger ⟨0, by decide⟩).data = blank := by
-  dsimp
-  constructor
-  · rfl
-  · apply system_allocate_receipt
-    simp [closedReceipt, emptyReceiptData, Slice.length]
-
 end Basalt.Shell

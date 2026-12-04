@@ -1,6 +1,17 @@
-import Basalt.ShellCases
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
+import Basalt.Fixtures.ShellCases
 import Basalt.ShellHistory
 import Basalt.ShellWire
+
+/-! # Account-model fixtures
+
+Concrete accounts, test cryptography and model journeys.
+-/
+
 
 open Aeneas Aeneas.Std basalt_core
 open Basalt.ShellPlan

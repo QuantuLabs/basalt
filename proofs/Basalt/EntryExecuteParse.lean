@@ -197,13 +197,6 @@ theorem execute_parse_refusal {H A C T R W : Type}
         show 16 < fields.val.length by omega, lift, hc, hb, too_many,
         basalt_core.MAX_CPI_ACCOUNTS, entry.execute.MALFORMED]
 
-/-- A zero-count header provides an accepted execute field layout. -/
-theorem execute_fields_witness :
-    ∃ req, Shell.readExecute (List.replicate 17 0#u8) = .ok req := by
-  refine ⟨⟨0#u64, 0#u64, 0#u8, Slice.from [] (by scalar_tac), [], by decide,
-    by decide⟩, ?_⟩
-  rfl
-
 /-- The empty header is a concrete refused layout. -/
 theorem execute_fields_empty_refused :
     Shell.readExecute [] = .error .instruction :=

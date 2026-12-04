@@ -230,12 +230,6 @@ def ReceiptChange.sponsored (change : ReceiptChange w l sponsor receipt) :
   | .advance _ _ _ _ checks .. => checks
   | .close _ _ _ checks .. => checks
 
-private theorem exists_ok_of_bind_ok {α β : Type} {m : Res α} {f : α → Res β} {out : β}
-    (h : (m >>= f) = .ok out) : ∃ a, m = .ok a ∧ f a = .ok out := by
-  cases hm : m with
-  | error e => simp [hm, Bind.bind, Except.bind] at h
-  | ok a => exact ⟨a, rfl, by simpa [hm, Bind.bind, Except.bind] using h⟩
-
 /-- A successful begin handler can only return the begin constructor. -/
 theorem beginReceipt_kind (h : beginReceipt w l sponsor receipt fields = .ok change) :
     change.kind = .begin := by
@@ -307,16 +301,5 @@ theorem advanceReceipt_empty : advanceReceipt w l sponsor receipt [] = .error .i
 /-- Empty close data cannot supply the exact 16-byte seed. -/
 theorem closeReceipt_empty : closeReceipt w l sponsor receipt [] = .error .instruction := by
   simp [closeReceipt, observe, fixed, Bind.bind, Except.bind]
-
-/-- Concrete full refund and overflow cases use the extracted Rust decision. -/
-theorem receipt_refund_values :
-    basalt_core.refund 5#u64 7#u64 = .ok (.Ok 12#u64) ∧
-    basalt_core.refund 18446744073709551615#u64 1#u64 = .ok (.Err .Overflow) := by
-  exact Basalt.balances_witness.2.2
-
-/-- A 16-byte all-zero seed is accepted by the exact array parser. -/
-theorem receipt_seed_value : ∃ seed : ReceiptSeed,
-    fixed 16#usize (List.replicate 16 0#u8) = .ok seed ∧ seed.val = List.replicate 16 0#u8 := by
-  exact ⟨Aeneas.Std.Array.from (List.replicate 16 0#u8) (by scalar_tac), rfl, rfl⟩
 
 end Basalt.Shell

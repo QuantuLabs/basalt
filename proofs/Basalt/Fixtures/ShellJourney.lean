@@ -1,6 +1,17 @@
-import Basalt.ShellNomInit
-import Basalt.ShellNomReceipt
-import Basalt.ShellNomPay
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
+import Basalt.Fixtures.ShellNomInit
+import Basalt.Fixtures.ShellNomReceipt
+import Basalt.Fixtures.ShellNomPay
+
+/-! # Account-model fixtures
+
+Concrete accounts, test cryptography and model journeys.
+-/
+
 
 open Aeneas Aeneas.Std basalt_core
 

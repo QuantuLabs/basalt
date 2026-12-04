@@ -107,7 +107,7 @@ theorem close_guard_release (ts : TxState) (store : Store) (i : Nat)
   rcases last with h | h <;> simp [stepInPlace, StoreOp.target, leaseStep, h, Lease.release]
 
 /-- Releasing one of two shared guards leaves the other guard active. -/
-theorem shared_guard_witness : Lease.release (.shared 2) = some (.shared 1) := rfl
+theorem Fixtures.shared_guard_witness : Lease.release (.shared 2) = some (.shared 1) := rfl
 
 /-- Every successful instruction has an admitted frame, program body and accepted pop. -/
 theorem instruction_body {W : World} {ts out : TxState} {f : Frame}

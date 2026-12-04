@@ -22,14 +22,6 @@ attribute [local implicit_reducible] UScalar.cMax UScalar.rMax
   U8.rMax U32.rMax U64.rMax
 
 set_option autoImplicit false in
-private theorem observed_ok {α : Type} {m : Res α} {a : α} (h : m = .ok a) :
-    observe m = .ok ⟨a, h⟩ := by cases h; rfl
-
-set_option autoImplicit false in
-private theorem observed_error {α : Type} {m : Res α} {e : Err} (h : m = .error e) :
-    observe m = .error e := by cases h; rfl
-
-set_option autoImplicit false in
 private theorem array_eq_result (a b : Addr) :
     core.array.equality.PartialEqArray.eq core.cmp.PartialEqU8 a b =
       .ok (decide (a = b)) := by
@@ -217,7 +209,7 @@ theorem initialize_result {n : Nat} (w : World n) {c : Callee n} (o : Oracle w c
     simp +zetaHave only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
     rw [key_eq]
     simp +zetaHave only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-    simp +zetaHave only [Shell.initialize, observed_ok parsed, Bind.bind, Except.bind]
+    simp +zetaHave only [Shell.initialize, Shell.observe_of_ok parsed, Bind.bind, Except.bind]
     simp +zetaHave only [runtime, array_ne_result, array_eq_result, lift, Array.val_to_slice,
       Array.make_val, bind_ok, uncurry_apply_pair]
     by_cases signer : p.signer = true
@@ -247,7 +239,7 @@ theorem initialize_result {n : Nat} (w : World n) {c : Callee n} (o : Oracle w c
               by_cases absent : w.findPda w.program domain key = none
               · have no_model : fromOption (w.findPda w.program domain key) .seeds =
                     .error .seeds := by simp +zetaHave [absent, fromOption]
-                simp +zetaHave [observed_error no_model, absent, nonzero.1, nonzero.2,
+                simp +zetaHave [Shell.observe_error no_model, absent, nonzero.1, nonzero.2,
                   core.option.Option.ok_or,
                   core.result.Result.Insts.CoreOpsTry.branch,
                   core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
@@ -256,7 +248,7 @@ theorem initialize_result {n : Nat} (w : World n) {c : Callee n} (o : Oracle w c
                 rcases pair with ⟨address, bump⟩
                 have found_model : fromOption (w.findPda w.program domain key) .seeds =
                     .ok (address, bump) := by simp +zetaHave [found, fromOption]
-                simp +zetaHave only [observed_ok found_model, found, core.option.Option.ok_or,
+                simp +zetaHave only [Shell.observe_of_ok found_model, found, core.option.Option.ok_or,
                   core.result.Result.Insts.CoreOpsTry.branch, bind_ok,
                   Bind.bind, Except.bind, uncurry_apply_pair]
                 by_cases canonical : w.addr v.idx = address
@@ -282,11 +274,11 @@ theorem initialize_result {n : Nat} (w : World n) {c : Callee n} (o : Oracle w c
                   obtain ⟨e, moved_eq⟩ | ⟨moved, moved_eq⟩ :=
                     res_cases (initTransfer (l p.idx) (l v.idx) topup)
                   · dsimp only [topup] at moved_eq
-                    simp +zetaHave only [moved_eq, observed_error moved_eq,
+                    simp +zetaHave only [moved_eq, Shell.observe_error moved_eq,
                       Bind.bind, Except.bind, Except.map]
                     simp +zetaHave [nonzero, nonzero.1, nonzero.2, check]
                   · dsimp only [topup] at moved_eq
-                    simp +zetaHave only [moved_eq, observed_ok moved_eq,
+                    simp +zetaHave only [moved_eq, Shell.observe_of_ok moved_eq,
                       Bind.bind, Except.bind, put_here, put_other, Ne.symm hpv]
                     simp +zetaHave only [writeResult, put_here, put_other, Ne.symm hpv]
                     obtain ⟨e, allocated_eq⟩ | ⟨allocated, allocated_eq⟩ := res_cases
@@ -295,13 +287,13 @@ theorem initialize_result {n : Nat} (w : World n) {c : Callee n} (o : Oracle w c
                     · have he := allocate_error w (w.addr v.idx) domain key bump
                         {l v.idx with lamports := moved.credit} e allocated_eq
                       subst e
-                      simp +zetaHave [← canonical, allocated_eq, observed_error allocated_eq,
+                      simp +zetaHave [← canonical, allocated_eq, Shell.observe_error allocated_eq,
                         writeResult, core.result.Result.Insts.CoreOpsTry.branch,
                         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
                         core.convert.FromSame.from, bind_ok, uncurry_apply_pair,
                         Bind.bind, Except.bind, Except.map, outcome_err, code, errorClass,
                         put_here, put_other, Ne.symm hpv, nonzero.1, nonzero.2]
-                    · simp +zetaHave only [← canonical, allocated_eq, observed_ok allocated_eq,
+                    · simp +zetaHave only [← canonical, allocated_eq, Shell.observe_of_ok allocated_eq,
                         writeResult, core.result.Result.Insts.CoreOpsTry.branch,
                         bind_ok, uncurry_apply_pair, Bind.bind, Except.bind, pure, Except.pure,
                         put_here, put_other, Ne.symm hpv, nonzero.1, nonzero.2,
@@ -319,13 +311,13 @@ theorem initialize_result {n : Nat} (w : World n) {c : Callee n} (o : Oracle w c
                       · have he := assign_error w (w.addr v.idx) domain key bump
                           allocated e assigned_eq
                         subst e
-                        simp +zetaHave [assigned_eq, observed_error assigned_eq,
+                        simp +zetaHave [assigned_eq, Shell.observe_error assigned_eq,
                           writeResult, core.result.Result.Insts.CoreOpsTry.branch,
                           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
                           core.convert.FromSame.from, bind_ok, uncurry_apply_pair,
                           Bind.bind, Except.bind, Except.map, outcome_err, code, errorClass,
                         put_here, put_other, Ne.symm hpv, nonzero.1, nonzero.2]
-                      · simp +zetaHave only [assigned_eq, observed_ok assigned_eq, writeResult,
+                      · simp +zetaHave only [assigned_eq, Shell.observe_of_ok assigned_eq, writeResult,
                           core.result.Result.Insts.CoreOpsTry.branch, bind_ok, uncurry_apply_pair,
                           Bind.bind, Except.bind, pure, Except.pure, put_here,
                           nonzero.1, nonzero.2, not_false_eq_true, true_and, and_true,
@@ -411,15 +403,8 @@ theorem initialize_result {n : Nat} (w : World n) {c : Callee n} (o : Oracle w c
       intro h
       apply size
       exact congrArg UScalar.val h
-    simp +zetaHave [entry.initialize, size_ne, Shell.initialize, observed_error bad,
+    simp +zetaHave [entry.initialize, size_ne, Shell.initialize, Shell.observe_error bad,
       Bind.bind, Except.bind, Except.map, outcome_err, errorClass]
-
-set_option autoImplicit false in
-/-- Three account positions satisfy the initializer's account-separation premises. -/
-theorem initialize_distinct_witness :
-    (⟨0, true, true⟩ : Ref 3).idx ≠ (⟨1, true, false⟩ : Ref 3).idx ∧
-    (⟨0, true, true⟩ : Ref 3).idx ≠ (⟨2, false, false⟩ : Ref 3).idx ∧
-    (⟨1, true, false⟩ : Ref 3).idx ≠ (⟨2, false, false⟩ : Ref 3).idx := by decide
 
 set_option autoImplicit false in
 set_option linter.unusedSimpArgs false in

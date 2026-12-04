@@ -98,10 +98,10 @@ theorem load_refuses_93 (w : World n) (l : Ledger n) (i : Fin n)
     by_cases he : (l i).executable = false <;>
     simp [load, check, ho, he, hx, Bind.bind, Except.bind]
 
-/-- Every stored result carries the equation of the encode call, without another encode. -/
-theorem store_success {data : Slice U8} {v : basalt_core.Vault}
-    {out : {s : Slice U8 // basalt_core.encode data v = .ok (true, s)}}
-    (_h : store data v = .ok out) : basalt_core.encode data v = .ok (true, out.val) :=
-  out.property
+theorem store_ok {s out : Slice U8} {v : Vault} (h : encode s v = .ok (true, out)) :
+    store s v = .ok ⟨out, h⟩ := by
+  simp only [store, extracted_ok h, Bind.bind, Except.bind]
+  rfl
+
 
 end Basalt.Shell

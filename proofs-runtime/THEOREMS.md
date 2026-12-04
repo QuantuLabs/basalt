@@ -191,26 +191,26 @@ The close fixture uses a constant test digest.
 
 | Lean name | Checked statement |
 | --- | --- |
-| `Basalt.RuntimeBridge.missing_cell_witness` | The runtime missing-account record represents an empty, nonexecutable System cell. |
-| `Basalt.RuntimeBridge.repeated_frame_witness` | Two views of index zero fail the Shell duplicate predicate. |
+| `Basalt.RuntimeBridge.Fixtures.missing_cell_witness` | The runtime missing-account record represents an empty, nonexecutable System cell. |
+| `Basalt.RuntimeBridge.Fixtures.repeated_frame_witness` | Two views of index zero fail the Shell duplicate predicate. |
 
 ### CloseBuffer
 
 | Lean name | Checked statement |
 | --- | --- |
-| `Basalt.RuntimeBridge.close_layout_witness` | Two concrete, distinct instruction references yield the two nonduplicate slots. |
+| `Basalt.RuntimeBridge.Fixtures.close_layout_witness` | Two concrete, distinct instruction references yield the two nonduplicate slots. |
 
 ### Execution
 
 | Lean name | Checked statement |
 | --- | --- |
-| `Basalt.RuntimeBridge.shared_guard_witness` | Releasing one of two shared guards leaves one shared guard. |
+| `Basalt.RuntimeBridge.Fixtures.shared_guard_witness` | Releasing one of two shared guards leaves one shared guard. |
 
 ### Commit
 
 | Lean name | Checked statement |
 | --- | --- |
-| `Basalt.RuntimeBridge.rollback_payer_witness` | With a two-lamport stored payer and a one-lamport validated payer, ordinary rollback stores one lamport at the payer address. |
+| `Basalt.RuntimeBridge.Fixtures.rollback_payer_witness` | With a two-lamport stored payer and a one-lamport validated payer, ordinary rollback stores one lamport at the payer address. |
 
 ### CloseWitness
 
@@ -256,10 +256,10 @@ The close fixture uses a constant test digest.
 
 | Lean name | Checked statement |
 | --- | --- |
-| `Basalt.RuntimeBridge.InitSystem.native_calls_witness` | A finite native System sequence executes a transfer, allocation to 81 zero bytes and assignment to the program owner. |
-| `Basalt.RuntimeBridge.InitSystem.allocate_unsigned_control` | The concrete allocation without the requested vault signer is refused. |
-| `Basalt.RuntimeBridge.InitSystem.transfer_funds_control` | The concrete payer cannot transfer more than its balance. |
-| `Basalt.RuntimeBridge.InitSystem.assign_already_owner_control` | Repeating assignment to the existing owner succeeds on the unsigned account and leaves the state unchanged. |
+| `Basalt.RuntimeBridge.InitSystem.Fixtures.native_calls_witness` | A finite native System sequence executes a transfer, allocation to 81 zero bytes and assignment to the program owner. |
+| `Basalt.RuntimeBridge.InitSystem.Fixtures.allocate_unsigned_control` | The concrete allocation without the requested vault signer is refused. |
+| `Basalt.RuntimeBridge.InitSystem.Fixtures.transfer_funds_control` | The concrete payer cannot transfer more than its balance. |
+| `Basalt.RuntimeBridge.InitSystem.Fixtures.assign_already_owner_control` | Repeating assignment to the existing owner succeeds on the unsigned account and leaves the state unchanged. |
 
 ### InitSignWitness
 

@@ -16,7 +16,7 @@ exercise signer preparation; they do not represent deployed SHA-256 or curve pri
 
 open Aeneas.Std Solanalib.Runtime
 namespace Basalt.RuntimeBridge.InitSignFixture
-open InitSystem
+open InitSystem InitSystem.Fixtures
 
 /-- The caller requests a writable vault without granting it outer signer privilege. -/
 def caller : Frame := ⟨3, [⟨1, false, true⟩, ⟨2, false, false⟩], []⟩

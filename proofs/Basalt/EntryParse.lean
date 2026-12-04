@@ -212,11 +212,6 @@ theorem plan_fields_length_refusal (s : Slice U8) (length : s.val.length ≠ 48)
       .ok (.Err solana_program_error.ProgramError.InvalidInstructionData) := by
   rw [plan_fields_result, shell_plan_refusal s.val length]
 
-/-- Three zero words provide a concrete accepted withdrawal field layout. -/
-theorem withdraw_fields_witness :
-    withdrawFields (List.replicate 24 0#u8) = .ok (0#u64, 0#u64, 0#u64) := by
-  decide
-
 /-- An empty instruction slice is refused by the production plan parser. -/
 theorem plan_fields_empty_refused :
     entry.plan_fields (Aeneas.Std.Array.empty U8).to_slice =

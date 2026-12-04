@@ -83,7 +83,7 @@ theorem refusal_keeps_account {B : BankEnv} {tx : Tx} {old new : Accounts} {out 
 
 /-- Refusal can leave a different payer balance. The rollback helper retains one
 lamport from a validated payer where the stored pretransaction balance was two. -/
-theorem rollback_payer_witness (tx : Tx) :
+theorem Fixtures.rollback_payer_witness (tx : Tx) :
     let old : Accounts := fun _ => some { Account.missing with lamports := 2 }
     (commitRollback tx old { Account.missing with lamports := 1 } none tx.payerKey).map
       Account.lamports = some 1 ∧ (old tx.payerKey).map Account.lamports = some 2 := by

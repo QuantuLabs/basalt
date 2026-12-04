@@ -3,11 +3,11 @@ Copyright (c) 2026 QuantuLabs. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Lean Colada Engine Contributors
 -/
-import Basalt.ShellNomPay
-import Basalt.ShellCases
+import Basalt.Fixtures.ShellNomPay
+import Basalt.Fixtures.ShellCases
 import Basalt.ShellWire
 import RuntimeBridge.PaymentEntry
-import RuntimeBridge.CloseWitness
+import RuntimeBridge.Fixtures.Close
 
 /-! # Payment nonvacuity
 

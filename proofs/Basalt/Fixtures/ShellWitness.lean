@@ -1,7 +1,18 @@
-import Basalt.ShellFixture
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
+import Basalt.Fixtures.ShellFixture
 import Basalt.Shell
 import Basalt.ShellInit
 import Basalt.ShellReceipt
+
+/-! # Account-model fixtures
+
+Concrete accounts, test cryptography and model journeys.
+-/
+
 
 open Aeneas Aeneas.Std basalt_core
 
@@ -40,30 +51,8 @@ theorem transport_lengths : beginData.length = 3025 ∧ fiveData.length = 3537 �
     Array.length_eq, head, fiveLayers, twoLayers]
   decide
 
-theorem fixed_array (a : Array U8 size) : fixed size a.val = .ok a := by
-  unfold fixed
-  split
-  · congr 1
-    apply Std.Array.ext
-    simp only [Std.Array.from_val]
-  · rename_i h
-    exact False.elim (h a.property)
-
-theorem chunk_array (a : Array U8 size) (rest : Bytes) :
-    chunk size (a.val ++ rest) = .ok (a, rest) := by
-  have ht : (a.val ++ rest).take size.val = a.val := by
-    simp [List.take_append, a.property]
-  have hd : (a.val ++ rest).drop size.val = rest := by
-    simp [List.drop_append, a.property]
-  simp [chunk, ht, hd, fixed_array, Bind.bind, Except.bind, pure, Except.pure]
-
 theorem initialize_fields : initFields (domain.val ++ key.val) = .ok (domain, key) := by
   simp [initFields, chunk_array, fixed_array, Bind.bind, Except.bind, pure, Except.pure]
-
-theorem observe_of_ok {m : Res α} {a : α} (h : m = .ok a) :
-    observe m = .ok ⟨a, h⟩ := by
-  cases h
-  rfl
 
 @[simp] theorem initial_payer : initial 0 = ⟨systemId, 997#u64, empty, false⟩ := rfl
 @[simp] theorem initial_vault : initial 1 = ⟨systemId, 100#u64, empty, false⟩ := rfl

@@ -24,23 +24,11 @@ section
 set_option autoImplicit false
 variable {n : Nat}
 
-private theorem observed_ok {α : Type} {m : Res α} {a : α} (h : m = .ok a) :
-    observe m = .ok ⟨a, h⟩ := by cases h; rfl
-private theorem observed_error {α : Type} {m : Res α} {e : Err} (h : m = .error e) :
-    observe m = .error e := by cases h; rfl
 private theorem res_cases {α : Type} (m : Res α) :
     (∃ e, m = .error e) ∨ ∃ a, m = .ok a := by
   cases m with
   | error e => exact .inl ⟨e, rfl⟩
   | ok a => exact .inr ⟨a, rfl⟩
-private theorem extracted_ok {α : Type} {m : Result α} {a : α} (h : m = .ok a) :
-    extracted m = .ok ⟨a, h⟩ := by cases h; rfl
-private theorem decision_ok {α : Type} {m : Result (core.result.Result α basalt_core.Refusal)}
-    {a : α} (h : m = .ok (.Ok a)) : decision m = .ok ⟨a, h⟩ := by cases h; rfl
-private theorem decision_error {α : Type} {m : Result (core.result.Result α basalt_core.Refusal)}
-    {e : basalt_core.Refusal} (h : m = .ok (.Err e)) :
-    decision m = .error (Shell.refuse e) := by cases h; rfl
-
 private theorem array_eq_result (a b : Addr) :
     core.array.equality.PartialEqArray.eq core.cmp.PartialEqU8 a b =
       .ok (decide (a = b)) := by
@@ -310,8 +298,8 @@ theorem execute_parsed_result (w : World n) {c : Callee n} (o : Oracle w c)
     rw [accounts_eq]
     rfl
   obtain ⟨u, hu, _⟩ := Basalt.uniform_total req.metas
-  have hux := extracted_ok hu
-  have hp := observed_ok parsed
+  have hux := Shell.extracted_ok hu
+  have hp := Shell.observe_of_ok parsed
   simp only [walletExecute, hp, hux, Bind.bind, Except.bind]
   simp only [executeParsed, hu, Aeneas.Std.bind_ok, Bind.bind, run_writable,
     run_executable, run_address, run_program,
@@ -342,7 +330,7 @@ theorem execute_parsed_result (w : World n) {c : Callee n} (o : Oracle w c)
             obtain ⟨header, hh⟩ := Basalt.execute_header_total loaded.scope
               req.nonce req.expiry (w.addr target.idx) req.count
             have hbound : req.metas.length ≤ 61 := req.length ▸ req.bounded
-            simp only [hh, extracted_ok hh, Aeneas.Std.bind_ok, Bind.bind, lift,
+            simp only [hh, Shell.extracted_ok hh, Aeneas.Std.bind_ok, Bind.bind, lift,
               run_address, loadedRecord, Except.bind, Slice.from_val]
             rw [← count_eq] at hash
             rcases signed_flags_classification
@@ -366,36 +354,36 @@ theorem execute_parsed_result (w : World n) {c : Callee n} (o : Oracle w c)
                   apply hbad
                   intro b hb
                   simpa only [count_eq, Slice.len_val] using hall b hb
-              rw [observed_ok hrs]
+              rw [Shell.observe_of_ok hrs]
               simp only [Except.bind]
               have hsigned := hash loaded.record.key header.to_slice flags rs hflags hrs
               rw [Array.val_to_slice] at hsigned
-              simp only [hsigned, hflags, observed_ok hrs, Aeneas.Std.bind_ok,
+              simp only [hsigned, hflags, Shell.observe_of_ok hrs, Aeneas.Std.bind_ok,
                 Bind.bind, uncurry_apply_pair, Except.bind, Array.val_to_slice]
               rcases res_cases (Shell.signed w (l receipt.idx) loaded.record.key
                   (header.val ++ executeSuffix w flags rs ++ req.data)) with
                 ⟨err, hs⟩ | ⟨valid, hs⟩
-              · rw [observed_error hs]
+              · rw [Shell.observe_error hs]
                 simp only [Except.bind, Except.map]
                 rw [hs]
-                simp [hs, observed_error hs, Except.bind, Except.map,
+                simp [hs, Shell.observe_error hs, Except.bind, Except.map,
                   core.result.Result.Insts.CoreOpsTry.branch,
                   core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
                   core.convert.FromSame, core.convert.FromSame.from]
-              · rw [observed_ok hs]
+              · rw [Shell.observe_of_ok hs]
                 obtain ⟨answer, ha⟩ := Basalt.wallet_execute_total loaded.vault
                   req.nonce req.expiry slot valid
-                simp only [hs, observed_ok hs, run_clock, Aeneas.Std.bind_ok, Bind.bind,
+                simp only [hs, Shell.observe_of_ok hs, run_clock, Aeneas.Std.bind_ok, Bind.bind,
                   core.result.Result.Insts.CoreOpsTry.branch, Except.bind]
                 cases answer with
                 | Err reason =>
-                  simp [ha, decision_error ha, core.result.Result.map_err, refuse_result,
+                  simp [ha, Shell.decision_error ha, core.result.Result.map_err, refuse_result,
                     P.Insts.CoreOpsFunctionFnOnceTupleRefusalProgramError.call_once,
                     core.result.Result.Insts.CoreOpsTry.branch,
                     core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
                     core.convert.FromSame, core.convert.FromSame.from, Except.bind, Except.map]
                 | Ok next =>
-                  simp only [ha, decision_ok ha, core.result.Result.map_err,
+                  simp only [ha, Shell.decision_ok ha, core.result.Result.map_err,
                     core.result.Result.Insts.CoreOpsTry.branch, Aeneas.Std.bind_ok, Bind.bind,
                     Except.bind, store_result]
                   rcases res_cases (Shell.store (l v.idx).data next) with
@@ -409,7 +397,7 @@ theorem execute_parsed_result (w : World n) {c : Callee n} (o : Oracle w c)
                     simp only [stored, writeResult, Except.map, Except.bind,
                       Aeneas.Std.bind_ok, Bind.bind, uncurry_apply_pair,
                       core.result.Result.Insts.CoreOpsTry.branch, run_balance,
-                      observed_ok hrs]
+                      Shell.observe_of_ok hrs]
                     let before := executeStored l v.idx bytes.val
                     let seeds := Array.make 4#usize [entry.SEED,
                       loaded.record.domain.to_slice, loaded.record.key.to_slice,
@@ -457,18 +445,18 @@ theorem execute_parsed_result (w : World n) {c : Callee n} (o : Oracle w c)
                         ⟨_, Basalt.held_result _ _⟩
                       cases held with
                       | Err reason =>
-                        rw [decision_error hheld]
+                        rw [Shell.decision_error hheld]
                         simp only [Except.bind, Except.map]
                         rw [hheld]
-                        simp [hheld, decision_error hheld, Except.bind,
+                        simp [hheld, Shell.decision_error hheld, Except.bind,
                           P.Insts.CoreOpsFunctionFnOnceTupleRefusalProgramError.call_once,
                           refuse_result]
                       | Ok value =>
                         cases value
-                        rw [decision_ok hheld]
+                        rw [Shell.decision_ok hheld]
                         simp only [Except.bind, Except.map, pure, Except.pure, Executed.ledger]
                         rw [hheld]
-                        simp [hheld, decision_ok hheld, Except.bind, pure, Except.pure,
+                        simp [hheld, Shell.decision_ok hheld, Except.bind, pure, Except.pure,
                           Executed.ledger]
             · rw [hflags]
               have invalid : ¬ ∀ k (hk : k < req.metas.length),
@@ -510,7 +498,7 @@ theorem execute_result (w : World n) {c : Callee n} (o : Oracle w c)
       l v receipt target accounts fields e parsed
     dsimp only [accounts] at refused
     rw [refused]
-    simp [walletExecute, observed_error parsed, Bind.bind, Except.bind,
+    simp [walletExecute, Shell.observe_error parsed, Bind.bind, Except.bind,
       Except.map, errorClass]
   · obtain ⟨size, _, cast_eq, enough, first, second, rest, data,
         first_eq, nonce_eq, second_eq, expiry_eq, count_eq, rest_eq, rest_val,
@@ -527,20 +515,6 @@ theorem execute_result (w : World n) {c : Callee n} (o : Oracle w c)
       key header accounts req.metas data (req.length ▸ req.bounded) flags rs hflags hrs
     rw [data_eq] at hashed
     exact hashed
-
-/-- Three distinct outer indices satisfy the execute theorem's account premises. -/
-theorem execute_outer_roles_witness :
-    let roles : List (Ref 3) :=
-      [⟨⟨0, by decide⟩, true, false⟩, ⟨⟨1, by decide⟩, false, false⟩,
-        ⟨⟨2, by decide⟩, false, false⟩]
-    (roles.map Ref.idx).Nodup ∧ roles.length ≤ maxAccounts := by decide
-
-/-- Repeated outer indices do not satisfy the distinct-role premise. -/
-theorem execute_outer_roles_negative :
-    let roles : List (Ref 3) :=
-      [⟨⟨0, by decide⟩, true, false⟩, ⟨⟨0, by decide⟩, false, false⟩,
-        ⟨⟨2, by decide⟩, false, false⟩]
-    ¬ (roles.map Ref.idx).Nodup := by decide
 
 end
 end Basalt.EntryLedger

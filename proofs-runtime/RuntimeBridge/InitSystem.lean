@@ -230,6 +230,8 @@ theorem assign_result {c : SysCtx} {ts out : TxState} {j : Nat}
       exact ⟨owner_account valid h, changed.other,
         Or.inr ⟨signed, changed.writable, ownerSystem, constraints.2⟩⟩
 
+namespace Fixtures
+
 /-- Repeated-byte public keys distinguish the native-call fixture addresses. -/
 def fixtureKey (b : UInt8) : Pubkey := ⟨List.replicate 32 b, by simp⟩
 
@@ -288,5 +290,7 @@ theorem assign_already_owner_control :
     sysAssign {fixtureContext with
       f := ⟨2, [⟨0, false, false⟩, ⟨1, false, false⟩], []⟩}
       fixtureAssigned 1 (fixtureKey 2, none) (fixtureKey 3) = .ok fixtureAssigned := rfl
+
+end Fixtures
 
 end Basalt.RuntimeBridge.InitSystem

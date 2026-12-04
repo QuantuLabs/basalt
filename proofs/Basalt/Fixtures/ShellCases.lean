@@ -1,7 +1,19 @@
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
 import Basalt.Shell
 import Basalt.ShellAuth
-import Basalt.ShellFixture
+import Basalt.Fixtures.AccountAuth
+import Basalt.Fixtures.ShellFixture
 import Basalt.Uniform
+
+/-! # Account-model fixtures
+
+Concrete accounts, test cryptography and model journeys.
+-/
+
 
 open Aeneas Aeneas.Std basalt_core
 
@@ -92,20 +104,6 @@ theorem entry_integrity : Integrity crypto world.program entry := by
     domain, key, address, digest]
   exact Or.inr receipt_reachable
 
-private theorem word_readback (v : U64) :
-    core.num.U64.from_le_bytes (core.num.U64.to_le_bytes v) = v := by
-  have bytes : (core.num.U64.to_le_bytes v).val.map U8.bv = v.bv.toLEBytes := by
-    have le := core.num.U64.to_le_bytes.step_spec v
-    simp only [lift, WP.spec_ok] at le
-    rw [le, List.map_map]
-    simp
-  have value := core.num.U64.from_le_bytes.step_spec (core.num.U64.to_le_bytes v)
-  simp only [lift, WP.spec_ok] at value
-  have bits := congrArg BitVec.toNat value
-  simp only [BitVec.toNat_cast] at bits
-  rw [bytes, BitVec.fromLEBytes_toLEBytes (by decide : 64 % 8 = 0)] at bits
-  exact UScalar.eq_imp _ _ bits
-
 theorem entry_decode : decode (entry 1).data = .ok (some (record 0#u64 digest 90#u64)) := by
   obtain ⟨r, hr⟩ := (Basalt.decode_accepts_iff (entry 1).data).mpr
     (by constructor <;> simp [entry, ledger, bytes, Slice.length, MAGIC, Basalt.leBytes])
@@ -122,8 +120,8 @@ theorem entry_decode : decode (entry 1).data = .ok (some (record 0#u64 digest 90
   obtain ⟨hh, ⟨be, hv, ev⟩⟩ := hp
   have h : r.head = digest := Std.Array.ext _ _ (hh.trans (by simp [entry, ledger, bytes, Slice.length, MAGIC, domain, key, digest, address, Basalt.leBytes, core.num.U64.to_le_bytes, List.take_append, List.drop_append, BitVec.toLEBytes_length]))
   have eb : be = core.num.U64.to_le_bytes 90#u64 := Std.Array.ext _ _ (hv.trans (by simp [entry, ledger, bytes, Slice.length, MAGIC, domain, key, digest, address, Basalt.leBytes, core.num.U64.to_le_bytes, List.take_append, List.drop_append, BitVec.toLEBytes_length]))
-  have nr : r.nonce = 0#u64 := nv.trans (nb ▸ word_readback _)
-  have er : r.expiry = 90#u64 := ev.trans (eb ▸ word_readback _)
+  have nr : r.nonce = 0#u64 := nv.trans (nb ▸ Basalt.word_readback _)
+  have er : r.expiry = 90#u64 := ev.trans (eb ▸ Basalt.word_readback _)
   have same : r = record 0#u64 digest 90#u64 := by
     cases r
     simp_all [record]
@@ -144,27 +142,8 @@ theorem signed_accepts (msg : Bytes) : signed world (entry 4) key msg = .ok true
 def nextVault : Vault := ⟨100#u64, 1#u64, true, digest, 90#u64⟩
 def authFields : Bytes := Basalt.leBytes 0#u64 ++ Basalt.leBytes 90#u64 ++ digest.val
 
-private theorem fixed_array (a : Array U8 size) : fixed size a.val = .ok a := by
-  unfold fixed
-  split
-  · congr 1; apply Std.Array.ext; simp
-  · rename_i h; exact False.elim (h a.property)
-
-private theorem chunk_array (a : Array U8 size) (rest : Bytes) :
-    chunk size (a.val ++ rest) = .ok (a, rest) := by
-  have ht : (a.val ++ rest).take size.val = a.val := by simp [List.take_append, a.property]
-  have hd : (a.val ++ rest).drop size.val = rest := by simp [List.drop_append, a.property]
-  simp [chunk, ht, hd, fixed_array, Bind.bind, Except.bind, pure, Except.pure]
-
-private theorem word_le (v : U64) (rest : Bytes) :
-    Basalt.Shell.word (Basalt.leBytes v ++ rest) = .ok (v, rest) := by
-  have le : (core.num.U64.to_le_bytes v).val = Basalt.leBytes v := by
-    simp [core.num.U64.to_le_bytes, Basalt.leBytes]
-  rw [← le]
-  simp [Basalt.Shell.word, chunk_array, word_readback, Bind.bind, Except.bind, pure, Except.pure]
-
 theorem auth_parse : planFields authFields = .ok (0#u64, 90#u64, digest) := by
-  simp [authFields, planFields, List.append_assoc, word_le, fixed_array,
+  simp [authFields, planFields, List.append_assoc, Basalt.Shell.word_le, Basalt.Shell.fixed_array,
     Bind.bind, Except.bind, pure, Except.pure]
 
 theorem auth_core : authorize loaded.vault 0#u64 90#u64 digest 90#u64 10#u64 true =
@@ -181,20 +160,6 @@ theorem auth_encoded : ∃ out, encode (entry 1).data nextVault = .ok (true, out
   cases hb
   exact ⟨out, enc⟩
 
-private theorem observe_ok {m : Res α} {a : α} (h : m = .ok a) :
-    observe m = .ok ⟨a, h⟩ := by cases h; rfl
-
-private theorem extracted_ok {m : Aeneas.Std.Result α} {a : α} (h : m = .ok a) :
-    extracted m = .ok ⟨a, h⟩ := by cases h; rfl
-
-private theorem decision_ok {m : Aeneas.Std.Result (core.result.Result α Refusal)} {a : α}
-    (h : m = .ok (.Ok a)) : decision m = .ok ⟨a, h⟩ := by cases h; rfl
-
-private theorem store_ok {s out : Slice U8} {v : Vault} (h : encode s v = .ok (true, out)) :
-    store s v = .ok ⟨out, h⟩ := by
-  simp only [store, extracted_ok h, Bind.bind, Except.bind]
-  rfl
-
 theorem authorize_handler : ∃ x : Authorized world entry 90#u64 vaultRef receiptRef,
     walletAuthorize world entry 90#u64 vaultRef receiptRef authFields = .ok x ∧
     x.loaded = loaded ∧ x.next = nextVault := by
@@ -203,19 +168,19 @@ theorem authorize_handler : ∃ x : Authorized world entry 90#u64 vaultRef recei
   have hs : signed world (entry receiptRef.idx) loaded.record.key msg.val = .ok true :=
     signed_accepts _
   unfold walletAuthorize
-  simp only [observe_ok auth_parse, Bind.bind, Except.bind]
+  simp only [Basalt.Shell.observe_of_ok auth_parse, Bind.bind, Except.bind]
   simp only [vaultRef, check, ↓reduceDIte, Bind.bind, Except.bind]
   simp only [load_complete loaded, Bind.bind, Except.bind]
-  simp only [extracted_ok hm, Bind.bind, Except.bind]
-  simp only [observe_ok hs, Bind.bind, Except.bind]
+  simp only [Basalt.Shell.extracted_ok hm, Bind.bind, Except.bind]
+  simp only [Basalt.Shell.observe_of_ok hs, Bind.bind, Except.bind]
   have hc : authorize loaded.vault 0#u64 90#u64 digest 90#u64 (world.rent 121) true =
       .ok (.Ok nextVault) := auth_core
-  simp only [decision_ok hc, Bind.bind, Except.bind]
+  simp only [Basalt.Shell.decision_ok hc, Bind.bind, Except.bind]
   have ha : storeInput (entry 1).data true nextVault = (entry 1).data := by
     simp [storeInput, growData, nextVault, show (entry 1).data.length = 121 from by simp [entry, ledger, bytes, Slice.length, MAGIC, domain, key, digest, address, Basalt.leBytes, core.num.U64.to_le_bytes, List.take_append, List.drop_append, BitVec.toLEBytes_length]]
   have hoe : encode (storeInput (entry 1).data true nextVault) nextVault = .ok (true, out) := by
     rw [ha]; exact ho
-  simp only [store_ok hoe, Bind.bind, Except.bind]
+  simp only [Basalt.Shell.store_ok hoe, Bind.bind, Except.bind]
   exact ⟨_, rfl, rfl, rfl⟩
 
 noncomputable def plan : Authorized world entry 90#u64 vaultRef receiptRef :=
@@ -253,7 +218,7 @@ theorem planned_nonempty : plannedLoad.vault.head ≠ Basalt.zeroHead ∧
 def claimFields : Bytes := Basalt.leBytes 3#u64 ++ Basalt.leBytes 1#u64 ++ Basalt.zeroHead.val
 
 theorem claim_parse : planFields claimFields = .ok (3#u64, 1#u64, Basalt.zeroHead) := by
-  simp only [claimFields, planFields, List.append_assoc, word_le, fixed_array,
+  simp only [claimFields, planFields, List.append_assoc, Basalt.Shell.word_le, Basalt.Shell.fixed_array,
     Bind.bind, Except.bind, pure, Except.pure]
 
 def paid : Paid := ⟨⟨97#u64, 2#u64, true, Basalt.zeroHead, 0#u64⟩, 43#u64⟩
@@ -290,10 +255,10 @@ theorem claim_handler : ∃ x : Claimed world planned 90#u64 vaultRef recipientR
       (planned recipientRef.idx).executable = false := by
     simp [vaultRef, recipientRef, planned, Authorized.ledger, entry, ledger, Fixture.initial]
   have hl : load world planned vaultRef.idx = .ok plannedLoad := load_complete plannedLoad
-  have he : store (planned vaultRef.idx).data paid.vault = .ok ⟨out, ho⟩ := store_ok ho
-  simp only [walletClaim, observe_ok claim_parse, Bind.bind, Except.bind,
-    check, dite_eq_left writable, hl, extracted_ok hm,
-    decision_ok hc, he]
+  have he : store (planned vaultRef.idx).data paid.vault = .ok ⟨out, ho⟩ := Basalt.Shell.store_ok ho
+  simp only [walletClaim, Basalt.Shell.observe_of_ok claim_parse, Bind.bind, Except.bind,
+    check, dite_eq_left writable, hl, Basalt.Shell.extracted_ok hm,
+    Basalt.Shell.decision_ok hc, he]
   exact ⟨_, rfl, rfl⟩
 
 
@@ -337,7 +302,7 @@ def executeParsed : ExecuteFields :=
   ⟨1#u64, 90#u64, 1#u8, Slice.from [192#u8] (by scalar_tac), [42#u8], by decide, rfl⟩
 
 theorem execute_parse : readExecute executeFields = .ok executeParsed := by
-  simp [readExecute, executeFields, List.append_assoc, word_le, check,
+  simp [readExecute, executeFields, List.append_assoc, Basalt.Shell.word_le, check,
     executeParsed, Bind.bind, Except.bind, pure, Except.pure]
 
 def metaValue : Meta := ⟨0#usize, true, true⟩
@@ -368,12 +333,12 @@ def metaReads : MetaReads [vaultRef, receiptRef, targetRef] 3#usize [192#u8] :=
   .cons ⟨metaValue, meta_result, vaultRef, by simp [metaValue]⟩ .nil
 
 theorem flags_result : readFlags 3#usize [192#u8] = .ok flagReads := by
-  simp only [readFlags, decision_ok meta_result, extracted_ok flag_result, Bind.bind,
+  simp only [readFlags, Basalt.Shell.decision_ok meta_result, Basalt.Shell.extracted_ok flag_result, Bind.bind,
     Except.bind, pure, Except.pure]
   rfl
 
 theorem metas_result : resolveMetas [vaultRef, receiptRef, targetRef] 3#usize [192#u8] = .ok metaReads := by
-  simp only [resolveMetas, decision_ok meta_result, Bind.bind, Except.bind]
+  simp only [resolveMetas, Basalt.Shell.decision_ok meta_result, Bind.bind, Except.bind]
   simp only [metaValue, show (0#usize).val = 0 from rfl, List.getElem?_cons_zero]
   rfl
 
@@ -411,19 +376,19 @@ theorem execute_handler : ∃ x : Executed world identityCallee planned 90#u64
   have ht : (planned targetRef.idx).executable = true := by
     simp [planned, Authorized.ledger, targetRef, vaultRef, entry, ledger, Fixture.initial]
   have hp : world.addr targetRef.idx ≠ world.program := by decide
-  have he : store (planned vaultRef.idx).data executedVault = .ok ⟨out, ho⟩ := store_ok ho
+  have he : store (planned vaultRef.idx).data executedVault = .ok ⟨out, ho⟩ := Basalt.Shell.store_ok ho
   have hi : identityOracle call (executeStored planned 1 out) =
       .ok ⟨executeStored planned 1 out, rfl, identity_permitted _⟩ := by simp [identityOracle]
   have heldEq : held (executeStored planned 1 out 1).lamports
       (executeStored planned 1 out 1).lamports = .ok (.Ok ()) := by simp [held]
-  simp only [walletExecute, observe_ok execute_parse, Bind.bind, Except.bind]
-  simp only [extracted_ok hu, check, dite_eq_left rfl, dite_eq_left ht, dite_eq_left hp,
-    Bind.bind, Except.bind, hl, extracted_ok hh]
+  simp only [walletExecute, Basalt.Shell.observe_of_ok execute_parse, Bind.bind, Except.bind]
+  simp only [Basalt.Shell.extracted_ok hu, check, dite_eq_left rfl, dite_eq_left ht, dite_eq_left hp,
+    Bind.bind, Except.bind, hl, Basalt.Shell.extracted_ok hh]
   have hw : vaultRef.writable = true := rfl
   simp only [_root_.dite_true, dite_eq_left hw, Bind.bind, Except.bind]
   have hheader : execute_header plannedLoad.scope executeParsed.nonce executeParsed.expiry
       (world.addr targetRef.idx) executeParsed.count = .ok header := hh
-  simp only [extracted_ok hheader, Bind.bind, Except.bind]
+  simp only [Basalt.Shell.extracted_ok hheader, Bind.bind, Except.bind]
   have hmval : executeParsed.metas.val = [192#u8] := by simp [executeParsed]
   have hcount : [vaultRef, receiptRef, targetRef].length#usize = 3#usize := rfl
   have hf : readFlags [vaultRef, receiptRef, targetRef].length#usize executeParsed.metas.val =
@@ -432,14 +397,14 @@ theorem execute_handler : ∃ x : Executed world identityCallee planned 90#u64
   have hmeta : resolveMetas [vaultRef, receiptRef, targetRef]
       [vaultRef, receiptRef, targetRef].length#usize executeParsed.metas.val = .ok metaReads := by
     with_unfolding_all exact metas_result
-  simp only [hf, observe_ok hmeta, Bind.bind, Except.bind]
+  simp only [hf, Basalt.Shell.observe_of_ok hmeta, Bind.bind, Except.bind]
   have hs' : signed world (planned receiptRef.idx) plannedLoad.record.key
       (header.val ++ executeSuffix world flagReads metaReads ++ executeParsed.data) = .ok true := hs
-  simp only [observe_ok hs', Bind.bind, Except.bind]
+  simp only [Basalt.Shell.observe_of_ok hs', Bind.bind, Except.bind]
   have hc : execute plannedLoad.vault executeParsed.nonce executeParsed.expiry 90#u64 true =
       .ok (.Ok executedVault) := execute_core
-  simp only [decision_ok hc, Bind.bind, Except.bind]
-  simp only [he, Bind.bind, Except.bind, observe_ok hmeta]
+  simp only [Basalt.Shell.decision_ok hc, Bind.bind, Except.bind]
+  simp only [he, Bind.bind, Except.bind, Basalt.Shell.observe_of_ok hmeta]
   have hi' : identityOracle
       ⟨targetRef.idx, vaultRef.idx, plannedLoad.record.domain, plannedLoad.record.key,
         plannedLoad.record.bump, metaReads.entries, executeParsed.data⟩
@@ -449,7 +414,7 @@ theorem execute_handler : ∃ x : Executed world identityCallee planned 90#u64
   simp only [hi', Bind.bind, Except.bind]
   have hheld : held (executeStored planned vaultRef.idx out vaultRef.idx).lamports
       (executeStored planned 1 out vaultRef.idx).lamports = .ok (.Ok ()) := heldEq
-  simp only [decision_ok hheld, Bind.bind, Except.bind]
+  simp only [Basalt.Shell.decision_ok hheld, Bind.bind, Except.bind]
   exact ⟨_, rfl, rfl, rfl⟩
 
 

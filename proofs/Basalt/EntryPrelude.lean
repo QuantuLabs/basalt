@@ -80,17 +80,6 @@ theorem prefix_nodup_succ {n : Nat} (refs : List (Shell.Ref n)) (i : Nat)
     decide_eq_true_eq]
   exact ⟨fun h hm => h _ hm rfl, fun h a ha he => h (he ▸ ha)⟩
 
-/-- The count check accepts the upper endpoint. -/
-theorem account_count_positive : basalt.entry.account_count 64#usize = ok (.Ok ()) := by
-  rw [account_count_eq]
-  rfl
-
-/-- The count check refuses the first count beyond the upper endpoint. -/
-theorem account_count_negative : basalt.entry.account_count 65#usize =
-    ok (.Err basalt.solana_program_error.ProgramError.InvalidArgument) := by
-  rw [account_count_eq]
-  rfl
-
 /-- The actual Aeneas loop decides distinct account indices for every representable list. -/
 theorem read_accounts_spec {n : Nat} (refs : List (Shell.Ref n)) (count : Usize)
     (hc : count.val = refs.length) :
@@ -147,23 +136,5 @@ theorem read_accounts_eq {n : Nat} (refs : List (Shell.Ref n)) (count : Usize)
         (.Err basalt.solana_program_error.ProgramError.InvalidArgument, ())) := by
   have h := read_accounts_spec refs count hc
   cases he : basalt.entry.read_accounts (accountReader refs) count () <;> simp_all
-
-/-- A single current account is accepted. -/
-theorem read_accounts_positive :
-    basalt.entry.read_accounts
-      (accountReader ([⟨⟨0, by decide⟩, false, false⟩] : List (Shell.Ref 1)))
-      1#usize () = ok (.Ok (), ()) := by
-  rw [read_accounts_eq _ _ (by rfl)]
-  rfl
-
-/-- Reusing the first identity is refused even when the reference flags differ. -/
-theorem read_accounts_negative :
-    basalt.entry.read_accounts
-      (accountReader ([⟨⟨0, by decide⟩, false, false⟩,
-        ⟨⟨0, by decide⟩, true, true⟩] : List (Shell.Ref 1)))
-      2#usize () =
-      ok (.Err basalt.solana_program_error.ProgramError.InvalidArgument, ()) := by
-  rw [read_accounts_eq _ _ (by rfl)]
-  rfl
 
 end Basalt.EntryLedger
