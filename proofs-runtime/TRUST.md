@@ -116,9 +116,26 @@ readonly executable System account, an empty nonexecutable System-owned vault, l
 PDA operations with successful search, the specified top-up, native account bounds,
 the System key at assignment and the `max 1 (rent 81)` post-balance check. It proves
 successful Shell initialization and matching native payer and assigned-vault records
-before enrollment bytes are written. CPI preparation takes translated account infos
-and actual caller privileges as inputs. Correspondence of the outer caller buffer
-through the three CPIs and the final enrollment stores remains an external obligation.
+before enrollment bytes are written.
+
+For ABI v1 in copied memory, `Basalt.RuntimeBridge.initialize_proc_instruction`
+takes a represented input ledger, three distinct transaction roles and the
+initializer's checked input facts. It requires unique message keys, coherent
+Instructions-sysvar metadata, ordinary payer and vault indices, and a
+native-loader-owned System account with its builtin registered. The loaded
+program supplies the SDK event sequence. A positive top-up requests Transfer.
+Both paths request Allocate and Assign with the source seeds. The nonexecutable
+translated accounts use pointer checks
+and the current SDK lengths. The five source stores may be surrounded by
+vault borrow-marker writes.
+
+For each successful invocation the runtime supplies privilege preparation,
+copy-in, native processing, copy-back and returned lengths. The 81-byte
+vault stays in its original serialized reservation. Loader read-back and pop
+produce the two complete runtime records and preserve every other account.
+The public initializer produces the certificate for this ledger. Public
+dispatch and the translated dispatcher under the ledger runtime return it.
+
 Concrete fixtures apply only to their stated inputs and primitives.
 
 ## Bank storage

@@ -29,7 +29,8 @@ private theorem empty_length {cell : Shell.Cell} {a : Account}
 private theorem observed {α : Type} {m : Shell.Res α} {x : α} (h : m = .ok x) :
     Shell.observe m = .ok ⟨x, h⟩ := by cases h; rfl
 
-private theorem transfer_ok (p v : Shell.Cell) (amount : U64)
+/-- Sufficient funding and the positive-transfer source checks give the public transfer result. -/
+theorem transfer_ok (p v : Shell.Cell) (amount : U64)
     (enough : amount.val ≤ p.lamports.val) (fits : v.lamports.val + amount.val < U64_LIMIT)
     (source : 0 < amount.val → p.owner = Shell.systemId ∧ p.data.length = 0) :
     ∃ move, Shell.initTransfer p v amount = .ok move := by

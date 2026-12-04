@@ -1,6 +1,6 @@
 # Runtime bridge theorems
 
-Close, withdrawal and claim cover successful outer instructions under ABI v1 with copied account memory. Initialization covers the native System subcalls through assignment.
+Close, withdrawal, claim and initialization cover successful outer instructions under ABI v1 with copied account memory and their SDK event contracts. Initialization follows the conditional funding transfer, signed allocation and assignment, enrollment writes and loader return.
 
 ## General results
 
@@ -297,3 +297,36 @@ The close fixture uses a constant test digest.
 | `Basalt.RuntimeBridge.EnrollmentFixture.allocated_fields` | The original fixture slot now represents the allocated vault at its unchanged offset. |
 | `Basalt.RuntimeBridge.EnrollmentFixture.assign_copyin` | The following real copy-in with the refreshed length 81 preserves the System-owned fixture vault. |
 | `Basalt.RuntimeBridge.EnrollmentFixture.stale_length_refused` | The same fixture copy-in with stale length zero is refused with ExternalAccountDataModified. |
+
+## Outer initialization
+
+| Lean name | Checked statement |
+| --- | --- |
+| `Basalt.RuntimeBridge.initialize_proc_instruction` | A successful admitted ABI-v1 initialization with the normalized SDK calls and stores produces a successful public initialization, the same full ledger from the translated dispatcher, and a post-pop runtime table representing that ledger. |
+| `Basalt.RuntimeBridge.initialize_readback` | Successful loader return represents the payer and enrolled vault of the public initialization under the ordered SDK event contract. |
+| `Basalt.RuntimeBridge.stores_append` | A successful concatenation of store lists factors into consecutive successful executions at an intermediate invocation state. |
+| `Basalt.RuntimeBridge.InitBridge.transfer_ok` | Positive funding from an empty System-owned source with sufficient balance and a bounded credit, or a zero top-up, admits a Shell initialization transfer. |
+| `Basalt.RuntimeBridge.EnrollmentTranslation.prepared_roles` | Successful pointer-checked request translation derives the ordered writable in-region account infos with their supplied live SDK lengths. |
+| `Basalt.RuntimeBridge.EnrollmentTranslation.prepared_operation` | Raw System request bytes, the canonical signer and effective outer privileges determine the prepared native instruction frame. |
+| `Basalt.RuntimeBridge.EnrollmentTranslation.Caller.of_keys` | System lookup and caller privileges survive changes that leave the transaction keys fixed. |
+| `Basalt.RuntimeBridge.EnrollmentTranslation.caller_of_frame` | Three distinct outer roles with unique message keys and the initialization flags provide the transaction lookups and caller privileges used by the CPIs. |
+| `Basalt.RuntimeBridge.EnrollmentTrace.before_stores` | A successful normalized invocation reaches the final stores with the accumulated native funding conditions and both current records represented in its original buffer. |
+| `Basalt.RuntimeBridge.EnrollmentLedger.program_calls_issued` | Only a positive top-up issues a transfer. Allocate and Assign occur in both branches. |
+| `Basalt.RuntimeBridge.EnrollmentLedger.program_accounts` | The native sequence yields the exact payer debit, vault credit, 81 zero bytes and assigned program owner. |
+| `Basalt.RuntimeBridge.EnrollmentLedger.program_funding` | A successful positive top-up supplies the source ownership, empty-data, available-balance and bounded-credit conditions. |
+| `Basalt.RuntimeBridge.EnrollmentLedger.initialized` | Accepted source inputs and actual native funding determine a successful Shell initializer and the full payer and enrolled-vault records. |
+| `Basalt.RuntimeBridge.EnrollmentLedger.dispatch_initialized` | The public dispatcher returns the initialized ledger on its distinct three-role opcode-zero envelope. |
+| `Basalt.RuntimeBridge.EnrollmentReadBack.entry_images` | The original three-role serialization supplies the payer and empty-vault field images, valid positions, separation and room for 81 bytes. |
+| `Basalt.RuntimeBridge.EnrollmentReadBack.selected_record` | Successful copied ABI-v1 loader read-back applies the decoded fields of a selected valid full record in a nonduplicated layout. |
+| `Basalt.RuntimeBridge.EnrollmentReadBack.final_records` | Bounded borrow-marker writes around the five enrollment stores preserve the payer and install the full vault record. |
+| `Basalt.RuntimeBridge.EnrollmentFixture.assign_copyback` | Actual native Assign and copy-back refresh the owner of the grown vault, returning the unchanged SDK length of 81. |
+| `Basalt.RuntimeBridge.EnrollmentFixture.assigned_fields` | After the second copy-back the original slot holds the program owner and 81 zero bytes. |
+| `Basalt.RuntimeBridge.EnrollmentFixture.five_writes` | The five fitting stores after Assign succeed and install exactly the result of the extracted Rust slice writes for every 81-byte source. |
+| `Basalt.RuntimeBridge.EnrollmentFixture.enrollment_return` | On the two-record vault/System fixture the five stores, full loader read-back and outer pop succeed, preserving the System record and installing the extracted enrollment bytes. |
+| `Basalt.RuntimeBridge.EnrollmentEntryFixture.valid_reads` | A fresh three-role frame satisfies the initialization input checks with a rent-funded empty vault and canonical mock search. |
+| `Basalt.RuntimeBridge.EnrollmentEntryFixture.unbound_program` | A separately loaded SBF program can return zero on that fixture and preserve the original empty vault through loader read-back and pop. |
+| `Basalt.RuntimeBridge.EnrollmentEntryFixture.source_enrolls` | Public initialization on the same ledger succeeds and produces an 81-byte vault. |
+| `Basalt.RuntimeBridge.EnrollmentFixture.chunks_exist` | Fitting consecutive copied-memory store chunks admit an actual successful store sequence. |
+| `Basalt.RuntimeBridge.EnrollmentRunFixture.enrollment_execution` | A three-role, rent-funded empty vault runs both signed System CPIs and all five writes through the actual outer instruction and pop. |
+| `Basalt.RuntimeBridge.EnrollmentRunFixture.enrollment_adapter` | The concrete loaded program supplies the normalized primitive event contract for that successful instruction. |
+| `Basalt.RuntimeBridge.EnrollmentRunFixture.enrollment_correspondence` | The successful three-role runtime fixture instantiates the public initialization theorem and represents its same full post-pop ledger. |
