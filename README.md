@@ -72,21 +72,21 @@ waits for each step. A step that fails is signed and sent again.
 
 | Action, local validator | Bytes | Compute units | Fees |
 | --- | ---: | ---: | ---: |
-| First SOL send, opens the wallet | 3,491 + 3,753 + 1,760 | 343,258 | 15,000 lamports |
-| Later SOL send | 3,387 + 3,753 + 1,760 | 341,167 | 15,000 lamports |
-| SPL token to an existing account | 3,387 + 3,753 + 1,973 | 349,801 | 15,000 lamports |
-| Token-2022 to a new account | 3,387 + 3,753 + 1,973 | 355,004 | 15,000 lamports |
-| Metaplex Core asset | 3,387 + 3,753 + 1,862 | 338,991 | 15,000 lamports |
+| First SOL send, opens the wallet | 3,491 + 3,753 + 1,760 | 347,889 | 15,000 lamports |
+| Later SOL send | 3,387 + 3,753 + 1,760 | 359,366 | 15,000 lamports |
+| SPL token to an existing account | 3,387 + 3,753 + 1,973 | 347,548 | 15,000 lamports |
+| Token-2022 to a new account | 3,387 + 3,753 + 1,973 | 361,127 | 15,000 lamports |
+| Metaplex Core asset | 3,387 + 3,753 + 1,862 | 361,819 | 15,000 lamports |
 | Payment of a plan signed earlier | 297 | 2,644 | 5,000 lamports |
 
 During a send the receipt holds the rent minimum of 93 bytes, returned when
 the third transaction succeeds: 569,075 lamports on devnet. Compute units vary
-with the signature: 332,015 to 363,942 for the SOL sends measured on devnet.
+with the signature: 334,273 to 357,095 for the SOL sends measured on devnet.
 
 | Where | To confirmation | To finalization |
 | --- | ---: | ---: |
-| Local validator, slots of about 240 ms, ten SOL sends | 0.54 s median | 9.8 s for the first send |
-| Devnet, public RPC, six SOL sends | 1.71 s median (1.38 to 1.80) | 1.77 s median (1.45 to 1.86) |
+| Local validator, slots of about 240 ms, ten SOL sends | 0.58 s median | 9.3 s for the first send |
+| Devnet, public RPC, six SOL sends | 1.70 s median (1.46 to 1.77) | 1.77 s median (1.52 to 1.83) |
 
 Each time is the whole command: reads, signing, three sends, then the wait. On
 devnet the three transactions of each of these sends landed in order in one
