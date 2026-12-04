@@ -239,7 +239,7 @@ def Executed.ledger (x : Executed w callee l slot vault receipt target extras fi
 | 378–385 | Load and call the extracted execute-header builder. |
 | 386–394, 421–450 | Resolve up to 61 flags and ordered addresses with meta and meta_flags. The header, address/flag pairs and call data occupy at most 124 hash parts passed to the receipt check. |
 | 395–405 | Call the extracted execute decision, store its result, read the before balance and supply loaded domain, key and bump. |
-| 406, 462–482 | Resolve the metas again into the 61-entry view and instruction-account arrays, then invoke the target on the used prefixes and the call data. |
+| 406, 462–488 | `call` resolves the metas again into the 61-entry view and instruction-account arrays. `invoke` passes the used prefixes, call data and PDA signer to the bounded signed invocation. |
 | 407 | Read the returned balance and run the extracted held post-check. A refusal rolls back the earlier store. |
 -/
 def walletExecute (w : World n) (callee : Callee n) (oracle : Oracle w callee)

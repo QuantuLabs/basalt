@@ -69,7 +69,7 @@ structure Initialized (w : World n) (l : Ledger n) (payer vault system : Ref n) 
   nonzero : domain ≠ systemId ∧ key ≠ systemId
   canonical : w.findPda w.program domain key = some (w.addr vault.idx, bump)
   rent : U64
-  rent_call : rent = w.rent 81
+  rent_call : rent = max 1#u64 (w.rent 81)
   topup : U64
   topup_call : topup = UScalar.saturating_sub rent (l vault.idx).lamports
   transfer : InitTransfer (l payer.idx) (l vault.idx) topup
@@ -90,7 +90,7 @@ variable {n : Nat} {w : World n} {l : Ledger n} {payer vault system : Ref n}
 | 86–89 | Split exactly two 32-byte fields. |
 | 89–100 | Require payer signature, writable payer/vault, read-only executable System id, and empty non-executable System-owned vault. |
 | 101–108 | Require nonzero domain/key, perform canonical PDA search, compare the account address. |
-| 110–127 | Compute saturating rent top-up. A positive amount invokes a System transfer. |
+| 110–127 | Top up to the greater of one lamport and the 81-byte rent minimum. A positive amount invokes a System transfer. |
 | 128–137 | Allocate 81 zero bytes and assign the vault to Basalt using the stored seed tuple. |
 | 139–148 | Check owner, size and rent, then write magic, domain, key, zero nonce and bump. |
 -/
@@ -107,7 +107,7 @@ def «initialize» (w : World n) (l : Ledger n) (payer vault system : Ref n) (fi
   let nz ← check (domain ≠ systemId ∧ key ≠ systemId) .argument
   let found ← observe (fromOption (w.findPda w.program domain key) .seeds)
   let address ← check (w.addr vault.idx = found.val.1) .seeds
-  let rent := w.rent 81
+  let rent := max 1#u64 (w.rent 81)
   let topup := UScalar.saturating_sub rent (l vault.idx).lamports
   let moved ← observe (initTransfer (l payer.idx) (l vault.idx) topup)
   let allocated ← observe (initAllocate w (w.addr vault.idx) domain key found.val.2

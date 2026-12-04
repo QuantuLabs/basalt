@@ -273,18 +273,19 @@ theorem CommittedTrace.nonce_nondecreasing {out : Ledger n} (trace : CommittedTr
       before.nonce.val ≤ after.nonce.val :=
   (trace.vault_persists i before owned read).nonce_bound
 
-/-- Initial funding or the rent top-up establishes positivity at enrollment. -/
+/-- Enrollment leaves at least one lamport at every subsequent committed prefix. -/
 theorem Initialized.vault_persists {payer v system : Ref n} (x : Initialized w l payer v system)
-    {out : Ledger n} (trace : CommittedTrace w c x.ledger out)
-    (funded : 0 < (l v.idx).lamports.val ∨ 0 < (w.rent 81).val) :
+    {out : Ledger n} (trace : CommittedTrace w c x.ledger out) :
     0 < (out v.idx).lamports.val ∧ (out v.idx).owner = w.program ∧
       ∃ after, decode (out v.idx).data = .ok (some after) ∧ after.key = x.key := by
   obtain ⟨_, _, _, owner, _, read⟩ := x.P0
   have p := trace.vault_persists v.idx _ owner read
   obtain ⟨after, ra, key, _⟩ := p.record
   refine ⟨p.positive ?_, p.owned, after, ra, key⟩
-  rw [x.vault_effect, x.balance_math.2, x.rent_call]
-  omega
+  rw [x.vault_effect]
+  refine Nat.le_trans ?_ x.postcheck.2.2
+  rw [x.rent_call]
+  exact le_max_left 1#u64 (w.rent 81)
 
 /-- After a nonce is consumed, the vault persists above that nonce throughout the interleaving. -/
 theorem separated_replay (first : Success w c l slot) (i : Fin n)
