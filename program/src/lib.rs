@@ -115,7 +115,7 @@ fn initialize(
         Seed::from(&bump),
     ];
     let signers = [Signer::from(&seeds)];
-    let rent = Rent::get()?.try_minimum_balance(VAULT_LEN)?;
+    let rent = Rent::get()?.try_minimum_balance(VAULT_LEN)?.max(1);
     let top_up = rent.saturating_sub(vault.lamports());
     if top_up > 0 {
         Transfer {
@@ -471,15 +471,21 @@ fn call(
         *entry = InstructionAccount::new(account.address(), meta.writable, meta.signer);
     }
     let count = metas.len();
-    invoke_signed_with_bounds::<MAX_CPI_ACCOUNTS>(
+    invoke(
         &InstructionView {
             program_id: target.address(),
             accounts: signed.get(..count).ok_or(ProgramError::InvalidArgument)?,
             data,
         },
         views.get(..count).ok_or(ProgramError::InvalidArgument)?,
-        core::slice::from_ref(signer),
+        signer,
     )
+}
+
+/// Keep the CPI account array in its own stack frame.
+#[inline(never)]
+fn invoke(instruction: &InstructionView, views: &[&AccountView], signer: &Signer) -> ProgramResult {
+    invoke_signed_with_bounds::<MAX_CPI_ACCOUNTS>(instruction, views, core::slice::from_ref(signer))
 }
 
 fn fault(fault: Fault) -> ProgramError {
