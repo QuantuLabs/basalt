@@ -517,3 +517,93 @@ fn unsigned_transactions() {
         same_bytes(&case["ok"], &unsigned(&key(&case["payer"]), &ixs));
     }
 }
+
+fn numbered(i: usize) -> Pubkey {
+    let mut bytes = [7u8; 32];
+    bytes[..8].copy_from_slice(&(i as u64).to_le_bytes());
+    Pubkey(bytes)
+}
+
+fn meta(pubkey: Pubkey, is_signer: bool) -> AccountMeta {
+    AccountMeta {
+        pubkey,
+        is_signer,
+        is_writable: false,
+    }
+}
+
+#[test]
+fn one_byte_counts_are_refused_past_255() {
+    let payer = numbered(0);
+    let program = numbered(1);
+    let empty = Instruction {
+        program_id: program,
+        accounts: vec![],
+        data: vec![],
+    };
+    assert!(try_unsigned(&payer, &vec![empty.clone(); 255]).is_ok());
+    assert!(matches!(
+        try_unsigned(&payer, &vec![empty; 256]),
+        Err(Error::Invalid(_))
+    ));
+    let repeated = |n: usize| Instruction {
+        program_id: program,
+        accounts: vec![meta(numbered(2), false); n],
+        data: vec![],
+    };
+    assert!(try_unsigned(&payer, &[repeated(255)]).is_ok());
+    assert!(matches!(
+        try_unsigned(&payer, &[repeated(256)]),
+        Err(Error::Invalid(_))
+    ));
+    let distinct = |n: usize, signer: bool| Instruction {
+        program_id: program,
+        accounts: (0..n).map(|i| meta(numbered(i + 2), signer)).collect(),
+        data: vec![],
+    };
+    assert!(try_unsigned(&payer, &[distinct(253, false)]).is_ok());
+    assert!(matches!(
+        try_unsigned(&payer, &[distinct(254, false)]),
+        Err(Error::Invalid(_))
+    ));
+    assert!(try_unsigned(&payer, &[distinct(253, true)]).is_ok());
+    assert!(matches!(
+        try_unsigned(&payer, &[distinct(254, true)]),
+        Err(Error::Invalid(_))
+    ));
+}
+
+#[test]
+fn signatures_must_match_the_signer_count() {
+    let payer = numbered(0);
+    let ix = Instruction {
+        program_id: numbered(1),
+        accounts: vec![meta(numbered(2), true)],
+        data: vec![],
+    };
+    let message = Message {
+        bytes: try_unsigned(&payer, &[ix]).unwrap()[..10].to_vec(),
+        num_required_signatures: 2,
+    };
+    assert!(signed_transaction(&message, &[[1; 64]]).is_err());
+    assert!(signed_transaction(&message, &[[1; 64]; 3]).is_err());
+    let signed = signed_transaction(&message, &[[1; 64]; 2]).unwrap();
+    assert_eq!(signed, transaction(&message, &[[1; 64]; 2]));
+    assert_eq!(signed.len(), 10 + 128);
+}
+
+#[test]
+fn program_addresses_take_at_most_16_seeds() {
+    let program = numbered(1);
+    let seed: &[u8] = b"s";
+    let found = |n: usize| {
+        (0..=255u8).any(|bump| {
+            let last = [bump];
+            let mut seeds = vec![seed; n - 1];
+            seeds.push(&last);
+            Pubkey::create_program_address(&seeds, &program).is_some()
+        })
+    };
+    assert!(found(16));
+    assert!(!found(17));
+}

@@ -28,7 +28,7 @@ pub fn compile(
     limit: Option<u32>,
     priority: u64,
 ) -> Result<Message, Error> {
-    let message = message(payer, instructions, blockhash, limit, priority);
+    let message = message(payer, instructions, blockhash, limit, priority)?;
     if message.num_required_signatures != 1 {
         return Err(Error::Refused(
             "This send requires more than the fee key. Check the recipient and asset.".to_string(),
@@ -43,11 +43,22 @@ pub fn compile(
 }
 
 /// An unsigned transaction with every signer, the largest compute-unit limit and a zero blockhash, for a simulation.
+///
+/// Panics when a count does not fit one byte; `try_unsigned` returns an error instead.
 pub fn unsigned(payer: &Pubkey, instructions: &[Instruction]) -> Vec<u8> {
-    let message = message(payer, instructions, &[0; 32], Some(MAX_CU), 0);
+    try_unsigned(payer, instructions).expect("every count fits one byte")
+}
+
+/// `unsigned`, refusing a count that does not fit one byte.
+pub fn try_unsigned(payer: &Pubkey, instructions: &[Instruction]) -> Result<Vec<u8>, Error> {
+    let message = message(payer, instructions, &[0; 32], Some(MAX_CU), 0)?;
     let mut out = message.bytes;
     out.resize(out.len() + 64 * message.num_required_signatures as usize, 0);
-    out
+    Ok(out)
+}
+
+fn byte(count: usize) -> Result<u8, Error> {
+    u8::try_from(count).map_err(|_| Error::Invalid(format!("{count} does not fit one byte")))
 }
 
 fn message(
@@ -56,7 +67,7 @@ fn message(
     blockhash: &[u8; 32],
     limit: Option<u32>,
     priority: u64,
-) -> Message {
+) -> Result<Message, Error> {
     let mut flags: BTreeMap<Pubkey, (bool, bool)> = BTreeMap::new();
     for ix in instructions {
         flags.entry(ix.program_id).or_default();
@@ -81,6 +92,7 @@ fn message(
     keys.extend(group(false, true));
     let readonly: Vec<Pubkey> = group(false, false).collect();
     keys.extend(&readonly);
+    byte(keys.len())?;
     let index = |key: &Pubkey| keys.iter().position(|k| k == key).unwrap() as u8;
     let mut mask = 1u32 << 3;
     let mut values = Vec::new();
@@ -95,38 +107,54 @@ fn message(
     values.extend_from_slice(&LOADED_DATA_LIMIT.to_le_bytes());
     let mut out = vec![
         0x81,
-        signers as u8,
-        readonly_signed.len() as u8,
-        readonly.len() as u8,
+        byte(signers)?,
+        byte(readonly_signed.len())?,
+        byte(readonly.len())?,
     ];
     out.extend_from_slice(&mask.to_le_bytes());
     out.extend_from_slice(blockhash);
-    out.push(instructions.len() as u8);
-    out.push(keys.len() as u8);
+    out.push(byte(instructions.len())?);
+    out.push(byte(keys.len())?);
     for key in &keys {
         out.extend_from_slice(&key.0);
     }
     out.extend_from_slice(&values);
     for ix in instructions {
         out.push(index(&ix.program_id));
-        out.push(ix.accounts.len() as u8);
-        out.extend_from_slice(&(ix.data.len() as u16).to_le_bytes());
+        out.push(byte(ix.accounts.len())?);
+        let size = u16::try_from(ix.data.len())
+            .map_err(|_| Error::Invalid("instruction data too long".into()))?;
+        out.extend_from_slice(&size.to_le_bytes());
     }
     for ix in instructions {
         out.extend(ix.accounts.iter().map(|meta| index(&meta.pubkey)));
         out.extend_from_slice(&ix.data);
     }
-    Message {
+    Ok(Message {
         bytes: out,
-        num_required_signatures: signers as u8,
-    }
+        num_required_signatures: byte(signers)?,
+    })
 }
 
 /// Wire bytes of a signed transaction: the message followed by its signatures.
+///
+/// Panics when the signature count differs from the required signer count; `signed_transaction` returns an error instead.
 pub fn transaction(message: &Message, signatures: &[[u8; 64]]) -> Vec<u8> {
+    signed_transaction(message, signatures).expect("one signature per required signer")
+}
+
+/// `transaction`, refusing a signature count different from the required signer count.
+pub fn signed_transaction(message: &Message, signatures: &[[u8; 64]]) -> Result<Vec<u8>, Error> {
+    if signatures.len() != message.num_required_signatures as usize {
+        return Err(Error::Invalid(format!(
+            "expected {} signatures, got {}",
+            message.num_required_signatures,
+            signatures.len()
+        )));
+    }
     let mut out = message.bytes.clone();
     for signature in signatures {
         out.extend_from_slice(signature);
     }
-    out
+    Ok(out)
 }

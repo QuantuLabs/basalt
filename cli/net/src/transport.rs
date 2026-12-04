@@ -11,19 +11,56 @@ use std::time::{Duration, Instant};
 
 const DEVNET_HOST: &str = "api.devnet.solana.com";
 
-trait Stream: Read + Write {
-    fn tcp(&self) -> &TcpStream;
+const HEADER_BYTES: usize = 65536;
+const HEADER_COUNT: usize = 100;
+
+/// A TCP socket whose every read and write ends at one deadline.
+struct Timed {
+    sock: TcpStream,
+    deadline: Instant,
 }
 
-impl Stream for TcpStream {
-    fn tcp(&self) -> &TcpStream {
+impl Timed {
+    fn left(&self) -> io::Result<Duration> {
+        let left = self.deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "timed out"));
+        }
+        Ok(left)
+    }
+}
+
+impl Read for Timed {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.sock.set_read_timeout(Some(self.left()?))?;
+        self.sock.read(buf)
+    }
+}
+
+impl Write for Timed {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.sock.set_write_timeout(Some(self.left()?))?;
+        self.sock.write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.sock.flush()
+    }
+}
+
+trait Stream: Read + Write {
+    fn timed(&mut self) -> &mut Timed;
+}
+
+impl Stream for Timed {
+    fn timed(&mut self) -> &mut Timed {
         self
     }
 }
 
-impl Stream for StreamOwned<ClientConnection, TcpStream> {
-    fn tcp(&self) -> &TcpStream {
-        &self.sock
+impl Stream for StreamOwned<ClientConnection, Timed> {
+    fn timed(&mut self) -> &mut Timed {
+        &mut self.sock
     }
 }
 
@@ -110,19 +147,44 @@ fn connect(host: &str, port: u16, timeout: Duration) -> io::Result<TcpStream> {
     Err(last)
 }
 
-fn read_line(connection: &mut Connection) -> Result<String, Failure> {
+fn read_line(connection: &mut Connection, max: usize) -> Result<String, Failure> {
     let mut line = Vec::new();
     connection
         .by_ref()
-        .take(65537)
+        .take(max as u64 + 1)
         .read_until(b'\n', &mut line)
         .map_err(io)?;
-    if line.len() > 65536 {
-        return Err(Failure::Io(
-            "got more than 65536 bytes when reading header line".into(),
-        ));
+    if line.len() > max {
+        return Err(Failure::Io(format!(
+            "got more than {max} bytes when reading header line"
+        )));
     }
     Ok(String::from_utf8_lossy(&line).into_owned())
+}
+
+/// Reads header or trailer lines up to the empty line, within the shared size and count budget.
+fn header_lines(
+    connection: &mut Connection,
+    used: &mut (usize, usize),
+) -> Result<Vec<String>, Failure> {
+    let mut lines = Vec::new();
+    loop {
+        let line = read_line(connection, HEADER_BYTES - used.0)?;
+        used.0 += line.len();
+        let line = line.trim_end_matches(['\r', '\n']);
+        if line.is_empty() {
+            return Ok(lines);
+        }
+        used.1 += 1;
+        if used.1 > HEADER_COUNT {
+            return Err(Failure::Io(format!("got more than {HEADER_COUNT} headers")));
+        }
+        lines.push(line.to_string());
+    }
+}
+
+fn framing() -> Failure {
+    Failure::Io("conflicting response framing".into())
 }
 
 fn read_exact_or(
@@ -148,7 +210,7 @@ fn read_exact_or(
 
 /// Reads one response; returns its status, at most `limit + 1` body bytes, and whether the connection stays open.
 fn response(connection: &mut Connection, limit: usize) -> Result<(u16, Vec<u8>, bool), Failure> {
-    let line = read_line(connection)?;
+    let line = read_line(connection, HEADER_BYTES)?;
     if line.is_empty() {
         return Err(Failure::Io(
             "Remote end closed connection without response".into(),
@@ -165,39 +227,53 @@ fn response(connection: &mut Connection, limit: usize) -> Result<(u16, Vec<u8>, 
             ))))
         }
     };
-    let (mut length, mut chunked, mut keep) = (None, false, version != "HTTP/1.0");
-    loop {
-        let header = read_line(connection)?;
-        let header = header.trim_end_matches(['\r', '\n']);
-        if header.is_empty() {
-            break;
-        }
+    let (mut length, mut chunked, mut encoded, mut keep) =
+        (None, false, false, version != "HTTP/1.0");
+    let mut used = (0, 0);
+    for header in header_lines(connection, &mut used)? {
         let Some((name, value)) = header.split_once(':') else {
             continue;
         };
         let value = value.trim();
         match name.trim().to_ascii_lowercase().as_str() {
-            "content-length" => length = value.parse::<usize>().ok(),
-            "transfer-encoding" => chunked = value.eq_ignore_ascii_case("chunked"),
+            "content-length" => {
+                let parsed = value.parse::<usize>().ok();
+                if length.is_some() && length != Some(parsed) {
+                    return Err(framing());
+                }
+                length = Some(parsed);
+            }
+            "transfer-encoding" => {
+                encoded = true;
+                chunked = value.eq_ignore_ascii_case("chunked");
+            }
             "connection" => keep = !value.eq_ignore_ascii_case("close"),
             _ => {}
         }
     }
+    if encoded && length.is_some() {
+        return Err(framing());
+    }
+    let length = length.flatten();
     let mut body = Vec::new();
     if chunked {
         loop {
-            let size = read_line(connection)?;
+            let size = read_line(connection, 1024)?;
             let size = size.split(';').next().unwrap_or("").trim();
             let size = usize::from_str_radix(size, 16)
                 .map_err(|_| Failure::Io("IncompleteRead".into()))?;
             if size == 0 {
-                while !read_line(connection)?.trim_end().is_empty() {}
+                header_lines(connection, &mut used)?;
                 break;
             }
+            if size > limit - body.len() {
+                return Err(Failure::Io(format!("response exceeds {limit} bytes")));
+            }
             read_exact_or(connection, size, &mut body)?;
-            read_line(connection)?;
-            if body.len() > limit {
-                return Ok((status, body, false));
+            let mut end = Vec::new();
+            read_exact_or(connection, 2, &mut end)?;
+            if end != b"\r\n" {
+                return Err(Failure::Io("chunk not followed by CRLF".into()));
             }
         }
     } else if let Some(length) = length {
@@ -224,18 +300,19 @@ impl Rpc {
         }
     }
 
-    fn open(&self, timeout: Duration) -> Result<Result<Connection, Failure>, Failure> {
+    fn open(&self, deadline: Instant) -> Result<Result<Connection, Failure>, Failure> {
+        let timeout = deadline.saturating_duration_since(Instant::now());
         let stream: Box<dyn Stream> = match self.profile.endpoint {
             None => {
                 let port = local_port()?;
                 match connect("127.0.0.1", port, timeout) {
-                    Ok(stream) => Box::new(stream),
+                    Ok(sock) => Box::new(Timed { sock, deadline }),
                     Err(error) => return Ok(Err(io(error))),
                 }
             }
             Some("https://api.devnet.solana.com") => {
                 let stream = match connect(DEVNET_HOST, 443, timeout) {
-                    Ok(stream) => stream,
+                    Ok(sock) => Timed { sock, deadline },
                     Err(error) => return Ok(Err(io(error))),
                 };
                 let name = DEVNET_HOST.try_into().expect("host name");
@@ -268,40 +345,25 @@ impl Rpc {
             if remaining.is_zero() {
                 return Err(Failure::Io("timed out".into()));
             }
-            let timeout = remaining.min(Duration::from_secs_f64(RPC_TIMEOUT));
+            let attempt = Instant::now() + remaining.min(Duration::from_secs_f64(RPC_TIMEOUT));
             let held = self.connection.borrow_mut().take();
             let host = self.host()?;
             *sent += 1;
             let result = (|| {
                 let mut connection = match held {
                     Some(connection) => connection,
-                    None => self.open(timeout)??,
+                    None => self.open(attempt)??,
                 };
+                connection.get_mut().timed().deadline = attempt;
                 let request = format!(
                     "POST / HTTP/1.1\r\nHost: {host}\r\nAccept-Encoding: identity\r\nContent-Length: {}\r\nContent-Type: application/json\r\n\r\n{body}",
                     body.len()
                 );
-                let per_call = |connection: &Connection| -> Result<(), Failure> {
-                    let left = deadline.saturating_duration_since(Instant::now());
-                    let wait = timeout.min(left).max(Duration::from_millis(1));
-                    connection
-                        .get_ref()
-                        .tcp()
-                        .set_read_timeout(Some(wait))
-                        .map_err(io)?;
-                    connection
-                        .get_ref()
-                        .tcp()
-                        .set_write_timeout(Some(wait))
-                        .map_err(io)
-                };
-                per_call(&connection)?;
                 connection
                     .get_mut()
                     .write_all(request.as_bytes())
                     .map_err(io)?;
                 connection.get_mut().flush().map_err(io)?;
-                per_call(&connection)?;
                 let (status, body, keep) = response(&mut connection, limit)?;
                 if Instant::now() >= deadline {
                     return Err(Failure::Io("timed out".into()));
@@ -412,6 +474,134 @@ mod tests {
         assert_eq!(
             error.to_string(),
             "Solana RPC getSlot: unknown Basalt RPC endpoint"
+        );
+    }
+    fn serve(reply: Vec<u8>, pause: Duration) -> (Connection, std::thread::JoinHandle<()>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut peer, _) = listener.accept().unwrap();
+            for piece in reply.chunks(if pause.is_zero() {
+                reply.len().max(1)
+            } else {
+                1
+            }) {
+                if peer.write_all(piece).is_err() {
+                    return;
+                }
+                std::thread::sleep(pause);
+            }
+        });
+        let sock = TcpStream::connect(address).unwrap();
+        let timed = Timed {
+            sock,
+            deadline: Instant::now() + Duration::from_millis(300),
+        };
+        (BufReader::new(Box::new(timed)), server)
+    }
+
+    fn answer(reply: &[u8], pause: Duration) -> Result<(u16, Vec<u8>, bool), String> {
+        let (mut connection, server) = serve(reply.to_vec(), pause);
+        let result = response(&mut connection, 100).map_err(|failure| match failure {
+            Failure::Setup(text) | Failure::Io(text) => text,
+        });
+        connection
+            .get_mut()
+            .timed()
+            .sock
+            .shutdown(std::net::Shutdown::Both)
+            .ok();
+        drop(connection);
+        server.join().unwrap();
+        result
+    }
+
+    #[test]
+    fn reads_a_framed_response() {
+        let got = answer(
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nok\r\n0\r\n\r\n",
+            Duration::ZERO,
+        );
+        assert_eq!(got, Ok((200, b"ok".to_vec(), true)));
+        let got = answer(
+            b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nContent-Length: 2\r\n\r\nok",
+            Duration::ZERO,
+        );
+        assert_eq!(got, Ok((200, b"ok".to_vec(), true)));
+    }
+
+    #[test]
+    fn refuses_a_chunk_larger_than_the_limit_before_reading_it() {
+        let got = answer(
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n65\r\nabc",
+            Duration::ZERO,
+        );
+        assert_eq!(got, Err("response exceeds 100 bytes".into()));
+        let got = answer(
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nffffffffffffffff\r\n",
+            Duration::ZERO,
+        );
+        assert_eq!(got, Err("response exceeds 100 bytes".into()));
+    }
+
+    #[test]
+    fn refuses_endless_headers() {
+        let mut many = b"HTTP/1.1 200 OK\r\n".to_vec();
+        for _ in 0..101 {
+            many.extend_from_slice(b"X: y\r\n");
+        }
+        assert_eq!(
+            answer(&many, Duration::ZERO),
+            Err("got more than 100 headers".into())
+        );
+        let mut long = b"HTTP/1.1 200 OK\r\n".to_vec();
+        for _ in 0..40 {
+            long.extend_from_slice(&[b'a'; 2000]);
+            long.extend_from_slice(b": y\r\n");
+        }
+        assert!(answer(&long, Duration::ZERO)
+            .unwrap_err()
+            .starts_with("got more than"));
+        let mut trailers = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n".to_vec();
+        for _ in 0..101 {
+            trailers.extend_from_slice(b"X: y\r\n");
+        }
+        assert_eq!(
+            answer(&trailers, Duration::ZERO),
+            Err("got more than 100 headers".into())
+        );
+    }
+
+    #[test]
+    fn stops_a_slow_drip_at_the_deadline() {
+        let mut drip = b"HTTP/1.1 200 OK\r\n".to_vec();
+        drip.extend_from_slice(&[b'X'; 60]);
+        let started = Instant::now();
+        assert_eq!(
+            answer(&drip, Duration::from_millis(20)),
+            Err("timed out".into())
+        );
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    #[test]
+    fn refuses_conflicting_framing() {
+        let cases: [&[u8]; 3] = [
+            b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nok\r\n0\r\n\r\n",
+            b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nContent-Length: 3\r\n\r\nok!",
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nokXX0\r\n\r\n",
+        ];
+        assert_eq!(
+            answer(cases[0], Duration::ZERO),
+            Err("conflicting response framing".into())
+        );
+        assert_eq!(
+            answer(cases[1], Duration::ZERO),
+            Err("conflicting response framing".into())
+        );
+        assert_eq!(
+            answer(cases[2], Duration::ZERO),
+            Err("chunk not followed by CRLF".into())
         );
     }
 }

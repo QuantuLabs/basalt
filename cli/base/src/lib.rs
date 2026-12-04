@@ -10,6 +10,9 @@ pub struct Pubkey(pub [u8; 32]);
 impl Pubkey {
     /// Address derived from seeds and a program, without a bump search.
     pub fn create_program_address(seeds: &[&[u8]], program: &Pubkey) -> Option<Pubkey> {
+        if seeds.len() > 16 {
+            return None;
+        }
         let mut hasher = Sha256::new();
         for seed in seeds {
             if seed.len() > 32 {

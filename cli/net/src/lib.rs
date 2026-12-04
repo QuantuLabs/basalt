@@ -33,7 +33,7 @@ pub const BURST: bool = true;
 /// Compute-unit limits of steps 2 and 3 in a burst.
 pub const BURST_LIMITS: (u64, u64) = (450_000, 700_000);
 /// Command shown to take back a deposit.
-pub const RECLAIM: &str = "./basalt reclaim";
+pub const RECLAIM: &str = "basalt reclaim";
 /// Genesis hash of devnet.
 pub const DEVNET_GENESIS: &str = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
 /// Owner of deployed programs.

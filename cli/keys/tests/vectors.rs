@@ -79,12 +79,7 @@ fn private_pem_of(secret: &[u8; 64]) -> Vec<u8> {
 fn public_key_refusals_match() {
     for entry in load("public_key_refusals") {
         let got = public_key(text(&entry, "pem").as_bytes()).unwrap_err();
-        assert_eq!(
-            got.to_string(),
-            text(&entry, "error"),
-            "{}",
-            text(&entry, "name")
-        );
+        assert_eq!(got.to_string(), NOT_A_KEY, "{}", text(&entry, "name"));
     }
 }
 
@@ -133,7 +128,7 @@ fn fee_keys_match() {
     let dir = scratch("fees");
     let path = dir.join("fees.json");
     for entry in load("fees") {
-        fs::write(&path, text(&entry, "json")).unwrap();
+        write_private(&path, text(&entry, "json").as_bytes());
         match read_fee_key(&path) {
             Ok(key) => {
                 let pubkey = basalt_base::Pubkey(key.verifying_key().to_bytes());
@@ -142,7 +137,9 @@ fn fee_keys_match() {
                 assert_eq!(hex::encode(signature), text(&entry, "signature"));
             }
             Err(e) => {
-                let expected = text(&entry, "error").replace("{path}", &path.display().to_string());
+                let expected = text(&entry, "error")
+                    .replace("{path}", &path.display().to_string())
+                    .replace("./basalt", "basalt");
                 assert_eq!(e.to_string(), expected);
             }
         }
@@ -150,7 +147,7 @@ fn fee_keys_match() {
     }
     let link = dir.join("link.json");
     let created = create_fee_key().unwrap();
-    fs::write(&path, fee_key_json(&created)).unwrap();
+    write_private(&path, fee_key_json(&created).as_bytes());
     assert_eq!(read_fee_key(&path).unwrap(), created);
     std::os::unix::fs::symlink(&path, &link).unwrap();
     assert!(read_fee_key(&link).is_err());
@@ -262,4 +259,105 @@ fn rebind(message: &[u8], key: &[u8; 32]) -> Vec<u8> {
     out[tag + 64..tag + 96].copy_from_slice(&vault.0);
     out[tag + 96..tag + 128].copy_from_slice(key);
     out
+}
+
+const NOT_A_KEY: &str =
+    "This is not a Basalt wallet key file. Expected the unencrypted PEM file written by basalt new.";
+
+fn write_private(path: &Path, data: &[u8]) {
+    fs::write(path, data).unwrap();
+    set_mode(path, 0o600);
+}
+
+fn set_mode(path: &Path, mode: u32) {
+    fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(mode)).unwrap();
+}
+
+fn der_of(pem: &str) -> Vec<u8> {
+    let body: String = pem.lines().filter(|l| !l.starts_with("-----")).collect();
+    STANDARD.decode(body).unwrap()
+}
+
+fn pem_of(der: &[u8]) -> String {
+    let body = STANDARD.encode(der);
+    format!(
+        "-----BEGIN PRIVATE KEY-----\n{}\n{}\n-----END PRIVATE KEY-----\n",
+        &body[..64],
+        &body[64..]
+    )
+}
+
+#[test]
+fn damaged_keys_are_refused() {
+    let damaged = "This wallet key file is damaged: its public part does not match its secret part. Restore it from your copy.";
+    let entry = &load("keys")[0];
+    let pem = text(entry, "pem");
+    assert_eq!(public_key(pem.as_bytes()).unwrap(), bytes32(entry, "key"));
+    let der = der_of(&pem);
+    for index in [20, 35, 52, 68, 83] {
+        let mut changed = der.clone();
+        changed[index] ^= 1;
+        let error = public_key(pem_of(&changed).as_bytes()).unwrap_err();
+        assert_eq!(error.to_string(), damaged, "byte {index}");
+    }
+}
+
+#[test]
+fn only_the_written_pem_is_accepted() {
+    let entry = &load("keys")[0];
+    let pem = text(entry, "pem");
+    assert!(public_key(format!("\n {pem}\n\n").as_bytes()).is_ok());
+    let cases = [
+        format!("{pem}{pem}").into_bytes(),
+        pem.replace("PRIVATE KEY", "ENCRYPTED PRIVATE KEY")
+            .into_bytes(),
+        der_of(&pem),
+        format!("{pem}{}", " ".repeat(4096)).into_bytes(),
+        format!("junk\n{pem}").into_bytes(),
+    ];
+    for case in &cases {
+        assert_eq!(public_key(case).unwrap_err().to_string(), NOT_A_KEY);
+    }
+    let dir = scratch("format");
+    let path = dir.join("big.pem");
+    write_private(&path, &cases[3]);
+    assert_eq!(read_key(&path).unwrap_err().to_string(), NOT_A_KEY);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn key_files_open_to_others_are_refused() {
+    let dir = scratch("modes");
+    let wallet = dir.join("key.pem");
+    create_key(&wallet).unwrap();
+    let fees = dir.join("fees.json");
+    write_private(&fees, fee_key_json(&create_fee_key().unwrap()).as_bytes());
+    for mode in [0o640, 0o604, 0o620, 0o602] {
+        for path in [&wallet, &fees] {
+            set_mode(path, mode);
+            let refused = format!(
+                "The key file {0} must be owned by you and closed to other users. Fix it with: chmod 600 {0}",
+                path.display()
+            );
+            let error = if path == &wallet {
+                read_key(path).map(|_| ()).unwrap_err()
+            } else {
+                read_fee_key(path).map(|_| ()).unwrap_err()
+            };
+            assert_eq!(error.to_string(), refused);
+        }
+    }
+    set_mode(&wallet, 0o400);
+    assert!(read_key(&wallet).is_ok());
+    let blocked = wallet.join("sub");
+    assert!(private_directory(&blocked, false).is_err());
+    assert!(private_directory(&blocked, true).is_err());
+    let made = dir.join("made");
+    private_directory(&made, true).unwrap();
+    let mode = fs::metadata(&made).unwrap();
+    assert_eq!(
+        std::os::unix::fs::PermissionsExt::mode(&mode.permissions()) & 0o777,
+        0o700
+    );
+    fs::remove_dir_all(dir).unwrap();
 }

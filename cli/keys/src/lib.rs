@@ -12,6 +12,7 @@ use std::io::{Read, Write};
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
+use zeroize::Zeroizing;
 
 /// Signature scheme name, as OpenSSL spells it.
 pub const SCHEME: &str = "SLH-DSA-SHA2-128s";
@@ -37,6 +38,9 @@ const PRIVATE_KEY_HEADER: [u8; 18] = [
 ];
 const PEM_BEGIN: &str = "-----BEGIN PRIVATE KEY-----";
 const PEM_END: &str = "-----END PRIVATE KEY-----";
+const KEY_FILE_BYTES: usize = 4096;
+const NOT_A_KEY: &str =
+    "This is not a Basalt wallet key file. Expected the unencrypted PEM file written by basalt new.";
 
 fn invalid(text: impl Into<String>) -> Error {
     Error::Invalid(text.into())
@@ -46,65 +50,101 @@ fn os(error: std::io::Error) -> Error {
     invalid(error.to_string())
 }
 
-fn random<const N: usize>() -> Result<[u8; N], Error> {
-    let mut bytes = [0u8; N];
-    getrandom::getrandom(&mut bytes).map_err(|e| invalid(e.to_string()))?;
+fn random<const N: usize>() -> Result<Zeroizing<[u8; N]>, Error> {
+    let mut bytes = Zeroizing::new([0u8; N]);
+    getrandom::getrandom(bytes.as_mut()).map_err(|e| invalid(e.to_string()))?;
     Ok(bytes)
 }
 
-fn private_bytes(pem: &[u8]) -> Result<[u8; 64], Error> {
-    let failed = || invalid(format!("OpenSSL pkey failed (requires {SCHEME})"));
-    let text = std::str::from_utf8(pem).map_err(|_| failed())?;
-    let body = text.split_once(PEM_BEGIN).ok_or_else(failed)?.1;
-    let body = body.split_once(PEM_END).ok_or_else(failed)?.0;
-    let body: String = body.split_whitespace().collect();
-    let der = STANDARD.decode(body).map_err(|_| failed())?;
-    if der.len() != 84 || der[..18] != PRIVATE_KEY_HEADER || der[18..20] != [0x04, 0x40] {
-        return Err(
-            if der.get(..2) == Some(&[0x30, 0x52][..]) || der.first() == Some(&0x30) {
-                invalid(format!("expected a {SCHEME} key"))
-            } else {
-                failed()
-            },
-        );
+fn private_bytes(pem: &[u8]) -> Result<Zeroizing<[u8; 64]>, Error> {
+    let failed = || invalid(NOT_A_KEY);
+    if pem.len() > KEY_FILE_BYTES {
+        return Err(failed());
     }
-    Ok(der[20..].try_into().unwrap())
+    let text = std::str::from_utf8(pem).map_err(|_| failed())?.trim();
+    let body = text.strip_prefix(PEM_BEGIN).ok_or_else(failed)?;
+    let body = body.strip_suffix(PEM_END).ok_or_else(failed)?;
+    let body: Zeroizing<String> = Zeroizing::new(body.split_whitespace().collect());
+    let der = Zeroizing::new(STANDARD.decode(body.as_bytes()).map_err(|_| failed())?);
+    if der.len() != 84 || der[..18] != PRIVATE_KEY_HEADER || der[18..20] != [0x04, 0x40] {
+        return Err(failed());
+    }
+    let mut key = Zeroizing::new([0u8; 64]);
+    key.copy_from_slice(&der[20..]);
+    Ok(key)
+}
+
+/// Private key of a wallet key PEM, refused unless its public half matches its secret half.
+fn private_key(pem: &[u8]) -> Result<PrivateKey, Error> {
+    let bytes = private_bytes(pem)?;
+    PrivateKey::try_from_bytes(*bytes).map_err(|_| {
+        invalid("This wallet key file is damaged: its public part does not match its secret part. Restore it from your copy.")
+    })
 }
 
 /// PKCS#8 PEM of a private key, byte for byte as OpenSSL writes it.
-fn private_pem(key: &[u8; 64]) -> Vec<u8> {
-    let mut der = PRIVATE_KEY_HEADER.to_vec();
+fn private_pem(key: &[u8; 64]) -> Zeroizing<Vec<u8>> {
+    let mut der = Zeroizing::new(PRIVATE_KEY_HEADER.to_vec());
     der.extend_from_slice(&[0x04, 0x40]);
     der.extend_from_slice(key);
-    let body = STANDARD.encode(der);
-    let mut pem = format!("{PEM_BEGIN}\n");
+    let body = Zeroizing::new(STANDARD.encode(&*der));
+    let mut pem = Zeroizing::new(Vec::with_capacity(168));
+    pem.extend_from_slice(PEM_BEGIN.as_bytes());
+    pem.push(b'\n');
     for line in body.as_bytes().chunks(64) {
-        pem.push_str(std::str::from_utf8(line).unwrap());
-        pem.push('\n');
+        pem.extend_from_slice(line);
+        pem.push(b'\n');
     }
-    pem.push_str(PEM_END);
-    pem.push('\n');
-    pem.into_bytes()
+    pem.extend_from_slice(PEM_END.as_bytes());
+    pem.push(b'\n');
+    pem
 }
 
-/// Public key stored in a wallet key PEM.
+/// Public key stored in a wallet key PEM, after checking it matches the secret half.
 pub fn public_key(pem: &[u8]) -> Result<[u8; 32], Error> {
     let key: [u8; 32] = private_bytes(pem)?[32..].try_into().unwrap();
     if key == [0; 32] {
         return Err(invalid("public key must be nonzero"));
     }
+    private_key(pem)?;
     Ok(key)
 }
 
-/// Bytes of a key file, refusing links and anything but a regular file.
+/// Bytes of a key file, refusing links, anything but a regular file, and files open to others.
 pub fn read_key(path: &Path) -> Result<Vec<u8>, Error> {
     let mut file = open_file(path).map_err(os)?;
-    if !file.metadata().map_err(os)?.is_file() {
+    let info = file.metadata().map_err(os)?;
+    if !info.is_file() {
         return Err(invalid("key must be a regular file"));
     }
-    let mut data = Vec::new();
-    file.read_to_end(&mut data).map_err(os)?;
-    Ok(data)
+    owned_private(path, &info)?;
+    let mut data = Zeroizing::new(Vec::new());
+    Read::by_ref(&mut file)
+        .take(KEY_FILE_BYTES as u64 + 1)
+        .read_to_end(&mut data)
+        .map_err(os)?;
+    if data.len() > KEY_FILE_BYTES {
+        return Err(invalid(NOT_A_KEY));
+    }
+    Ok(std::mem::take(&mut *data))
+}
+
+/// Refuse a key file not owned by the caller or readable or writable by others.
+#[cfg(unix)]
+fn owned_private(path: &Path, info: &fs::Metadata) -> Result<(), Error> {
+    // SAFETY: getuid has no preconditions.
+    if info.uid() != unsafe { getuid() } || info.mode() & 0o077 != 0 {
+        return Err(invalid(format!(
+            "The key file {0} must be owned by you and closed to other users. Fix it with: chmod 600 {0}",
+            path.display()
+        )));
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn owned_private(_: &Path, _: &fs::Metadata) -> Result<(), Error> {
+    Ok(())
 }
 
 #[cfg(unix)]
@@ -150,7 +190,7 @@ pub fn save_key(path: &Path, data: &[u8]) -> Result<(), Error> {
         _ => Path::new("."),
     };
     let temporary = loop {
-        let name = directory.join(format!(".tmp{:016x}", u64::from_le_bytes(random()?)));
+        let name = directory.join(format!(".tmp{:016x}", u64::from_le_bytes(*random()?)));
         match private_file(OpenOptions::new().write(true).create_new(true)).open(&name) {
             Ok(file) => break (name, file),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
@@ -165,8 +205,32 @@ pub fn save_key(path: &Path, data: &[u8]) -> Result<(), Error> {
         file.sync_all()?;
         fs::hard_link(&name, path)
     })();
-    let _ = fs::remove_file(&name);
-    result.map_err(os)
+    drop(file);
+    let removed = fs::remove_file(&name);
+    let synced = sync_directory(directory);
+    match (result, removed) {
+        (Err(e), Ok(())) => Err(os(e)),
+        (Err(e), Err(r)) => Err(invalid(format!(
+            "{e}. The temporary file {} could not be removed ({r}); delete it.",
+            name.display()
+        ))),
+        (Ok(()), Err(r)) => Err(invalid(format!(
+            "The key was saved at {}, but the temporary file {} could not be removed ({r}); delete it.",
+            path.display(),
+            name.display()
+        ))),
+        (Ok(()), Ok(())) => synced.map_err(os),
+    }
+}
+
+#[cfg(unix)]
+fn sync_directory(directory: &Path) -> std::io::Result<()> {
+    File::open(directory)?.sync_all()
+}
+
+#[cfg(windows)]
+fn sync_directory(_: &Path) -> std::io::Result<()> {
+    Ok(())
 }
 
 /// Generate a wallet key, save it as PEM, and return its public key.
@@ -177,8 +241,8 @@ pub fn create_key(path: &Path) -> Result<[u8; 32], Error> {
             path.display()
         )));
     }
-    let (_, secret) = KG::keygen_from_seed::<16>(&random()?, &random()?, &random()?);
-    let pem = private_pem(&secret.into_bytes());
+    let (_, secret) = KG::keygen_from_seed::<16>(&*random()?, &*random()?, &*random()?);
+    let pem = private_pem(&Zeroizing::new(secret.into_bytes()));
     let key = public_key(&pem)?;
     save_key(path, &pem)?;
     Ok(key)
@@ -265,11 +329,10 @@ pub fn sign_request(
     message: &[u8],
 ) -> Result<([u8; 32], Vec<u8>), Error> {
     let digest = request_digest(key, message)?;
-    let secret = PrivateKey::try_from_bytes(private_bytes(pem)?)
-        .map_err(|_| invalid(format!("OpenSSL pkeyutl failed (requires {SCHEME})")))?;
+    let secret = private_key(pem)?;
     let signature = secret
         .try_sign(&digest, WALLET_CONTEXT.as_bytes(), true)
-        .map_err(|_| invalid(format!("OpenSSL pkeyutl failed (requires {SCHEME})")))?;
+        .map_err(|_| invalid(format!("Could not sign with the {SCHEME} wallet key.")))?;
     check_signature(key, &digest, &signature)?;
     Ok((digest, signature.to_vec()))
 }
@@ -299,8 +362,10 @@ pub fn private_directory(path: &Path, create: bool) -> Result<(), Error> {
             _ => {}
         }
     }
-    let Ok(info) = fs::symlink_metadata(path) else {
-        return Ok(());
+    let info = match fs::symlink_metadata(path) {
+        Ok(info) => info,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && !create => return Ok(()),
+        Err(e) => return Err(os(e)),
     };
     #[cfg(unix)]
     // SAFETY: getuid has no preconditions.
@@ -325,15 +390,17 @@ extern "C" {
 pub fn read_fee_key(path: &Path) -> Result<SigningKey, Error> {
     let refused = || {
         invalid(format!(
-            "Could not open the fee key at {}. Check --fees or run ./basalt new.",
+            "Could not open the fee key at {}. Check --fees or run basalt new.",
             path.display()
         ))
     };
     let mut file = open_file(path).map_err(|_| refused())?;
-    if !file.metadata().map_err(|_| refused())?.is_file() {
+    let info = file.metadata().map_err(|_| refused())?;
+    if !info.is_file() {
         return Err(refused());
     }
-    let mut data = String::new();
+    owned_private(path, &info)?;
+    let mut data = Zeroizing::new(String::new());
     Read::by_ref(&mut file)
         .take(4097)
         .read_to_string(&mut data)
@@ -341,14 +408,15 @@ pub fn read_fee_key(path: &Path) -> Result<SigningKey, Error> {
     if data.chars().count() > 4096 {
         return Err(refused());
     }
-    let bytes: Vec<u8> = serde_json::from_str(&data).map_err(|_| refused())?;
-    let bytes: [u8; 64] = bytes.try_into().map_err(|_| refused())?;
+    let bytes = Zeroizing::new(serde_json::from_str::<Vec<u8>>(&data).map_err(|_| refused())?);
+    let bytes: Zeroizing<[u8; 64]> =
+        Zeroizing::new(bytes.as_slice().try_into().map_err(|_| refused())?);
     SigningKey::from_keypair_bytes(&bytes).map_err(|_| refused())
 }
 
 /// New random fee key.
 pub fn create_fee_key() -> Result<SigningKey, Error> {
-    Ok(SigningKey::from_bytes(&random()?))
+    Ok(SigningKey::from_bytes(&*random()?))
 }
 
 /// Fee key file text, as Solana tools write it.
