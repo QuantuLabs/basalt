@@ -736,7 +736,7 @@
    ]
   }
  ],
- "stdout": "Local network for test SOL.\nSend 1 (1 base units) of token 2VDW9dFE1ZXz4zWAbaBDQFynNVdRpQ73HyfSHMzBSL6Z to US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx.\nThe recipient needs a token account. It keeps 2,108,880 lamports, with 2,108,880 from the fee address.\nNetwork fees 15,000 lamports.\nUp to 10,000 more only if a step has to be sent again.\nThe temporary account holds 1,538,160 lamports, with 1,538,160 from the fee address now. All return when finished.\nSending\nConfirmed 2qLa73rdpZf4zdwXDytgHwg24qmdS1E6tTEVQq76it5wJnNGTBE17KrLx5iggrvZ624JYRNBaVpkdLAU5ntU9FXz\nWallet SOL 2 SOL (2,000,000,000 lamports) total, 1.99854536 SOL (1,998,545,360 lamports) spendable.\nFee address J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf has 0.05 SOL (50,000,000 lamports).\nWallet now has 1 (1 base units).\nRecipient now has 0 (0 base units).\n",
+ "stdout": "Local network for test SOL.\n\nSend 1 (1 base units) of token 2VDW9dFE1ZXz4zWAbaBDQFynNVdRpQ73HyfSHMzBSL6Z to US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx.\nThe recipient needs a token account.\nIt keeps 2,108,880 lamports, with 2,108,880 from the fee address.\n\nNetwork fees 15,000 lamports.\nUp to 10,000 more only if a step has to be sent again.\nThe temporary account holds 1,538,160 lamports, with 1,538,160 from the fee address now.\nAll return when finished.\n\nSending\nConfirmed 2qLa73rdpZf4zdwXDytgHwg24qmdS1E6tTEVQq76it5wJnNGTBE17KrLx5iggrvZ624JYRNBaVpkdLAU5ntU9FXz\n\nWallet SOL 2 SOL (2,000,000,000 lamports) total,\n1.99854536 SOL (1,998,545,360 lamports) spendable.\nFee address J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf has 0.05 SOL (50,000,000 lamports).\nWallet now has 1 (1 base units).\nRecipient now has 0 (0 base units).\n\n",
  "stderr": "",
  "exit_code": 0
 }

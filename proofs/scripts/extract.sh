@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Translate the Rust library and compare the resulting module byte for byte.
+# Translate the wallet core and production instruction dispatcher.
 set -euo pipefail
 
 proofs=$(cd "$(dirname "$0")/.." && pwd)
@@ -27,8 +27,25 @@ charon cargo --preset=aeneas --sysroot default "${roots[@]}" \
 aeneas -backend lean -abort-on-error -warnings-as-errors -no-progress-bar \
   -dest "$work" "$work/basalt_core.llbc"
 
+cd "$proofs/../program"
+types=()
+for item in Refusal Record Vault Paid Payment Scope Meta MAX_CPI_ACCOUNTS WALLET_CONTEXT VAULT_LEN PLAN_VAULT_LEN MAGIC; do
+  types+=(--include "basalt_core::$item")
+done
+charon cargo --preset=aeneas --sysroot default --opaque basalt_core "${types[@]}" \
+  --include basalt_slh::receipt::Fault --include basalt_slh::HEAD_LEN \
+  --include basalt_slh::receipt::RECEIPT_LEN --include solana_program_error::ProgramError \
+  --start-from crate::entry::account_count --start-from crate::entry::read_accounts \
+  --start-from crate::entry::dispatch --start-from crate::entry::fault \
+  --dest-file "$work/basalt.llbc" -- --offline --locked --lib
+aeneas -backend lean -abort-on-error -warnings-as-errors -no-progress-bar -all-computable \
+  -split-files -subdir BasaltEntry -dest "$work" "$work/basalt.llbc"
+python3 "$proofs/scripts/link-entry.py" "$work"
+
 case "$mode" in
-  --write) cp "$work/BasaltCore.lean" "$proofs/BasaltCore.lean" ;;
+  --write) cp "$work/BasaltCore.lean" "$proofs/BasaltCore.lean"
+           cp "$work/Entry.lean" "$proofs/Basalt/Entry.lean" ;;
   --check) diff -u "$proofs/BasaltCore.lean" "$work/BasaltCore.lean"
-           echo 'BasaltCore.lean matches the fresh Rust extraction.' ;;
+           diff -u "$proofs/Basalt/Entry.lean" "$work/Entry.lean"
+           echo 'BasaltCore.lean and Basalt.Entry match the fresh Rust extractions.' ;;
 esac

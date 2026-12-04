@@ -84,8 +84,8 @@ with SLH-DSA-SHA2-128s.
   each send. `basalt send fees 0.01` refills it from the wallet.
 
 Devnet program: [`ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u`](https://explorer.solana.com/address/ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u?cluster=devnet),
-ELF SHA-256 `1ca2923c223d6b7d457905085c6debaff00f5afaee484e5956bf736595f7f545`,
-37,312 bytes. Other commands: `plan` and `claim` for ordered payments signed
+ELF SHA-256 `1ff4557ff6b1942ae4fe881c431d87863ef8179eab9399dc61a838e4b676cca8`,
+35,712 bytes. Other commands: `plan` and `claim` for ordered payments signed
 once, `reclaim` after an interrupted send, `close-token`, `sign` for an offline
 signature. The [local guide](docs/LOCALNET.md) runs everything on your own
 validator.

@@ -1,7 +1,16 @@
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
 import Basalt.Codec
-set_option linter.unusedSimpArgs false
-set_option maxRecDepth 4096
-set_option maxHeartbeats 2000000
+
+/-! # Decoded vault layout
+
+Characterizes successful vault decoding by byte layout and shows that base allocations decode
+with no active plan.
+-/
+
 open Aeneas Aeneas.Std Result
 namespace Basalt
 /-- Byte layout of Rust `decode`; account ownership and PDA checks are external. -/
@@ -17,8 +26,8 @@ def RecordLayout (state : Slice U8) (r : basalt_core.Record) : Prop :=
     ∃ bs : Array U8 8#usize, bs.val = state.val.extract 113 121 ∧
       r.expiry = core.num.U64.from_le_bytes bs
    else r.head = Array.repeat 32#usize 0#u8 ∧ r.expiry = 0#u64)
-/-- Rust `decode` — exact length/magic acceptance and exact field layout. The shell checks account
-identity. -/
+/-- Decoding accepts exactly 81- or 121-byte records with the vault magic and returns their
+specified field layout. -/
 theorem decode_spec (state : Slice U8) :
     basalt_core.decode state ⦃ result =>
       match result with
@@ -36,7 +45,7 @@ theorem decode_spec (state : Slice U8) :
   all_goals simp_all [Slice.len, Slice.length, RecordLayout, Slice.eq_iff, Array.to_slice, List.slice]
   all_goals split
   all_goals repeat' step
-  all_goals simp_all [Slice.len, Slice.length, RecordLayout, Slice.eq_iff, Array.to_slice, List.slice]
+  all_goals simp_all
   · have hs : state.length = 121 := by
       have hh : Slice.len state = 121#usize := by assumption
       have hv := congrArg UScalar.val hh
@@ -46,8 +55,8 @@ theorem decode_spec (state : Slice U8) :
     · exact ⟨_, ‹_›, rfl⟩
     · exact ⟨_, ‹_›, rfl⟩
   · exact ⟨_, ‹_›, rfl⟩
-/-- Rust `decode` — exact acceptance is determined solely by length and magic. The shell checks
-account identity. -/
+/-- A vault record decodes successfully exactly when its length is 81 or 121 bytes and its first
+eight bytes match the vault magic. -/
 theorem decode_accepts_iff (state : Slice U8) :
     (∃ r, basalt_core.decode state = ok (some r)) ↔
       (state.length = 81 ∨ state.length = 121) ∧
@@ -63,8 +72,7 @@ theorem decode_accepts_iff (state : Slice U8) :
   cases result with
   | none => simp_all
   | some r => simp_all
-/-- Rust `decode` — every base record has zero plan fields, regardless of earlier inputs. The shell
-checks account identity. -/
+/-- Decoding an accepted 81-byte record yields base allocation with zero head and expiry. -/
 theorem decode_base_plan_zero (state : Slice U8) (r : basalt_core.Record)
     (size : state.length = 81) (accepted : basalt_core.decode state = ok (some r)) :
     r.extended = false ∧ r.head = Array.repeat 32#usize 0#u8 ∧ r.expiry = 0#u64 := by

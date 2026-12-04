@@ -17,6 +17,6 @@
  "exchanges": [],
  "transactions": [],
  "stdout": "41MkY92DWnoAskgEg4mWiwpV1oAJAam9TsP8faZiXDar\n",
- "stderr": "Local network for test SOL.\nWallet address, where you receive: 41MkY92DWnoAskgEg4mWiwpV1oAJAam9TsP8faZiXDar\nFee address, pays for your sends: J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf\n",
+ "stderr": "Local network for test SOL.\n\nWallet address, where you receive: 41MkY92DWnoAskgEg4mWiwpV1oAJAam9TsP8faZiXDar\n\nFee address, pays for your sends: J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf\n",
  "exit_code": 0
 }

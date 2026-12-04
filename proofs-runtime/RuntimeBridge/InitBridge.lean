@@ -6,11 +6,10 @@ Authors: Lean Colada Engine Contributors
 import RuntimeBridge.InitCpi
 import RuntimeBridge.InitSystem
 
-/-! # Initialization's System subcalls
+/-! # Initialization System-call correspondence
 
-The successful native operations used by `program/src/lib.rs::initialize` (8c5ef62)
-select the public Shell transfer, allocation and assignment results. The statements
-refer to the inner System boundaries and their actual account indices.
+Connects successful native System transfer, allocate and assign operations to the account
+model's enrollment effects at the actual inner-call account indices.
 -/
 
 open Aeneas.Std Solanalib.Runtime
@@ -57,8 +56,8 @@ private theorem transfer_ok (p v : Shell.Cell) (amount : U64)
         observed debitEq, observed creditEq, dite_eq_left ok.1, Bind.bind, Except.bind,
         pure, Except.pure, Except.ok.injEq, exists_eq']
 
-/-- A skipped top-up or successful native transfer yields the Shell transfer certificate
-and exact payer and vault records. No source ownership check is needed on the skipped branch. -/
+/-- For distinct valid represented payer and vault accounts, a skipped or successful native System
+transfer yields the shell transfer result and exact represented debit and credit records. -/
 theorem transfer_subcall {c : SysCtx} {ts out : TxState} {src dst : Nat}
     (p v : Shell.Cell) (amount : U64) (payer : CellRep p (ts.acct (c.acctAt src).txIdx))
     (vault : CellRep v (ts.acct (c.acctAt dst).txIdx))
@@ -119,8 +118,9 @@ theorem allocate_subcall {c : SysCtx} {ts out : TxState} {j : Nat} {addr domain 
   · rw [changed]
     exact ⟨rep.owner, rep.balance, by simp [Slh.bytes], rep.executable⟩
 
-/-- Assigning an as-yet unassigned vault to the caller yields the public Shell owner
-update. The native fast path for an already-owned address is outside this premise. -/
+/-- A successful native System assignment of a valid represented vault not yet owned by the caller,
+with linked canonical PDA derivation, yields the shell owner update and its runtime representation.
+-/
 theorem assign_subcall {c : SysCtx} {ts out : TxState} {j : Nat} {addr domain key : Shell.Addr}
     {b : U8} {cell : Shell.Cell} {P : Prims} (rep : CellRep cell (ts.acct (c.acctAt j).txIdx))
     (linked : w.derivePda = derivePda P) (found : findPda P w.program domain key = some (addr, b))

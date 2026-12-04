@@ -5,11 +5,11 @@ Authors: Lean Colada Engine Contributors
 -/
 import RuntimeBridge.InitBridge
 
-/-! # Initialization through its System operations
+/-! # Enrollment through native System stages
 
-The conditional top-up, allocation and assignment in `program/src/lib.rs::initialize`
-(8c5ef62) produce the payer and assigned vault used by the public Shell initialization.
-The native sequence ends immediately before writing the 81 enrollment bytes.
+Composes conditional top-up, allocation and assignment into the payer and assigned vault
+required by account-model initialization. The native sequence stops before the 81 enrollment
+bytes are written.
 -/
 
 open Aeneas.Std Solanalib.Runtime
@@ -37,8 +37,10 @@ theorem initialize_complete (x : Shell.Initialized w l p v sys) :
 def systemContext (ts : TxState) (program : Nat) (accounts : List InstrAcct)
     (bytes : Bytes) (release : Release) : SysCtx := ⟨ts, ⟨program, accounts, bytes⟩, release⟩
 
-/-- With the source inputs and successful native subcalls, raw Shell dispatch succeeds.
-The payer and the zero-allocated, assigned vault agree at the final native boundary. -/
+/-- Valid parsed enrollment inputs, canonical PDA linkage, successful native top-up, allocation and
+assignment, and a final native vault balance covering both one lamport and base rent yield
+successful raw shell initialization and matching native payer and assigned vault records at the
+boundary before enrollment bytes are written. -/
 theorem initialize_from_subcalls {P : Prims} {ts moved alloc assigned : TxState}
     (release : Release) (fields : Shell.Bytes) (domain key : Shell.Addr) (b : U8)
     (rep : Represents w l ts) (parse : Shell.initFields fields = .ok (domain, key))

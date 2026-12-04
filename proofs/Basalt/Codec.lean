@@ -1,7 +1,17 @@
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
 import Basalt.Encoding
-set_option linter.unusedSimpArgs false
-set_option maxRecDepth 4096
-set_option maxHeartbeats 2000000
+
+/-! # Vault codec admission
+
+Proves totality of the extracted vault encoder and decoder, refusal of allocation mismatches,
+decoder rejection of unsupported lengths including receipt-sized data, and specifications for
+byte reads and magic comparison.
+-/
+
 open Aeneas Aeneas.Std Result
 namespace Basalt
 /-- Rust `array` — bounded reads return exactly the selected 32 bytes. The caller supplies the byte
@@ -16,7 +26,7 @@ slice. -/
   step
   step
   step
-  simp_all [Slice.len, Slice.length, Array.from_slice, List.slice]
+  simp_all [Slice.length, Array.from_slice, List.slice]
 /-- Rust `word` — a bounded eight-byte read is total. The caller supplies the byte slice. -/
 @[step] theorem word_spec (bytes : Slice U8) (offset : Usize)
     (bound : offset.val + 8 ≤ bytes.length)
@@ -31,8 +41,7 @@ slice. -/
   step
   refine ⟨_, ?_, rfl⟩
   simp_all [Array.from_slice, List.slice]
-/-- Rust `encode` — every input returns normally, including refusal branches. The caller supplies
-the byte slice. -/
+/-- Vault encoding returns a normal acceptance or refusal result for every input slice and vault. -/
 theorem encode_total (state : Slice U8) (vault : basalt_core.Vault) :
     ∃ result, basalt_core.encode state vault = ok result := by
   have h : basalt_core.encode state vault ⦃ _ => True ⦄ := by
@@ -55,13 +64,12 @@ theorem decode_wrong_length (state : Slice U8)
     (plan : Slice.len state ≠ basalt_core.PLAN_VAULT_LEN) :
     basalt_core.decode state = ok none := by
   simp [basalt_core.decode, base, plan]
-/-- Rust `decode` — a 93-byte receipt cannot be a vault record. The caller supplies the
-byte slice. -/
+/-- Vault decoding rejects every 93-byte slice. -/
 theorem decode_receipt_exclusion (state : Slice U8)
     (size : state.length = 93) : basalt_core.decode state = ok none := by
   apply decode_wrong_length <;>
     simp_all [Slice.len, Slice.length, basalt_core.VAULT_LEN,
-      basalt_core.PLAN_VAULT_LEN, UScalar.eq_equiv]
+      basalt_core.PLAN_VAULT_LEN]
 /-- The slice comparison in Rust `decode` tests exact byte equality. Length validation is handled
 by its caller. -/
 @[step] theorem magic_ne_spec (a b : Slice U8) :
@@ -71,7 +79,7 @@ by its caller. -/
   apply core.cmp.PartialEq.ne.trait_default.spec
   apply core.slice.cmp.PartialEqSlice.eq_homo_spec
   intro x y
-  simp [core.cmp.PartialEqU8]
+  simp
 /-- Rust `decode`: every slice has a normal result; account identity is external. -/
 theorem decode_total (state : Slice U8) :
     ∃ result, basalt_core.decode state = ok result := by
@@ -86,6 +94,6 @@ theorem decode_total (state : Slice U8) :
     all_goals simp_all [Slice.len, Slice.length]
     all_goals split
     all_goals repeat' step
-    all_goals simp_all [Slice.len, Slice.length]
+    all_goals simp_all
   cases he : basalt_core.decode state <;> simp_all
 end Basalt

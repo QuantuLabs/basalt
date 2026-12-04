@@ -1,5 +1,20 @@
 //! The Basalt wallet client.
 
+macro_rules! println {
+    () => { $crate::emit(false, format_args!("\n")) };
+    ($($t:tt)*) => { $crate::emit(false, format_args!("{}\n", format_args!($($t)*))) };
+}
+macro_rules! print {
+    ($($t:tt)*) => { $crate::emit(false, format_args!($($t)*)) };
+}
+macro_rules! eprintln {
+    () => { $crate::emit(true, format_args!("\n")) };
+    ($($t:tt)*) => { $crate::emit(true, format_args!("{}\n", format_args!($($t)*))) };
+}
+macro_rules! eprint {
+    ($($t:tt)*) => { $crate::emit(true, format_args!($($t)*)) };
+}
+
 mod args;
 mod commands;
 mod guide;
@@ -142,11 +157,29 @@ pub fn key_paths(args: &Args, profile: &Profile) -> Result<(Option<PathBuf>, Pat
     {
         let create = matches!(args.command.as_str(), "new" | "keygen");
         if create {
-            basalt_keys::private_directory(&directory, true)?;
+            let reason = if directory.is_relative() {
+                Some("no home folder is set".to_string())
+            } else {
+                basalt_keys::private_directory(&directory, true)
+                    .err()
+                    .map(|e| e.to_string())
+            };
+            if let Some(reason) = reason {
+                return refuse(cannot_write(&directory, &reason));
+            }
         }
         basalt_keys::private_directory(&directory, false)?;
     }
     Ok((key, fees))
+}
+
+/// The refusal when the key folder cannot be created or written.
+pub fn cannot_write(folder: &Path, reason: &str) -> String {
+    format!(
+        "Basalt cannot write its keys in {}: {}.\nRun basalt new --key <file> --fees <file> to choose another place.",
+        folder.display(),
+        reason.trim_end_matches('.')
+    )
 }
 
 fn main() {
@@ -183,6 +216,97 @@ fn main() {
         guide::mark(&mut args);
     }
     std::process::exit(run_main(args));
+}
+
+static INDENT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static FRESH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static BLANK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the last text written ended with a blank line.
+pub fn after_blank() -> bool {
+    BLANK.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Starts or stops the two-space margin of everything printed.
+pub fn indent(on: bool) {
+    INDENT.store(on, std::sync::atomic::Ordering::Relaxed);
+    FRESH.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Marks the start of a new line after an answer typed on the terminal.
+pub fn line_read() {
+    FRESH.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Writes text to standard output or standard error, with the margin while it is on.
+pub fn emit(err: bool, args: std::fmt::Arguments) {
+    use std::io::Write;
+    use std::sync::atomic::Ordering::Relaxed;
+    let mut text = args.to_string();
+    if !text.is_empty() {
+        let blank = text.ends_with("\n\n") || (text == "\n" && FRESH.load(Relaxed));
+        BLANK.store(blank, Relaxed);
+    }
+    if INDENT.load(Relaxed) {
+        let mut out = String::with_capacity(text.len() + 8);
+        for c in text.chars() {
+            if FRESH.load(Relaxed) && c != '\n' {
+                out.push_str("  ");
+            }
+            FRESH.store(c == '\n', Relaxed);
+            out.push(c);
+        }
+        text = out;
+    } else if let Some(last) = text.chars().last() {
+        FRESH.store(last == '\n', Relaxed);
+    }
+    if err {
+        std::io::stderr().write_all(text.as_bytes()).ok();
+    } else {
+        std::io::stdout().write_all(text.as_bytes()).ok();
+    }
+}
+
+/// Splits a line longer than 78 columns at its sentence ends, or a single sentence at its last comma or colon that fits; a sentence with an address, path or link stays whole.
+pub fn fit(text: &str) -> String {
+    let mut lines = Vec::new();
+    for line in text.split('\n') {
+        if line.chars().count() <= 78 {
+            lines.push(line.to_string());
+            continue;
+        }
+        let mut rest = line;
+        let mut sentences = Vec::new();
+        while let Some(at) = rest
+            .match_indices(". ")
+            .map(|(i, _)| i)
+            .find(|&i| rest[i + 2..].starts_with(|c: char| c.is_ascii_uppercase()))
+        {
+            sentences.push(&rest[..=at]);
+            rest = &rest[at + 2..];
+        }
+        sentences.push(rest);
+        let one = sentences.len() == 1;
+        for sentence in sentences {
+            let mut part = sentence;
+            while one
+                && part.chars().count() > 78
+                && !part
+                    .split(' ')
+                    .any(|w| w.chars().count() >= 32 || w.contains('/'))
+            {
+                let cut = part
+                    .match_indices([',', ':'])
+                    .map(|(i, _)| i)
+                    .rfind(|&i| part[i + 1..].starts_with(' ') && part[..=i].chars().count() <= 78);
+                let Some(cut) = cut else { break };
+                lines.push(part[..=cut].to_string());
+                part = &part[cut + 2..];
+            }
+            lines.push(part.to_string());
+        }
+    }
+    lines.join("\n")
 }
 
 /// Runs a parsed command as Python's `main` does and returns the exit code.
@@ -252,6 +376,45 @@ mod tests {
             Path::new(&home).join(".basalt/key.pem")
         );
         assert_eq!(expand("~x/k.pem"), PathBuf::from("~x/k.pem"));
+    }
+
+    #[test]
+    fn long_lines_split() {
+        assert_eq!(
+            fit("The temporary account holds 569,075 lamports, with 569,075 from the fee address now. All return when finished."),
+            "The temporary account holds 569,075 lamports, with 569,075 from the fee address now.\nAll return when finished."
+        );
+        assert_eq!(
+            fit("Total cost: up to 923,675 lamports from the fee address, 898,675 of them returned or kept there after the send."),
+            "Total cost: up to 923,675 lamports from the fee address,\n898,675 of them returned or kept there after the send."
+        );
+        let send = "Send 0.25 SOL (250,000,000 lamports) to US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx, now.";
+        assert_eq!(fit(send), send);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unwritable_key_folder() {
+        use std::os::unix::fs::PermissionsExt;
+        let parent = std::env::temp_dir().join(format!("basalt-ro-{}", std::process::id()));
+        std::fs::create_dir_all(&parent).unwrap();
+        std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o500)).unwrap();
+        let folder = parent.join(".basalt");
+        let reason = basalt_keys::private_directory(&folder, true)
+            .unwrap_err()
+            .to_string();
+        std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(!folder.exists());
+        std::fs::remove_dir_all(&parent).unwrap();
+        assert_eq!(
+            cannot_write(&folder, &reason),
+            format!(
+                "Basalt cannot write its keys in {}: {}.\nRun basalt new --key <file> --fees <file> to choose another place.",
+                folder.display(),
+                reason.trim_end_matches('.')
+            )
+        );
+        assert!(reason.contains("ermission denied"), "{reason}");
     }
 
     #[cfg(windows)]

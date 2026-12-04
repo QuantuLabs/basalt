@@ -1,5 +1,17 @@
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
 import Basalt.ShellLoad
 import Basalt.Helpers
+
+/-! # Signed invocation account model
+
+Models execute-field parsing, ordered metadata resolution, receipt authorization, vault encoding
+and a supplied callee transition constrained by runtime permissions. Derives signer, balance,
+ownership and preserved-account consequences of successful invocation certificates.
+-/
 
 open Aeneas Aeneas.Std basalt_core
 
@@ -11,6 +23,7 @@ structure CallEntry (n : Nat) where
   writable : Bool
   signer : Bool
 
+/-- The target, authorized vault, seed fields, ordered metadata and bytes of one modeled CPI. -/
 structure Call (n : Nat) where
   target : Fin n
   vault : Fin n
@@ -20,17 +33,20 @@ structure Call (n : Nat) where
   entries : List (CallEntry n)
   data : Bytes
 
+/-- Some passed entry for this account requests writable access. -/
 def Call.writes (c : Call n) (i : Fin n) : Prop :=
   ∃ e ∈ c.entries, e.outer.idx = i ∧ e.writable = true
 
+/-- Bounds the requested signer and writable bits by the outer privileges and authorized vault
+signer. -/
 def Call.privileges (c : Call n) : Prop :=
   ∀ e ∈ c.entries,
     (e.writable = true → e.outer.writable = true) ∧
     (e.signer = true → e.outer.signer = true ∨ e.outer.idx = c.vault)
 
-/-- Runtime constraints on one invocation and every call it makes in turn, independent of the
-callee's transition relation. The runtime refuses to re-enter a program from another one: while a
-different target runs, no callee can write or debit an account owned by this program. -/
+/-- A permitted call has valid privileges and PDA derivation, conserves funds, changes only writable
+accounts, and restricts a different target from altering program-owned data or ownership, debiting
+those accounts, or assigning nonzero data to the program. -/
 structure Permitted (w : World n) (c : Call n) (before after : Ledger n) : Prop where
   privileges : c.privileges
   pda : w.derivePda w.program c.domain c.key c.bump = some (w.addr c.vault)
@@ -42,8 +58,10 @@ structure Permitted (w : World n) (c : Call n) (before after : Ledger n) : Prop 
     (after i).owner = w.program → (after i).data.val = List.replicate (after i).data.length 0#u8
   conserved : total after = total before
 
+/-- A relation between the ledgers before and after a modeled invocation. -/
 abbrev Callee (n : Nat) := Call n → Ledger n → Ledger n → Prop
 
+/-- Records a callee successor together with the runtime permissions required of it. -/
 structure Invoked (w : World n) (callee : Callee n) (c : Call n) (before : Ledger n) where
   ledger : Ledger n
   effect : callee c before ledger
@@ -53,12 +71,14 @@ structure Invoked (w : World n) (callee : Callee n) (c : Call n) (before : Ledge
 abbrev Oracle (w : World n) (callee : Callee n) :=
   (c : Call n) → (before : Ledger n) → Res (Invoked w callee c before)
 
+/-- Carries decoded metadata and the corresponding flag-read evidence. -/
 structure MetaFlag (count : Usize) (byte : U8) where
   value : basalt_core.Meta
   parsed : basalt_core.meta byte count = .ok (.Ok value)
   flag : U8
   flagged : basalt_core.meta_flags value = .ok flag
 
+/-- Records flag reads in order over the metadata bytes. -/
 inductive FlagReads (count : Usize) : Bytes → Type where
   | nil : FlagReads count []
   | cons {b bs} (head : MetaFlag count b) (tail : FlagReads count bs) : FlagReads count (b :: bs)
@@ -72,12 +92,14 @@ def readFlags (count : Usize) : (bs : Bytes) → Res (FlagReads count bs)
     let tail ← readFlags count bs
     return .cons ⟨m.val, m.property, f.val, f.property⟩ tail
 
+/-- Pairs a decoded metadata byte with its referenced outer account. -/
 structure ResolvedMeta (accounts : List (Ref n)) (count : Usize) (byte : U8) where
   value : basalt_core.Meta
   parsed : basalt_core.meta byte count = .ok (.Ok value)
   outer : Ref n
   selected : accounts[value.index.val]? = some outer
 
+/-- Records successful metadata resolution in call order. -/
 inductive MetaReads (accounts : List (Ref n)) (count : Usize) : Bytes → Type where
   | nil : MetaReads accounts count []
   | cons {b bs} (head : ResolvedMeta accounts count b) (tail : MetaReads accounts count bs) :
@@ -95,6 +117,7 @@ def resolveMetas (accounts : List (Ref n)) (count : Usize) :
       let tail ← resolveMetas accounts count bs
       return .cons ⟨m.val, m.property, outer, hs⟩ tail
 
+/-- Returns the ordered call entries described by the resolution evidence. -/
 def MetaReads.entries {accounts : List (Ref n)} {count : Usize} {bs : Bytes} :
     MetaReads accounts count bs → List (CallEntry n)
   | .nil => []
@@ -119,13 +142,19 @@ theorem resolved_flags (f : MetaFlag count byte) (r : ResolvedMeta accounts coun
   rw [← same_meta f r]
   exact f.flagged
 
+/-- The maximum of 61 CPI account entries used by execute. -/
 @[simp] abbrev maxCpiAccounts : Nat := 61
+/-- The three fixed references plus the maximum CPI account count. -/
 @[simp] abbrev maxAccounts : Nat := 3 + maxCpiAccounts
 
-theorem execute_account_bounds :
+/-- The model’s two account limits equal the extracted CPI bound and the six-bit account index
+capacity. -/
+theorem execute_limit_constants :
     maxCpiAccounts = MAX_CPI_ACCOUNTS.val ∧ maxAccounts = 2 ^ 6 := by
   simp [MAX_CPI_ACCOUNTS]
 
+/-- An execute request with parsed nonce, expiry, count, metadata and data, together with the parser
+bounds. -/
 structure ExecuteFields where
   nonce : U64
   expiry : U64
@@ -190,6 +219,7 @@ theorem execute_decode (loaded : Loaded w l i) (next : Vault) (nonce expiry slot
     simpa only [Aeneas.Std.Result.ok.injEq, Prod.mk.injEq, true_and] using h
   exact he ▸ dec
 
+/-- Evidence of a successful modeled execute, including the invocation and post-call checks. -/
 structure Executed (w : World n) (callee : Callee n) (l : Ledger n) (slot : U64)
     (vault receipt target : Ref n) (extras : List (Ref n)) (fields : Bytes) where
   request : ExecuteFields
@@ -226,22 +256,11 @@ structure Executed (w : World n) (callee : Callee n) (l : Ledger n) (slot : U64)
 variable {n : Nat} {w : World n} {callee : Callee n} {l : Ledger n} {slot : U64}
   {vault receipt target : Ref n} {extras : List (Ref n)} {fields : Bytes}
 
+/-- The ledger returned after execute has applied its account updates. -/
 def Executed.ledger (x : Executed w callee l slot vault receipt target extras fields) : Ledger n :=
   x.invoked.ledger
 
-/-! Execute correspondence.
-
-| Rust lines | Model operation |
-| --- | --- |
-| 20, 30–44 | The dispatch bound admits 64 input slots, indexed by the low six bits of a meta byte. |
-| 358–367 | Parse nonce, expiry, count (at most 61), the exact meta prefix and remaining call bytes. |
-| 368–376 | Run extracted uniform, require the writable vault and require an executable target distinct from Basalt. |
-| 378–385 | Load and call the extracted execute-header builder. |
-| 386–394, 421–450 | Resolve up to 61 flags and ordered addresses with meta and meta_flags. The header, address/flag pairs and call data occupy at most 124 hash parts passed to the receipt check. |
-| 395–405 | Call the extracted execute decision, store its result, read the before balance and supply loaded domain, key and bump. |
-| 406, 462–488 | `call` resolves the metas again into the 61-entry view and instruction-account arrays. `invoke` passes the used prefixes, call data and PDA signer to the bounded signed invocation. |
-| 407 | Read the returned balance and run the extracted held post-check. A refusal rolls back the earlier store. |
--/
+/-- The execute certificate records the signed message, ordered invocation and post-call balance. -/
 def walletExecute (w : World n) (callee : Callee n) (oracle : Oracle w callee)
     (l : Ledger n) (slot : U64) (vault receipt target : Ref n)
     (extras : List (Ref n)) (fields : Bytes)

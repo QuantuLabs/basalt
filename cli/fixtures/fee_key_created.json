@@ -620,7 +620,7 @@
    ]
   }
  ],
- "stdout": "Created the fee key at fees.json. Put at least 2,444,040 lamports on its address J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf to pay for one send.\nLocal network for test SOL.\nSend 0.25 SOL (250,000,000 lamports) to US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx.\nNetwork fees 15,000 lamports.\nUp to 10,000 more only if a step has to be sent again.\nThe temporary account holds 1,538,160 lamports, with 1,538,160 from the fee address now. All return when finished.\nSending\nConfirmed 2oV9MBr3TFhwvyaGQrWbo8d2VFoz8D2BkbZGRH7QYHj3GF64qdnHazuPRDRjYCAZvHtDfh5mmkPupDf4UWnmnt1z\nWallet SOL 2 SOL (2,000,000,000 lamports) total, 1.99854536 SOL (1,998,545,360 lamports) spendable.\nFee address J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf has 0.05 SOL (50,000,000 lamports).\n",
+ "stdout": "Created the fee key at fees.json. Put at least 2,444,040 lamports on its address J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf to pay for one send.\nLocal network for test SOL.\n\nSend 0.25 SOL (250,000,000 lamports) to US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx.\n\nNetwork fees 15,000 lamports.\nUp to 10,000 more only if a step has to be sent again.\nThe temporary account holds 1,538,160 lamports, with 1,538,160 from the fee address now.\nAll return when finished.\n\nSending\nConfirmed 2oV9MBr3TFhwvyaGQrWbo8d2VFoz8D2BkbZGRH7QYHj3GF64qdnHazuPRDRjYCAZvHtDfh5mmkPupDf4UWnmnt1z\n\nWallet SOL 2 SOL (2,000,000,000 lamports) total,\n1.99854536 SOL (1,998,545,360 lamports) spendable.\nFee address J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf has 0.05 SOL (50,000,000 lamports).\n\n",
  "stderr": "",
  "exit_code": 0
 }

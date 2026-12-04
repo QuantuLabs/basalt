@@ -1,6 +1,17 @@
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
 import Basalt.ShellEffects
 import Basalt.ShellWire
-import Basalt.WalletWitness
+
+/-! # Committed vault persistence
+
+Proves participant balance conservation, enrollment-identity preservation, rent consequences and
+nonce monotonicity for successful instructions and committed traces. Separates active-vault
+changes from preserved accounts and derives refusal of separated replay.
+-/
 
 open Aeneas Aeneas.Std basalt_core
 
@@ -8,6 +19,7 @@ namespace Basalt.Shell
 
 variable {n : Nat} {w : World n} {c : Callee n} {l : Ledger n} {slot : U64}
 
+/-- The participating indices selected by the successful opcode branch. -/
 def Success.participants (x : Success w c l slot) : Finset (Fin n) :=
   (x.inputs.map Ref.idx).toFinset
 
@@ -49,8 +61,8 @@ theorem Success.frame (x : Success w c l slot) (i : Fin n)
     exact away e.outer (x.callMetas.outer_mem he) same.symm
   | receipt d x => exact x.others i (away _ (by simp [Success.inputs])) (away _ (by simp [Success.inputs]))
 
-/-- R1 sums each participating account exactly once. -/
-theorem Success.R1 (x : Success w c l slot) :
+/-- The total balance of the distinct participating accounts is conserved. -/
+theorem Success.participating_lamports_eq (x : Success w c l slot) :
     (∑ i ∈ x.participants, (x.ledger i).lamports.val) =
       ∑ i ∈ x.participants, (l i).lamports.val := by
   have before := Finset.sum_add_sum_compl x.participants (fun i => (l i).lamports.val)
@@ -149,6 +161,8 @@ theorem Withdrawn.exit_rent {v r t : Ref n} (x : Withdrawn w l slot v r t) (d : 
   rw [size]
   exact (x.balances d).2.2
 
+/-- Given Claimed and distinct vault/recipient indices, the exit vault has positive lamports and
+covers modeled rent for its actual exit data length. -/
 theorem Claimed.exit_rent {v r : Ref n} (x : Claimed w l slot v r) (d : v.idx ≠ r.idx) :
     0 < (x.ledger v.idx).lamports.val ∧
       (w.rent (x.ledger v.idx).data.length).val ≤ (x.ledger v.idx).lamports.val := by
@@ -163,8 +177,8 @@ private theorem decoded_unique {s : Slice U8} {a b : Record}
   have h := ha.symm.trans hb
   simpa only [Aeneas.Std.Result.ok.injEq, Option.some.injEq] using h
 
-/-- The exit cell still decodes under the enrolled key with at least the stated nonce.
-A positive entry balance stays positive, including when rent is zero. -/
+/-- Vault persistence requires final program ownership, a decodable record with the enrolled key and
+minimum nonce, and a positive final balance whenever the entry balance was positive. -/
 structure VaultPersists (w : World n) (entry final : Cell) (key : Addr) (minNonce : Nat) : Prop where
   owned : final.owner = w.program
   record : ∃ after, decode final.data = .ok (some after) ∧ after.key = key ∧ minNonce ≤ after.nonce.val
@@ -212,6 +226,9 @@ theorem Success.consumed_vault (x : Success w c l slot) {i : Fin n} (active : x.
     exact ⟨_, x.loaded.decoded, (x.basalt_preserved _ x.loaded.owned).1,
       ⟨_, x.decoder, rfl, x.core_facts.advanced.ge⟩, fun h => h.trans_le x.nondecrease⟩
 
+/-- Given Success, Basalt ownership and a decoded input record at i, the exit remains Basalt-owned
+and decodes with the same key and nonce at least the input nonce, and positive input balance implies
+positive exit balance. -/
 theorem Success.vault_persists (x : Success w c l slot) (i : Fin n) (before : Record)
     (owned : (l i).owner = w.program) (read : decode (l i).data = .ok (some before)) :
     VaultPersists w (l i) (x.ledger i) before.key before.nonce.val := by
@@ -278,7 +295,7 @@ theorem Initialized.vault_persists {payer v system : Ref n} (x : Initialized w l
     {out : Ledger n} (trace : CommittedTrace w c x.ledger out) :
     0 < (out v.idx).lamports.val ∧ (out v.idx).owner = w.program ∧
       ∃ after, decode (out v.idx).data = .ok (some after) ∧ after.key = x.key := by
-  obtain ⟨_, _, _, owner, _, read⟩ := x.P0
+  obtain ⟨_, _, _, owner, _, read⟩ := x.enrollment_record
   have p := trace.vault_persists v.idx _ owner read
   obtain ⟨after, ra, key, _⟩ := p.record
   refine ⟨p.positive ?_, p.owned, after, ra, key⟩
@@ -310,34 +327,13 @@ theorem separated_replay (first : Success w c l slot) (i : Fin n)
   rw [decoded_unique rm rr, ← laterCurrent, sameNonce, consumed] at above
   omega
 
-/-- Raw-dispatch form of R1, summing distinct actual input accounts. -/
-theorem dispatch_R1 {o : Oracle w c} {refs : List (Ref n)} {data : Bytes} {out : Ledger n}
+/-- A successful dispatch preserves the sum over distinct input accounts. -/
+theorem dispatch_participating_lamports_eq {o : Oracle w c} {refs : List (Ref n)} {data : Bytes} {out : Ledger n}
     (h : dispatch w c o l slot refs data = .ok out) :
     (∑ i ∈ (refs.map Ref.idx).toFinset, (out i).lamports.val) =
       ∑ i ∈ (refs.map Ref.idx).toFinset, (l i).lamports.val := by
   obtain ⟨x, observed, rfl⟩ := dispatch_success h
   obtain ⟨_, _, _, actual, _⟩ := run_wire observed
-  simpa only [Success.participants, actual] using x.R1
-
-/-- Concrete decoded-core conformance: 20/40 become 17/43, nonce 5 becomes 6,
-and another request retaining nonce 5 is refused. -/
-theorem ledger_nonce_witness : ∃ paid,
-    withdraw Basalt.walletFixture Basalt.walletPayment 90#u64 90#u64 true = .ok (.Ok paid) ∧
-    paid.vault.lamports = 17#u64 ∧ paid.recipient_lamports = 43#u64 ∧
-    paid.vault.nonce = 6#u64 ∧
-    ∃ err, withdraw paid.vault Basalt.walletPayment 90#u64 90#u64 true = .ok (.Err err) := by
-  obtain ⟨paid, success, debit, credit, nonce⟩ := Basalt.wallet_withdraw_witness
-  refine ⟨paid, success, debit, credit, nonce, ?_⟩
-  apply Basalt.wallet_withdraw_wrong_nonce
-  change 5#u64 ≠ paid.vault.nonce
-  rw [nonce]
-  decide
-
-/-- The existing storage witness supplies a 121-byte result with identical identity bytes. -/
-theorem ledger_identity_witness : ∃ out : Slice U8, out.length = 121 ∧
-    ∀ j : Nat, j < 72 ∨ j = 80 → out.val[j]! =
-      (initialData witnessDomain witnessKey 254#u8).val[j]! := by
-  obtain ⟨out, _, _, length, identity⟩ := store_witness
-  exact ⟨out, length, identity⟩
+  simpa only [Success.participants, actual] using x.participating_lamports_eq
 
 end Basalt.Shell

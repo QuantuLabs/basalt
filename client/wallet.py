@@ -301,11 +301,29 @@ def command_text(args, verb, fees=None, key=True):
     return shlex.join(parts)
 
 
+def fit(text):
+    lines = []
+    for line in text.split("\n"):
+        if len(line) <= 78:
+            lines.append(line)
+            continue
+        sentences = re.split(r"(?<=\.) (?=[A-Z])", line)
+        for sentence in sentences:
+            while len(sentences) == 1 and len(sentence) > 78 and not any(len(w) >= 32 or "/" in w for w in sentence.split(" ")):
+                cuts = [m.start() for m in re.finditer(r"[,:](?= )", sentence) if m.start() + 1 <= 78]
+                if not cuts:
+                    break
+                lines.append(sentence[:cuts[-1] + 1])
+                sentence = sentence[cuts[-1] + 2:]
+            lines.append(sentence)
+    return "\n".join(lines)
+
+
 def print_fee_budget(budget):
-    print(f"Keep {budget['minimum']:,} lamports at the fee address for one send "
+    print(fit(f"Keep {budget['minimum']:,} lamports at the fee address for one send "
           f"({budget['fees']:,} in fees, {budget['receipt_rent']:,} returned after the send, "
           f"{budget['fee_reserve']:,} kept in the address). "
-          f"Its {budget['fee_balance']:,} lamports cover {budget['sends']:,} sends.")
+          f"Its {budget['fee_balance']:,} lamports cover {budget['sends']:,} sends."))
 
 
 def new(args, profile, key_path, fee_path):
@@ -326,9 +344,12 @@ def new(args, profile, key_path, fee_path):
     address = vault_address(key, profile.domain, profile.program)
     print(f"Wallet address {address}")
     print(f"Fee address {payer.pubkey()} pays for your sends.")
+    print()
     print_fee_budget(budget)
+    print()
     print(f"Back up your wallet key at {key_path} (needed to spend) and your fee key at {fee_path} "
           "(needed to return a deposit from an interrupted send).")
+    print()
     if budget["sends"]:
         print("Fund the wallet address, then run")
     else:
@@ -356,19 +377,21 @@ def payee_cost(rpc, vault, program, recipient, amount):
 def approve(args, description, cost):
     from localnet import check_fee_funds
 
-    print(description)
+    print(fit(description))
+    print()
     print(f"Network fees {cost['fees']:,} lamports.")
     if cost.get("retry_fees"):
         print(f"Up to {cost['retry_fees']:,} more only if a step has to be sent again.")
     if cost["priority_max"]:
-        print(f"Up to {cost['priority_max']:,} additional lamports for faster processing. "
-              "Each step is priced after checking its work.")
+        print(fit(f"Up to {cost['priority_max']:,} additional lamports for faster processing. "
+                  "Each step is priced after checking its work."))
     if cost["receipt_refund"]:
-        print(f"The temporary account holds {cost['receipt_refund']:,} lamports, "
-              f"with {cost['receipt_top_up']:,} from the fee address now. All return when finished.")
+        print(fit(f"The temporary account holds {cost['receipt_refund']:,} lamports, "
+                  f"with {cost['receipt_top_up']:,} from the fee address now. All return when finished."))
     if cost["vault_rent"]:
-        print(f"Opening the wallet keeps {cost['vault_rent']:,} lamports there, "
-              f"with {cost['vault_top_up']:,} from the fee address.")
+        print(fit(f"Opening the wallet keeps {cost['vault_rent']:,} lamports there, "
+                  f"with {cost['vault_top_up']:,} from the fee address."))
+    print()
     required = sum(cost[name] for name in ("fees", "priority_max", "fee_reserve", "receipt_top_up",
                                             "vault_top_up", "new_account_rent"))
     check_fee_funds(cost["fee_balance"], required)
@@ -415,8 +438,8 @@ def print_sol(rpc, wallet, fee_address):
     from localnet import fee_balance, sol_balance
 
     sol = sol_balance(rpc, wallet)
-    print(f"Wallet SOL {describe_sol(sol['total_lamports'])} total, "
-          f"{describe_sol(sol['spendable_lamports'])} spendable.")
+    print(fit(f"Wallet SOL {describe_sol(sol['total_lamports'])} total, "
+              f"{describe_sol(sol['spendable_lamports'])} spendable."))
     if fee_address is None:
         return {"sol": sol}
     fees = fee_balance(rpc, fee_address)
@@ -434,6 +457,7 @@ def show_result(rpc, program, wallet, payer, profile, result, token_addresses=()
         print(f"{'Earlier attempts' if len(earlier) > 1 else 'An earlier attempt'} paid a fee: {' '.join(earlier)}")
     if profile.endpoint is not None:
         print(f"https://explorer.solana.com/tx/{signature}?cluster=devnet")
+    print()
     try:
         current = _vault_state(rpc, program, wallet.domain, wallet.key, wallet.address)
         result["balances"] = print_sol(rpc, current, payer)
@@ -443,6 +467,7 @@ def show_result(rpc, program, wallet, payer, profile, result, token_addresses=()
             print(f"{label} now has {describe_token(amount, decimals)}.")
     except (ValueError, KeyError, TypeError):
         print("Balances could not be refreshed. Run ./basalt assets.")
+    print()
 
 
 def send(args, rpc, program, wallet, payer, sign):
@@ -711,7 +736,7 @@ def run(args, profile, key_path, fee_path):
 
     network_label = f"{'Local network' if args.local else 'Devnet'} for test SOL."
     if args.command in ("new", "address"):
-        print(network_label, file=sys.stderr)
+        print(network_label + "\n", file=sys.stderr)
     if args.command == "new":
         return new(args, profile, key_path, fee_path)
     if args.command == "keygen":
@@ -730,6 +755,7 @@ def run(args, profile, key_path, fee_path):
             print(address, flush=True)
         print(f"Wallet address, where you receive: {address}", file=labelled, flush=True)
         if os.path.exists(fee_path):
+            print(file=labelled)
             print(f"Fee address, pays for your sends: {read_fee_key(fee_path).pubkey()}", file=labelled)
         return
     if args.command == "sign" or (args.command == "plan" and args.request is not None):
@@ -738,7 +764,7 @@ def run(args, profile, key_path, fee_path):
         raise ValueError("Use the selected network to install a plan.")
     rpc, program = _open(profile)
     payer = None if args.command == "assets" and not os.path.lexists(fee_path) else read_fee_key(fee_path)
-    print(network_label, flush=True)
+    print(network_label + "\n", flush=True)
     if explicit_claim:
         wallet = stored_vault(rpc, program, solana_pubkey().from_bytes(args.wallet))
     else:
@@ -746,15 +772,18 @@ def run(args, profile, key_path, fee_path):
     if args.command == "assets":
         balances = print_sol(rpc, wallet, payer and payer.pubkey())
         tokens = list_tokens(rpc, wallet.address)
+        print()
         for token in tokens:
             print(f"Token {token['mint']} has {token_units(token)} ({token['amount']:,} base units) "
                   f"in {token['address']}" + ("." if token["associated"] else
                                               ", a token account that send and close-token do not use."))
+        if tokens:
+            print()
         if payer:
             print_fee_budget(fee_budget(rpc, payer.pubkey()))
         else:
-            print(f"No fee key at {fee_path}. If you had one, restore your copy before sending: "
-                  "a deposit from an interrupted send can only be returned with the fee key that paid it.")
+            print(fit(f"No fee key at {fee_path}. If you had one, restore your copy before sending: "
+                      "a deposit from an interrupted send can only be returned with the fee key that paid it."))
         return {"wallet": str(wallet.address), "tokens": tokens, **balances}
     if args.command == "reclaim":
         if explicit_reclaim != (args.request is not None):
@@ -775,11 +804,12 @@ def run(args, profile, key_path, fee_path):
                 break
         if result["refunded_lamports"]:
             print(f"Confirmed {result['signature']}")
+            print()
             print(f"Returned {'' if result['settled'] else 'about '}{result['refunded_lamports']:,} lamports "
                   f"to {payer.pubkey()}.")
         else:
             requests = f"request {last}" if first == last else f"requests {first}–{last}"
-            print(f"No deposit is waiting for {requests} of wallet {target} under fee key {payer.pubkey()}.")
+            print(fit(f"No deposit is waiting for {requests} of wallet {target} under fee key {payer.pubkey()}."))
         return result
 
     def sign(request):

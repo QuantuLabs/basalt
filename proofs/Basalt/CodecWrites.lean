@@ -1,11 +1,20 @@
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
 import Basalt.Codec
-set_option linter.unusedSimpArgs false
-set_option maxRecDepth 4096
-set_option maxHeartbeats 2000000
+
+/-! # Vault encoder writes
+
+Specifies base and extended vault writes, identifies preserved identity and magic bytes, and
+characterizes refused encodings and their unchanged data.
+-/
+
 open Aeneas Aeneas.Std Result
 namespace Basalt
-/-- Rust `encode` — base storage writes exactly the nonce, including noncanonical plan fields.
-Persisting the returned bytes belongs to the shell. -/
+/-- Encoding a base vault into 81-byte storage succeeds and replaces only the eight nonce bytes
+starting at offset 72 with little-endian bytes. -/
 theorem encode_base_spec (state : Slice U8) (vault : basalt_core.Vault)
     (size : state.length = 81) (base : vault.extended = false) :
     basalt_core.encode state vault ⦃ r => r.1 = true ∧
@@ -18,8 +27,8 @@ theorem encode_base_spec (state : Slice U8) (vault : basalt_core.Vault)
   norm_num
   repeat' step
   simp_all [core.num.U64.to_le_bytes, Array.from_val, Array.to_slice]
-/-- Rust `encode` — extended storage writes exactly nonce, head and expiry. Persisting the returned
-bytes belongs to the shell. -/
+/-- Encoding an extended vault into 121-byte storage succeeds and writes the little-endian nonce at
+offset 72, head at 81, and little-endian expiry at 113. -/
 theorem encode_plan_spec (state : Slice U8) (vault : basalt_core.Vault)
     (size : state.length = 121) (plan : vault.extended = true) :
     basalt_core.encode state vault ⦃ r => r.1 = true ∧
@@ -33,8 +42,7 @@ theorem encode_plan_spec (state : Slice U8) (vault : basalt_core.Vault)
   norm_num
   repeat' step
   simp_all [core.num.U64.to_le_bytes, Array.from_val, Array.to_slice]
-/-- Rust `encode` — every false result returns the original slice exactly. Persisting the returned
-bytes belongs to the shell. -/
+/-- A refused encoding returns the input slice unchanged. -/
 theorem encode_false_no_write (state out : Slice U8) (vault : basalt_core.Vault)
     (refused : basalt_core.encode state vault = ok (false, out)) : out = state := by
   by_cases plan : Slice.len state = basalt_core.PLAN_VAULT_LEN
@@ -56,8 +64,8 @@ theorem encode_false_no_write (state out : Slice U8) (vault : basalt_core.Vault)
       · simp_all [basalt_core.encode]
     · have h := encode_mismatch state vault (by simp_all)
       simp_all
-/-- Rust `encode` — all base identity bytes (magic, domain, key and bump) are preserved. Persisting
-the returned bytes belongs to the shell. -/
+/-- Successful base encoding into 81-byte storage preserves every byte before offset 72 and the bump
+byte at offset 80. -/
 theorem encode_base_identity (state out : Slice U8) (vault : basalt_core.Vault)
     (size : state.length = 81) (base : vault.extended = false)
     (encoded : basalt_core.encode state vault = ok (true, out))
@@ -71,8 +79,8 @@ theorem encode_base_identity (state out : Slice U8) (vault : basalt_core.Vault)
   have len := (core.num.U64.to_le_bytes vault.nonce).property
   simp_all [core.num.U64.to_le_bytes]
   omega
-/-- Rust `encode` — extended writes preserve all identity bytes. Persisting the returned bytes
-belongs to the shell. -/
+/-- Successful extended encoding into 121-byte storage preserves every byte before offset 72 and the
+bump byte at offset 80. -/
 theorem encode_plan_identity (state out : Slice U8) (vault : basalt_core.Vault)
     (size : state.length = 121) (plan : vault.extended = true)
     (encoded : basalt_core.encode state vault = ok (true, out))
@@ -87,8 +95,7 @@ theorem encode_plan_identity (state out : Slice U8) (vault : basalt_core.Vault)
   apply List.getElem!_setSlice!_same
   simp [core.num.U64.to_le_bytes]
   omega
-/-- Rust `encode` — base encoding preserves the eight-byte magic verbatim. Persisting the returned
-bytes belongs to the shell. -/
+/-- Successful base encoding into 81-byte storage preserves the first eight bytes verbatim. -/
 theorem encode_base_magic (state out : Slice U8) (vault : basalt_core.Vault)
     (size : state.length = 81) (base : vault.extended = false)
     (encoded : basalt_core.encode state vault = ok (true, out)) :
@@ -97,9 +104,8 @@ theorem encode_base_magic (state out : Slice U8) (vault : basalt_core.Vault)
   rw [encoded] at h
   simp only [WP.spec_ok] at h
   rw [h.2]
-  simp [List.setSlice!, List.take_append, List.take_take, Slice.length, size]
-/-- Rust `encode` — extended encoding preserves the eight-byte magic verbatim. Persisting the
-returned bytes belongs to the shell. -/
+  simp [List.setSlice!, List.take_append, List.take_take, size]
+/-- Successful extended encoding into 121-byte storage preserves the first eight bytes verbatim. -/
 theorem encode_plan_magic (state out : Slice U8) (vault : basalt_core.Vault)
     (size : state.length = 121) (plan : vault.extended = true)
     (encoded : basalt_core.encode state vault = ok (true, out)) :
@@ -108,9 +114,9 @@ theorem encode_plan_magic (state out : Slice U8) (vault : basalt_core.Vault)
   rw [encoded] at h
   simp only [WP.spec_ok] at h
   rw [h.2]
-  simp [List.setSlice!, List.take_append, List.take_take, Slice.length, size]
-/-- Rust `encode` — refusal is exactly a mismatch with the flag-selected storage size. Persisting
-the returned bytes belongs to the shell. -/
+  simp [List.setSlice!, List.take_append, List.take_take, size]
+/-- Encoding refuses with unchanged bytes exactly when storage length differs from 81 bytes for base
+allocation or 121 bytes for extended allocation. -/
 theorem encode_refused_iff (state : Slice U8) (vault : basalt_core.Vault) :
     basalt_core.encode state vault = ok (false, state) ↔
       state.length ≠ (if vault.extended then 121 else 81) := by
@@ -121,7 +127,7 @@ theorem encode_refused_iff (state : Slice U8) (vault : basalt_core.Vault) :
       · intro refused
         rw [refused] at h
         simp at h
-      · simp [ext, size]
+      · simp [size]
     · have base : Slice.len state ≠ basalt_core.VAULT_LEN := by
         simpa [Slice.len, Slice.length, basalt_core.VAULT_LEN, UScalar.eq_equiv] using size
       by_cases plan : Slice.len state = basalt_core.PLAN_VAULT_LEN <;>
@@ -132,7 +138,7 @@ theorem encode_refused_iff (state : Slice U8) (vault : basalt_core.Vault) :
       · intro refused
         rw [refused] at h
         simp at h
-      · simp [ext, size]
+      · simp [size]
     · have plan : Slice.len state ≠ basalt_core.PLAN_VAULT_LEN := by
         simpa [Slice.len, Slice.length, basalt_core.PLAN_VAULT_LEN, UScalar.eq_equiv] using size
       simp [basalt_core.encode, ext, size, plan]

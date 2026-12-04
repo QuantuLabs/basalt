@@ -1,8 +1,21 @@
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
 import Basalt.ShellIntegrity
 import Basalt.ShellIsolation
 import Basalt.ShellHistory
 import Basalt.ShellLedger
 import Basalt.ShellWire
+
+/-! # Raw instruction authorization and replay
+
+Under receipt-layout and soundness assumptions, connects an observed successful
+noninitialization raw instruction that changes an owned vault's data, debits it or lends its
+signer to its active vault, authority and original fields. A successful wallet instruction's
+consumed nonce prevents a raw retry after an intervening committed trace.
+-/
 
 open Aeneas Aeneas.Std basalt_core
 
@@ -11,8 +24,9 @@ namespace Basalt.Shell
 variable {n : Nat} {w : World n} {c : Callee n} {o : Oracle w c}
   {l out : Ledger n} {slot laterSlot : U64} {refs : List (Ref n)} {data : Bytes}
 
-/-- P1 at instruction entry and exit, with receipt integrity derived from ledger history.
-The original envelope also identifies the opcode, fields and participating accounts. -/
+/-- With conforming sound receipts, a successful non-initialization instruction changing, debiting,
+or lending a reachable enrolled vault identifies that vault as active, preserves the submitted
+opcode and fields, and carries wallet authority. -/
 theorem reachable_instruction_authorization (history : Reachable w c l)
     (layout : ReceiptLayout w.crypto) (sound : ReceiptSound w.crypto)
     {tag : U8} {fields : Bytes} {x : Success w c l slot}
@@ -25,7 +39,8 @@ theorem reachable_instruction_authorization (history : Reachable w c l)
   exact ⟨code, body, account_authorization x i (code ▸ walletOrReceipt) vault.1 vault.2
     effect (history.integrity layout) layout sound⟩
 
-private theorem wallet_opcode (x : Success w c l slot) :
+/-- A successful instruction selects an active vault exactly for the four wallet opcodes. -/
+theorem Success.active_iff_wallet_opcode (x : Success w c l slot) :
     (∃ i, x.active = some i) ↔ x.opcode ∈ [1,2,3,4] := by
   cases x with
   | receipt _ q => cases q <;> simp [Success.active, Success.opcode, ReceiptChange.kind]
@@ -49,7 +64,7 @@ theorem raw_replay_refused {laterOracle : Oracle w c} {x : Success w c l slot} {
   | error e => exact ⟨e, by simp [dispatch, h, Bind.bind, Except.bind]⟩
   | ok y =>
     obtain ⟨code, wire⟩ := run_same_nonce first h
-    obtain ⟨j, active'⟩ := (wallet_opcode y).2 (code ▸ (wallet_opcode x).1 ⟨i,active⟩)
+    obtain ⟨j, active'⟩ := y.active_iff_wallet_opcode.2 (code ▸ x.active_iff_wallet_opcode.1 ⟨i,active⟩)
     obtain ⟨a,_,ha,ai⟩ := run_active_role first active
     obtain ⟨b,_,hb,bj⟩ := run_active_role h active'
     have ab := (List.cons.inj (ha.symm.trans hb)).1

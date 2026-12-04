@@ -40,6 +40,7 @@ RUSTUP_DIST_SERVER="file://$RUNNER_TEMP/rust-dist" timeout 900 rustup toolchain 
   --profile minimal --component rust-src --component rustc-dev --component llvm-tools
 rm -r "$RUNNER_TEMP/rust-dist"
 cargo +nightly-2026-09-17 fetch --locked --manifest-path ../slh/Cargo.toml
+cargo +nightly-2026-09-17 fetch --locked --manifest-path ../program/Cargo.toml
 # Fetch only manifest-pinned source commits; never invoke package update hooks.
 python3 - <<'PYDEPS'
 import json, re, subprocess

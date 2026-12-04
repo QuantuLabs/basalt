@@ -6,20 +6,20 @@ Authors: Lean Colada Engine Contributors
 import Solanalib.Runtime
 import Mathlib.Data.List.Nodup
 
-/-! # The bank boundary
+/-! # Transaction bank commit and rollback
 
-The effect of `close` in `program/src/lib.rs` (2d148fe1) is saved by transaction
-index. The bank examines the final balance, after all instructions. On failure it
-uses the validated payer and, when present, the advanced durable nonce.
+Relates final runtime close effects to bank storage by transaction index and the bank's
+zero-balance removal rule. On transaction failure, rollback retains the validated payer effects
+and any advanced durable nonce.
 -/
 
 open Solanalib.Runtime
 
 namespace Basalt.RuntimeBridge
 
-/-- At a unique message key the bank applies its own save predicate to the last
-execution state. A saved zero disappears, a saved positive record is stored in full,
-and an unsaved account retains its previous bank value. -/
+/-- With unique message keys, successful bank commit stores the full final positive account or
+removes a saved zero account when its save predicate holds, and otherwise retains the old bank
+value. -/
 theorem commit_at (B : BankEnv) (tx : Tx) (old : Accounts) (post : TxState)
     (i : Fin tx.message.keys.length) (unique : tx.message.keys.Nodup) :
     commitSuccess B tx old post (tx.message.keys.get i) =
@@ -81,9 +81,9 @@ theorem refusal_keeps_account {B : BankEnv} {tx : Tx} {old new : Accounts} {out 
   | executedOk => exact False.elim (failed rfl)
   | executedErr _ h _ _ _ => exact rollback _ _ h
 
-/-- Refusal can leave a different payer balance. The rollback helper retains one
-lamport from a validated payer where the stored pretransaction balance was two. -/
-theorem rollback_payer_witness (tx : Tx) :
+/-- In the rollback fixture, the validated payer balance of one replaces its previous bank balance
+of two. -/
+theorem Fixtures.rollback_payer_witness (tx : Tx) :
     let old : Accounts := fun _ => some { Account.missing with lamports := 2 }
     (commitRollback tx old { Account.missing with lamports := 1 } none tx.payerKey).map
       Account.lamports = some 1 ∧ (old tx.payerKey).map Account.lamports = some 2 := by

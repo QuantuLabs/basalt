@@ -1,12 +1,24 @@
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
 import Basalt.Commitment
+
+/-! # Intended payment-chain semantics
+
+Defines payment encoding folds, tracked plan suffixes and abstract authorization, claim,
+clearing and preserving events. Traces starting from an installed intended commitment conform to
+the intended payments or exhibit a concrete hash collision.
+-/
 
 open Aeneas Aeneas.Std Result basalt_core
 
-set_option maxHeartbeats 2000000
-
 namespace Basalt.ShellPlan
 
+/-- A 32-byte link in the intended payment chain. -/
 abbrev Head := Array U8 32#usize
+/-- The byte-list to 32-byte function used for commitment links. -/
 abbrev Hash := List U8 → Head
 
 /-- Intended fields; expiry belongs to the installed plan. -/
@@ -15,6 +27,7 @@ structure Pay where
   amount : U64
   nonce : U64
 
+/-- Returns the canonical payment message produced by the extracted encoder. -/
 @[irreducible] noncomputable def payBytes (s : Scope) (p : Pay) (e : U64) (next : Head) : Array U8 228#usize :=
   Classical.choose (pay_message_total s p.recipient p.amount p.nonce e next)
 
@@ -28,10 +41,13 @@ theorem payBytes_result (s : Scope) (p : Pay) (e : U64) (next : Head) :
 noncomputable def root (s : Scope) (hash : Hash) (e : U64) (ps : List Pay) : Head :=
   ps.foldr (fun p next => hash (payBytes s p e next).val) zeroHead
 
+/-- The installed expiry and remaining intended payments. -/
 structure Tracked where
   expiry : U64
   payments : List Pay
 
+/-- Relates the stored head to the fold of the intended list and, for an active head, to its expiry.
+-/
 def Consistent (s : Scope) (hash : Hash) (v : Vault) (t : Tracked) : Prop :=
   v.head = root s hash t.expiry t.payments ∧ (v.head ≠ zeroHead → v.expiry = t.expiry)
 
@@ -45,9 +61,8 @@ inductive Event where
   | refused
   | preserving
 
-/-- Shell mapping supplies core results and receipt decision `true`. Refusal is a
-core Err observation; rollback and the receipt check remain shell obligations.
-Preserving observations may change other fields but preserve head and expiry. -/
+/-- A plan step records a successful install, cancel, withdrawal, execution, or canonical claim, a
+core refusal leaving both states unchanged, or an observation preserving head and expiry. -/
 inductive Step (s : Scope) (hash : Hash) : Vault → Tracked → Event → Vault → Tracked → Prop where
   | install {v t n e ps slot rent out}
       (success : authorize v n e (root s hash e ps) slot rent true = .ok (.Ok out)) :
@@ -77,6 +92,8 @@ inductive Step (s : Scope) (hash : Hash) : Vault → Tracked → Event → Vault
   | preserving {v t out} (head : out.head = v.head) (expiry : out.expiry = v.expiry) :
       Step s hash v t .preserving out t
 
+/-- Requires an observed payment to equal the first intended recipient, amount and nonce and to
+carry the remaining payment fold as its next head, with other events unconstrained. -/
 def Matches (s : Scope) (hash : Hash) (t : Tracked) : Event → Prop
   | .paid recipient p next _ => ∃ intended rest,
       t.payments = intended :: rest ∧ recipient = intended.recipient ∧
@@ -84,8 +101,8 @@ def Matches (s : Scope) (hash : Hash) (t : Tracked) : Event → Prop
       next = root s hash t.expiry rest
   | _ => True
 
-/-- Both preimages are canonical extracted results; actual bytes are carried by
-this claim observation. Their equal hash is derived from core success. -/
+/-- A collision event is a paid observation whose supplied payment bytes differ from the next
+tracked payment's canonical bytes but have the same hash. -/
 def Collision (s : Scope) (hash : Hash) (t : Tracked) : Event → Prop
   | .paid _ _ _ actual => ∃ intended rest bytes,
       t.payments = intended :: rest ∧
@@ -146,7 +163,7 @@ inductive Runs (s : Scope) (hash : Hash) :
       (rest : Runs s hash mid u events out final) :
       Runs s hash v t ((t, event) :: events) out final
 
-/-- R2 induction: every claim peels the next intended payment, or a particular
+/-- Every claim consumes the next intended payment, or a particular
 successful claim exhibits distinct canonical preimages with equal hashes. -/
 theorem trace_conformance {s : Scope} {hash : Hash} {v out : Vault} {t final : Tracked}
     {events : List (Tracked × Event)} (run : Runs s hash v t events out final)
@@ -167,137 +184,15 @@ theorem trace_conformance {s : Scope} {hash : Hash} {v out : Vault} {t final : T
         exact .inr ⟨entry, List.mem_cons_of_mem _ member, proof⟩
     · exact .inr ⟨(t, event), List.mem_cons_self, collision⟩
 
-/-- Public entry point roots the tracked chain in a successful extracted authorize.
-Receipt conformance, scope identity, rollback, account decoding and CPI are external. -/
-theorem R2 {s : Scope} {hash : Hash} {before start out : Vault}
+/-- A tracked run rooted in successful plan authorization ends consistently with every event
+matching its tracked plan, or contains a paid event with distinct canonical payment preimages
+sharing a hash. -/
+theorem trace_matches_or_collision {s : Scope} {hash : Hash} {before start out : Vault}
     {n e slot rent : U64} {ps : List Pay} {events : List (Tracked × Event)} {final : Tracked}
     (authorized : authorize before n e (root s hash e ps) slot rent true = .ok (.Ok start))
     (run : Runs s hash start ⟨e, ps⟩ events out final) :
     (Consistent s hash out final ∧ ∀ entry ∈ events, Matches s hash entry.1 entry.2) ∨
       ∃ entry ∈ events, Collision s hash entry.1 entry.2 :=
   trace_conformance run (installed authorized)
-
-
-def fixtureHash : Hash := fun _ => walletFixture.head
-
-def firstPay : Pay := ⟨encodingZero, 3#u64, 5#u64⟩
-def secondPay : Pay := ⟨encodingZero, 1#u64, 6#u64⟩
-def fixturePlan : Tracked := ⟨90#u64, [firstPay, secondPay]⟩
-def afterFirst : Paid := ⟨⟨17#u64, 6#u64, true, walletFixture.head, 90#u64⟩, 43#u64⟩
-def secondPayment : Payment := ⟨1#u64, 6#u64, 0#u64, 0#u64⟩
-def afterSecond : Paid := ⟨⟨16#u64, 7#u64, true, zeroHead, 0#u64⟩, 1#u64⟩
-def beforeInstall : Vault := {walletFixture with nonce := 4#u64, head := zeroHead, expiry := 0#u64}
-
-private theorem fixtureRooted :
-    authorize beforeInstall 4#u64 90#u64
-      (root encodingScope fixtureHash 90#u64 [firstPay, secondPay]) 90#u64 20#u64 true =
-      .ok (.Ok walletFixture) := by
-  have ar : U64.checked_add 4#u64 1#u64 = some 5#u64 := by decide
-  have nz : Array.repeat 32#usize 1#u8 ≠ Array.repeat 32#usize 0#u8 := by decide
-  simp [authorize, live, next_nonce, beforeInstall, root, fixtureHash, walletFixture,
-    wallet_array_ne, lift, ar, nz, core.result.Result.Insts.CoreOpsTry.branch]
-
-
-private theorem fixtureFirst :
-    claim walletFixture walletPayment walletFixture.head 90#u64 walletFixture.head =
-      .ok (.Ok afterFirst) := by
-  have ar : U64.checked_add 5#u64 1#u64 = some 6#u64 := by decide
-  have debit : U64.checked_sub 20#u64 3#u64 = some 17#u64 := by decide
-  have credit : U64.checked_add 40#u64 3#u64 = some 43#u64 := by decide
-  have nz : Array.repeat 32#usize 1#u8 ≠ Array.repeat 32#usize 0#u8 := by decide
-  simp [claim, live, settle, next_nonce, walletFixture, walletPayment, afterFirst,
-    wallet_array_eq, wallet_array_ne, lift, ar, debit, credit, nz,
-    core.result.Result.Insts.CoreOpsTry.branch]
-
-
-private theorem fixtureSecond :
-    claim afterFirst.vault secondPayment zeroHead 90#u64 walletFixture.head =
-      .ok (.Ok afterSecond) := by
-  have ar : U64.checked_add 6#u64 1#u64 = some 7#u64 := by decide
-  have debit : U64.checked_sub 17#u64 1#u64 = some 16#u64 := by decide
-  have credit : U64.checked_add 0#u64 1#u64 = some 1#u64 := by decide
-  have nz : Array.repeat 32#usize 1#u8 ≠ Array.repeat 32#usize 0#u8 := by decide
-  simp [claim, live, settle, next_nonce, walletFixture, secondPayment, afterFirst, afterSecond,
-    wallet_array_eq, wallet_array_ne, lift, ar, debit, credit, nz,
-    core.result.Result.Insts.CoreOpsTry.branch]
-
-
-noncomputable def firstEvent : Event := .paid encodingZero walletPayment walletFixture.head
-  (payBytes encodingScope firstPay 90#u64 walletFixture.head)
-noncomputable def secondEvent : Event := .paid encodingZero secondPayment zeroHead
-  (payBytes encodingScope secondPay 90#u64 zeroHead)
-
-/-- Two successive extracted claims from authorization, ending at zero. -/
-theorem successive_claims_witness :
-    authorize beforeInstall 4#u64 90#u64
-      (root encodingScope fixtureHash 90#u64 fixturePlan.payments) 90#u64 20#u64 true =
-      .ok (.Ok walletFixture) ∧
-    claim walletFixture walletPayment walletFixture.head 90#u64 walletFixture.head =
-      .ok (.Ok afterFirst) ∧
-    claim afterFirst.vault secondPayment zeroHead 90#u64 walletFixture.head =
-      .ok (.Ok afterSecond) ∧
-    Matches encodingScope fixtureHash fixturePlan firstEvent ∧
-    Matches encodingScope fixtureHash ⟨90#u64, [secondPay]⟩ secondEvent ∧
-    afterSecond.vault.head = zeroHead ∧ afterSecond.vault.expiry = 0#u64 := by
-  refine ⟨fixtureRooted, fixtureFirst, fixtureSecond, ?_, ?_, rfl, rfl⟩
-  · exact ⟨firstPay, [secondPay], rfl, rfl, rfl, rfl, rfl⟩
-  · exact ⟨secondPay, [], rfl, rfl, rfl, rfl, rfl⟩
-
-
-/-- Replacement is receipt-authorized and overwrites both commitment and expiry. -/
-theorem replacement_witness : ∃ out,
-    Step encodingScope (fun _ => Array.repeat 32#usize 2#u8) walletFixture fixturePlan
-      (.install 100#u64 [firstPay]) out ⟨100#u64, [firstPay]⟩ ∧
-    out.head ≠ walletFixture.head ∧ out.expiry = 100#u64 := by
-  obtain ⟨out, success, changed, expiry⟩ := wallet_replace_witness
-  exact ⟨out, Step.install success, changed, expiry⟩
-
-
-/-- Cancellation and both signed clearing operations are real extracted successes. -/
-theorem clearing_witness :
-    (∃ out, Step encodingScope fixtureHash walletFixture fixturePlan .cancel out ⟨0#u64, []⟩ ∧
-      out.head = zeroHead ∧ out.expiry = 0#u64) ∧
-    (∃ out, Step encodingScope fixtureHash walletFixture fixturePlan .withdraw out ⟨0#u64, []⟩ ∧
-      out.head = zeroHead ∧ out.expiry = 0#u64) ∧
-    (∃ out, Step encodingScope fixtureHash walletFixture fixturePlan .execute out ⟨0#u64, []⟩ ∧
-      out.head = zeroHead ∧ out.expiry = 0#u64) := by
-  refine ⟨?_, ?_, ?_⟩
-  · obtain ⟨out, success, head, expiry, _⟩ := wallet_cancel_witness
-    exact ⟨out, Step.cancel success, head, expiry⟩
-  · obtain ⟨out, success, _⟩ := wallet_withdraw_witness
-    have f := wallet_withdraw_success _ _ _ _ _ _ success
-    exact ⟨out.vault, Step.withdraw success, f.head, f.expiry⟩
-  · obtain ⟨out, success, head, expiry⟩ := wallet_execute_witness
-    exact ⟨out, Step.execute success, head, expiry⟩
-
-
-/-- Refusal and a non-plan balance change leave the tracked list untouched. -/
-theorem preserving_witness :
-    Step encodingScope fixtureHash walletFixture fixturePlan .refused walletFixture fixturePlan ∧
-    Step encodingScope fixtureHash walletFixture fixturePlan .preserving
-      {walletFixture with lamports := 21#u64} fixturePlan := by
-  refine ⟨Step.refused (.inl ⟨walletPayment, 90#u64, 90#u64, false,
-    Refusal.Signature, wallet_refusal_witness.1⟩), Step.preserving rfl rfl⟩
-
-
-def differentPay : Pay := ⟨encodingZero, 4#u64, 5#u64⟩
-
-/-- The canonical-byte witness includes a successful claim and unequal
-preimages sharing the supplied constant hash. -/
-theorem collision_witness :
-    let scope : Scope := ⟨Array.repeat 32#usize 1#u8, Array.repeat 32#usize 2#u8,
-      Array.repeat 32#usize 3#u8, Array.repeat 32#usize 4#u8⟩
-    let recipient := Array.repeat 32#usize 5#u8
-    let hash : Hash := fun _ => walletFixture.head
-    ∃ actual other out,
-      pay_message scope recipient walletPayment.amount walletPayment.nonce walletFixture.expiry
-        zeroHead = .ok actual ∧
-      pay_message scope recipient 4#u64 walletPayment.nonce walletFixture.expiry zeroHead = .ok other ∧
-      claim walletFixture walletPayment zeroHead 90#u64 (hash actual.val) = .ok (.Ok out) ∧
-      walletFixture.head = hash actual.val ∧ walletFixture.head = hash other.val ∧
-      actual.val ≠ other.val ∧ hash actual.val = hash other.val :=
-  claim_commitment_witness
-
-
 
 end Basalt.ShellPlan

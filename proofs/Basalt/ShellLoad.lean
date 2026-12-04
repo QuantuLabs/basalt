@@ -1,4 +1,16 @@
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
 import Basalt.ShellBase
+
+/-! # Checked vault loading and storage
+
+Defines vault loading with ownership, executable, decoding and PDA checks and projects the
+loaded vault and signing scope. Connects successful storage to the extracted encoder and
+excludes receipt-sized input from vault loading.
+-/
 
 open Aeneas Aeneas.Std basalt_core
 
@@ -12,14 +24,7 @@ structure Loaded (w : World n) (l : Ledger n) (i : Fin n) where
   decoded : basalt_core.decode (l i).data = .ok (some record)
   derived : w.derivePda w.program record.domain record.key record.bump = some (w.addr i)
 
-/-- Correspondence with `program/src/lib.rs`.
-
-| Rust lines | Account model |
-| --- | --- |
-| 170–173 | Owner then executable flag. |
-| 174 | Borrow the data and call the extracted decoder. |
-| 175–182 | Derive the address using the stored domain, key and bump, and compare the account address. |
-| 183–194 | Combine the record with live lamports. | -/
+/-- Read a program-owned, non-executable vault and verify its stored PDA seeds. -/
 def load (w : World n) (l : Ledger n) (i : Fin n) : Res (Loaded w l i) := do
   let owned ← check ((l i).owner = w.program) .account
   let nonExecutable ← check ((l i).executable = false) .account
@@ -39,7 +44,7 @@ def load (w : World n) (l : Ledger n) (i : Fin n) : Res (Loaded w l i) := do
         derived := hd.trans (congrArg some same.down.symm)
       }
 
-/-- Lines 183–194: lamports are read from the live ledger cell. -/
+/-- Vault lamports come from the live ledger cell. -/
 def Loaded.vault {w : World n} {l : Ledger n} {i : Fin n}
     (x : Loaded w l i) : basalt_core.Vault := {
   lamports := (l i).lamports
@@ -49,7 +54,7 @@ def Loaded.vault {w : World n} {l : Ledger n} {i : Fin n}
   expiry := x.record.expiry
 }
 
-/-- Lines 159–166: exact scope field order. -/
+/-- Identity fields for the signed scope. -/
 def Loaded.scope {w : World n} {l : Ledger n} {i : Fin n}
     (x : Loaded w l i) : basalt_core.Scope := {
   domain := x.record.domain
@@ -58,7 +63,7 @@ def Loaded.scope {w : World n} {l : Ledger n} {i : Fin n}
   key := x.record.key
 }
 
-/-- Lines 197–203: call encode once and retain its successful true branch. -/
+/-- Encode the vault and retain its successful write. -/
 def store (data : Slice U8) (v : basalt_core.Vault) :
     Res {s : Slice U8 // basalt_core.encode data v = .ok (true, s)} := do
   let encoded ← extracted (basalt_core.encode data v)
@@ -105,10 +110,10 @@ theorem load_refuses_93 (w : World n) (l : Ledger n) (i : Fin n)
     by_cases he : (l i).executable = false <;>
     simp [load, check, ho, he, hx, Bind.bind, Except.bind]
 
-/-- Every stored result carries the equation of the encode call, without another encode. -/
-theorem store_success {data : Slice U8} {v : basalt_core.Vault}
-    {out : {s : Slice U8 // basalt_core.encode data v = .ok (true, s)}}
-    (_h : store data v = .ok out) : basalt_core.encode data v = .ok (true, out.val) :=
-  out.property
+theorem store_ok {s out : Slice U8} {v : Vault} (h : encode s v = .ok (true, out)) :
+    store s v = .ok ⟨out, h⟩ := by
+  simp only [store, extracted_ok h, Bind.bind, Except.bind]
+  rfl
+
 
 end Basalt.Shell

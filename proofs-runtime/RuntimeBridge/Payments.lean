@@ -8,11 +8,11 @@ import RuntimeBridge.PaymentBank
 import RuntimeBridge.PaymentReadBack
 import RuntimeBridge.PaymentTrace
 
-/-! # Withdrawal and claim
+/-! # Payment instruction runtime correspondence
 
-The checked source observations of `program/src/lib.rs::{withdraw,claim}` (2d148fe1)
-determine the paid balances and encoded bytes. The ABI-v1 loader applies those writes
-at the vault and recipient and checks their authority.
+Connects checked withdrawal and claim observations to paid balances and encoded vault bytes.
+Relates ABI-v1 writes and loader authority checks to complete instruction execution under the
+stated runtime premises.
 -/
 
 open Aeneas.Std Solanalib.Runtime
@@ -23,8 +23,8 @@ variable {n : Nat} {w : Shell.World n} {l : Shell.Ledger n} {slot : U64}
   {v r : Shell.Ref n} {t : Option (Shell.Ref n)} {payload : Shell.Bytes}
   {paid : basalt_core.Paid} {data : Slice U8}
 
-/-- A source payment chooses its exact payload, optional receipt, vault record and balances.
-Each constructor contains the parsed inputs and extracted calls of the public handler. -/
+/-- A payment action is a successful parsed withdrawal with a receipt or claim without one, carrying
+the exact instruction bytes, paid result, and encoded vault bytes. -/
 inductive PaymentAction (w : Shell.World n) (l : Shell.Ledger n) (slot : U64)
     (v r : Shell.Ref n) : Option (Shell.Ref n) → Shell.Bytes → basalt_core.Paid → Slice U8 → Prop
   | withdraw (receipt : Shell.Ref n) (x : Shell.Withdrawn w l slot v r receipt) :
@@ -63,8 +63,9 @@ private theorem payment_rent (act : PaymentAction w l slot v r t payload paid da
   | withdraw _ x => exact withdraw_exit_rent x distinct rep price fits
   | claim x => exact claim_exit_rent x distinct rep price fits
 
-/-- Only the vault encode, view guards, and two ordered balance writes are supplied
-by the program. The encode observation is on copied memory before either balance store. -/
+/-- Payment writes specify ABI v1 encoding before ordered vault and recipient balance stores, with
+prefix writes disjoint from the vault's owner, balance and length fields and the recipient's and
+optional receipt's owner, balance, length and data fields. -/
 structure PaymentWrites (W : World) (ts : TxState) (f : Frame) (v r : Shell.Ref n)
     (t : Option (Shell.Ref n)) (paid : basalt_core.Paid) (data : Slice U8)
     (steps : List (Event × Reply)) where
@@ -183,8 +184,9 @@ private theorem payment_readback {W : World} {ts out : TxState} {f : Frame} {buf
       rw [Shell.paymentLedger_frame _ _ _ _ _ _ (off v vault) (off r recipient), unchanged]
       exact rep.cell i
 
-/-- A successful payment invocation writes the encoded vault and both balances, preserving
-the receipt and every other cell. The runtime vault remains positive and rent-exempt. -/
+/-- For distinct represented accounts, an admitted ABI v1 payment execution in memory mode L with
+the specified source writes, matching rent, and bounded rent value yields the shell payment ledger
+and a represented positive rent-exempt runtime vault. -/
 theorem payment_invocation {W : World} {ts out : TxState} {f : Frame} {run : Run}
     (act : PaymentAction w l (word64 W.sysvars.clock.slot) v r t (shellBytes f.data) paid data)
     (rep : Represents w l ts) (refs : f.accounts = (v :: r :: t.toList).map instrAcct)
@@ -238,8 +240,9 @@ theorem payment_invocation {W : World} {ts out : TxState} {f : Frame} {run : Run
       exact ⟨payment_dispatch act noDup c o, finalRep,
         payment_rent act different finalRep price (equalLen.symm ▸ fits)⟩
 
-/-- Binding between a selected SBF program and a successful payment. It specifies the
-source calculations and copied-memory operations for any successful run of that program. -/
+/-- The payment source binding requires distinct ordered accounts and constrains every successful
+ABI v1 execution of the selected SBF code to the parsed payment action and specified account writes.
+-/
 def PerformsPayment (W : World) (before : TxState) (f : Frame) (w : Shell.World n)
     (l : Shell.Ledger n) (v r : Shell.Ref n) (t : Option (Shell.Ref n)) : Prop :=
   f.accounts = (v :: r :: t.toList).map instrAcct ∧ (f.accounts.map InstrAcct.txIdx).Nodup ∧
@@ -251,8 +254,9 @@ def PerformsPayment (W : World) (before : TxState) (f : Frame) (w : Shell.World 
       ∃ paid bytes, PaymentAction w l (word64 W.sysvars.clock.slot) v r t (shellBytes f.data)
         paid bytes ∧ Nonempty (PaymentWrites W ts f v r t paid bytes run.steps)
 
-/-- Every successful Solanalib payment instruction with the source binding yields a successful
-Shell dispatch in the canonical runtime world. The post-pop vault covers rent and stays funded. -/
+/-- A successful source-bound payment instruction on a coherent represented state with unique keys,
+a non-System program, memory mode L, and u64-bounded rent yields a represented successful shell
+dispatch and a positive rent-exempt vault. -/
 theorem payment_proc_instruction {W : World} {before after : TxState} {f : Frame}
     (unique : before.keys.Nodup) (program : before.key f.programIdx ≠ Ids.systemProgram)
     {l : Shell.Ledger before.keys.length} (v r : Shell.Ref before.keys.length)

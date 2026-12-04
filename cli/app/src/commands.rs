@@ -75,6 +75,8 @@ pub fn command_text(args: &Args, verb: &str, fees: Option<&str>, key: bool) -> S
 /// Prints what one send needs at the fee address.
 pub fn print_fee_budget(budget: &Map<String, Value>) {
     println!(
+        "{}",
+        crate::fit(&format!(
         "Keep {} lamports at the fee address for one send ({} in fees, {} returned after the send, {} kept in the address). Its {} lamports cover {} sends.",
         grouped(n(budget, "minimum")),
         grouped(n(budget, "fees")),
@@ -82,7 +84,7 @@ pub fn print_fee_budget(budget: &Map<String, Value>) {
         grouped(n(budget, "fee_reserve")),
         grouped(n(budget, "fee_balance")),
         grouped(n(budget, "sends"))
-    );
+    )));
 }
 
 fn lexists(path: &Path) -> bool {
@@ -143,12 +145,15 @@ pub fn new(args: &Args, profile: &Profile, key_path: &Path, fee_path: &Path) -> 
     let address = vault_address(&key, &profile.domain, &profile.program.0)?;
     println!("Wallet address {address}");
     println!("Fee address {} pays for your sends.", fee_pubkey(&payer));
+    println!();
     print_fee_budget(&budget);
+    println!();
     println!(
         "Back up your wallet key at {} (needed to spend) and your fee key at {} (needed to return a deposit from an interrupted send).",
         key_path.display(),
         fee_path.display()
     );
+    println!();
     if n(&budget, "sends") > 0 {
         println!("Fund the wallet address, then run");
     } else {
@@ -175,7 +180,9 @@ pub fn confirm(args: &Args) -> Result<(), Error> {
     print!("Continue? [y/N] ");
     std::io::stdout().flush().ok();
     let mut line = String::new();
-    if std::io::stdin().lock().read_line(&mut line).unwrap_or(0) == 0 {
+    let read = std::io::stdin().lock().read_line(&mut line).unwrap_or(0);
+    crate::line_read();
+    if read == 0 {
         return Err(Error::Invalid(STOPPED.into()));
     }
     if !matches!(line.trim().to_lowercase().as_str(), "y" | "yes") {
@@ -215,7 +222,8 @@ fn object(value: Value) -> Map<String, Value> {
 
 /// Shows the cost of a send, checks the fee address and asks for approval.
 pub fn approve(args: &Args, description: &str, cost: &Map<String, Value>) -> Result<(), Error> {
-    println!("{description}");
+    println!("{}", crate::fit(description));
+    println!();
     println!("Network fees {} lamports.", grouped(n(cost, "fees")));
     if n(cost, "retry_fees") > 0 {
         println!(
@@ -225,24 +233,34 @@ pub fn approve(args: &Args, description: &str, cost: &Map<String, Value>) -> Res
     }
     if n(cost, "priority_max") > 0 {
         println!(
-            "Up to {} additional lamports for faster processing. Each step is priced after checking its work.",
-            grouped(n(cost, "priority_max"))
+            "{}",
+            crate::fit(&format!(
+                "Up to {} additional lamports for faster processing. Each step is priced after checking its work.",
+                grouped(n(cost, "priority_max"))
+            ))
         );
     }
     if n(cost, "receipt_refund") > 0 {
         println!(
-            "The temporary account holds {} lamports, with {} from the fee address now. All return when finished.",
-            grouped(n(cost, "receipt_refund")),
-            grouped(n(cost, "receipt_top_up"))
+            "{}",
+            crate::fit(&format!(
+                "The temporary account holds {} lamports, with {} from the fee address now. All return when finished.",
+                grouped(n(cost, "receipt_refund")),
+                grouped(n(cost, "receipt_top_up"))
+            ))
         );
     }
     if n(cost, "vault_rent") > 0 {
         println!(
-            "Opening the wallet keeps {} lamports there, with {} from the fee address.",
-            grouped(n(cost, "vault_rent")),
-            grouped(n(cost, "vault_top_up"))
+            "{}",
+            crate::fit(&format!(
+                "Opening the wallet keeps {} lamports there, with {} from the fee address.",
+                grouped(n(cost, "vault_rent")),
+                grouped(n(cost, "vault_top_up"))
+            ))
         );
     }
+    println!();
     let required: u128 = [
         "fees",
         "priority_max",
@@ -257,7 +275,7 @@ pub fn approve(args: &Args, description: &str, cost: &Map<String, Value>) -> Res
     flow::check_fee_funds(n(cost, "fee_balance") as u128, required)?;
     if args.flag("guided") {
         let ceiling = required + n(cost, "retry_fees") as u128 + n(cost, "reopen_rent") as u128;
-        println!("{}", total_line(cost, ceiling));
+        println!("{}\n", crate::fit(&total_line(cost, ceiling)));
     }
     confirm(args)
 }
@@ -367,9 +385,12 @@ pub fn print_sol(rpc: &Rpc, wallet: &Vault, fee_address: Option<&Pubkey>) -> Out
     let sol = flow::sol_balance(rpc, wallet)?;
     let get = |name: &str| sol[name].as_u64().unwrap_or(0);
     println!(
-        "Wallet SOL {} total, {} spendable.",
-        describe_sol(get("total_lamports")),
-        describe_sol(get("spendable_lamports"))
+        "{}",
+        crate::fit(&format!(
+            "Wallet SOL {} total, {} spendable.",
+            describe_sol(get("total_lamports")),
+            describe_sol(get("spendable_lamports"))
+        ))
     );
     let Some(fee_address) = fee_address else {
         return Ok(json!({ "sol": sol }));
@@ -415,6 +436,7 @@ pub fn show_result(
     if profile.endpoint.is_some() {
         println!("https://explorer.solana.com/tx/{signature}?cluster=devnet");
     }
+    println!();
     let refreshed = (|| -> Result<(), Fail> {
         let current =
             flow::vault_state(rpc, program, &wallet.domain, &wallet.key, &wallet.address)?;
@@ -438,6 +460,7 @@ pub fn show_result(
     if refreshed.is_err() {
         println!("Balances could not be refreshed. Run basalt assets.");
     }
+    println!();
 }
 
 fn progress_line(line: &str) {
@@ -1021,7 +1044,7 @@ pub fn run(args: &Args, profile: &Profile, key_path: Option<PathBuf>, fee_path: 
     );
     let command = args.command.as_str();
     if matches!(command, "new" | "address") {
-        eprintln!("{network_label}");
+        eprintln!("{network_label}\n");
     }
     let _ = RECLAIM.set(command_text(
         args,
@@ -1062,6 +1085,7 @@ pub fn run(args: &Args, profile: &Profile, key_path: Option<PathBuf>, fee_path: 
         }
         say(format!("Wallet address, where you receive: {address}"));
         if fee_path.exists() {
+            say(String::new());
             say(format!(
                 "Fee address, pays for your sends: {}",
                 fee_pubkey(&read_fee_key(fee_path)?)
@@ -1090,7 +1114,7 @@ pub fn run(args: &Args, profile: &Profile, key_path: Option<PathBuf>, fee_path: 
     if let (Some((_, shown)), Some(payer)) = (&args.expect, &payer) {
         same_as_shown(shown.as_deref(), &fee_pubkey(payer))?;
     }
-    progress_line(&network_label);
+    progress_line(&format!("{network_label}\n"));
     let wallet = if explicit_claim {
         Some(flow::stored_vault(
             &rpc,
@@ -1114,6 +1138,7 @@ pub fn run(args: &Args, profile: &Profile, key_path: Option<PathBuf>, fee_path: 
         let wallet = wallet.unwrap();
         let balances = print_sol(&rpc, &wallet, fee_address.as_ref())?;
         let tokens = basalt_assets::list_tokens(&rpc, &wallet.address)?;
+        println!();
         for token in &tokens {
             let tail = if token.associated {
                 "."
@@ -1128,9 +1153,12 @@ pub fn run(args: &Args, profile: &Profile, key_path: Option<PathBuf>, fee_path: 
                 token.address
             );
         }
+        if !tokens.is_empty() {
+            println!();
+        }
         match &fee_address {
             Some(fee_address) => print_fee_budget(&flow::fee_budget(&rpc, fee_address)?),
-            None => println!("{}", no_fee_line(fee_path)),
+            None => println!("{}", crate::fit(&no_fee_line(fee_path))),
         }
         let mut out = Map::new();
         out.insert("wallet".into(), json!(wallet.address.to_string()));
@@ -1216,6 +1244,7 @@ pub fn reclaim_command(
             "Confirmed {}",
             result["signature"].as_str().unwrap_or_default()
         );
+        println!();
         let settled = result
             .get("settled")
             .and_then(Value::as_bool)

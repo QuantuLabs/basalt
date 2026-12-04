@@ -8,11 +8,11 @@ import RuntimeBridge.CloseEntry
 import RuntimeBridge.Execution
 import RuntimeBridge.Commit
 
-/-! # Receipt close
+/-! # Receipt close loader execution
 
-For the three account-header stores of `program/src/lib.rs::close` (2d148fe1),
-the loader applies the sponsor record before the receipt record. A successful
-instruction represents the public Shell ledger. The bank saves the final transaction state.
+Relates the three close account-header stores and ordered loader readback to the public
+account-ledger close transition. Successful instruction execution and final transaction storage
+are separate conclusions.
 -/
 
 open Aeneas.Std Solanalib.Runtime
@@ -138,8 +138,8 @@ theorem close_invocation {W : World} {ts out : TxState} {f : Frame} {s r : Shell
         exact ⟨_, close_dispatch reads rep program hash callee oracle slot,
           close_readback reads rep program size read⟩
 
-/-- The entry binding for close constrains successful program traces to the checked
-input reads and three ordered account stores. Solanalib selects and executes the program. -/
+/-- The close source binding constrains every successful ABI v1 execution of the selected SBF code
+to the checked close inputs and the three ordered refund and clearing stores. -/
 def PerformsClose (W : World) (before : TxState) (f : Frame) (s r : Shell.Ref n)
     (seed : Shell.ReceiptSeed) : Prop :=
   ∀ pushed, push W.prof before f = .ok pushed →
@@ -190,8 +190,8 @@ theorem close_proc_instruction {W : World} {before after : TxState} {f : Frame}
   · simpa only [TxState.lamportSum, accounts, poppedFields.2.1] using sum
   · simpa only [pop_touched popped] using touched
 
-/-- The nonduplicate receipt enters close with the SDK's unborrowed marker (255).
-The three header writes preserve that byte. -/
+/-- For a two-account ABI v1 close with distinct positions, the receipt guard byte is 255 both
+before and after the close buffer writes. -/
 theorem close_guard_byte (p : Profile) (ts : TxState) (f : Frame) (s r : InstrAcct)
     (accounts : f.accounts = [s, r]) (separate : s.txIdx ≠ r.txIdx) (value : Nat) :
     let off := recordOffset .v1 p ts f 1
@@ -215,8 +215,8 @@ theorem close_guard_byte (p : Profile) (ts : TxState) (f : Frame) (s r : InstrAc
     (Or.inr (by dsimp [off]; omega)) (Or.inl (by dsimp [off]; omega))
     (Or.inl (by dsimp [off]; omega))).trans marker
 
-/-- A statically eligible, touched receipt at zero is absent from the bank at commit.
-The final state may include later instructions. -/
+/-- Successful bank commit removes an eligible touched zero-balance account when message keys are
+unique. -/
 theorem close_removed {B : BankEnv} {tx : Tx} {old : Accounts} {finalState : TxState}
     (i : Fin tx.message.keys.length) (unique : tx.message.keys.Nodup)
     (eligible : tx.message.eligibleForSave B.prof i.val = true)
