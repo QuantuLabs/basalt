@@ -737,7 +737,7 @@ def run(args, profile, key_path, fee_path):
         balances = print_sol(rpc, wallet, payer and payer.pubkey())
         tokens = list_tokens(rpc, wallet.address)
         for token in tokens:
-            print(f"Token {token['mint']} has {token['ui_amount']} ({token['amount']:,} base units) "
+            print(f"Token {token['mint']} has {display_amount(token['amount'], token['decimals'])} ({token['amount']:,} base units) "
                   f"in {token['address']}" + ("." if token["associated"] else
                                               ", a token account that send and close-token do not use."))
         if payer:
@@ -759,7 +759,9 @@ def run(args, profile, key_path, fee_path):
             print(f"Returned {'' if result['settled'] else 'about '}{result['refunded_lamports']:,} lamports "
                   f"to {payer.pubkey()}.")
         else:
-            print(f"No deposit is waiting for fee key {payer.pubkey()}.")
+            earlier = command_text(args, "reclaim", key=False)
+            print(f"No deposit is waiting for request {number} of wallet {target} under fee key {payer.pubkey()}. "
+                  f"For an earlier interrupted send, run {earlier} --wallet {target} --request NUMBER.")
         return result
 
     def sign(request):

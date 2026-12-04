@@ -69,8 +69,11 @@ fn version_and_guided_start_without_a_terminal() {
     );
     let (out, _, code) = run(&[]);
     assert!(
-        out.starts_with("No wallet key yet.") && out.ends_with("Nothing was created.\n"),
+        out.starts_with("No wallet key yet.")
+            && out.ends_with("\nRun basalt new to create your wallet.\n"),
         "{out}"
     );
     assert_eq!(code, 0);
+    let (out, _, code) = run(&["--local".into()]);
+    assert!(out.ends_with("\nRun basalt --local new to create your wallet.\n") && code == 0);
 }

@@ -2,7 +2,7 @@
 # A user journey on a local validator with the basalt executable, checked against the chain with the Solana CLI.
 # Usage: journey.sh BASALT_BINARY WORK_DIR
 # Needs a validator started as docs/LOCALNET.md shows, with PQS_LOCAL_PORT, PQS_LOCAL_FEE_PAYER and
-# PQS_LOCAL_GENESIS exported, and solana, solana-keygen, spl-token and curl on PATH.
+# PQS_LOCAL_GENESIS exported, and solana, solana-keygen, spl-token, curl and python3 on PATH.
 set -euo pipefail
 
 BASALT=$1
@@ -30,6 +30,35 @@ meta() { curl -s "$RPC" -H 'content-type: application/json' -d '{"jsonrpc":"2.0"
 field() { echo "$1" | grep -o "\"$2\":[0-9]*" | head -n 1 | cut -d: -f2; }
 # logged NAME TEXT: one of the step's transactions logged TEXT.
 logged() { local sig; for sig in $(cat "$WORK/$1.sigs"); do meta "$sig" | grep -q "$2" && return 0; done; return 1; }
+# chain fee SIG ADDRESS: the fee of a transaction and its change to ADDRESS's lamports, from the transaction metadata.
+# chain finalized SIG...: waits until every signature is finalized and fails on any transaction error.
+cat > "$WORK/chain.py" <<'EOF'
+import json, sys, time, urllib.request
+rpc, mode, args = sys.argv[1], sys.argv[2], sys.argv[3:]
+def call(method, params):
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
+    request = urllib.request.Request(rpc, body, {"content-type": "application/json"})
+    return json.load(urllib.request.urlopen(request))["result"]
+if mode == "fee":
+    tx = call("getTransaction", [args[0], {"encoding": "json", "commitment": "confirmed",
+                                           "maxSupportedTransactionVersion": 1}])
+    meta, keys = tx["meta"], tx["transaction"]["message"]["accountKeys"]
+    keys = keys + meta.get("loadedAddresses", {}).get("writable", []) + meta.get("loadedAddresses", {}).get("readonly", [])
+    delta = sum(meta["postBalances"][i] - meta["preBalances"][i] for i, k in enumerate(keys) if k == args[1])
+    print(meta["fee"], delta)
+else:
+    for _ in range(90):
+        statuses = [s for i in range(0, len(args), 200)
+                    for s in call("getSignatureStatuses", [args[i:i + 200], {"searchTransactionHistory": True}])["value"]]
+        if any(s and s["err"] is not None for s in statuses):
+            sys.exit("a listed transaction failed")
+        if all(s and s["confirmationStatus"] == "finalized" for s in statuses):
+            print(len(statuses))
+            sys.exit(0)
+        time.sleep(1)
+    sys.exit("not all listed transactions are finalized")
+EOF
+chain() { python3 -I "$WORK/chain.py" "$RPC" "$@"; }
 fresh() { solana-keygen new --config /dev/null --no-bip39-passphrase --silent --force --outfile "$WORK/$1.json" >/dev/null
           solana-keygen pubkey "$WORK/$1.json"; }
 
@@ -58,8 +87,11 @@ step() {
   echo "ok $name"
 }
 
-# Guided start creates the wallet; the answer comes from stdin.
-step guided-start 0 sh -c "echo y | '$BASALT' --local"
+# Without a terminal the guided start only explains; new creates the wallet.
+step guided-start 0 sh -c "'$BASALT' --local < /dev/null"
+grep -q '^Run basalt --local new to create your wallet.$' "$WORK/guided-start.out" || fail "no hint to create the wallet"
+[ ! -e "$HOME/.basalt" ] || fail "the guided start created files"
+step new 0 "$BASALT" --local new
 [ -f "$HOME/.basalt/key.pem" ] || fail "no wallet key"
 VAULT=$("$BASALT" --local address)
 
@@ -139,6 +171,7 @@ step send-refused 2 "$BASALT" --local send "$R1" 1000 --yes
 
 # A send stopped after its first transaction; the guided start only reports the deposit, reclaim returns it.
 BEFORE=$(lamports "$FEE")
+history > "$WORK/stop-before.txt"
 start=$(now)
 "$BASALT" --local send "$R1" 0.001 --yes --priority-fee 1 > "$WORK/interrupted.out" 2>&1 &
 PID=$!
@@ -155,6 +188,7 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
   mv "$WORK/settling.txt" "$WORK/settled.txt"
 done
 HELD=$((BEFORE - $(lamports "$FEE")))
+comm -13 "$WORK/stop-before.txt" "$WORK/settled.txt" | sed '/^$/d' > "$WORK/send-stopped.sigs"
 ROWS="$ROWS$(printf '%-28s %4s %10s %8s %8s' send-stopped '-' '-' '-' \
   "$(awk -v a="$start" -v b="$(now)" 'BEGIN { printf "%.1f", b - a }')")
 "
@@ -162,10 +196,25 @@ echo "ok send-stopped (fee address holds $HELD lamports less)"
 step guided-shows-deposit 0 sh -c "'$BASALT' --local < /dev/null"
 grep -q 'Run basalt --local reclaim to return it.' "$WORK/guided-shows-deposit.out" || fail "waiting deposit not shown"
 [ ! -s "$WORK/guided-shows-deposit.sigs" ] || fail "the guided start sent a transaction"
-step reclaim 0 "$BASALT" --local reclaim --yes
+step reclaim 0 "$BASALT" --local reclaim --yes --verbose
 grep -q '^Returned ' "$WORK/reclaim.out" || fail "no deposit returned"
-AFTER=$(lamports "$FEE")
-echo "fee address: $BEFORE before the stopped send, $AFTER after the return"
+RECEIPT=$(grep -o '"receipt": "[^"]*"' "$WORK/reclaim.out" | cut -d'"' -f4)
+[ -n "$RECEIPT" ] || fail "no receipt address in the reclaim output"
+# The fee address after the return, computed from the metadata: fees charged, deposit paid, refund received.
+CHARGED=0 DEPOSIT=0 REFUND=0
+for sig in $(cat "$WORK/send-stopped.sigs"); do
+  line=$(chain fee "$sig" "$RECEIPT") || fail "no metadata for $sig"
+  read -r fee delta <<< "$line"
+  CHARGED=$((CHARGED + fee)) DEPOSIT=$((DEPOSIT + delta))
+done
+for sig in $(cat "$WORK/reclaim.sigs"); do
+  line=$(chain fee "$sig" "$RECEIPT") || fail "no metadata for $sig"
+  read -r fee delta <<< "$line"
+  CHARGED=$((CHARGED + fee)) REFUND=$((REFUND - delta))
+done
+[ "$DEPOSIT" -gt 0 ] && [ "$REFUND" = "$DEPOSIT" ] || fail "deposit $DEPOSIT, refund $REFUND"
+EXPECTED=$((BEFORE - CHARGED - DEPOSIT + REFUND))
+echo "fee address: $BEFORE before the stopped send; computed $EXPECTED = $BEFORE - $CHARGED fees - $DEPOSIT deposit + $REFUND refund"
 
 # Final balances, read at finalized commitment.
 finalized() { curl -s "$RPC" -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"'"$1"'","params":["'"$2"'",{"commitment":"finalized"}]}'; }
@@ -189,10 +238,18 @@ final sol "$P2" 3000000
 final token "$DEST" 100
 final token "$DEST22" 20
 final token "$DESTF" 9.9
-final sol "$FEE" "$AFTER"
+final sol "$FEE" "$EXPECTED"
 finalized getAccountInfo "$SOURCE" | grep -q '"value":null' || fail "closed token account still open at finalized"
+for _ in $(seq 1 60); do
+  finalized getAccountInfo "$RECEIPT" | grep -q '"value":null' && break
+  sleep 1
+done
+finalized getAccountInfo "$RECEIPT" | grep -q '"value":null' || fail "receipt $RECEIPT still open at finalized"
+SIGNED=$(chain finalized $(cat "$WORK"/*.sigs)) || fail "a listed transaction is not finalized without error"
 
 printf '\nbinary sha256 %s\n' "$(shasum -a 256 "$BASALT" | cut -d' ' -f1)"
 printf '%-28s %4s %10s %8s %8s\n' step txs CU fees seconds
 printf '%s' "$ROWS"
 printf '\nfinalized balances\n%s' "$FINAL"
+printf '\nfee address read %s, computed %s\n' "$(field "$(finalized getBalance "$FEE")" value)" "$EXPECTED"
+printf '%s listed signatures finalized without error\nreceipt %s absent at finalized\n' "$SIGNED" "$RECEIPT"

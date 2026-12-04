@@ -2,7 +2,6 @@
 
 use crate::args::{Args, Value};
 use crate::{expand, run_main};
-use std::io::{BufRead, Write};
 
 /// The wallet key path used when nothing is chosen: `BASALT_KEY`, else `~/.basalt/key.pem`.
 pub fn default_key() -> std::path::PathBuf {
@@ -23,30 +22,16 @@ fn command(name: &str, local: bool) -> Args {
     args
 }
 
-/// `basalt` alone: creates the wallet after one confirmation, or shows it with example commands.
+/// `basalt` alone without a terminal: shows the wallet with example commands, or how to create one.
 pub fn start(local: bool) -> i32 {
     let key = default_key();
     if std::fs::symlink_metadata(&key).is_ok() {
         return show_wallet(local);
     }
     println!("{}", intro(&key));
-    if !ask("Create the wallet now? [y/N] ") {
-        println!("Nothing was created.");
-        return 0;
-    }
-    let new = command("new", local);
-    let code = run_main(new.clone());
-    if code == 0 {
-        let profile = if local {
-            basalt_net::local()
-        } else {
-            basalt_net::devnet()
-        };
-        if let Ok((_, fees)) = crate::key_paths(&new, &profile) {
-            println!("{}", backup_line(&key, &fees));
-        }
-    }
-    code
+    let new = crate::commands::command_text(&command("new", local), "new", None, true);
+    println!("Run {new} to create your wallet.");
+    0
 }
 
 /// The paragraph shown before a wallet exists.
@@ -55,23 +40,6 @@ pub fn intro(key: &std::path::Path) -> String {
         "No wallet key yet. Basalt creates a wallet key at {} and a fee key next to it that pays the network fees of your sends. Nothing is sent to the network.",
         key.display()
     )
-}
-
-/// The line asking to back up the wallet key and the fee key.
-pub fn backup_line(key: &std::path::Path, fees: &std::path::Path) -> String {
-    format!(
-        "Copy {} and {} to a safe place now. Wallet key: needed to spend. Fee key: needed to return a deposit from an interrupted send.",
-        key.display(),
-        fees.display()
-    )
-}
-
-fn ask(prompt: &str) -> bool {
-    print!("{prompt}");
-    std::io::stdout().flush().ok();
-    let mut line = String::new();
-    std::io::stdin().lock().read_line(&mut line).ok();
-    matches!(line.trim().to_lowercase().as_str(), "y" | "yes")
 }
 
 fn show_wallet(local: bool) -> i32 {
@@ -363,11 +331,6 @@ mod tests {
     #[test]
     fn texts() {
         assert!(intro(std::path::Path::new("/k.pem")).contains("/k.pem"));
-        let line = backup_line(
-            std::path::Path::new("/k.pem"),
-            std::path::Path::new("/f.json"),
-        );
-        assert!(line.starts_with("Copy /k.pem and /f.json"));
         assert!(waiting_line(1_538_160, "basalt --local reclaim").contains(
             "1,538,160 lamports from an interrupted send is waiting. Run basalt --local reclaim"
         ));

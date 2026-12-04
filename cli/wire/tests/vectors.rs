@@ -455,7 +455,16 @@ fn flows() {
                     .collect();
                 let [one, two, three] = packets(
                     &program, &payer, &receipt, &seed, &pq, &first, &proof, &digest, &last,
-                );
+                )
+                .unwrap();
+                for short in [&proof[..0], &proof[..SIGNATURE_BYTES - 1]] {
+                    assert!(matches!(
+                        packets(
+                            &program, &payer, &receipt, &seed, &pq, &first, short, &digest, &last
+                        ),
+                        Err(basalt_base::Error::Invalid(_))
+                    ));
+                }
                 if price == 0 && !owned {
                     steps.push((one, hashes[1], limits.next().unwrap()));
                     steps.push((two, hashes[1], BURST_LIMITS.0));

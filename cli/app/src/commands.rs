@@ -272,6 +272,12 @@ pub fn total_line(cost: &Map<String, Value>, ceiling: u128) -> String {
     )
 }
 
+/// The rent a new token account takes from the fee address now, and the rest of its full rent the ceiling also counts.
+pub fn rent_split(rent: u64, held: u64) -> (u64, u64) {
+    let now = rent.saturating_sub(held);
+    (now, rent - now)
+}
+
 fn network() -> Error {
     Error::Invalid("Could not read the network response. Check the network and try again.".into())
 }
@@ -528,7 +534,7 @@ pub fn send(
         if prepared.missing {
             let account = read_account(rpc, &prepared.setup.accounts[1].pubkey)?;
             let rent = minimum_balance(rpc, details.space)?;
-            extra_rent = rent.saturating_sub(account.map_or(0, |a| a.lamports));
+            (extra_rent, reopen_rent) = rent_split(rent, account.map_or(0, |a| a.lamports));
             description += &format!(
                 "\nThe recipient needs a token account. It keeps {} lamports, with {} from the fee address.",
                 grouped(rent),
@@ -1100,7 +1106,7 @@ pub fn run(args: &Args, profile: &Profile, key_path: Option<PathBuf>, fee_path: 
             println!(
                 "Token {} has {} ({} base units) in {}{tail}",
                 token.mint,
-                token.ui_amount,
+                basalt_wire::display_amount(token.amount, token.decimals),
                 grouped(token.amount),
                 token.address
             );
@@ -1189,7 +1195,11 @@ pub fn reclaim_command(
             fee_pubkey(payer)
         );
     } else {
-        println!("No deposit is waiting for fee key {}.", fee_pubkey(payer));
+        let earlier = command_text(args, "reclaim", None, false);
+        println!(
+            "No deposit is waiting for request {number} of wallet {target} under fee key {}. For an earlier interrupted send, run {earlier} --wallet {target} --request NUMBER.",
+            fee_pubkey(payer)
+        );
     }
     Ok(Value::Object(result))
 }
@@ -1197,7 +1207,7 @@ pub fn reclaim_command(
 fn token_json(token: &basalt_assets::TokenEntry) -> Value {
     json!({"address": token.address.to_string(), "token_program": token.token_program.to_string(),
            "mint": token.mint.to_string(), "associated": token.associated, "amount": token.amount,
-           "decimals": token.decimals, "ui_amount": token.ui_amount})
+           "decimals": token.decimals, "ui_amount": basalt_wire::display_amount(token.amount, token.decimals)})
 }
 
 /// Lamports of the deposit an interrupted send left behind for this wallet and fee key; 0 when none.
@@ -1336,6 +1346,13 @@ mod tests {
             last_fits(&key(1), &key(4), &[create, wide]).unwrap_err().to_string(),
             "This call needs 70 accounts in one transaction; the limit is 64. Use fewer distinct accounts."
         );
+    }
+
+    #[test]
+    fn prefunded_new_token_account_counts_full_rent() {
+        assert_eq!(rent_split(2_039_280, 1_000_000), (1_039_280, 1_000_000));
+        assert_eq!(rent_split(2_039_280, 5_000_000), (0, 2_039_280));
+        assert_eq!(rent_split(2_039_280, 0), (2_039_280, 0));
     }
 
     #[test]

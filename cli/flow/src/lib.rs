@@ -580,7 +580,7 @@ pub fn relay_timed(
             &[0; SIGNATURE_BYTES],
             &[0; 32],
             &last,
-        ) {
+        )? {
             compile(&sponsor, &instructions, &[0; 32], Some(MAX_CU), ceiling)?;
         }
         let last_slot = || -> Result<u64, Error> {
@@ -616,7 +616,7 @@ pub fn relay_timed(
             &proof,
             &digest,
             &last,
-        );
+        )?;
         let receipt = (address, expected_receipt(&wallet.key, &digest));
         let retry_cost = reserve + 2 * (fees + priority_max) / 3 + new_account_rent as u128;
         deposit = true;

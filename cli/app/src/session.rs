@@ -11,6 +11,8 @@ const CONTINUE: &str = "  Press Enter to continue";
 const CLOSE: &str = "  Press Enter to close";
 const CREATE: &str = "  Create it now? [Y/n] ";
 const NOTHING: &str = "  Nothing was created.";
+const CHANGED: &str = "  The key files changed. Check the wallet shown now, then choose again.";
+const STALE: &str = "  Not refreshed: these balances are from the last successful read.";
 const RETRY: &str = "  r  Retry   q  Quit";
 const NO_WALLET: &str = "No wallet on this computer yet.";
 const READY: &str = "Your wallet is ready.";
@@ -43,6 +45,8 @@ pub struct Wallet {
     pub fee: Option<Fee>,
     /// The line shown when the fee key file is missing.
     pub no_fee: Option<String>,
+    /// True when the last refresh failed and these balances are older.
+    pub stale: bool,
 }
 
 /// What the screen shows of the fee key.
@@ -145,14 +149,16 @@ fn paint(text: &str, code: u8, styled: bool) -> String {
     }
 }
 
-fn short(text: &str) -> String {
-    let chars: Vec<char> = text.chars().collect();
-    let head: String = chars[..4.min(chars.len())].iter().collect();
-    let tail: String = chars[chars.len().saturating_sub(3)..].iter().collect();
-    format!("{head}…{tail}")
+fn short(mint: &basalt_base::Pubkey) -> String {
+    let text = mint.to_string();
+    format!("{}…{}", &text[..4], &text[text.len() - 3..])
 }
 
-fn nft(token: &TokenEntry) -> bool {
+fn units(token: &TokenEntry) -> String {
+    basalt_wire::display_amount(token.amount, token.decimals)
+}
+
+fn one_unit(token: &TokenEntry) -> bool {
     token.decimals == 0 && token.amount == 1
 }
 
@@ -214,16 +220,14 @@ pub fn header(local: bool, styled: bool) -> String {
 pub fn screen(wallet: &Wallet, local: bool, styled: bool) -> String {
     let label = |text: &str| paint(&format!("{text:<10}"), 2, styled);
     let mut out = header(local, styled);
+    if wallet.stale {
+        out += &format!("{STALE}\n");
+    }
     out += &format!("  {}{}\n", label("Wallet"), wallet.address);
     out += &format!("  {}{}\n", label("SOL"), sol(wallet.sol));
     for token in &wallet.tokens {
-        let kind = if nft(token) { "NFT" } else { "Token" };
-        let amount = format!("{:<14}", token.ui_amount);
-        out += &format!(
-            "  {}{amount}{}\n",
-            label(kind),
-            short(&token.mint.to_string())
-        );
+        let amount = format!("{:<14}", units(token));
+        out += &format!("  {}{amount}{}\n", label("Token"), short(&token.mint));
     }
     if let Some(fee) = &wallet.fee {
         out += &format!("\n  {}{}\n", label("Fee key"), fee.address);
@@ -291,6 +295,7 @@ struct Session {
     local: bool,
     styled: bool,
     ended: bool,
+    changed: bool,
 }
 
 impl Session {
@@ -350,13 +355,39 @@ impl Session {
         Ok((key.unwrap_or_default(), fees))
     }
 
-    fn wallet(&self) -> Result<Wallet, Fail> {
-        let (key_path, fee_path) = self.paths("assets")?;
-        let profile = if self.local {
+    fn profile(&self) -> basalt_net::Profile {
+        if self.local {
             basalt_net::local()
         } else {
             basalt_net::devnet()
+        }
+    }
+
+    /// True when the key files still hold the wallet and fee key shown; otherwise says so.
+    fn bound(&mut self, wallet: &Wallet) -> bool {
+        let same = || -> Result<bool, Fail> {
+            let (key_path, fee_path) = self.paths("assets")?;
+            let (_, _, address) = crate::commands::wallet_key(&key_path, &self.profile())?;
+            let fee = match &wallet.fee {
+                Some(fee) => {
+                    let payer = basalt_keys::read_fee_key(&fee_path)?;
+                    crate::commands::fee_pubkey(&payer).to_string() == fee.address
+                }
+                None => true,
+            };
+            Ok(fee && address.to_string() == wallet.address)
         };
+        let bound = matches!(same(), Ok(true));
+        if !bound {
+            println!("\n{CHANGED}");
+            self.changed = true;
+        }
+        bound
+    }
+
+    fn wallet(&self) -> Result<Wallet, Fail> {
+        let (key_path, fee_path) = self.paths("assets")?;
+        let profile = self.profile();
         let (_, key, address) = crate::commands::wallet_key(&key_path, &profile)?;
         let (rpc, program) = basalt_net::open(&profile)?;
         let vault = basalt_flow::vault_state(&rpc, &program, &profile.domain, &key, &address)?;
@@ -384,6 +415,7 @@ impl Session {
         Ok(Wallet {
             fee,
             no_fee,
+            stale: false,
             address: address.to_string(),
             sol: balance["spendable_lamports"].as_u64().unwrap_or(0),
             tokens: basalt_assets::list_tokens(&rpc, &vault.address)?,
@@ -399,21 +431,16 @@ impl Session {
         } else {
             println!("  1  SOL  {} available", sol(wallet.sol));
             for (at, t) in tokens.iter().enumerate() {
-                println!(
-                    "  {}  {}  {}",
-                    at + 2,
-                    t.ui_amount,
-                    short(&t.mint.to_string())
-                );
+                println!("  {}  {}  {}", at + 2, units(t), short(&t.mint));
             }
             let count = tokens.len() + 1;
             let at = self.ask(WHAT, NOT_CHOICE, |l| pick(l, count))?;
             (at > 0).then(|| tokens[at - 1])
         };
         let amount = match token {
-            Some(t) if nft(t) => "1".to_string(),
+            Some(t) if one_unit(t) => "1".to_string(),
             _ => {
-                let available = token.map_or(sol(wallet.sol), |t| t.ui_amount.clone());
+                let available = token.map_or(sol(wallet.sol), units);
                 let prompt = format!("  Amount (up to {available})  > ");
                 self.ask(&prompt, NOT_AMOUNT, |l| {
                     valid_amount(l).then(|| l.to_string())
@@ -421,6 +448,9 @@ impl Session {
             }
         };
         let to = self.ask(TO, NOT_ADDRESS, |l| valid_address(l).then(|| l.to_string()))?;
+        if !self.bound(wallet) {
+            return None;
+        }
         self.run(&send_words(token, &amount, &to));
         Some(())
     }
@@ -459,7 +489,9 @@ impl Session {
                     println!("  {}  {}", at + 1, t.mint);
                 }
                 let at = self.ask(PICK, NOT_CHOICE, |l| pick(l, empty.len()))?;
-                self.run(&words(&["close-token", &empty[at].mint.to_string()]));
+                if self.bound(wallet) {
+                    self.run(&words(&["close-token", &empty[at].mint.to_string()]));
+                }
             }
             Some(BACKUP_TITLE) => {
                 self.title(BACKUP_TITLE);
@@ -536,6 +568,7 @@ pub fn run(options: Vec<String>) -> i32 {
         local,
         styled: styled(),
         ended: false,
+        changed: false,
     };
     let Some(mut wallet) = session.first_wallet() else {
         return 0;
@@ -548,25 +581,32 @@ pub fn run(options: Vec<String>) -> i32 {
             Choice::Refresh | Choice::Unknown => {}
             Choice::Send => {
                 session.send(&wallet);
-                session.pause(CONTINUE);
+                if !std::mem::take(&mut session.changed) {
+                    session.pause(CONTINUE);
+                }
             }
             Choice::Receive => {
                 session.receive(&wallet);
                 session.pause(CONTINUE);
             }
             Choice::More => {
-                if session.more(&wallet).is_some() {
+                if session.more(&wallet).is_some() && !std::mem::take(&mut session.changed) {
                     session.pause(CONTINUE);
                 }
             }
             Choice::Reclaim => {
-                session.run(&words(&["reclaim"]));
-                session.pause(CONTINUE);
+                if session.bound(&wallet) {
+                    session.run(&words(&["reclaim"]));
+                    session.pause(CONTINUE);
+                }
             }
         }
         match session.wallet() {
             Ok(fresh) => wallet = fresh,
-            Err(fail) => show_error(&fail),
+            Err(fail) => {
+                show_error(&fail);
+                wallet.stale = true;
+            }
         }
     }
     0
@@ -601,6 +641,7 @@ mod tests {
             deposit,
             fee: None,
             no_fee: None,
+            stale: false,
         }
     }
 
@@ -634,9 +675,63 @@ mod tests {
         let tokens = vec![token(M, 20_000_000, 6, "20"), token(A, 1, 0, "1")];
         let text = screen(&wallet(1_250_000_000, tokens, 1_538_160), true, false);
         assert!(text.starts_with(&format!("  Basalt{}local\n", " ".repeat(51))));
-        assert!(text.contains("  SOL       1.25\n  Token     20            So11…112\n  NFT       1             US51…LFx\n"));
+        assert!(text.contains("  SOL       1.25\n  Token     20            So11…112\n  Token     1             US51…LFx\n"));
         assert!(!text.contains(FUND_LOCAL) && !text.contains("Fee key"));
         assert!(text.contains("  r  Return the waiting deposit (1,538,160 lamports)\n  q  Quit\n"));
+    }
+
+    #[test]
+    fn actions_stay_on_the_wallet_shown() {
+        let dir = std::env::temp_dir().join(format!("basalt-bound-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (a, b, fees) = (dir.join("a.pem"), dir.join("b.pem"), dir.join("fees.json"));
+        crate::commands::create_key(&a).unwrap();
+        crate::commands::create_key(&b).unwrap();
+        let payer = crate::commands::fresh_fee_key().unwrap();
+        basalt_keys::save_key(&fees, basalt_keys::fee_key_json(&payer).as_bytes()).unwrap();
+        let options = vec![
+            "--local".to_string(),
+            format!("--key={}", a.display()),
+            format!("--fees={}", fees.display()),
+        ];
+        let mut session = Session {
+            options,
+            local: true,
+            styled: false,
+            ended: false,
+            changed: false,
+        };
+        let (_, _, address) = crate::commands::wallet_key(&a, &basalt_net::local()).unwrap();
+        let mut shown = wallet(0, vec![], 0);
+        shown.address = address.to_string();
+        shown.fee = Some(Fee {
+            address: crate::commands::fee_pubkey(&payer).to_string(),
+            sol: 0,
+            missing: 0,
+        });
+        assert!(session.bound(&shown) && !session.changed);
+        let (pa, pb) = (std::fs::read(&a).unwrap(), std::fs::read(&b).unwrap());
+        std::fs::write(&a, &pb).unwrap();
+        std::fs::write(&b, &pa).unwrap();
+        assert!(!session.bound(&shown) && session.changed);
+        std::fs::write(&a, &pa).unwrap();
+        shown.fee.as_mut().unwrap().address = A.into();
+        assert!(!session.bound(&shown));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn stale_screen_and_computed_amounts() {
+        let mut w = wallet(0, vec![token(M, 100, 2, "99"), token(A, 1, 0, "1")], 0);
+        w.stale = true;
+        let text = screen(&w, true, false);
+        assert!(text.contains(&format!("{RULE}\n{STALE}\n  Wallet    ")));
+        assert!(text
+            .contains("  Token     1             So11…112\n  Token     1             US51…LFx\n"));
+        assert_eq!(units(&w.tokens[0]), "1");
+        assert!(one_unit(&w.tokens[1]) && !one_unit(&w.tokens[0]));
+        w.stale = false;
+        assert!(!screen(&w, true, false).contains(STALE));
     }
 
     #[test]

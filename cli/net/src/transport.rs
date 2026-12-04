@@ -256,8 +256,7 @@ fn response(connection: &mut Connection, limit: usize) -> Result<(u16, Vec<u8>, 
             ))))
         }
     };
-    let (mut length, mut chunked, mut encoded, mut keep) =
-        (None, false, false, version != "HTTP/1.0");
+    let (mut length, mut chunked, mut keep) = (None, false, version != "HTTP/1.0");
     let mut used = (0, 0);
     for header in header_lines(connection, &mut used)? {
         let Some((name, value)) = header.split_once(':') else {
@@ -266,24 +265,28 @@ fn response(connection: &mut Connection, limit: usize) -> Result<(u16, Vec<u8>, 
         let value = value.trim();
         match name.trim().to_ascii_lowercase().as_str() {
             "content-length" => {
-                let parsed = value.parse::<usize>().ok();
-                if length.is_some() && length != Some(parsed) {
+                let parsed = Some(value)
+                    .filter(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()))
+                    .and_then(|v| v.parse::<usize>().ok())
+                    .ok_or_else(framing)?;
+                if length.is_some_and(|l| l != parsed) {
                     return Err(framing());
                 }
                 length = Some(parsed);
             }
             "transfer-encoding" => {
-                encoded = true;
-                chunked = value.eq_ignore_ascii_case("chunked");
+                if chunked || !value.eq_ignore_ascii_case("chunked") {
+                    return Err(framing());
+                }
+                chunked = true;
             }
             "connection" => keep = !value.eq_ignore_ascii_case("close"),
             _ => {}
         }
     }
-    if encoded && length.is_some() {
+    if chunked && length.is_some() {
         return Err(framing());
     }
-    let length = length.flatten();
     let mut body = Vec::new();
     if chunked {
         loop {
@@ -631,6 +634,26 @@ mod tests {
             answer(cases[2], Duration::ZERO),
             Err("chunk not followed by CRLF".into())
         );
+    }
+
+    #[test]
+    fn refuses_malformed_length_and_coding() {
+        let cases: [&[u8]; 6] = [
+            b"HTTP/1.1 200 OK\r\nContent-Length: abc\r\n\r\nok",
+            b"HTTP/1.1 200 OK\r\nContent-Length: +2\r\n\r\nok",
+            b"HTTP/1.1 200 OK\r\nContent-Length: \r\n\r\nok",
+            b"HTTP/1.1 200 OK\r\nContent-Length: 99999999999999999999999\r\n\r\nok",
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nok\r\n0\r\n\r\n",
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip\r\n\r\nok",
+        ];
+        for case in cases {
+            let started = Instant::now();
+            assert_eq!(
+                answer(case, Duration::ZERO),
+                Err("conflicting response framing".into())
+            );
+            assert!(started.elapsed() < Duration::from_secs(2));
+        }
     }
 
     #[test]

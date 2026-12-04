@@ -1,4 +1,4 @@
-use crate::{HEAD_LEN, LAYER_LEN, RECEIPT_LEN, SYSTEM, WALLET_CONTEXT};
+use crate::{HEAD_LEN, LAYER_LEN, RECEIPT_LEN, SIGNATURE_BYTES, SYSTEM, WALLET_CONTEXT};
 use basalt_base::{AccountMeta, Error, Instruction, Pubkey};
 use sha2::{Digest, Sha256};
 
@@ -346,7 +346,13 @@ pub fn packets(
     proof: &[u8],
     digest: &[u8; 32],
     last: &[Instruction],
-) -> [Vec<Instruction>; 3] {
+) -> Result<[Vec<Instruction>; 3], Error> {
+    if proof.len() != SIGNATURE_BYTES {
+        return Err(Error::Invalid(format!(
+            "the proof has {} bytes; {SIGNATURE_BYTES} expected",
+            proof.len()
+        )));
+    }
     let context = WALLET_CONTEXT.as_bytes();
     let split = HEAD_LEN + 5 * LAYER_LEN;
     let accounts = vec![meta(*payer, true, true), meta(*receipt, false, true)];
@@ -377,5 +383,5 @@ pub fn packets(
     let mut three = vec![step(6, &[&proof[split..]])];
     three.extend_from_slice(last);
     three.push(close(program, payer, receipt, seed));
-    [one, vec![step(6, &[&proof[HEAD_LEN..split]])], three]
+    Ok([one, vec![step(6, &[&proof[HEAD_LEN..split]])], three])
 }
