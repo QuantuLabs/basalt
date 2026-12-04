@@ -315,6 +315,12 @@ pub fn fit(text: &str) -> String {
 
 /// Runs a parsed command as Python's `main` does and returns the exit code.
 pub fn run_main(args: Args) -> i32 {
+    if let Some(folder) = settings_path(&args)
+        .parent()
+        .filter(|folder| folder.is_dir())
+    {
+        basalt_net::pace::keep_in(folder);
+    }
     let verbose = args.flag("verbose");
     report(execute(args), verbose)
 }
