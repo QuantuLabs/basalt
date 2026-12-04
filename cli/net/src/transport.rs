@@ -587,7 +587,7 @@ impl Rpc {
         } else {
             65536
         };
-        let mut deadline = Instant::now() + Duration::from_secs_f64(timeout.max(0.0));
+        let deadline = Instant::now() + Duration::from_secs_f64(timeout.max(0.0));
         let fail = |text: String| Fault::Other(Error::Rpc(format!("Solana RPC {method}: {text}")));
         let paced = self.paced();
         let mut sent = 0;
@@ -595,14 +595,19 @@ impl Rpc {
             if let Some((host, public)) = &paced {
                 let wait = pace::with(host, |window| {
                     if !*public && window.unreported() {
-                        return 0.0;
+                        return Some(0.0);
                     }
                     let wait = window.wait(method, pace::now(), *public);
+                    if Instant::now() + Duration::from_secs_f64(wait) > deadline {
+                        return None;
+                    }
                     window.record(method, pace::now() + wait);
-                    wait
+                    Some(wait)
                 });
+                let Some(wait) = wait else {
+                    return Err(fail("HTTP 429".into()));
+                };
                 pause(wait);
-                deadline += Duration::from_secs_f64(wait);
             }
             let answer = self.exchange(&request, limit, deadline, &mut sent);
             if let (Some((host, _)), Ok((_, _, hints))) = (&paced, &answer) {

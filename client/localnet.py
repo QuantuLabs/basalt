@@ -160,9 +160,14 @@ def _rpc(profile: Profile, method: str, params: list[Any],
     return _rpc_once(profile, method, params, timeout)
 
 
+def reply_limit(method: str) -> int:
+    """The largest reply accepted for a method: 8 MiB for listings, 64 KiB otherwise."""
+    return 8 * 1024 * 1024 if method in ("getTokenAccountsByOwner", "getMultipleAccounts") else 65536
+
+
 def _rpc_once(profile: Profile, method: str, params: list[Any], timeout: float) -> Any:
     request = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
-    limit = 8 * 1024 * 1024 if method == "getTokenAccountsByOwner" else 65536
+    limit = reply_limit(method)
     deadline = time.monotonic() + timeout
     sent = []
     for waits_left in range(BUSY_WAITS, -1, -1):

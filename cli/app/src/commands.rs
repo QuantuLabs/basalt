@@ -48,21 +48,26 @@ pub fn quote(part: &str) -> String {
     }
 }
 
-/// The command line that runs `verb` with the same network and key choices.
+/// The command line that runs `verb` with the network and key paths this command resolved.
 pub fn command_text(args: &Args, verb: &str, fees: Option<&str>, key: bool) -> String {
     let mut parts = vec!["basalt".to_string()];
-    if args.flag("local") {
-        parts.push("--local".into());
-    } else if let Some(name) = crate::network_given(args).filter(|n| n != "mainnet") {
-        parts.extend(["--network".into(), name]);
+    let profile = crate::profile(args).ok();
+    match profile.as_ref().map_or("mainnet", |p| p.name) {
+        "local" => parts.push("--local".into()),
+        name => parts.extend(["--network".into(), name.into()]),
     }
     parts.push(verb.into());
-    if let (true, Some(path)) = (key, args.text("key").filter(|k| !k.is_empty())) {
-        parts.extend(["--key".into(), path.into()]);
+    let env = |name: &str| std::env::var(name).ok();
+    if let (true, Some(path)) = (
+        key,
+        crate::chosen(&[args.text("key").map(str::to_string), env("BASALT_KEY")]),
+    ) {
+        parts.extend(["--key".into(), path]);
     }
     let chosen = crate::chosen(&[
         args.text("fees").map(str::to_string),
-        std::env::var("BASALT_FEES").ok(),
+        env("BASALT_FEES"),
+        profile.and_then(|p| env(p.payer_env)),
     ]);
     if let Some(path) = fees.map(str::to_string).or(chosen) {
         parts.extend(["--fees".into(), path]);
@@ -76,9 +81,11 @@ pub fn command_text(args: &Args, verb: &str, fees: Option<&str>, key: bool) -> S
 
 /// The sentence that follows a printed command when a custom endpoint is in use.
 pub fn rpc_note(args: &Args) -> &'static str {
-    match args.text("rpc") {
-        Some(_) => " Use the same --rpc.",
-        None => "",
+    let custom = crate::profile(args).is_ok_and(|p| p.name != "local" && p.custom_host().is_some());
+    if args.text("rpc").is_some() || custom {
+        " Use the same --rpc."
+    } else {
+        ""
     }
 }
 
@@ -216,7 +223,7 @@ pub fn confirm(args: &Args) -> Result<(), Error> {
 /// The text Python prints for an interrupted prompt or send.
 pub const STOPPED: &str = "Stopped. Check the last send before trying again.";
 
-static RECLAIM: std::sync::OnceLock<(String, &'static str)> = std::sync::OnceLock::new();
+static RECLAIM: std::sync::Mutex<Option<(String, &'static str)>> = std::sync::Mutex::new(None);
 
 /// `text` with its reclaim command replaced by `line`, followed by `note`.
 fn with_reclaim(text: &str, line: &str, note: &str) -> String {
@@ -244,7 +251,7 @@ fn with_reclaim(text: &str, line: &str, note: &str) -> String {
 
 /// A relay failure with the reclaim command of this command line.
 fn relayed(error: Error) -> Fail {
-    let fixed = |text: &str| match RECLAIM.get() {
+    let fixed = |text: &str| match &*RECLAIM.lock().unwrap_or_else(|e| e.into_inner()) {
         Some((line, note)) => with_reclaim(text, line, note),
         None => text.to_string(),
     };
@@ -337,6 +344,23 @@ pub fn total_line(cost: &Map<String, Value>, ceiling: u128) -> String {
 pub fn rent_split(rent: u64, held: u64) -> (u64, u64) {
     let now = rent.saturating_sub(held);
     (now, rent - now)
+}
+
+/// Names the network in a refusal that says an account is not a mint or a Core asset.
+fn on_network(error: Error, network: &str) -> Error {
+    match error {
+        Error::Refused(text) => Error::Refused(
+            text.replace(
+                " is not a token mint.",
+                &format!(" is not a token mint on {network}. Check the mint with basalt assets."),
+            )
+            .replace(
+                " is not a Metaplex Core asset.",
+                &format!(" is not a Metaplex Core asset on {network}."),
+            ),
+        ),
+        other => other,
+    }
 }
 
 fn network() -> Error {
@@ -562,7 +586,8 @@ pub fn send(
             &asset,
             &recipient,
             collection.map(Pubkey),
-        )?;
+        )
+        .map_err(|e| on_network(e, rpc.profile.name))?;
         flow::dry_run(rpc, &fee_address, std::slice::from_ref(&call))?;
         description =
             format!("Send one Core asset {asset} to {recipient}.\nThe fee address is the payer named to the Core program.");
@@ -571,7 +596,8 @@ pub fn send(
         return refuse("Enter the amount to send.");
     } else if let Some(mint) = token {
         let mint = Pubkey(mint);
-        let details = basalt_assets::mint_details(rpc, &mint)?;
+        let details =
+            basalt_assets::mint_details(rpc, &mint).map_err(|e| on_network(e, rpc.profile.name))?;
         let decimals = details.decimals;
         let amount = send_amount(amount_text.unwrap_or_default(), decimals, raw)?;
         let prepared = basalt_assets::prepare_token(
@@ -905,7 +931,8 @@ pub fn close_token(
     sign: &mut flow::Sign,
 ) -> Out {
     let mint = Pubkey(args.bytes("token").unwrap());
-    let close = basalt_assets::prepare_close(rpc, &wallet.address, &mint)?;
+    let close = basalt_assets::prepare_close(rpc, &wallet.address, &mint)
+        .map_err(|e| on_network(e, rpc.profile.name))?;
     let sponsor = fee_pubkey(payer);
     flow::dry_run(rpc, &sponsor, std::slice::from_ref(&close.instruction))?;
     let mut description = format!(
@@ -972,6 +999,14 @@ pub fn offline(args: &Args, key: &[u8; 32], profile: &Profile, sign: &mut flow::
             "The chosen wallet program does not match {}. Use --local for a test deployment.",
             profile.name
         ));
+    }
+    for public in [basalt_net::mainnet(), basalt_net::devnet()] {
+        if profile.name == "local" && (domain, program) == (public.domain, public.program.0) {
+            return refuse(format!(
+                "This wallet program is the one of {0}. Use --network {0}.",
+                public.name
+            ));
+        }
     }
     let address = vault_address(key, &domain, &program)?.0;
     if args.bytes("vault").is_some_and(|vault| vault != address) {
@@ -1087,7 +1122,7 @@ pub fn run(args: &Args, profile: &Profile, key_path: Option<PathBuf>, fee_path: 
     if matches!(command, "new" | "address") {
         eprintln!("{network_label}\n");
     }
-    let _ = RECLAIM.set((
+    *RECLAIM.lock().unwrap_or_else(|e| e.into_inner()) = Some((
         command_text(args, "reclaim", Some(&fee_path.display().to_string()), true),
         rpc_note(args),
     ));
@@ -1182,7 +1217,7 @@ pub fn run(args: &Args, profile: &Profile, key_path: Option<PathBuf>, fee_path: 
             listing.tokens.extend(listing.empty.iter().cloned());
             listing.tokens.sort_by_key(|t| (t.mint, t.address));
         }
-        basalt_assets::describe(&rpc, &mut listing.tokens)?;
+        basalt_assets::describe_listing(&rpc, &mut listing.tokens)?;
         let tokens = &listing.tokens;
         println!();
         if let Some(count) = listing.over {
@@ -1194,12 +1229,17 @@ pub fn run(args: &Args, profile: &Profile, key_path: Option<PathBuf>, fee_path: 
             } else {
                 ", a token account that send and close-token do not use."
             };
+            let units = match token.unread {
+                true => token_units(token),
+                false => format!(
+                    "{} ({} base units)",
+                    token_units(token),
+                    grouped(token.amount)
+                ),
+            };
             println!(
-                "Token {} has {} ({} base units) in {}{tail}",
-                token.mint,
-                token_units(token),
-                grouped(token.amount),
-                token.address
+                "Token {} has {units} in {}{tail}",
+                token.mint, token.address
             );
         }
         if !all && !listing.empty.is_empty() {
@@ -1326,6 +1366,9 @@ pub fn reclaim_command(
 
 /// The amount from base units and decimals, labelled when the mint scales its displayed amount.
 pub fn token_units(token: &basalt_assets::TokenEntry) -> String {
+    if token.unread {
+        return format!("{} base units, mint not readable", grouped(token.amount));
+    }
     let computed = basalt_wire::display_amount(token.amount, token.decimals);
     if token.scaled {
         format!("{computed} (unscaled)")
@@ -1453,9 +1496,8 @@ mod tests {
             "rpc",
             crate::args::Value::Text("https://rpc.example".into()),
         );
-        assert_eq!(
-            command_text(&args, "claim", None, false),
-            "basalt --network devnet claim"
+        assert!(
+            command_text(&args, "claim", None, false).starts_with("basalt --network devnet claim")
         );
         assert_eq!(rpc_note(&args), " Use the same --rpc.");
         assert_eq!(rpc_note(&Args::default()), "");
@@ -1480,17 +1522,50 @@ mod tests {
     }
 
     #[test]
+    fn local_signing_refuses_a_public_scope() {
+        for public in [basalt_net::mainnet(), basalt_net::devnet()] {
+            let mut args = Args::default();
+            args.values
+                .insert("domain", crate::args::Value::Bytes(public.domain));
+            args.values
+                .insert("program", crate::args::Value::Bytes(public.program.0));
+            args.values.insert("expires", crate::args::Value::Number(9));
+            let mut sign = |_: &[u8]| -> Result<([u8; 32], Vec<u8>), Error> { panic!("signed") };
+            let fail = offline(&args, &[7; 32], &basalt_net::local(), &mut sign).unwrap_err();
+            assert_eq!(
+                fail.text,
+                format!(
+                    "This wallet program is the one of {0}. Use --network {0}.",
+                    public.name
+                )
+            );
+        }
+    }
+
+    #[test]
     fn fee_path_kept_when_chosen() {
         let default = crate::expand("~/.basalt/fees.json").display().to_string();
         let mut args = Args::default();
         args.values
             .insert("fees", crate::args::Value::Text(default.clone()));
         let line = command_text(&args, "reclaim", None, false);
-        assert_eq!(line, format!("basalt reclaim --fees {}", quote(&default)));
+        assert_eq!(
+            line,
+            format!(
+                "basalt --network mainnet reclaim --fees {}",
+                quote(&default)
+            )
+        );
         std::env::set_var("BASALT_FEES", &default);
         let line = command_text(&Args::default(), "reclaim", None, false);
         std::env::remove_var("BASALT_FEES");
-        assert_eq!(line, format!("basalt reclaim --fees {}", quote(&default)));
+        assert_eq!(
+            line,
+            format!(
+                "basalt --network mainnet reclaim --fees {}",
+                quote(&default)
+            )
+        );
     }
 
     #[test]
@@ -1503,9 +1578,13 @@ mod tests {
             amount: 100,
             decimals: 2,
             scaled,
+            unread: false,
         };
         assert_eq!(token_units(&token(true)), "1 (unscaled)");
         assert_eq!(token_units(&token(false)), "1");
+        let mut unread = token(false);
+        unread.unread = true;
+        assert_eq!(token_units(&unread), "100 base units, mint not readable");
     }
 
     fn key(byte: u8) -> Pubkey {
@@ -1612,5 +1691,74 @@ mod tests {
             total_line(&cost, (u64::MAX as u128) * 2),
             "Total cost: up to 36,893,488,147,419,103,230 lamports from the fee address, 15 of them returned or kept there after the send."
         );
+    }
+}
+
+#[cfg(test)]
+mod mistakes {
+    use super::*;
+    use basalt_base::{Account, Reader};
+
+    struct Wallet;
+
+    impl Reader for Wallet {
+        fn account(&self, _: &Pubkey) -> Result<Option<Account>, Error> {
+            Ok(Some(Account {
+                owner: basalt_assets::SYSTEM,
+                data: vec![],
+                lamports: 1,
+            }))
+        }
+        fn rpc(&self, method: &str, _: Value) -> Result<Value, Error> {
+            Err(Error::Rpc(format!(
+                "Solana RPC {method}: Invalid param: could not find mint"
+            )))
+        }
+    }
+
+    #[test]
+    fn mistakes_on_the_key_commands_read_as_plain_sentences() {
+        let key = Pubkey([7; 32]);
+        let named = |r: Result<(), Error>| on_network(r.unwrap_err(), "mainnet").to_string();
+        let cases = [
+            (
+                send_amount("0", 9, false)
+                    .map(drop)
+                    .unwrap_err()
+                    .to_string(),
+                "Enter a positive amount, such as 0.25.".to_string(),
+            ),
+            (
+                basalt_wire::recipient_address("notanaddress")
+                    .unwrap_err()
+                    .to_string(),
+                "notanaddress is not a Solana address.".to_string(),
+            ),
+            (
+                named(basalt_assets::mint_details(&Wallet, &key).map(drop)),
+                format!("{key} is not a token mint on mainnet. Check the mint with basalt assets."),
+            ),
+            (
+                named(basalt_assets::prepare_close(&Wallet, &Pubkey([1; 32]), &key).map(drop)),
+                format!("{key} is not a token mint on mainnet. Check the mint with basalt assets."),
+            ),
+            (
+                named(
+                    basalt_assets::prepare_core(
+                        &Wallet,
+                        &Pubkey([1; 32]),
+                        &Pubkey([2; 32]),
+                        &key,
+                        &Pubkey([3; 32]),
+                        None,
+                    )
+                    .map(drop),
+                ),
+                format!("{key} is not a Metaplex Core asset on mainnet."),
+            ),
+        ];
+        for (actual, expected) in cases {
+            assert_eq!(actual, expected);
+        }
     }
 }

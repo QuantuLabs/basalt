@@ -228,13 +228,22 @@ impl Window {
     }
 }
 
-/// Reads the window kept at `path`; a missing, large or malformed file gives an empty one.
+/// Reads the window kept at `path`; a missing, large or malformed file, or anything but a plain file, gives
+/// an empty one.
 pub fn load(path: &Path, now: f64) -> Window {
     let read = || -> Option<Window> {
-        if std::fs::metadata(path).ok()?.len() > FILE_BYTES {
+        use std::io::Read;
+        let found = std::fs::symlink_metadata(path).ok()?;
+        if !found.is_file() || found.len() > FILE_BYTES {
             return None;
         }
-        Window::from_json(&serde_json::from_slice(&std::fs::read(path).ok()?).ok()?)
+        let mut bytes = Vec::new();
+        std::fs::File::open(path)
+            .ok()?
+            .take(FILE_BYTES)
+            .read_to_end(&mut bytes)
+            .ok()?;
+        Window::from_json(&serde_json::from_slice(&bytes).ok()?)
     };
     let mut window = read().unwrap_or_default();
     window.drop_old(now);
@@ -256,9 +265,26 @@ pub fn save(path: &Path, window: &Window) {
     }
 }
 
-/// The file that carries an endpoint's window from one command to the next.
-pub fn path(endpoint: &str) -> PathBuf {
-    std::env::temp_dir().join(format!("basalt-pace-{endpoint}.json"))
+static FOLDER: OnceLock<PathBuf> = OnceLock::new();
+
+/// Names the folder whose files carry each endpoint's window from one command to the next. Without it a
+/// window lasts for the process.
+pub fn keep_in(folder: &Path) {
+    let _ = FOLDER.set(folder.to_path_buf());
+}
+
+fn path(endpoint: &str) -> Option<PathBuf> {
+    let name: String = endpoint
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '.' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    Some(FOLDER.get()?.join(format!("requests-{name}.json")))
 }
 
 /// Seconds since the Unix epoch.
@@ -272,13 +298,15 @@ pub fn now() -> f64 {
 pub fn with<T>(endpoint: &str, f: impl FnOnce(&mut Window) -> T) -> T {
     static WINDOWS: OnceLock<Mutex<HashMap<String, Window>>> = OnceLock::new();
     let mut windows = WINDOWS.get_or_init(Default::default).lock().unwrap();
-    let window = windows
-        .entry(endpoint.to_string())
-        .or_insert_with(|| load(&path(endpoint), now()));
+    let path = path(endpoint);
+    let window = windows.entry(endpoint.to_string()).or_insert_with(|| {
+        path.as_deref()
+            .map_or_else(Window::default, |path| load(path, now()))
+    });
     let before = window.clone();
     let out = f(window);
-    if *window != before {
-        save(&path(endpoint), window);
+    if let Some(path) = path.filter(|_| *window != before) {
+        save(&path, window);
     }
     out
 }
