@@ -39,9 +39,9 @@ if [ -z "$version" ]; then
 fi
 version=${version#v}
 case "$version" in
-  [0-9]*.[0-9]*.[0-9]*) ;;
-  *) fail "cannot read a release version from '$version'" ;;
+  "" | *[!0-9.]* | .* | *. | *..*) fail "cannot read a release version from '$version'" ;;
 esac
+[ "$(printf %s "$version" | tr -cd . | wc -c | tr -d ' ')" = 2 ] || fail "cannot read a release version from '$version'"
 
 base=${BASALT_DOWNLOAD_URL:-https://github.com/$repo/releases/download/v$version}
 case "$base" in
@@ -55,17 +55,17 @@ tmp=$(mktemp -d "$dir/.basalt-install.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 
 echo "Downloading basalt $version for $target"
-get "$base/$file" "$tmp/$file" || fail "download failed: $base/$file"
+get "$base/$file" "$tmp/basalt" || fail "download failed: $base/$file"
 get "$base/SHA256SUMS" "$tmp/SHA256SUMS" || fail "download failed: $base/SHA256SUMS"
 
 want=$(awk -v f="$file" '$2 == f || $2 == "*" f { print $1 }' "$tmp/SHA256SUMS")
 [ -n "$want" ] || fail "$file is not listed in SHA256SUMS"
-got=$(sha256 "$tmp/$file")
+got=$(sha256 "$tmp/basalt")
 [ "$got" = "$want" ] || fail "checksum mismatch for $file (expected $want, got $got); nothing installed"
 
 [ ! -e "$dir/basalt" ] || [ -f "$dir/basalt" ] || fail "$dir/basalt exists and is not a regular file; nothing installed"
-chmod 755 "$tmp/$file"
-mv -f "$tmp/$file" "$dir/basalt" || fail "cannot replace $dir/basalt; the previous file is unchanged"
+chmod 755 "$tmp/basalt"
+mv -f "$tmp/basalt" "$dir/basalt" || fail "cannot replace $dir/basalt; the previous file is unchanged"
 echo "Installed $dir/basalt (sha256 $got)"
 
 found=$(command -v basalt 2>/dev/null || true)

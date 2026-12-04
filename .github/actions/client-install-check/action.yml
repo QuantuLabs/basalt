@@ -1,0 +1,78 @@
+name: Install and use the client
+description: Serves the built basalt binary as a release would, installs it with the real install script, uses the installed command and checks that a wrong checksum is refused.
+inputs:
+  target:
+    description: Rust target triple of the built binary
+    required: true
+  ext:
+    description: File extension of the binary
+    default: ''
+  run:
+    description: Command prefix used to run the installer and the binary
+    default: ''
+runs:
+  using: composite
+  steps:
+    - name: Stage the binary as a release would publish it
+      shell: bash
+      run: |
+        version=$(sed -n 's/^version = "\(.*\)"/\1/p' cli/app/Cargo.toml | head -n 1)
+        mkdir -p "$RUNNER_TEMP/rel"
+        cp "cli/target/${{ inputs.target }}/release/basalt${{ inputs.ext }}" \
+          "$RUNNER_TEMP/rel/basalt-$version-${{ inputs.target }}${{ inputs.ext }}"
+        cd "$RUNNER_TEMP/rel"
+        if command -v sha256sum >/dev/null; then sha256sum basalt-* > SHA256SUMS; else shasum -a 256 basalt-* > SHA256SUMS; fi
+        echo "BASALT_VERSION=$version" >> "$GITHUB_ENV"
+        echo "BASALT_DOWNLOAD_URL=http://127.0.0.1:8765" >> "$GITHUB_ENV"
+    - name: Install with install.sh and use the installed command
+      if: runner.os != 'Windows'
+      shell: bash
+      run: |
+        python3 -m http.server 8765 --bind 127.0.0.1 --directory "$RUNNER_TEMP/rel" >/dev/null 2>&1 &
+        server=$!
+        trap 'kill $server' EXIT
+        sleep 2
+        export BASALT_INSTALL_DIR="$RUNNER_TEMP/bin" HOME="$RUNNER_TEMP/home"
+        mkdir -p "$HOME"
+        run="${{ inputs.run }}"
+        basalt="$BASALT_INSTALL_DIR/basalt"
+        digest() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d ' ' -f 1; }
+        $run sh scripts/install.sh
+        $run "$basalt" --version
+        $run "$basalt" keygen
+        test -f "$HOME/.basalt/key.pem"
+        $run "$basalt" address
+        before=$(digest "$basalt")
+        echo "0000000000000000000000000000000000000000000000000000000000000000  $(cd "$RUNNER_TEMP/rel" && ls basalt-*)" > "$RUNNER_TEMP/rel/SHA256SUMS"
+        if $run sh scripts/install.sh 2> "$RUNNER_TEMP/refusal.txt"; then echo "a wrong checksum was accepted" >&2; exit 1; fi
+        grep -q "checksum mismatch" "$RUNNER_TEMP/refusal.txt"
+        test "$(digest "$basalt")" = "$before"
+        $run "$basalt" --version
+    - name: Install with install.ps1 and use the installed command
+      if: runner.os == 'Windows'
+      shell: powershell
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $rel = Join-Path $env:RUNNER_TEMP 'rel'
+        $server = Start-Process python -ArgumentList '-m', 'http.server', '8765', '--bind', '127.0.0.1', '--directory', $rel -PassThru -WindowStyle Hidden
+        try {
+          Start-Sleep -Seconds 3
+          $env:BASALT_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'bin'
+          & ./scripts/install.ps1
+          $basalt = Join-Path $env:BASALT_INSTALL_DIR 'basalt.exe'
+          & $basalt --version; if ($LASTEXITCODE -ne 0) { throw 'version failed' }
+          & $basalt keygen; if ($LASTEXITCODE -ne 0) { throw 'keygen at the default path failed' }
+          if (-not (Test-Path (Join-Path $env:USERPROFILE '.basalt\key.pem'))) { throw 'no key at the default path' }
+          & $basalt address; if ($LASTEXITCODE -ne 0) { throw 'address failed' }
+          $before = (Get-FileHash $basalt -Algorithm SHA256).Hash
+          $name = (Get-ChildItem $rel -Filter 'basalt-*').Name
+          Set-Content -Path (Join-Path $rel 'SHA256SUMS') -Value ('0' * 64 + '  ' + $name)
+          $refusal = ''
+          try { & ./scripts/install.ps1 } catch { $refusal = "$_" }
+          if ($refusal -notmatch 'checksum mismatch') { throw "a wrong checksum was not refused as such: $refusal" }
+          if ((Get-FileHash $basalt -Algorithm SHA256).Hash -ne $before) { throw 'the previous binary changed' }
+          & $basalt --version; if ($LASTEXITCODE -ne 0) { throw 'the previous binary is gone' }
+          cmd /c "`"$basalt`" --version < NUL"; if ($LASTEXITCODE -ne 0) { throw 'the run with stdin closed failed' }
+        } finally {
+          Stop-Process -Id $server.Id -Force
+        }

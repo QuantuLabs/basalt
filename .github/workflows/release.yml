@@ -46,7 +46,7 @@ jobs:
       matrix:
         include:
           - { os: macos-15, target: aarch64-apple-darwin }
-          - { os: macos-15, target: x86_64-apple-darwin }
+          - { os: macos-15, target: x86_64-apple-darwin, run: arch -x86_64 }
           - { os: ubuntu-24.04, target: x86_64-unknown-linux-musl }
           - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
           - { os: windows-2022, target: x86_64-pc-windows-msvc, ext: .exe }
@@ -71,10 +71,12 @@ jobs:
           mkdir -p dist
           cp "cli/target/${{ matrix.target }}/release/basalt${{ matrix.ext }}" \
             "dist/basalt-${{ needs.version.outputs.version }}-${{ matrix.target }}${{ matrix.ext }}"
-      - name: Run the built binary
-        shell: bash
-        run: |
-          "cli/target/${{ matrix.target }}/release/basalt${{ matrix.ext }}" --version
+      - name: Install the built binary with its install script and use it
+        uses: ./.github/actions/client-install-check
+        with:
+          target: ${{ matrix.target }}
+          ext: ${{ matrix.ext }}
+          run: ${{ matrix.run }}
       - name: Check the Linux binary is static
         if: contains(matrix.target, 'musl')
         run: file dist/* | tee /dev/stderr | grep -q 'statically linked'
@@ -113,6 +115,10 @@ jobs:
           cp "basalt-$VERSION-x86_64-pc-windows-msvc.exe" pkg/basalt.exe
           (cd pkg && zip -q -X "../basalt-$VERSION-windows-x64.zip" basalt.exe)
           rm -rf pkg
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            test "$(unzip -p "basalt-$VERSION-$target.zip" basalt | sha256sum)" = "$(sha256sum < "basalt-$VERSION-$target")"
+          done
+          test "$(unzip -p "basalt-$VERSION-windows-x64.zip" basalt.exe | sha256sum)" = "$(sha256sum < "basalt-$VERSION-x86_64-pc-windows-msvc.exe")"
       - name: Write SHA256SUMS
         working-directory: dist
         run: |
