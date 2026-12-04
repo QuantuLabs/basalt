@@ -220,7 +220,7 @@ working [example](examples/session) that opens a trading session.
 - **Mainnet.** Every command and the wallet screen, from an empty folder
   through the public RPC: sends of SOL, SPL and Token-2022 tokens, a payment
   plan and its two claims, an interrupted send reclaimed, token accounts
-  closed. 754 requests, none refused, recorded in
+  closed. 829 requests, none refused, recorded in
   [`demo/mainnet.json`](demo/mainnet.json).
 - **Devnet.** Sends of every supported asset kind, a payment plan with its
   replacement and cancellation, an interrupted send resumed and one reclaimed,
