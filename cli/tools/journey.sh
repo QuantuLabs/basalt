@@ -114,7 +114,7 @@ fresh() { solana-keygen new --config /dev/null --no-bip39-passphrase --silent --
 # step NAME EXPECTED_EXIT COMMAND...: runs the client, then counts the fee address's new transactions,
 # their compute units and fees.
 step() {
-  local name=$1 expected=$2 start end code=0 sigs count=0 units=0 fees=0 sig detail
+  local name=$1 expected=$2 start end code=0 sigs count=0 units=0 fees=0 sig detail missing
   shift 2
   history > "$WORK/before.txt"
   echo "$name" > "$WORK/label"
@@ -124,6 +124,16 @@ step() {
   echo - > "$WORK/label"
   [ "$code" = "$expected" ] || { cat "$WORK/$name.out" >&2; fail "$name exited $code, expected $expected"; }
   history > "$WORK/after.txt"
+  if [ "$NETWORK" != local ]; then
+    # the endpoint of the checks indexes a transaction a little after the client saw it confirmed
+    for _ in $(seq 1 30); do
+      missing=0
+      for sig in $(netpy sent "$WORK/relay.jsonl" "$name"); do grep -q "$sig" "$WORK/after.txt" || missing=1; done
+      [ "$missing" = 0 ] && break
+      sleep 1
+      history > "$WORK/after.txt"
+    done
+  fi
   sigs=$(comm -13 "$WORK/before.txt" "$WORK/after.txt")
   echo "$sigs" | sed '/^$/d' > "$WORK/$name.sigs"
   for sig in $sigs; do

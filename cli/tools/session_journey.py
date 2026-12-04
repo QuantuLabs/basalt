@@ -368,7 +368,7 @@ class Journey:
             self.failures.append((name, str(error), log))
             print(f"FAILED {name}: {error}\ntranscript {log}", file=sys.stderr)
         seconds = time.time() - start
-        sigs = sorted(history(self.fee) - before) if self.fee else []
+        sigs = sorted(self.listed() - before) if self.fee else []
         self.sigs[name] = sigs
         fees = sum(transaction(s)["meta"]["fee"] for s in sigs)
         self.rows.append((name, len(sigs), fees, seconds, result))
@@ -382,6 +382,17 @@ class Journey:
             self.tty = None
         return sigs
 
+    def listed(self):
+        """The fee key's history, once it lists every transaction the endpoint accepted in this step."""
+        seen = history(self.fee)
+        if NETWORK != "local":
+            for _ in range(30):
+                if set(journey_net.sent(os.path.join(WORK, "relay.jsonl"), self.current)) <= seen:
+                    break
+                time.sleep(1)
+                seen = history(self.fee)
+        return seen
+
     def back(self):
         """A new session on its main screen when none is open."""
         if self.tty is None or self.tty.proc.poll() is not None:
@@ -390,7 +401,7 @@ class Journey:
 
     def txs(self, name, count):
         """The step sent exactly `count` transactions from the fee key."""
-        got = len(history(self.fee) - self.mark)
+        got = len(self.listed() - self.mark)
         check(got == count, f"{name}: the fee key signed {got} transactions, expected {count}")
 
     def report(self):

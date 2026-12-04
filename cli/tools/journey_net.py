@@ -142,11 +142,17 @@ class RelayHandler(http.server.BaseHTTPRequestHandler):
             return
         limits = {k.lower(): v for k, v in headers.items()
                   if "ratelimit" in k.lower() or k.lower() in ("retry-after", "x-rpc-node")}
+        if status == 200 and methods == ["sendTransaction"]:
+            try:
+                row["sig"] = json.loads(reply).get("result")
+            except ValueError:
+                pass
         server.record(dict(row, status=status, ms=round((time.time() - start) * 1000), bytes=len(reply),
                            headers=limits))
         self.send_response(status)
         self.send_header("content-type", headers.get("content-type", "application/json"))
-        for name in ("retry-after", "x-ratelimit-method-limit", "x-ratelimit-method-remaining"):
+        for name in ("retry-after", "x-ratelimit-method-limit", "x-ratelimit-method-remaining",
+                     "x-ratelimit-tier", "x-ratelimit-rps-limit", "x-ratelimit-rps-remaining"):
             if headers.get(name):
                 self.send_header(name, headers[name])
         self.send_header("content-length", str(len(reply)))
@@ -292,6 +298,13 @@ def connections(log):
     return sum(1 for r in load(log) if r["method"] == "(new upstream connection)")
 
 
+def sent(log, step):
+    """The signatures the endpoint accepted during a step."""
+    with open(log) as rows:
+        rows = [json.loads(line) for line in rows if line.strip()]
+    return sorted({r["sig"] for r in rows if r.get("step") == step and r.get("sig")})
+
+
 def report(log):
     """Per step and whole-run tables, 429 answers and the limits the endpoint reported."""
     opened = connections(log)
@@ -344,6 +357,8 @@ def main():
         genesis(args[1], os.path.join(args[0], "check.yml"))
     elif mode == "budget":
         budget(args[0], args[1], args[2] if len(args) > 2 else None)
+    elif mode == "sent":
+        print("\n".join(sent(*args)))
     elif mode == "report":
         report(args[0])
     else:
