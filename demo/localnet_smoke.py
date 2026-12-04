@@ -470,36 +470,77 @@ def smoke(state, elf, fixture, prefund_key):
     require(account(unused, CONFIRMED) is None, "the frozen empty token account was not closed")
     metaplex_nft = None
     if os.environ.get("BASALT_MPL_TOKEN_METADATA_ELF"):
-        # A Metaplex NFT: supply 1, metadata and master edition, held by the wallet.
-        minted = Keypair()
-        metaplex_nft = minted.pubkey()
-        seeds = [b"metadata", bytes(TOKEN_METADATA), bytes(metaplex_nft)]
-        metadata = Pubkey.find_program_address(seeds, TOKEN_METADATA)[0]
-        edition = Pubkey.find_program_address([*seeds, b"edition"], TOKEN_METADATA)[0]
-        held = associated_address(token_vault, metaplex_nft, TOKEN)
         text = b"".join(struct.pack("<I", len(part)) + part
                         for part in (b"Basalt local NFT", b"BSLT", b"https://example.invalid/nft.json"))
-        external("receive_metaplex_nft", [
-            create_account(CreateAccountParams(from_pubkey=sponsor, to_pubkey=metaplex_nft, lamports=(82 + 128) * rate,
-                                               space=82, owner=TOKEN)),
-            Instruction(TOKEN, bytes([20, 0]) + bytes(sponsor) + b"\x01" + bytes(sponsor),
-                        [AccountMeta(metaplex_nft, False, True)]),
-            create_ata(sponsor, token_vault, metaplex_nft, TOKEN),
-            Instruction(TOKEN, bytes([7]) + struct.pack("<Q", 1), [
-                AccountMeta(metaplex_nft, False, True), AccountMeta(held, False, True),
-                AccountMeta(sponsor, True, False)]),
-            Instruction(TOKEN_METADATA, bytes([33]) + text + bytes(5) + b"\x01\x00", [
-                AccountMeta(metadata, False, True), AccountMeta(metaplex_nft, False, False),
-                AccountMeta(sponsor, True, False), AccountMeta(sponsor, True, True),
-                AccountMeta(sponsor, False, False), AccountMeta(SYSTEM, False, False)]),
-            Instruction(TOKEN_METADATA, bytes([17, 1]) + bytes(8), [
-                AccountMeta(edition, False, True), AccountMeta(metaplex_nft, False, True),
-                AccountMeta(sponsor, True, False), AccountMeta(sponsor, True, False),
-                AccountMeta(sponsor, True, True), AccountMeta(metadata, False, True),
-                AccountMeta(TOKEN, False, False), AccountMeta(SYSTEM, False, False)]),
-        ], signers=(minted,))
-        require(account(edition, CONFIRMED)[0] == str(TOKEN_METADATA), "master edition was not created")
+
+        def records(mint):
+            seeds = [b"metadata", bytes(TOKEN_METADATA), bytes(mint)]
+            return (Pubkey.find_program_address(seeds, TOKEN_METADATA)[0],
+                    Pubkey.find_program_address([*seeds, b"edition"], TOKEN_METADATA)[0], seeds)
+
+        def supply_one(mint, holder):
+            return [
+                create_account(CreateAccountParams(from_pubkey=sponsor, to_pubkey=mint, lamports=(82 + 128) * rate,
+                                                   space=82, owner=TOKEN)),
+                Instruction(TOKEN, bytes([20, 0]) + bytes(sponsor) + b"\x01" + bytes(sponsor),
+                            [AccountMeta(mint, False, True)]),
+                create_ata(sponsor, holder, mint, TOKEN),
+                Instruction(TOKEN, bytes([7]) + struct.pack("<Q", 1), [
+                    AccountMeta(mint, False, True), AccountMeta(associated_address(holder, mint, TOKEN), False, True),
+                    AccountMeta(sponsor, True, False)])]
+
+        def original(label, holder, prints=0, collection=None):
+            # Supply 1 with metadata and a master edition, optionally a verified member of a collection.
+            minted = Keypair()
+            mint = minted.pubkey()
+            metadata, edition, _ = records(mint)
+            member = b"\x00" if collection is None else b"\x01\x00" + bytes(collection)
+            instructions = [
+                *supply_one(mint, holder),
+                Instruction(TOKEN_METADATA, bytes([33]) + text + bytes(3) + member + b"\x00\x01\x00", [
+                    AccountMeta(metadata, False, True), AccountMeta(mint, False, False),
+                    AccountMeta(sponsor, True, False), AccountMeta(sponsor, True, True),
+                    AccountMeta(sponsor, False, False), AccountMeta(SYSTEM, False, False)]),
+                Instruction(TOKEN_METADATA, bytes([17, 1]) + struct.pack("<Q", prints), [
+                    AccountMeta(edition, False, True), AccountMeta(mint, False, True),
+                    AccountMeta(sponsor, True, False), AccountMeta(sponsor, True, False),
+                    AccountMeta(sponsor, True, True), AccountMeta(metadata, False, True),
+                    AccountMeta(TOKEN, False, False), AccountMeta(SYSTEM, False, False)])]
+            if collection is not None:
+                parent, parent_edition, _ = records(collection)
+                instructions.append(Instruction(TOKEN_METADATA, bytes([18]), [
+                    AccountMeta(metadata, False, True), AccountMeta(sponsor, True, True),
+                    AccountMeta(sponsor, True, True), AccountMeta(collection, False, False),
+                    AccountMeta(parent, False, False), AccountMeta(parent_edition, False, False)]))
+            external(label, instructions, signers=(minted,))
+            require(account(edition, CONFIRMED)[0] == str(TOKEN_METADATA), "master edition was not created")
+            return mint
+
+        metaplex_nft = original("receive_metaplex_nft", token_vault)
         token_send("send_metaplex_nft", TOKEN, metaplex_nft, "1", 0, 0, 1)
+        collection = original("create_metaplex_collection", sponsor)
+        member = original("receive_metaplex_collection_nft", token_vault, collection=collection)
+        require(b"\x01\x01" + bytes(collection) in account(records(member)[0], CONFIRMED)[2],
+                "the NFT is not a verified member of its collection")
+        token_send("send_metaplex_collection_nft", TOKEN, member, "1", 0, 0, 1)
+        master = original("create_metaplex_master", sponsor, prints=1)
+        printed = Keypair()
+        copy = printed.pubkey()
+        metadata, edition, seeds = records(master)
+        copy_metadata, copy_edition, _ = records(copy)
+        mark = Pubkey.find_program_address([*seeds, b"edition", b"0"], TOKEN_METADATA)[0]
+        external("receive_metaplex_print", [
+            *supply_one(copy, token_vault),
+            Instruction(TOKEN_METADATA, bytes([11]) + struct.pack("<Q", 1), [
+                AccountMeta(copy_metadata, False, True), AccountMeta(copy_edition, False, True),
+                AccountMeta(edition, False, True), AccountMeta(copy, False, True),
+                AccountMeta(mark, False, True), AccountMeta(sponsor, True, False),
+                AccountMeta(sponsor, True, True), AccountMeta(sponsor, True, False),
+                AccountMeta(associated_address(sponsor, master, TOKEN), False, False),
+                AccountMeta(sponsor, False, False), AccountMeta(metadata, False, False),
+                AccountMeta(TOKEN, False, False), AccountMeta(SYSTEM, False, False)])], signers=(printed,))
+        require(account(copy_edition, CONFIRMED)[2][:1] == b"\x01", "the printed edition was not created")
+        token_send("send_metaplex_print", TOKEN, copy, "1", 0, 0, 1)
     print("Confirmed SPL Token, Token-2022, NFT and empty account closure", file=sys.stderr, flush=True)
 
     # The fixture receives a newly issued asset. Transfer gives the new owner its existing account.

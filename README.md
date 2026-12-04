@@ -72,11 +72,11 @@ waits for each step. A step that fails is signed and sent again.
 
 | Action, local validator | Bytes | Compute units | Fees |
 | --- | ---: | ---: | ---: |
-| First SOL send, opens the wallet | 3,491 + 3,753 + 1,760 | 355,380 | 15,000 lamports |
-| Later SOL send | 3,387 + 3,753 + 1,760 | 343,424 | 15,000 lamports |
-| SPL token to an existing account | 3,387 + 3,753 + 1,973 | 356,672 | 15,000 lamports |
-| Token-2022 to a new account | 3,387 + 3,753 + 1,973 | 372,497 | 15,000 lamports |
-| Metaplex Core asset | 3,387 + 3,753 + 1,862 | 352,682 | 15,000 lamports |
+| First SOL send, opens the wallet | 3,491 + 3,753 + 1,760 | 347,820 | 15,000 lamports |
+| Later SOL send | 3,387 + 3,753 + 1,760 | 345,689 | 15,000 lamports |
+| SPL token to an existing account | 3,387 + 3,753 + 1,973 | 347,575 | 15,000 lamports |
+| Token-2022 to a new account | 3,387 + 3,753 + 1,973 | 358,823 | 15,000 lamports |
+| Metaplex Core asset | 3,387 + 3,753 + 1,862 | 375,453 | 15,000 lamports |
 | Payment of a plan signed earlier | 297 | 2,644 | 5,000 lamports |
 
 During a send the receipt holds the rent minimum of 93 bytes, returned when
@@ -85,7 +85,7 @@ with the signature: 343,442 to 373,040 for the SOL sends measured on devnet.
 
 | Where | To confirmation | To finalization |
 | --- | ---: | ---: |
-| Local validator, slots of about 240 ms, ten SOL sends | 0.59 s median | 9.5 s for the first send |
+| Local validator, slots of about 240 ms, ten SOL sends | 0.58 s median | 9.5 s for the first send |
 | Devnet, public RPC, six SOL sends | 1.75 s median (1.44 to 1.79) | 1.80 s median (1.51 to 1.85) |
 
 Each time is the whole command: reads, signing, three sends, then the wait. On
@@ -96,6 +96,8 @@ NFTs left the devnet wallet the same way: a Metaplex NFT (Token Metadata,
 master edition), a Metaplex Core asset alone and one in a collection, and a
 Token-2022 NFT that carries its metadata, for 350,129 to 371,819 compute
 units. Three commands took 1.7 to 4.4 s and one took 10.7 s.
+On the local validator, a Metaplex NFT that is a verified member of a
+collection and a printed edition left the wallet as well.
 
 The other paths ran on devnet as well: SOL to the fee address, to a new
 address and with a priority fee; Token-2022 tokens, plain and with a transfer
@@ -138,7 +140,7 @@ checklist and a working [example](examples/session).
   the three standard axioms. `bash proofs/scripts/check.sh` re-extracts the
   Rust, rebuilds everything and prints the count for each module
   ([how](proofs/CHECKING.md)).
-- **Tests.** 351 program cases in LiteSVM, counted by `scripts/demo.sh`, 229
+- **Tests.** 351 program cases in LiteSVM, counted by `scripts/demo.sh`, 239
   finalized transactions on a local validator, signatures made by OpenSSL in
   every grouping of layers, and 200,000 verdicts compared with an independent
   C implementation by `pqs/tests/differential.py`.

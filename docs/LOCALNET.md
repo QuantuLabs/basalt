@@ -161,16 +161,16 @@ account reserve, for a starting balance of 2,444,040 lamports. The first
 send needs a 1,454,640-lamport wallet reserve, which a prior SOL deposit can
 cover. An initialized wallet keeps that reserve in its displayed total.
 
-The first SOL send used 3,491, 3,753 and 1,760 bytes and totaled 355,380 CU.
-The command returned at confirmation after 0.477 seconds, key signing
-included. Finalization was observed at 9.484 seconds. The 32-account execute
+The first SOL send used 3,491, 3,753 and 1,760 bytes and totaled 347,820 CU.
+The command returned at confirmation after 0.476 seconds, key signing
+included. Finalization was observed at 9.459 seconds. The 32-account execute
 sample used 2,925 bytes for the last step.
 
 | Scheduling, slots of about 240 ms | Finalized sends | Median (s) | Min (s) | Max (s) |
 | --- | ---: | ---: | ---: | ---: |
-| Wait for each confirmation | 10 | 1.148 | 1.019 | 1.417 |
-| Allow step 2 from processed state | 10 | 1.078 | 1.010 | 1.250 |
-| Three steps back to back (default) | 10 | 0.591 | 0.512 | 0.643 |
+| Wait for each confirmation | 10 | 1.127 | 1.035 | 1.240 |
+| Allow step 2 from processed state | 10 | 1.124 | 1.012 | 1.439 |
+| Three steps back to back (default) | 10 | 0.577 | 0.471 | 0.690 |
 
 Each time is the whole command, from start to confirmation. The ten
 back-to-back sends each landed in one block.
@@ -185,7 +185,8 @@ fixture before starting the validator: the deployed program
 `CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d`, written by
 `solana program dump`. Its SHA-256 should be
 `51d41542456639a01820c747e72b9d3b4ca258930a5bbb7e78db0cda133dc209`.
-`BASALT_MPL_TOKEN_METADATA_ELF` adds the Metaplex NFT check, with the Token
+`BASALT_MPL_TOKEN_METADATA_ELF` adds the Metaplex NFT checks (a master
+edition, a verified member of a collection and a printed edition), with the Token
 Metadata program dumped from devnet (`bb0842f6d5740eabe8f9fb3b723b9ecd89cadf9f48ef9ad6a9dc6cfa8a9658e4`).
 The one-lamport receipt test uses a genesis fixture because Agave refuses
 an ordinary one-lamport transfer to an unfunded account. Create the fixture
