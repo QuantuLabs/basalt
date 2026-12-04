@@ -6,7 +6,7 @@
  "files": {
   ".basalt/fees.json": "[9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,253,23,36,56,90,160,199,91,100,251,120,205,96,47,161,217,145,253,235,247,107,19,197,142,215,2,234,200,53,233,246,24]"
  },
- "genpkey": "-----BEGIN PRIVATE KEY-----\nMFICAQAwCwYJYIZIAWUDBAMUBEBTH3cA1cTc2E2aHug+ZqvFiJhcZnB3T0wGgvPU\nINj80XJSx3HARjcEuDg5OTdVNGpOYkoDXPrioZ0MmnnnuCCt\n-----END PRIVATE KEY-----\n",
+ "genpkey": "-----BEGIN PRIVATE KEY-----\nMFICAQAwCwYJYIZIAWUDBAMUBEBNxn6VkcWhXmSeYC0etJ+c1K4PKj+QQk9hACq8\nMchpfXHfxssq+zBEVey9HNiPOk6yLajvLVp4LzjGEq6WqQIY\n-----END PRIVATE KEY-----\n",
  "feekey": null,
  "signatures": [],
  "stdin": "\n\nq\n",
@@ -17,6 +17,67 @@
    "params": [],
    "status": 200,
    "result": "4uhcVJyU9pJkvQyS88uRDiswHXSCkY3zQawwpjk2NsNY"
+  },
+  {
+   "method": "getAccountInfo",
+   "params": [
+    "7VDNjuhymdWkPh1isgKCw36ESFCKf6uieAyzbVJWiyxs",
+    {
+     "commitment": "confirmed",
+     "encoding": "base64",
+     "dataSlice": {
+      "offset": 0,
+      "length": 0
+     }
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": {
+     "data": [
+      "",
+      "base64"
+     ],
+     "executable": true,
+     "lamports": 1141440,
+     "owner": "BPFLoaderUpgradeab1e11111111111111111111111",
+     "rentEpoch": 18446744073709551615,
+     "space": 36
+    }
+   }
+  },
+  {
+   "method": "getAccountInfo",
+   "params": [
+    "3CZXWf58YKZ2VDiunuHz1ceihTboePwiHJh8g3gCWYHP",
+    {
+     "commitment": "confirmed",
+     "encoding": "base64"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": null
+   }
+  },
+  {
+   "method": "getMinimumBalanceForRentExemption",
+   "params": [
+    81,
+    {
+     "commitment": "confirmed"
+    }
+   ],
+   "status": 200,
+   "result": 1454640
   },
   {
    "method": "getLatestBlockhash",
@@ -94,76 +155,9 @@
    "result": 1538160
   },
   {
-   "method": "getGenesisHash",
-   "params": [],
-   "status": 200,
-   "result": "4uhcVJyU9pJkvQyS88uRDiswHXSCkY3zQawwpjk2NsNY"
-  },
-  {
-   "method": "getAccountInfo",
-   "params": [
-    "7VDNjuhymdWkPh1isgKCw36ESFCKf6uieAyzbVJWiyxs",
-    {
-     "commitment": "confirmed",
-     "encoding": "base64",
-     "dataSlice": {
-      "offset": 0,
-      "length": 0
-     }
-    }
-   ],
-   "status": 200,
-   "result": {
-    "context": {
-     "apiVersion": "2.3.0",
-     "slot": 400000
-    },
-    "value": {
-     "data": [
-      "",
-      "base64"
-     ],
-     "executable": true,
-     "lamports": 1141440,
-     "owner": "BPFLoaderUpgradeab1e11111111111111111111111",
-     "rentEpoch": 18446744073709551615,
-     "space": 36
-    }
-   }
-  },
-  {
-   "method": "getAccountInfo",
-   "params": [
-    "9bi55UHcd5QWvwmdV2iaVoqo2yhWQjDzXPYgwEgQFT2z",
-    {
-     "commitment": "confirmed",
-     "encoding": "base64"
-    }
-   ],
-   "status": 200,
-   "result": {
-    "context": {
-     "apiVersion": "2.3.0",
-     "slot": 400000
-    },
-    "value": null
-   }
-  },
-  {
-   "method": "getMinimumBalanceForRentExemption",
-   "params": [
-    81,
-    {
-     "commitment": "confirmed"
-    }
-   ],
-   "status": 200,
-   "result": 1454640
-  },
-  {
    "method": "getTokenAccountsByOwner",
    "params": [
-    "9bi55UHcd5QWvwmdV2iaVoqo2yhWQjDzXPYgwEgQFT2z",
+    "3CZXWf58YKZ2VDiunuHz1ceihTboePwiHJh8g3gCWYHP",
     {
      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
     },
@@ -184,7 +178,7 @@
   {
    "method": "getTokenAccountsByOwner",
    "params": [
-    "9bi55UHcd5QWvwmdV2iaVoqo2yhWQjDzXPYgwEgQFT2z",
+    "3CZXWf58YKZ2VDiunuHz1ceihTboePwiHJh8g3gCWYHP",
     {
      "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
     },
@@ -205,7 +199,7 @@
   {
    "method": "getAccountInfo",
    "params": [
-    "9n5erABbVhp9rpCabCFcTeFJZeGSrxkKMapiEjFGSQGz",
+    "AnvNzwsAg1NpuqgybDU1Zqs5L1Abs1GvaDYTjDMEsWv1",
     {
      "commitment": "confirmed",
      "encoding": "base64"
@@ -222,7 +216,7 @@
   }
  ],
  "transactions": [],
- "stdout": "  Basalt                                                   local\n  \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\nNo wallet key yet. Basalt creates a wallet key at {HOME}/.basalt/key.pem and a fee key next to it that pays the network fees of your sends. Nothing is sent to the network.\nCreate it now? [Y/n] Wallet address 9bi55UHcd5QWvwmdV2iaVoqo2yhWQjDzXPYgwEgQFT2z\nFee address J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf pays for your sends.\nKeep 2,444,040 lamports at the fee address for one send (15,000 in fees, 1,538,160 returned after the send, 890,880 kept in the address). Its 50,000,000 lamports cover 3,171 sends.\nBack up your wallet key at {HOME}/.basalt/key.pem (needed to spend) and your fee key at {HOME}/.basalt/fees.json (needed to return a deposit from an interrupted send).\nFund the wallet address, then run\nbasalt --local assets\nCopy {HOME}/.basalt/key.pem and {HOME}/.basalt/fees.json to a safe place now. Wallet key: needed to spend. Fee key: needed to return a deposit from an interrupted send.\n\nPress Enter to continue\n  Basalt                                                   local\n  \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n  Address   9bi55UHcd5QWvwmdV2iaVoqo2yhWQjDzXPYgwEgQFT2z\n\n  SOL       0\n\n  Fund the wallet address, then choose Refresh.\n\n  1  Send\n  2  Receive\n  3  Refresh\n  4  More\n  q  Quit\n\n  > ",
- "stderr": "Local network for test SOL.\n",
+ "stdout": "  Basalt                                                   local\n  \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n  No wallet on this computer yet.\n  Basalt creates a wallet key and a fee key in ~/.basalt. Nothing is sent to the network.\n  Create it now? [Y/n] \n  Your wallet is ready.\n\n  Wallet key   ~/.basalt/key.pem     needed to spend\n  Fee key      ~/.basalt/fees.json   pays network fees and returns an interrupted deposit\n  Copy both files to a safe place now. Nobody can restore them for you.\n\n  Press Enter to continue\n  Basalt                                                   local\n  \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n  Wallet    3CZXWf58YKZ2VDiunuHz1ceihTboePwiHJh8g3gCWYHP\n  SOL       0\n\n  Fee key   J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf\n  SOL       0.05          pays the network fees of your sends\n\n  Send SOL to the wallet address to start.\n\n  1  Send\n  2  Receive\n  3  Refresh\n  4  More\n  q  Quit\n\n  > ",
+ "stderr": "",
  "exit_code": 0
 }

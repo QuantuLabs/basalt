@@ -1,28 +1,33 @@
 //! The interactive wallet: one screen, numbered actions, each running the same command as the command line.
 
 use crate::args::{parse, Args, Parsed};
-use crate::guide::{backup_line, intro, mark, reorder_send};
+use crate::guide::{mark, reorder_send};
 use crate::{key_paths, run_main, show_error, Fail};
 use basalt_assets::TokenEntry;
 use std::io::{BufRead, IsTerminal, Write};
 
 const RULE: &str = "──────────────────────────────────────────────────────────────";
-const CONTINUE: &str = "Press Enter to continue";
-const CLOSE: &str = "Press Enter to close";
-const CREATE: &str = "Create it now? [Y/n] ";
-const NOTHING: &str = "Nothing was created.";
-const RETRY: &str = "r  Retry   q  Quit";
-const FUND: &str = "Fund the wallet address, then choose Refresh.";
-const WHAT: &str = "What?";
-const TO: &str = "To ";
-const NOT_ADDRESS: &str = "This is not a Solana address.";
-const NOT_AMOUNT: &str = "Type an amount such as 0.5.";
-const NOT_CHOICE: &str = "Type one of the numbers shown.";
+const CONTINUE: &str = "  Press Enter to continue";
+const CLOSE: &str = "  Press Enter to close";
+const CREATE: &str = "  Create it now? [Y/n] ";
+const NOTHING: &str = "  Nothing was created.";
+const RETRY: &str = "  r  Retry   q  Quit";
+const NO_WALLET: &str = "No wallet on this computer yet.";
+const READY: &str = "Your wallet is ready.";
+const SAFE: &str = "Copy both files to a safe place now. Nobody can restore them for you.";
+const FUND_DEVNET: &str = "Send test SOL to the wallet address to start.";
+const FUND_LOCAL: &str = "Send SOL to the wallet address to start.";
+const FEE_USE: &str = "pays the network fees of your sends";
+const WHAT: &str = "  What?  > ";
+const TO: &str = "  To  > ";
+const PICK: &str = "  > ";
+const NOT_ADDRESS: &str = "  This is not a Solana address.";
+const NOT_AMOUNT: &str = "  Type an amount such as 0.5.";
+const NOT_CHOICE: &str = "  Type one of the numbers shown.";
 const MORE: &str = "More";
-const CLOSE_TOKEN: &str = "1  Close an empty token account";
-const BACKUP: &str = "2  Back up your keys";
-const HELP: &str = "3  Command-line help";
-const BACK: &str = "Enter  Back";
+const CLOSE_TOKEN: &str = "Close an empty token account";
+const HELP: &str = "Command-line help";
+const BACK: &str = "  Enter  Back";
 const PLANS: &str = "Payment plans stay on the command line: basalt plan -h";
 const BACKUP_TITLE: &str = "Back up your keys";
 const CLOSE_TITLE: &str = "Close an empty token account";
@@ -35,6 +40,15 @@ pub struct Wallet {
     pub sol: u64,
     pub tokens: Vec<TokenEntry>,
     pub deposit: u64,
+    pub fee: Option<Fee>,
+}
+
+/// What the screen shows of the fee key.
+pub struct Fee {
+    pub address: String,
+    pub sol: u64,
+    /// Lamports still missing for one send; 0 when one send is covered.
+    pub missing: u64,
 }
 
 /// A menu answer.
@@ -152,6 +166,31 @@ fn sol(lamports: u64) -> String {
     basalt_wire::display_amount(lamports, 9)
 }
 
+/// A path with `~` for the home directory.
+pub fn tilde(path: &std::path::Path) -> String {
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    match home.as_deref().and_then(|h| path.strip_prefix(h).ok()) {
+        Some(rest) if !rest.as_os_str().is_empty() => format!("~/{}", rest.display()),
+        _ => path.display().to_string(),
+    }
+}
+
+/// The wallet key and fee key paths with what each is for, and the backup line.
+pub fn keys_block(key: &str, fees: &str, styled: bool) -> String {
+    let width = key.chars().count().max(fees.chars().count()) + 3;
+    let row = |label: &str, path: &str, use_: &str| {
+        let label = paint(&format!("{label:<13}"), 2, styled);
+        format!("  {label}{path:<width$}{use_}\n")
+    };
+    row("Wallet key", key, "needed to spend")
+        + &row(
+            "Fee key",
+            fees,
+            "pays network fees and returns an interrupted deposit",
+        )
+        + &format!("  {SAFE}\n")
+}
+
 /// The title line of every screen.
 pub fn header(local: bool, styled: bool) -> String {
     let right = if local {
@@ -171,7 +210,7 @@ pub fn header(local: bool, styled: bool) -> String {
 pub fn screen(wallet: &Wallet, local: bool, styled: bool) -> String {
     let label = |text: &str| paint(&format!("{text:<10}"), 2, styled);
     let mut out = header(local, styled);
-    out += &format!("  {}{}\n\n", label("Address"), wallet.address);
+    out += &format!("  {}{}\n", label("Wallet"), wallet.address);
     out += &format!("  {}{}\n", label("SOL"), sol(wallet.sol));
     for token in &wallet.tokens {
         let kind = if nft(token) { "NFT" } else { "Token" };
@@ -182,8 +221,24 @@ pub fn screen(wallet: &Wallet, local: bool, styled: bool) -> String {
             short(&token.mint.to_string())
         );
     }
+    if let Some(fee) = &wallet.fee {
+        out += &format!("\n  {}{}\n", label("Fee key"), fee.address);
+        let amount = format!("{:<14}", sol(fee.sol));
+        out += &format!("  {}{amount}{FEE_USE}\n", label("SOL"));
+    }
+    let mut hints = String::new();
     if wallet.sol == 0 && wallet.tokens.is_empty() {
-        out += &format!("\n  {FUND}\n");
+        let fund = if local { FUND_LOCAL } else { FUND_DEVNET };
+        hints += &format!("  {fund}\n");
+    }
+    if let Some(fee) = wallet.fee.as_ref().filter(|f| f.missing > 0) {
+        hints += &format!(
+            "  Add at least {} SOL to the fee key before your first send.\n",
+            sol(fee.missing)
+        );
+    }
+    if !hints.is_empty() {
+        out += &format!("\n{hints}");
     }
     out += "\n  1  Send\n  2  Receive\n  3  Refresh\n  4  More\n";
     if wallet.deposit > 0 {
@@ -215,6 +270,11 @@ pub fn command(words: &[String], options: &[String]) -> Result<Args, String> {
     }
 }
 
+fn more_entries(close: bool) -> Vec<&'static str> {
+    let first = close.then_some(CLOSE_TOKEN);
+    first.into_iter().chain([BACKUP_TITLE, HELP]).collect()
+}
+
 fn words(items: &[&str]) -> Vec<String> {
     items.iter().map(|s| s.to_string()).collect()
 }
@@ -244,7 +304,7 @@ impl Session {
     }
 
     fn title(&self, text: &str) {
-        println!("\n{}", paint(text, 1, self.styled));
+        println!("\n  {}", paint(text, 1, self.styled));
     }
 
     fn ask<T>(
@@ -266,14 +326,15 @@ impl Session {
     fn run(&mut self, items: &[String]) {
         match command(items, &self.options) {
             Ok(args) => {
+                println!();
                 run_main(args);
             }
             Err(text) => eprint!("{text}"),
         }
     }
 
-    fn paths(&self) -> Result<(std::path::PathBuf, std::path::PathBuf), Fail> {
-        let args = command(&words(&["assets"]), &self.options).map_err(|t| Fail {
+    fn paths(&self, verb: &str) -> Result<(std::path::PathBuf, std::path::PathBuf), Fail> {
+        let args = command(&words(&[verb]), &self.options).map_err(|t| Fail {
             text: t.trim().to_string(),
             detail: t,
         })?;
@@ -283,7 +344,7 @@ impl Session {
     }
 
     fn wallet(&self) -> Result<Wallet, Fail> {
-        let (key_path, fee_path) = self.paths()?;
+        let (key_path, fee_path) = self.paths("assets")?;
         let profile = if self.local {
             basalt_net::local()
         } else {
@@ -293,7 +354,25 @@ impl Session {
         let (rpc, program) = basalt_net::open(&profile)?;
         let vault = basalt_flow::vault_state(&rpc, &program, &profile.domain, &key, &address)?;
         let balance = basalt_flow::sol_balance(&rpc, &vault)?;
+        let fee = if std::fs::symlink_metadata(&fee_path).is_ok() {
+            let payer = basalt_keys::read_fee_key(&fee_path)?;
+            let budget = basalt_flow::fee_budget(&rpc, &crate::commands::fee_pubkey(&payer))?;
+            let get = |name: &str| budget[name].as_u64().unwrap_or(0);
+            let missing = if get("sends") == 0 {
+                get("minimum").saturating_sub(get("fee_balance"))
+            } else {
+                0
+            };
+            Some(Fee {
+                address: crate::commands::fee_pubkey(&payer).to_string(),
+                sol: get("fee_balance"),
+                missing,
+            })
+        } else {
+            None
+        };
         Ok(Wallet {
+            fee,
             address: address.to_string(),
             sol: balance["spendable_lamports"].as_u64().unwrap_or(0),
             tokens: basalt_assets::list_tokens(&rpc, &vault.address)?,
@@ -307,7 +386,6 @@ impl Session {
         let token = if tokens.is_empty() {
             None
         } else {
-            println!("{WHAT}");
             println!("  1  SOL  {} available", sol(wallet.sol));
             for (at, t) in tokens.iter().enumerate() {
                 println!(
@@ -318,14 +396,14 @@ impl Session {
                 );
             }
             let count = tokens.len() + 1;
-            let at = self.ask("> ", NOT_CHOICE, |l| pick(l, count))?;
+            let at = self.ask(WHAT, NOT_CHOICE, |l| pick(l, count))?;
             (at > 0).then(|| tokens[at - 1])
         };
         let amount = match token {
             Some(t) if nft(t) => "1".to_string(),
             _ => {
                 let available = token.map_or(sol(wallet.sol), |t| t.ui_amount.clone());
-                let prompt = format!("Amount (up to {available}) ");
+                let prompt = format!("  Amount (up to {available})  > ");
                 self.ask(&prompt, NOT_AMOUNT, |l| {
                     valid_amount(l).then(|| l.to_string())
                 })?
@@ -338,13 +416,16 @@ impl Session {
 
     fn receive(&self, wallet: &Wallet) {
         self.title(RECEIVE_TITLE);
-        println!("{}", wallet.address);
+        println!("\n  {}\n", wallet.address);
         let network = if self.local {
             "the local network"
         } else {
             "devnet (test SOL only)"
         };
-        println!("Send SOL, tokens and NFTs to this address on {network}.");
+        println!("  Send SOL, tokens and NFTs to this address on {network}.");
+        if let Some(fee) = &wallet.fee {
+            println!("  Network fees are paid by your fee key: {}", fee.address);
+        }
     }
 
     fn more(&mut self, wallet: &Wallet) -> Option<()> {
@@ -354,39 +435,44 @@ impl Session {
             .filter(|t| t.associated && t.amount == 0)
             .collect();
         self.title(MORE);
-        if !empty.is_empty() {
-            println!("{CLOSE_TOKEN}");
+        let entries = more_entries(!empty.is_empty());
+        for (at, entry) in entries.iter().enumerate() {
+            println!("  {}  {entry}", at + 1);
         }
-        println!("{BACKUP}\n{HELP}\n{BACK}");
-        match self.read("> ")?.as_str() {
-            "1" if !empty.is_empty() => {
+        println!("{BACK}");
+        let line = self.read(PICK)?;
+        match pick(&line, entries.len()).map(|at| entries[at]) {
+            Some(CLOSE_TOKEN) => {
                 self.title(CLOSE_TITLE);
                 for (at, t) in empty.iter().enumerate() {
                     println!("  {}  {}", at + 1, t.mint);
                 }
-                let at = self.ask("> ", NOT_CHOICE, |l| pick(l, empty.len()))?;
+                let at = self.ask(PICK, NOT_CHOICE, |l| pick(l, empty.len()))?;
                 self.run(&words(&["close-token", &empty[at].mint.to_string()]));
             }
-            "2" => {
+            Some(BACKUP_TITLE) => {
                 self.title(BACKUP_TITLE);
-                match self.paths() {
-                    Ok((key, fees)) => println!("{}", backup_line(&key, &fees)),
+                match self.paths("assets") {
+                    Ok((key, fees)) => {
+                        print!("\n{}", keys_block(&tilde(&key), &tilde(&fees), self.styled))
+                    }
                     Err(fail) => show_error(&fail),
                 }
             }
-            "3" => println!("{}{PLANS}", crate::args::help(None)),
-            _ => return None,
+            Some(_) => println!("{}  {PLANS}", crate::args::help(None)),
+            None => return None,
         }
         Some(())
     }
 
     fn first_start(&mut self) -> Result<bool, Fail> {
-        let (key, fees) = self.paths()?;
+        let (key, _) = self.paths("assets")?;
         if std::fs::symlink_metadata(&key).is_ok() {
             return Ok(true);
         }
         print!("{}", header(self.local, self.styled));
-        println!("{}", intro(&key));
+        let folder = tilde(key.parent().unwrap_or(&key));
+        println!("  {NO_WALLET}\n  Basalt creates a wallet key and a fee key in {folder}. Nothing is sent to the network.");
         let answer = self
             .read(CREATE)
             .unwrap_or_else(|| "n".into())
@@ -396,15 +482,14 @@ impl Session {
             self.pause(CLOSE);
             return Ok(false);
         }
-        if run_main(command(&words(&["new"]), &self.options).map_err(|t| Fail {
-            text: t.clone(),
-            detail: t,
-        })?) != 0
-        {
-            self.pause(CLOSE);
-            return Ok(false);
+        let (key, fees) = self.paths("new")?;
+        if std::fs::symlink_metadata(&fees).is_err() {
+            let payer = crate::commands::fresh_fee_key()?;
+            basalt_keys::save_key(&fees, basalt_keys::fee_key_json(&payer).as_bytes())?;
         }
-        println!("{}", backup_line(&key, &fees));
+        crate::commands::create_key(&key)?;
+        println!("\n  {READY}\n");
+        print!("{}", keys_block(&tilde(&key), &tilde(&fees), self.styled));
         self.pause(CONTINUE);
         Ok(!self.ended)
     }
@@ -422,7 +507,7 @@ impl Session {
                 Err(fail) => {
                     show_error(&fail);
                     println!("{RETRY}");
-                    if self.read("> ")?.to_lowercase() != "r" {
+                    if self.read(PICK)?.to_lowercase() != "r" {
                         self.pause(CLOSE);
                         return None;
                     }
@@ -503,6 +588,7 @@ mod tests {
             sol,
             tokens,
             deposit,
+            fee: None,
         }
     }
 
@@ -524,7 +610,9 @@ mod tests {
             text.starts_with("  Basalt                                  devnet · test SOL only\n")
         );
         assert_eq!(text.lines().next().unwrap().chars().count(), 64);
-        assert!(text.contains(&format!("  Address   {A}\n\n  SOL       0\n\n  {FUND}\n")));
+        assert!(text.contains(&format!(
+            "  Wallet    {A}\n  SOL       0\n\n  {FUND_DEVNET}\n\n  1"
+        )));
         assert!(!text.contains("  r  "));
         assert!(text.ends_with("  4  More\n  q  Quit\n"));
     }
@@ -535,7 +623,7 @@ mod tests {
         let text = screen(&wallet(1_250_000_000, tokens, 1_538_160), true, false);
         assert!(text.starts_with(&format!("  Basalt{}local\n", " ".repeat(51))));
         assert!(text.contains("  SOL       1.25\n  Token     20            So11…112\n  NFT       1             US51…LFx\n"));
-        assert!(!text.contains(FUND));
+        assert!(!text.contains(FUND_LOCAL) && !text.contains("Fee key"));
         assert!(text.contains("  r  Return the waiting deposit (1,538,160 lamports)\n  q  Quit\n"));
     }
 
@@ -543,8 +631,39 @@ mod tests {
     fn styled_screen() {
         let text = screen(&wallet(0, vec![], 0), false, true);
         assert!(text.starts_with("  \x1b[1mBasalt\x1b[0m"));
-        assert!(text.contains("\x1b[2mAddress   \x1b[0m"));
+        assert!(text.contains("\x1b[2mWallet    \x1b[0m"));
         assert_eq!(text.matches("\x1b[").count(), 6);
+    }
+
+    #[test]
+    fn fee_block_and_hints() {
+        let mut w = wallet(0, vec![], 0);
+        w.fee = Some(Fee {
+            address: M.into(),
+            sol: 2_000_000,
+            missing: 1_500_000,
+        });
+        let text = screen(&w, true, false);
+        assert!(text.contains(&format!(
+            "  SOL       0\n\n  Fee key   {M}\n  SOL       0.002         {FEE_USE}\n\n  {FUND_LOCAL}\n  Add at least 0.0015 SOL to the fee key before your first send.\n\n  1  Send\n"
+        )));
+        w.sol = 1;
+        w.fee.as_mut().unwrap().missing = 0;
+        let text = screen(&w, true, false);
+        assert!(text.contains(&format!("{FEE_USE}\n\n  1  Send\n")));
+    }
+
+    #[test]
+    fn keys_and_more() {
+        assert_eq!(
+            keys_block("~/.basalt/key.pem", "~/.basalt/fees.json", false),
+            format!("  Wallet key   ~/.basalt/key.pem     needed to spend\n  Fee key      ~/.basalt/fees.json   pays network fees and returns an interrupted deposit\n  {SAFE}\n")
+        );
+        let home = std::path::PathBuf::from(std::env::var_os("HOME").unwrap());
+        assert_eq!(tilde(&home.join(".basalt/key.pem")), "~/.basalt/key.pem");
+        assert_eq!(tilde(std::path::Path::new("/k.pem")), "/k.pem");
+        assert_eq!(more_entries(true), vec![CLOSE_TOKEN, BACKUP_TITLE, HELP]);
+        assert_eq!(more_entries(false), vec![BACKUP_TITLE, HELP]);
     }
 
     #[test]

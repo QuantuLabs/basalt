@@ -1193,18 +1193,21 @@ pub fn waiting_deposit(
     })
 }
 
+/// A new fee key, or the test key when `BASALT_TEST_FEEKEY` names one in a debug build.
+pub fn fresh_fee_key() -> Result<SigningKey, Fail> {
+    #[cfg(debug_assertions)]
+    if let Ok(test) = std::env::var("BASALT_TEST_FEEKEY") {
+        return Ok(read_fee_key(Path::new(&test))?);
+    }
+    Ok(basalt_keys::create_fee_key()?)
+}
+
 /// The fee key; when its file is missing, creates it and prints its address and the lamports to put on it.
 pub fn ensure_fee_key(rpc: &Rpc, fee_path: &Path) -> Result<SigningKey, Fail> {
     if lexists(fee_path) {
         return Ok(read_fee_key(fee_path)?);
     }
-    #[cfg(debug_assertions)]
-    let payer = match std::env::var("BASALT_TEST_FEEKEY") {
-        Ok(test) => read_fee_key(Path::new(&test))?,
-        Err(_) => basalt_keys::create_fee_key()?,
-    };
-    #[cfg(not(debug_assertions))]
-    let payer = basalt_keys::create_fee_key()?;
+    let payer = fresh_fee_key()?;
     let budget = flow::fee_budget(rpc, &fee_pubkey(&payer))?;
     basalt_keys::save_key(fee_path, basalt_keys::fee_key_json(&payer).as_bytes())?;
     println!(
