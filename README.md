@@ -222,6 +222,10 @@ working [example](examples/session) that opens a trading session.
   and a call with 48 accounts, each recorded in [`demo/devnet.json`](demo/devnet.json).
   A frozen token account, a frozen Core asset and a token with an active
   transfer hook are refused before any fee.
+  [`demo/devnet-paths.json`](demo/devnet-paths.json) records, on the deployed
+  bytes, a first send from an empty address and from an address under its
+  rent, a plan cancelled and its claim refused, a Core asset, and a Metaplex
+  NFT with its metadata and edition.
 
 ## Scope
 
