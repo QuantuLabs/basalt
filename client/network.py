@@ -34,7 +34,7 @@ MAINNET_PROGRAM = bytes(Pubkey.from_string('BASALLukwuXwv7d2iNsg1DeC6wmooo5GuoUf
 MAINNET = Profile(
     'mainnet', bytes(Pubkey.from_string(MAINNET_GENESIS)), MAINNET_PROGRAM,
     'BASALT_MAINNET_FEE_PAYER', MAINNET_GENESIS,
-    'https://api.mainnet-beta.solana.com',
+    'https://api.mainnet.solana.com',
 )
 ACCEPTED = (('1ff4557ff6b1942ae4fe881c431d87863ef8179eab9399dc61a838e4b676cca8', 35_712),)
 MAINNET_ABSENT = "Basalt is not on mainnet yet. Use basalt --network devnet for test SOL."
@@ -81,24 +81,35 @@ def accepted(program):
                and hashlib.sha256(program[:size]).hexdigest() == digest for digest, size in ACCEPTED)
 
 
+PROGRAM_DATA = {
+    "mainnet": "DCrcnVQtEHboVGU6EL6NKCXuxMcas47w7Jkt1sZeg4wZ",
+    "devnet": "Akw4cpLz19jFuBLtfDMtGeEr7q7QtymXS4FiTtcv351a",
+}
+
+
 def _raw_account(rpc, address):
     account = rpc("getAccountInfo", [address, {"commitment": "confirmed", "encoding": "base64"}])["value"]
     if account is None:
         return None
-    return account["owner"], base64.b64decode(account["data"][0])
+    data = account["data"]
+    if not isinstance(account["executable"], bool) or len(data) != 2 or data[1] != "base64":
+        raise ValueError("invalid account data")
+    return account["owner"], account["executable"], base64.b64decode(data[0], validate=True)
 
 
 def program_check(rpc, profile):
     """On mainnet, refuse a send unless the program exists with accepted bytes."""
     if profile.name != "mainnet":
         return
+    pinned = PROGRAM_DATA[profile.name]
     program = _raw_account(rpc, str(Pubkey.from_bytes(profile.program)))
-    if program is None or program[0] != UPGRADEABLE_LOADER or len(program[1]) < 36 or program[1][:4] != b"\x02\0\0\0":
+    if (program is None or program[:2] != (UPGRADEABLE_LOADER, True) or len(program[2]) != 36
+            or program[2][:4] != b"\x02\0\0\0" or program[2][4:36] != bytes(Pubkey.from_string(pinned))):
         raise ValueError(MAINNET_ABSENT)
-    data = _raw_account(rpc, str(Pubkey.from_bytes(program[1][4:36])))
-    if data is None or data[0] != UPGRADEABLE_LOADER or len(data[1]) < 45:
+    data = _raw_account(rpc, pinned)
+    if data is None or data[:2] != (UPGRADEABLE_LOADER, False) or len(data[2]) < 45 or data[2][:4] != b"\x03\0\0\0":
         raise ValueError(MAINNET_ABSENT)
-    if not accepted(data[1][45:]):
+    if not accepted(data[2][45:]):
         raise ValueError(MAINNET_OTHER)
 
 

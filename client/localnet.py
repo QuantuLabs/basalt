@@ -42,10 +42,11 @@ HEAD_LEN = 2928
 LAYER_LEN = 704
 MAX_CU = 1_400_000
 POLL_INTERVAL = 0.1
-REMOTE_POLL_INTERVAL = 0.5
-BUSY_PAUSES = (0.5, 1.0, 2.0, 4.0)
+REMOTE_POLL_INTERVAL = 1.2
+REMOTE_FIRST_POLL = 0.8
+REMOTE_RESEND_INTERVAL = 1.0
 BUSY_WAIT = 10.0
-BUSY_WAITS = 2
+BUSY_WAITS = 3
 
 
 def _seconds(text):
@@ -150,7 +151,7 @@ def _kept(profile, method, params, timeout):
 
 
 def _rpc(profile: Profile, method: str, params: list[Any],
-         timeout: float = RPC_TIMEOUT + sum(BUSY_PAUSES) + BUSY_WAIT * BUSY_WAITS) -> Any:
+         timeout: float = RPC_TIMEOUT + BUSY_WAIT * BUSY_WAITS) -> Any:
     if profile.genesis and _kept(profile, "getGenesisHash", [], timeout) != profile.genesis:
         forget()
         raise ValueError(not_this_network(profile))
@@ -159,16 +160,20 @@ def _rpc(profile: Profile, method: str, params: list[Any],
     return _rpc_once(profile, method, params, timeout)
 
 
+def reply_limit(method: str) -> int:
+    """The largest reply accepted for a method: 8 MiB for listings, 64 KiB otherwise."""
+    return 8 * 1024 * 1024 if method in ("getTokenAccountsByOwner", "getMultipleAccounts") else 65536
+
+
 def _rpc_once(profile: Profile, method: str, params: list[Any], timeout: float) -> Any:
     request = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
-    limit = 8 * 1024 * 1024 if method == "getTokenAccountsByOwner" else 65536
+    limit = reply_limit(method)
     deadline = time.monotonic() + timeout
     sent = []
-    for pause in (*BUSY_PAUSES, *[None] * BUSY_WAITS, False):
+    for waits_left in range(BUSY_WAITS, -1, -1):
         try:
             status, body, retry = _exchange(profile, request, limit, deadline, sent)
-            if pause is None:
-                pause = BUSY_WAIT if retry is None else min(retry, BUSY_WAIT)
+            pause = BUSY_WAIT if retry is None else min(retry, BUSY_WAIT)
             if status == 200:
                 reply = json.loads(body)
                 if (not isinstance(reply, dict) or reply.get("jsonrpc") != "2.0"
@@ -177,7 +182,7 @@ def _rpc_once(profile: Profile, method: str, params: list[Any], timeout: float) 
                 if reply.get("error") is not None:
                     raise RPCError(method, reply["error"], len(sent))
                 return reply["result"]
-            if status != 429 or pause is False or time.monotonic() + pause > deadline:
+            if status != 429 or waits_left == 0 or time.monotonic() + pause > deadline:
                 raise ValueError(f"HTTP {status}")
         except RPCError:
             raise
@@ -335,10 +340,12 @@ def _broadcast(rpc, tx, label, options):
     except (ValueError, KeyError, TypeError, KeyboardInterrupt) as error:
         raise _unknown(label, [signature]) from error
     _SENT[signature] = wire
+    _LAST_SENT[0] = time.monotonic()
     return signature
 
 
 _SENT = {}
+_LAST_SENT = [None]
 
 
 def _resend(rpc, signatures, deadline):
@@ -350,6 +357,7 @@ def _resend(rpc, signatures, deadline):
                 rpc("sendTransaction", [_SENT[signature], {"skipPreflight": True, "preflightCommitment": "confirmed",
                                                            "encoding": "base64", "maxRetries": 0}],
                     remaining - RESEND_INTERVAL)
+                _LAST_SENT[0] = time.monotonic()
             except ValueError:
                 pass
 
@@ -380,9 +388,13 @@ def _send_step(rpc, label, instructions, payer, price, *, commitment="confirmed"
 
 def _wait(rpc, signatures, *, processed=False):
     deadline = time.monotonic() + CONFIRM_TIMEOUT
-    local = getattr(rpc, "args", (LOCAL,))[0].endpoint is None
-    interval = POLL_INTERVAL if local else REMOTE_POLL_INTERVAL
-    resend = time.monotonic() + RESEND_INTERVAL
+    endpoint = getattr(rpc, "args", (LOCAL,))[0].endpoint
+    local = endpoint is None or endpoint_parts(endpoint)[1] in ("127.0.0.1", "localhost")
+    interval, every = (POLL_INTERVAL, RESEND_INTERVAL) if local else (REMOTE_POLL_INTERVAL, REMOTE_RESEND_INTERVAL)
+    if not local and _LAST_SENT[0] is not None:
+        time.sleep(max(0, min(_LAST_SENT[0] + REMOTE_FIRST_POLL, deadline) - time.monotonic()))
+    resend = time.monotonic() + every
+    turn = 0
     ready = ("processed", "confirmed", "finalized") if processed else ("confirmed", "finalized")
     try:
         while (remaining := deadline - time.monotonic()) > 0:
@@ -397,8 +409,12 @@ def _wait(rpc, signatures, *, processed=False):
             if all(value is not None and value["confirmationStatus"] in ready for value in values):
                 return values
             if time.monotonic() >= resend:
-                _resend(rpc, [signature for signature, value in zip(signatures, values) if value is None], deadline)
-                resend = time.monotonic() + RESEND_INTERVAL
+                unseen = [signature for signature, value in zip(signatures, values) if value is None]
+                if not local and unseen:
+                    unseen = [unseen[turn % len(unseen)]]
+                    turn += 1
+                _resend(rpc, unseen, deadline)
+                resend = time.monotonic() + every
             time.sleep(min(interval, max(0, deadline - time.monotonic())))
         raise ValueError("confirmation timed out")
     except (ValueError, KeyError, TypeError, KeyboardInterrupt) as error:

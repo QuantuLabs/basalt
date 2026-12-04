@@ -70,7 +70,7 @@ fn version_and_guided_start_without_a_terminal() {
     let (out, _, code) = run(&[]);
     assert!(
         out.starts_with("No wallet key yet.")
-            && out.ends_with("\nRun basalt new to create your wallet.\n"),
+            && out.ends_with("\nRun basalt --network mainnet new to create your wallet.\n"),
         "{out}"
     );
     assert_eq!(code, 0);

@@ -56,9 +56,9 @@ if __name__ == "__main__":
     assert [wallet.token_units({**token, "scaled": scaled}) for scaled in (True, False)] == ["1 (unscaled)", "1"]
     default = os.path.expanduser("~/.basalt/fees.json")
     given = argparse.Namespace(local=False, fees=default)
-    assert wallet.command_text(given, "reclaim", key=False) == f"./basalt reclaim --fees {default}"
+    assert wallet.command_text(given, "reclaim", key=False) == f"./basalt --network mainnet reclaim --fees {default}"
     os.environ["BASALT_FEES"] = default
-    assert wallet.command_text(argparse.Namespace(local=False), "reclaim", key=False) == f"./basalt reclaim --fees {default}"
+    assert wallet.command_text(argparse.Namespace(local=False), "reclaim", key=False) == f"./basalt --network mainnet reclaim --fees {default}"
     del os.environ["BASALT_FEES"]
     assert positive_amount("18446744073709551615") == (1 << 64) - 1
     assert recipient_address(str(vault)) == bytes(vault)
@@ -98,11 +98,55 @@ if __name__ == "__main__":
             except ValueError as error:
                 return str(error), slept
 
-    assert busy(5, 2.0) == (7, [0.5, 1.0, 2.0, 4.0, 2.0])
-    assert busy(6, 30.0) == (7, [0.5, 1.0, 2.0, 4.0, 10.0, 10.0])
-    assert busy(6, None) == (7, [0.5, 1.0, 2.0, 4.0, 10.0, 10.0])
-    assert busy(7, 1.0) == ("Solana RPC getSlot: HTTP 429", [0.5, 1.0, 2.0, 4.0, 1.0, 1.0])
+    assert busy(1, 2.0) == (7, [2.0])
+    assert busy(3, 30.0) == (7, [10.0, 10.0, 10.0])
+    assert busy(3, None) == (7, [10.0, 10.0, 10.0])
+    assert busy(4, 1.0) == ("Solana RPC getSlot: HTTP 429", [1.0, 1.0, 1.0])
     endpoint = argparse.Namespace(local=False, network="devnet", rpc="https://rpc.example")
     assert wallet.command_text(endpoint, "claim", key=False) == "./basalt --network devnet claim"
     assert wallet.rpc_note(endpoint) == " Use the same --rpc."
+    import localnet
+    assert [localnet.reply_limit(m) for m in ("getMultipleAccounts", "getTokenAccountsByOwner", "getSlot")] == [
+        8 << 20, 8 << 20, 65536]
+    from network import DEVNET, LOCAL, MAINNET
+    for public in (MAINNET, DEVNET):
+        scoped = argparse.Namespace(domain=public.domain, program=public.program, vault=None, expires=9)
+        try:
+            wallet.offline(scoped, None, bytes(32), LOCAL)
+            raise AssertionError("signed a public scope under --local")
+        except ValueError as error:
+            assert str(error) == f"This wallet program is the one of {public.name}. Use --network {public.name}."
+    for empty in (dict(network=""), dict(rpc="")):
+        try:
+            wallet.choose_profile(argparse.Namespace(local=False, **empty))
+            raise AssertionError("accepted an empty choice")
+        except ValueError:
+            pass
+    import assets
+    from solders.pubkey import Pubkey as Key
+    mint, system = Key(bytes([7] * 32)), str(Key(bytes(32)))
+
+    def refusing(method, params):
+        raise localnet.RPCError(method, "Invalid param: could not find mint")
+
+    def text(call):
+        try:
+            call()
+        except (ValueError, argparse.ArgumentTypeError) as error:
+            return str(error)
+        raise AssertionError("accepted a mistake")
+    named = argparse.Namespace(profile=MAINNET)
+    owned = lambda rpc, address: (system, b"", 1)
+    others = [Key(bytes([n] * 32)) for n in (1, 2, 3)]
+    for actual, expected in [
+        (text(lambda: wallet.send_amount("0", 9, False)), "Enter a positive amount, such as 0.25."),
+        (text(lambda: wallet.recipient_address("notanaddress")), "notanaddress is not a Solana address."),
+        (text(lambda: wallet.on_network(lambda: assets.mint_details(refusing, owned, mint), named)),
+         f"{mint} is not a token mint on mainnet. Check the mint with ./basalt assets."),
+        (text(lambda: wallet.on_network(lambda: assets.prepare_close(refusing, owned, others[0], mint), named)),
+         f"{mint} is not a token mint on mainnet. Check the mint with ./basalt assets."),
+        (text(lambda: wallet.on_network(lambda: assets.prepare_core(refusing, owned, others[0], others[1], mint, others[2], None), named)),
+         f"{mint} is not a Metaplex Core asset on mainnet."),
+    ]:
+        assert actual == expected, (actual, expected)
     print("Basalt client self-test passed")

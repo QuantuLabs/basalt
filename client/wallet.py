@@ -93,9 +93,22 @@ def vault_address(key, domain=DEMO_DOMAIN, program=DEMO_PROGRAM):
     return address
 
 
+def on_network(call, args):
+    try:
+        return call()
+    except ValueError as error:
+        text = str(error)
+        network = getattr(args.profile, "name", None)
+        named = (text.replace(" is not a token mint.", f" is not a token mint on {network}. Check the mint with ./basalt assets.")
+                 .replace(" is not a Metaplex Core asset.", f" is not a Metaplex Core asset on {network}."))
+        if network is None or named == text or text.startswith("Solana RPC"):
+            raise
+        raise ValueError(named) from error
+
+
 def hex32(value):
     if not re.fullmatch(r"[0-9a-fA-F]{64}", value):
-        raise argparse.ArgumentTypeError("expected exactly 64 hex digits")
+        raise argparse.ArgumentTypeError(f"{value} is not 64 hex digits.")
     return bytes.fromhex(value)
 
 
@@ -103,34 +116,36 @@ def recipient_address(value):
     if re.fullmatch(r"[a-fA-F0-9]{64}", value):
         return bytes.fromhex(value)
     try:
-        return bytes(solana_pubkey().from_string(value))
-    except ValueError as error:
-        raise argparse.ArgumentTypeError(str(error)) from error
+        if len(value) <= 44:
+            return bytes(solana_pubkey().from_string(value))
+    except ValueError:
+        pass
+    raise argparse.ArgumentTypeError(f"{value} is not a Solana address.")
 
 
 def uint64(value):
     if not re.fullmatch(r"[0-9]+", value):
-        raise argparse.ArgumentTypeError("expected an unsigned 64-bit decimal integer")
+        raise argparse.ArgumentTypeError(f"{value} is not a whole number. Enter digits only, such as 1000.")
     digits = value.lstrip("0") or "0"
     if len(digits) > 20 or int(digits) >= 1 << 64:
-        raise argparse.ArgumentTypeError("value exceeds unsigned 64-bit range")
+        raise argparse.ArgumentTypeError(f"{value} is too large.")
     return int(digits)
 
 
 def payment(value):
     recipient, separator, amount = value.partition(":")
     if not separator:
-        raise argparse.ArgumentTypeError("expected RECIPIENT:LAMPORTS")
+        raise argparse.ArgumentTypeError(f"{value} is not a payment. Write it as RECIPIENT:LAMPORTS.")
     amount = uint64(amount)
     if not amount:
-        raise argparse.ArgumentTypeError("payment amount must be positive")
+        raise argparse.ArgumentTypeError("Enter a positive amount, such as 0.25.")
     return recipient_address(recipient), amount
 
 
 def positive_amount(value):
     amount = uint64(value)
     if not amount:
-        raise argparse.ArgumentTypeError("amount must be positive")
+        raise argparse.ArgumentTypeError("Enter a positive amount, such as 0.25.")
     return amount
 
 
@@ -142,6 +157,8 @@ def display_amount(amount, decimals):
 
 
 def token_units(token):
+    if token.get("unread"):
+        return f"{token['amount']:,} base units, mint not readable"
     computed = display_amount(token["amount"], token["decimals"])
     return f"{computed} (unscaled)" if token["scaled"] else computed
 
@@ -286,24 +303,25 @@ EARLIER = 16
 def command_text(args, verb, fees=None, key=True):
     import shlex
 
+    profile = choose_profile(args)
     parts = ["./basalt"]
-    if args.local:
+    if profile.name == "local":
         parts.append("--local")
-    elif network_given(args) not in (None, "mainnet"):
-        parts.extend(("--network", network_given(args)))
+    else:
+        parts.extend(("--network", profile.name))
     parts.append(verb)
-    if key and getattr(args, "key", None):
-        parts.extend(("--key", args.key))
+    if key and (getattr(args, "key", None) or os.environ.get("BASALT_KEY")):
+        parts.extend(("--key", getattr(args, "key", None) or os.environ["BASALT_KEY"]))
+    fees = fees or getattr(args, "fees", None) or os.environ.get("BASALT_FEES") or os.environ.get(profile.payer_env)
     if fees:
         parts.extend(("--fees", fees))
-    elif getattr(args, "fees", None) or os.environ.get("BASALT_FEES"):
-        parts.extend(("--fees", getattr(args, "fees", None) or os.environ["BASALT_FEES"]))
     return shlex.join(parts)
 
 
 def rpc_note(args):
     """The sentence that follows a printed command when a custom endpoint is in use."""
-    return " Use the same --rpc." if getattr(args, "rpc", None) is not None else ""
+    custom = not args.local and os.environ.get("BASALT_RPC")
+    return " Use the same --rpc." if getattr(args, "rpc", None) is not None or custom else ""
 
 
 def network_given(args):
@@ -319,15 +337,18 @@ def choose_profile(args):
     from network import DEVNET, LOCAL, MAINNET, with_endpoint
 
     devnet = getattr(args, "devnet", False)
-    option = getattr(args, "network", None) or ("devnet" if devnet else None)
+    option = network_given(args) if getattr(args, "network", None) is not None or devnet else None
     if args.local and option is not None or devnet and getattr(args, "network", "devnet") != "devnet":
         raise ValueError("Choose one network with --local or --devnet.")
     if args.local:
         return LOCAL
-    name = network_given(args) or "mainnet"
+    name = network_given(args)
+    name = "mainnet" if name is None else name
     profiles = {"mainnet": MAINNET, "devnet": DEVNET}
     if name not in profiles:
         raise ValueError("Choose the network mainnet or devnet.")
+    if getattr(args, "rpc", None) == "":
+        raise ValueError("Choose an endpoint URL with --rpc.")
     rpc = getattr(args, "rpc", None) or os.environ.get("BASALT_RPC")
     return with_endpoint(profiles[name], rpc) if rpc else profiles[name]
 
@@ -525,7 +546,8 @@ def send(args, rpc, program, wallet, payer, sign):
             raise ValueError("For a Core asset, give its address with --asset and omit the amount.")
         asset = pubkey(args.asset)
         collection = pubkey(args.collection) if args.collection is not None else None
-        call = prepare_core(rpc, read_account, wallet.address, fee_address, asset, recipient, collection)
+        call = on_network(lambda: prepare_core(rpc, read_account, wallet.address, fee_address, asset, recipient, collection),
+                          args)
         dry_run(rpc, fee_address, [call])
         description = (f"Send one Core asset {asset} to {recipient}."
                        "\nThe fee address is the payer named to the Core program.")
@@ -536,7 +558,7 @@ def send(args, rpc, program, wallet, payer, sign):
         from assets import mint_details, prepare_token
 
         mint = pubkey(args.token)
-        details = mint_details(rpc, read_account, mint)
+        details = on_network(lambda: mint_details(rpc, read_account, mint), args)
         _, decimals, space, _ = details
         amount = send_amount(args.amount, decimals, args.raw)
         setup, call, token_fee, missing = prepare_token(rpc, read_account, wallet.address, fee_address, mint,
@@ -668,7 +690,8 @@ def close_token(args, rpc, program, wallet, payer, sign):
     from localnet import dry_run, read_account, relay, settled
 
     mint = solana_pubkey().from_bytes(args.token)
-    call, address, rent, native = prepare_close(rpc, read_account, wallet.address, mint)
+    call, address, rent, native = on_network(lambda: prepare_close(rpc, read_account, wallet.address, mint),
+                                             args)
     dry_run(rpc, payer.pubkey(), [call])
     description = f"Close {'' if native else 'empty '}token account {address} and return {rent:,} lamports to {wallet.address}."
     if any(wallet.head):
@@ -689,6 +712,11 @@ def offline(args, pem, key, profile):
     program = args.program or profile.program
     if profile.endpoint is not None and (domain, program) != (profile.domain, profile.program):
         raise ValueError(f"The chosen wallet program does not match {profile.name}. Use --local for a test deployment.")
+    from network import DEVNET, MAINNET
+
+    for public in (MAINNET, DEVNET):
+        if profile.name == "local" and (domain, program) == (public.domain, public.program):
+            raise ValueError(f"This wallet program is the one of {public.name}. Use --network {public.name}.")
     address = bytes(vault_address(key, domain, program))
     if args.vault is not None and args.vault != address:
         raise ValueError("The wallet address does not match this key and network.")
@@ -705,16 +733,18 @@ def offline(args, pem, key, profile):
 
 
 def command_parser():
-    def shared(parser):
+    def shared(parser, top=False):
         for name in ("local", "devnet", "verbose"):
-            parser.add_argument(f"--{name}", action="store_true", default=argparse.SUPPRESS)
+            parser.add_argument(f"--{name}", action="store_true", default=argparse.SUPPRESS,
+                                help="same as --network devnet" if top and name == "devnet" else None)
         parser.add_argument("--key", metavar="PATH", default=argparse.SUPPRESS)
         parser.add_argument("--fees", metavar="PATH", default=argparse.SUPPRESS)
-        parser.add_argument("--network", metavar="NAME", default=argparse.SUPPRESS)
+        parser.add_argument("--network", metavar="NAME", default=argparse.SUPPRESS,
+                            help="mainnet (the default) or devnet" if top else None)
         parser.add_argument("--rpc", metavar="URL", default=argparse.SUPPRESS)
 
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    shared(parser)
+    shared(parser, top=True)
     commands = parser.add_subparsers(dest="command", required=True)
 
     def command(name, help, *, sends=False):
@@ -818,14 +848,16 @@ def run(args, profile, key_path, fee_path):
         if args.all or getattr(args, "verbose", False):
             tokens = sorted(tokens + empty, key=lambda t: (bytes(solana_pubkey().from_string(t['mint'])),
                                                           bytes(solana_pubkey().from_string(t['address']))))
-        describe(rpc, tokens)
+        describe(rpc, tokens, listing=True)
         print()
         if over is not None:
             print(fit(over_limit_text(over)))
         for token in tokens:
             if not (args.all or token["amount"]):
                 continue
-            print(f"Token {token['mint']} has {token_units(token)} ({token['amount']:,} base units) "
+            units = token_units(token) if token.get("unread") else (
+                f"{token_units(token)} ({token['amount']:,} base units)")
+            print(f"Token {token['mint']} has {units} "
                   f"in {token['address']}" + ("." if token["associated"] else
                                               ", a token account that send and close-token do not use."))
         if empty and not args.all:

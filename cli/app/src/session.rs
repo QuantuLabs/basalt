@@ -12,6 +12,8 @@ const CONTINUE: &str = "  Press Enter to continue";
 const CLOSE: &str = "  Press Enter to close";
 const CREATE: &str = "  Create it now? [Y/n] ";
 const NOTHING: &str = "  Nothing was created.";
+const UNREAD: &str = "  The network could not be read. Choose 3 to try again.";
+const ENV_RPC: &str = "  BASALT_RPC is set: it chooses the endpoint again at the next start.";
 const STALE: &str = "  Not refreshed: these balances are from the last successful read.";
 const RETRY: &str = "  r  Retry   q  Quit";
 const NO_WALLET: &str = "No wallet on this computer yet.";
@@ -60,6 +62,60 @@ pub struct Wallet {
     pub stale: bool,
     /// Why sends are refused on this network, when they are.
     pub notice: Option<String>,
+    /// The network and endpoint these balances were read with.
+    pub profile: basalt_net::Profile,
+    /// True when the network chosen last has not been read yet: no address is shown.
+    pub unread: bool,
+}
+
+impl Wallet {
+    /// The screen of a network that could not be read: no wallet or fee address.
+    pub fn unread(profile: basalt_net::Profile) -> Wallet {
+        Wallet {
+            address: String::new(),
+            sol: 0,
+            tokens: vec![],
+            empty: vec![],
+            over: None,
+            page: 0,
+            deposit: 0,
+            fee: None,
+            no_fee: None,
+            stale: false,
+            notice: None,
+            profile,
+            unread: true,
+        }
+    }
+
+    /// Keeps these balances after a failed refresh on the same network; any other network shows none.
+    pub fn after_failure(&mut self, now: Result<basalt_net::Profile, Fail>) {
+        match now {
+            Ok(now) if now == self.profile && !self.unread => self.stale = true,
+            Ok(now) => *self = Wallet::unread(now),
+            Err(_) => *self = Wallet::unread(self.profile.clone()),
+        }
+    }
+}
+
+/// The Receive text: the address and the network it was read on.
+pub fn receive_text(wallet: &Wallet) -> String {
+    if wallet.unread {
+        return format!("{UNREAD}\n");
+    }
+    let network = match wallet.profile.name {
+        "local" => "the local network",
+        "mainnet" => "mainnet",
+        _ => "devnet (test SOL only)",
+    };
+    let mut out = format!(
+        "  {}\n\n  Send SOL, tokens and NFTs to this address on {network}.\n",
+        wallet.address
+    );
+    if let Some(fee) = &wallet.fee {
+        out += &format!("  Network fees are paid by your fee key: {}\n", fee.address);
+    }
+    out
 }
 
 /// What the screen shows of the fee key.
@@ -142,8 +198,9 @@ pub fn by_prefix(tokens: &[TokenEntry], text: &str) -> Result<usize, String> {
     match found[..] {
         [at] => Ok(at),
         [] => Err(NOT_CHOICE.into()),
-        _ => Err(format!(
-            "  Several tokens start with {text}. Type more characters."
+        _ => Err(found.iter().fold(
+            format!("  Several tokens start with {text}. Type more characters:\n"),
+            |out, &at| out + &format!("  {}\n", tokens[at].mint),
         )),
     }
 }
@@ -365,9 +422,24 @@ pub fn network(profile: &basalt_net::Profile) -> String {
     }
 }
 
-fn short(mint: &basalt_base::Pubkey) -> String {
-    let text = mint.to_string();
-    format!("{}…{}", &text[..4], &text[text.len() - 3..])
+/// Short mint labels for rows shown together, longer until no two of them are equal.
+pub fn short_labels(tokens: &[TokenEntry]) -> Vec<String> {
+    let texts: Vec<String> = tokens.iter().map(|t| t.mint.to_string()).collect();
+    let longest = texts.iter().map(String::len).min().unwrap_or(0);
+    for more in 0.. {
+        if 7 + 2 * more >= longest {
+            break;
+        }
+        let labels: Vec<String> = texts
+            .iter()
+            .map(|t| format!("{}…{}", &t[..4 + more], &t[t.len() - 3 - more..]))
+            .collect();
+        let distinct: std::collections::BTreeSet<&String> = labels.iter().collect();
+        if distinct.len() == labels.len() {
+            return labels;
+        }
+    }
+    texts
 }
 
 fn units(token: &TokenEntry) -> String {
@@ -432,8 +504,9 @@ pub fn send_list(wallet: &Wallet, tokens: &[TokenEntry], page: usize, level: Lev
     let label = |text: &str| paint(&format!("{text:<10}"), "2", level);
     let mut out = entry("1", &format!("{}{}", label("SOL"), sol(wallet.sol)), level);
     let (start, end) = page_range(tokens.len(), page);
+    let shorts = short_labels(&tokens[start..end]);
     for (at, t) in tokens[start..end].iter().enumerate() {
-        let line = format!("{}{:<14}{}", label("Token"), units(t), short(&t.mint));
+        let line = format!("{}{:<14}{}", label("Token"), units(t), shorts[at]);
         out += &entry(&(start + at + 2).to_string(), &line, level);
     }
     out + &pager(tokens.len(), page, level)
@@ -459,15 +532,23 @@ pub fn screen(wallet: &Wallet, right: &str, styled: Level, first: bool) -> Strin
     } else {
         header(right, styled)
     };
+    if wallet.unread {
+        out += &format!("{UNREAD}\n\n");
+        for (k, label) in [("3", "Refresh"), ("4", "More")] {
+            out += &entry(k, label, styled);
+        }
+        return out + &entry("q", "Quit", styled);
+    }
     if wallet.stale {
         out += &format!("{STALE}\n");
     }
     out += &format!("  {}{}\n", label("Wallet"), wallet.address);
     out += &format!("  {}{}\n", label("SOL"), sol(wallet.sol));
     let (start, end) = page_range(wallet.tokens.len(), wallet.page);
-    for token in &wallet.tokens[start..end] {
+    let shorts = short_labels(&wallet.tokens[start..end]);
+    for (token, short) in wallet.tokens[start..end].iter().zip(shorts) {
         let amount = format!("{:<14}", crate::commands::token_units(token));
-        out += &format!("  {}{amount}{}\n", label("Token"), short(&token.mint));
+        out += &format!("  {}{amount}{short}\n", label("Token"));
     }
     if wallet.tokens.len() > PAGE {
         out += &format!("  Tokens {}–{end} of {}\n", start + 1, wallet.tokens.len());
@@ -758,7 +839,7 @@ impl Session {
     fn save(&self, name: &str, value: Option<&str>) -> bool {
         let saved = self.args().map(|args| {
             let path = crate::settings_path(&args);
-            let mut settings = crate::read_settings(&path);
+            let mut settings = crate::read_settings(&path).map_err(|f| f.text)?;
             match value {
                 Some(value) => settings.insert(name.into(), value.into()),
                 None => settings.remove(name),
@@ -775,6 +856,18 @@ impl Session {
                 self.fail(&fail);
                 false
             }
+        }
+    }
+
+    /// Uses this endpoint for the rest of the session, over `BASALT_RPC` when it is set.
+    fn keep_endpoint(&mut self, network: &str, url: &str) {
+        match crate::chosen(&[std::env::var("BASALT_RPC").ok()]) {
+            Some(_) => {
+                self.choose(&["--network", network, "--rpc", url]);
+                println!("{ENV_RPC}");
+                self.pause(CONTINUE);
+            }
+            None => self.choose(&["--network", network]),
         }
     }
 
@@ -798,7 +891,11 @@ impl Session {
         let url = self.read(&ENDPOINT.replace('>', &key(">", self.styled)))?;
         if url.is_empty() {
             if self.save(&name, None) {
-                self.choose(&["--network", profile.name]);
+                let public = crate::named(profile.name)
+                    .ok()?
+                    .endpoint
+                    .unwrap_or_default();
+                self.keep_endpoint(profile.name, &public);
             }
             return None;
         }
@@ -810,7 +907,7 @@ impl Session {
         match checked {
             Ok(()) => {
                 if self.save(&name, Some(&url)) {
-                    self.choose(&["--network", profile.name]);
+                    self.keep_endpoint(profile.name, &url);
                 }
                 None
             }
@@ -849,7 +946,7 @@ impl Session {
         let mut listing = basalt_assets::list_tokens(&rpc, &vault.address)?;
         let (start, end) = page_range(listing.tokens.len(), page);
         let page = start / PAGE;
-        basalt_assets::describe(&rpc, &mut listing.tokens[start..end])?;
+        basalt_assets::describe_listing(&rpc, &mut listing.tokens[start..end])?;
         let no_fee = fee
             .is_none()
             .then(|| crate::commands::no_fee_line(&fee_path));
@@ -858,6 +955,8 @@ impl Session {
             no_fee,
             stale: false,
             notice,
+            profile,
+            unread: false,
             address: address.to_string(),
             sol: balance["spendable_lamports"].as_u64().unwrap_or(0),
             tokens: listing.tokens,
@@ -870,6 +969,10 @@ impl Session {
 
     fn send(&mut self, wallet: &Wallet) -> Option<()> {
         self.title(SEND_TITLE);
+        if wallet.unread {
+            println!("{UNREAD}");
+            return Some(());
+        }
         let mut tokens = sendable(wallet);
         let token = if tokens.is_empty() {
             None
@@ -877,6 +980,9 @@ impl Session {
             let at = self.choose_token(wallet, &mut tokens)?;
             (at > 0).then(|| &tokens[at - 1])
         };
+        if let Some(t) = token {
+            println!("  Mint     {}", t.mint);
+        }
         let amount = match token {
             Some(t) if one_unit(t) => "1".to_string(),
             _ => {
@@ -917,12 +1023,7 @@ impl Session {
                 "p" if start > 0 => page -= 1,
                 _ => match pick(&line, tokens.len() + 1) {
                     Some(at) if at == 0 || (start..end).contains(&(at - 1)) => return Some(at),
-                    Some(at) => {
-                        self.describe(std::slice::from_mut(&mut tokens[at - 1]))
-                            .ok()?;
-                        return Some(at);
-                    }
-                    None => match by_prefix(tokens, &line) {
+                    _ => match by_prefix(tokens, &line) {
                         Ok(at) => {
                             self.describe(std::slice::from_mut(&mut tokens[at])).ok()?;
                             return Some(at + 1);
@@ -937,16 +1038,7 @@ impl Session {
 
     fn receive(&self, wallet: &Wallet) {
         self.title(RECEIVE_TITLE);
-        println!("  {}\n", wallet.address);
-        let network = match self.profile().map(|p| p.name) {
-            Ok("local") => "the local network",
-            Ok("mainnet") => "mainnet",
-            _ => "devnet (test SOL only)",
-        };
-        println!("  Send SOL, tokens and NFTs to this address on {network}.");
-        if let Some(fee) = &wallet.fee {
-            println!("  Network fees are paid by your fee key: {}", fee.address);
-        }
+        print!("{}", receive_text(wallet));
     }
 
     fn more(&mut self, wallet: &Wallet) -> Option<()> {
@@ -1099,7 +1191,7 @@ pub fn run(options: Vec<String>) -> i32 {
             "\n{}\n",
             screen(
                 &wallet,
-                &session.label(),
+                &network(&wallet.profile),
                 session.styled,
                 std::mem::take(&mut banner)
             )
@@ -1141,7 +1233,7 @@ pub fn run(options: Vec<String>) -> i32 {
             }
             Err(fail) => {
                 session.fail(&fail);
-                wallet.stale = true;
+                wallet.after_failure(session.profile());
             }
         }
     }
@@ -1166,6 +1258,7 @@ mod tests {
             amount,
             decimals,
             scaled,
+            unread: false,
         }
     }
 
@@ -1182,6 +1275,8 @@ mod tests {
             no_fee: None,
             notice: None,
             stale: false,
+            profile: basalt_net::devnet(),
+            unread: false,
         }
     }
 
@@ -1194,6 +1289,27 @@ mod tests {
             mark(&mut args);
         }
         args
+    }
+
+    #[test]
+    fn switched_network_hides_addresses_until_read() {
+        let mut shown = wallet(5, vec![], 0);
+        shown.fee = Some(Fee {
+            address: M.into(),
+            sol: 1,
+            missing: 0,
+        });
+        assert!(receive_text(&shown).contains("on devnet (test SOL only)"));
+        shown.after_failure(Ok(basalt_net::devnet()));
+        assert!(shown.stale && !shown.unread && receive_text(&shown).contains(A));
+        shown.after_failure(Ok(basalt_net::mainnet()));
+        assert!(shown.unread && shown.profile == basalt_net::mainnet());
+        let text =
+            receive_text(&shown) + &screen(&shown, &network(&shown.profile), Level::None, false);
+        assert!(!text.contains(A) && !text.contains(M), "{text}");
+        assert!(text.contains(UNREAD) && !text.contains("Receive"), "{text}");
+        shown.after_failure(Ok(basalt_net::mainnet()));
+        assert!(shown.unread);
     }
 
     #[test]
@@ -1249,8 +1365,18 @@ mod tests {
         let twice = vec![token(M, 1, 0, false), token(M, 2, 0, false)];
         assert_eq!(
             by_prefix(&twice, "So1"),
-            Err("  Several tokens start with So1. Type more characters.".into())
+            Err(format!(
+                "  Several tokens start with So1. Type more characters:\n  {M}\n  {M}\n"
+            ))
         );
+        let near = "So11111111111111111111111111111111111111113";
+        let pair = vec![token(M, 1, 0, false), token(near, 1, 0, false)];
+        assert_eq!(short_labels(&pair), ["So11…112", "So11…113"]);
+        let close = vec![
+            token(M, 1, 0, false),
+            token("So11111111111111111111111111111111111112112", 1, 0, false),
+        ];
+        assert_eq!(short_labels(&close), ["So111…1112", "So111…2112"]);
         assert_eq!(by_prefix(&list, "zz"), Err(NOT_CHOICE.into()));
         assert_eq!(choice("n", false), Choice::Next);
         assert_eq!(choice("p", false), Choice::Previous);

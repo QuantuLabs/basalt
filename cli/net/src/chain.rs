@@ -1,6 +1,6 @@
 use crate::{
-    at, Fault, Rpc, CONFIRM_TIMEOUT, EXPIRY_SLOTS, MAX_CU, POLL_INTERVAL, REMOTE_POLL_INTERVAL,
-    RESEND_INTERVAL,
+    at, Fault, Rpc, CONFIRM_TIMEOUT, EXPIRY_SLOTS, MAX_CU, POLL_INTERVAL, REMOTE_FIRST_POLL,
+    REMOTE_POLL_INTERVAL, REMOTE_RESEND_INTERVAL, RESEND_INTERVAL,
 };
 use basalt_base::{Account, Error, Pubkey, Reader};
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -256,6 +256,7 @@ pub fn broadcast(
         }
     }
     rpc.sent.borrow_mut().insert(signature.to_string(), wire);
+    rpc.last_sent.set(Some(Instant::now()));
     Ok(signature.to_string())
 }
 
@@ -273,6 +274,7 @@ pub fn resend(rpc: &Rpc, signatures: &[String], deadline: Instant) {
                 json!([wire, options]),
                 remaining - RESEND_INTERVAL,
             );
+            rpc.last_sent.set(Some(Instant::now()));
         }
     }
 }
@@ -347,12 +349,22 @@ pub fn send_step(
 /// Waits until every signature is confirmed (or processed), resending the unseen ones.
 pub fn wait(rpc: &Rpc, signatures: &[String], processed: bool) -> Result<Vec<Value>, Fault> {
     let deadline = Instant::now() + Duration::from_secs_f64(CONFIRM_TIMEOUT);
-    let interval = if rpc.profile.endpoint.is_none() {
-        POLL_INTERVAL
+    let remote = rpc.paced().is_some();
+    let (interval, every) = if remote {
+        (REMOTE_POLL_INTERVAL, REMOTE_RESEND_INTERVAL)
     } else {
-        REMOTE_POLL_INTERVAL
+        (POLL_INTERVAL, RESEND_INTERVAL)
     };
-    let mut resend_at = Instant::now() + Duration::from_secs_f64(RESEND_INTERVAL);
+    if let Some(sent) = rpc.last_sent.get().filter(|_| remote) {
+        let first = sent + Duration::from_secs_f64(REMOTE_FIRST_POLL);
+        std::thread::sleep(
+            first
+                .min(deadline)
+                .saturating_duration_since(Instant::now()),
+        );
+    }
+    let mut resend_at = Instant::now() + Duration::from_secs_f64(every);
+    let mut turn = 0;
     let ready: &[&str] = if processed {
         &["processed", "confirmed", "finalized"]
     } else {
@@ -395,8 +407,13 @@ pub fn wait(rpc: &Rpc, signatures: &[String], processed: bool) -> Result<Vec<Val
                     .filter(|(_, value)| value.is_null())
                     .map(|(signature, _)| signature.clone())
                     .collect();
-                resend(rpc, &unseen, deadline);
-                resend_at = Instant::now() + Duration::from_secs_f64(RESEND_INTERVAL);
+                if remote && !unseen.is_empty() {
+                    resend(rpc, &unseen[turn % unseen.len()..][..1], deadline);
+                    turn += 1;
+                } else {
+                    resend(rpc, &unseen, deadline);
+                }
+                resend_at = Instant::now() + Duration::from_secs_f64(every);
             }
             let left = deadline.saturating_duration_since(Instant::now());
             std::thread::sleep(left.min(Duration::from_secs_f64(interval)));

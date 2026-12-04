@@ -1,6 +1,7 @@
 //! Network access for the Basalt client: RPC transport, profiles, send and confirm.
 
 mod chain;
+pub mod pace;
 mod transport;
 
 pub use chain::*;
@@ -21,11 +22,13 @@ pub const MAX_CU: u64 = 1_400_000;
 /// Seconds between status polls on a local validator.
 pub const POLL_INTERVAL: f64 = 0.1;
 /// Seconds between status polls on a remote cluster.
-pub const REMOTE_POLL_INTERVAL: f64 = 0.5;
-/// Pauses, in seconds, after each HTTP 429 answer.
-pub const BUSY_PAUSES: [f64; 4] = [0.5, 1.0, 2.0, 4.0];
+pub const REMOTE_POLL_INTERVAL: f64 = 1.2;
+/// Seconds from the last send to the first status poll on a remote cluster.
+pub const REMOTE_FIRST_POLL: f64 = 0.8;
 /// Seconds between resends of an unseen transaction.
 pub const RESEND_INTERVAL: f64 = 1.2;
+/// Seconds between two resends on a remote cluster, one transaction at a time.
+pub const REMOTE_RESEND_INTERVAL: f64 = 1.0;
 /// Step 2 waits for step 1 to be processed instead of confirmed.
 pub const PIPELINE: bool = true;
 /// Sends the three steps back to back when no priority fee or prior deposit applies.
@@ -44,7 +47,7 @@ const PROGRAM: &str = "ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u";
 /// Program id on mainnet.
 pub const MAINNET_PROGRAM: &str = "BASALLukwuXwv7d2iNsg1DeC6wmooo5GuoUfLzuRdQrz";
 const DEVNET_ENDPOINT: &str = "https://api.devnet.solana.com";
-const MAINNET_ENDPOINT: &str = "https://api.mainnet-beta.solana.com";
+const MAINNET_ENDPOINT: &str = "https://api.mainnet.solana.com";
 /// SHA-256 and length of the program bytes this client sends to on mainnet.
 pub const ACCEPTED: [(&str, usize); 1] = [(
     "1ff4557ff6b1942ae4fe881c431d87863ef8179eab9399dc61a838e4b676cca8",
@@ -196,22 +199,36 @@ pub fn not_this_network(profile: &Profile) -> String {
     }
 }
 
+/// The ProgramData account of the mainnet or devnet program.
+pub fn program_data(profile: &Profile) -> Option<Pubkey> {
+    let address = match profile.name {
+        "mainnet" => "DCrcnVQtEHboVGU6EL6NKCXuxMcas47w7Jkt1sZeg4wZ",
+        "devnet" => "Akw4cpLz19jFuBLtfDMtGeEr7q7QtymXS4FiTtcv351a",
+        _ => return None,
+    };
+    address.parse().ok()
+}
+
 /// On mainnet, refuses a send unless the program exists with accepted bytes; other networks pass.
 pub fn program_check<R: Reader + ?Sized>(rpc: &R, profile: &Profile) -> Result<(), Error> {
     if profile.name != "mainnet" {
         return Ok(());
     }
-    let program = raw_account(rpc, &profile.program)?;
-    let data = match program {
-        Some((owner, data))
-            if owner == UPGRADEABLE_LOADER && data.len() >= 36 && data[..4] == [2, 0, 0, 0] =>
-        {
-            Pubkey(data[4..36].try_into().unwrap())
-        }
+    let pinned = program_data(profile).ok_or_else(|| Error::Refused(MAINNET_ABSENT.into()))?;
+    match raw_account(rpc, &profile.program)? {
+        Some((owner, true, data))
+            if owner == UPGRADEABLE_LOADER
+                && data.len() == 36
+                && data[..4] == [2, 0, 0, 0]
+                && data[4..36] == pinned.0 => {}
         _ => return Err(Error::Refused(MAINNET_ABSENT.into())),
     };
-    let bytes = match raw_account(rpc, &data)? {
-        Some((owner, bytes)) if owner == UPGRADEABLE_LOADER && bytes.len() >= 45 => bytes,
+    let bytes = match raw_account(rpc, &pinned)? {
+        Some((owner, false, bytes))
+            if owner == UPGRADEABLE_LOADER && bytes.len() >= 45 && bytes[..4] == [3, 0, 0, 0] =>
+        {
+            bytes
+        }
         _ => return Err(Error::Refused(MAINNET_ABSENT.into())),
     };
     if accepted(&bytes[45..]) {
@@ -238,7 +255,7 @@ fn hex(bytes: &[u8]) -> String {
 fn raw_account<R: Reader + ?Sized>(
     rpc: &R,
     address: &Pubkey,
-) -> Result<Option<(String, Vec<u8>)>, Error> {
+) -> Result<Option<(String, bool, Vec<u8>)>, Error> {
     use base64::{engine::general_purpose::STANDARD, Engine};
     let options = json!({"commitment": "confirmed", "encoding": "base64"});
     let reply = rpc.rpc("getAccountInfo", json!([address.to_string(), options]))?;
@@ -248,12 +265,18 @@ fn raw_account<R: Reader + ?Sized>(
     }
     let invalid = || Error::Invalid("invalid account data".into());
     let owner = at(account, "owner")?.as_str().ok_or_else(invalid)?;
-    let encoded = at(account, "data")?
-        .get(0)
-        .and_then(Value::as_str)
-        .ok_or_else(invalid)?;
+    let executable = at(account, "executable")?.as_bool().ok_or_else(invalid)?;
+    let data = at(account, "data")?;
+    let encoded = match (data.get(0).and_then(Value::as_str), data.get(1)) {
+        (Some(encoded), Some(label))
+            if label == "base64" && data.as_array().map(Vec::len) == Some(2) =>
+        {
+            encoded
+        }
+        _ => return Err(invalid()),
+    };
     let data = STANDARD.decode(encoded).map_err(|_| invalid())?;
-    Ok(Some((owner.to_string(), data)))
+    Ok(Some((owner.to_string(), executable, data)))
 }
 
 /// Refuses a cluster whose genesis hash differs from the profile's.
@@ -487,13 +510,16 @@ mod tests {
         }
     }
 
-    fn loader_account(address: &str, data: &[u8]) -> Value {
-        json!({"address": address, "value": {"owner": UPGRADEABLE_LOADER, "executable": true, "lamports": 1,
+    fn loader_account(address: &str, data: &[u8], executable: bool) -> Value {
+        json!({"address": address, "value": {"owner": UPGRADEABLE_LOADER, "executable": executable, "lamports": 1,
             "data": [STANDARD.encode(data), "base64"]}})
     }
 
     fn deployed(program: &[u8]) -> Recorded {
-        let data_address = Pubkey([7; 32]);
+        deployed_at(program, program_data(&mainnet()).unwrap(), [true, false])
+    }
+
+    fn deployed_at(program: &[u8], data_address: Pubkey, executable: [bool; 2]) -> Recorded {
         let mut header = vec![2, 0, 0, 0];
         header.extend(data_address.0);
         let mut data = vec![3, 0, 0, 0];
@@ -501,8 +527,8 @@ mod tests {
         data.extend(program);
         data.extend([0; 300]);
         Recorded(vec![
-            loader_account(MAINNET_PROGRAM, &header),
-            loader_account(&data_address.to_string(), &data),
+            loader_account(MAINNET_PROGRAM, &header, executable[0]),
+            loader_account(&data_address.to_string(), &data, executable[1]),
         ])
     }
 
@@ -518,5 +544,14 @@ mod tests {
         let refused = program_check(&deployed(&other), &profile).unwrap_err();
         assert_eq!(refused, Error::Refused(MAINNET_OTHER.into()));
         assert_eq!(program_check(&Recorded(vec![]), &devnet()), Ok(()));
+        let pinned = program_data(&profile).unwrap();
+        for (address, executable) in [
+            (Pubkey([7; 32]), [true, false]),
+            (pinned, [false, false]),
+            (pinned, [true, true]),
+        ] {
+            let checked = program_check(&deployed_at(program, address, executable), &profile);
+            assert_eq!(checked, Err(Error::Refused(MAINNET_ABSENT.into())));
+        }
     }
 }
