@@ -236,8 +236,17 @@ fn read_exact_or(
     Ok(())
 }
 
-/// The `Retry-After` seconds, `x-ratelimit-method-limit` and `x-ratelimit-method-remaining` of an answer.
-type Hints = (Option<f64>, Option<u64>, Option<i64>);
+/// What an answer says about pacing: `Retry-After` seconds and the `x-ratelimit-` headers
+/// `method-limit`, `method-remaining`, `tier`, `rps-limit` and `rps-remaining`.
+#[derive(Clone, Copy, Debug, Default)]
+struct Hints {
+    retry: Option<f64>,
+    method_limit: Option<u64>,
+    method_left: Option<i64>,
+    free: Option<bool>,
+    all_limit: Option<i64>,
+    all_left: Option<i64>,
+}
 
 /// Reads one response; returns its status, at most `limit + 1` body bytes, whether the connection stays open, and its hints.
 fn response(
@@ -263,7 +272,7 @@ fn response(
     };
     let (mut length, mut chunked, mut keep) = (None, false, version != "HTTP/1.0");
     let mut used = (0, 0);
-    let (mut retry, mut method_limit, mut left) = (None, None, None);
+    let mut hints = Hints::default();
     for header in header_lines(connection, &mut used)? {
         let Some((name, value)) = header.split_once(':') else {
             continue;
@@ -287,10 +296,13 @@ fn response(
                 chunked = true;
             }
             "connection" => keep = !value.eq_ignore_ascii_case("close"),
-            "x-ratelimit-method-limit" => method_limit = value.parse::<u64>().ok(),
-            "x-ratelimit-method-remaining" => left = value.parse::<i64>().ok(),
+            "x-ratelimit-method-limit" => hints.method_limit = value.parse().ok(),
+            "x-ratelimit-method-remaining" => hints.method_left = value.parse().ok(),
+            "x-ratelimit-tier" => hints.free = Some(value.eq_ignore_ascii_case("free")),
+            "x-ratelimit-rps-limit" => hints.all_limit = value.parse().ok(),
+            "x-ratelimit-rps-remaining" => hints.all_left = value.parse().ok(),
             "retry-after" => {
-                retry = value
+                hints.retry = value
                     .parse::<f64>()
                     .ok()
                     .filter(|s| s.is_finite() && *s >= 0.0)
@@ -333,7 +345,7 @@ fn response(
             .map_err(io)?;
         keep = false;
     }
-    Ok((status, body, keep, (retry, method_limit, left)))
+    Ok((status, body, keep, hints))
 }
 
 /// Longest wait, in seconds, for an endpoint's `Retry-After`; also the wait when it gives none.
@@ -367,6 +379,24 @@ pub fn on_long_wait(notice: fn()) {
 
 /// Methods whose answers cannot change within one process and endpoint.
 const KEPT_METHODS: [&str; 2] = ["getGenesisHash", "getMinimumBalanceForRentExemption"];
+/// Reads whose answer serves again when repeated within `BRIEF` seconds on an endpoint that limits requests,
+/// with nothing submitted or confirmed in between.
+const BRIEF_METHODS: [&str; 6] = [
+    "getAccountInfo",
+    "getBalance",
+    "getMultipleAccounts",
+    "getTokenAccountsByOwner",
+    "getLatestBlockhash",
+    "getFeeForMessage",
+];
+const BRIEF: Duration = Duration::from_secs(2);
+
+type Brief = std::sync::Mutex<HashMap<(String, String, String), (Instant, Value)>>;
+
+fn brief() -> &'static Brief {
+    static BRIEF_ANSWERS: OnceLock<Brief> = OnceLock::new();
+    BRIEF_ANSWERS.get_or_init(Default::default)
+}
 
 type Kept = std::sync::Mutex<HashMap<(String, String, String), Value>>;
 
@@ -377,6 +407,7 @@ fn kept() -> &'static Kept {
 
 /// Drops the answers kept for this process, so the next call reads them again.
 pub fn forget() {
+    brief().lock().unwrap().clear();
     kept().lock().unwrap().clear();
 }
 
@@ -520,7 +551,32 @@ impl Rpc {
         if KEPT_METHODS.contains(&method) {
             return self.kept(method, params, timeout);
         }
-        self.call_once(method, params, timeout)
+        let limited = self.paced().is_some_and(|(endpoint, public)| {
+            public || !pace::with(&endpoint, |window| window.unreported())
+        });
+        if !limited {
+            return self.call_once(method, params, timeout);
+        }
+        if !BRIEF_METHODS.contains(&method) {
+            if matches!(method, "sendTransaction" | "getSignatureStatuses") {
+                brief().lock().unwrap().clear();
+            }
+            return self.call_once(method, params, timeout);
+        }
+        let key = (
+            format!("{:?}", self.target().ok()),
+            method.to_string(),
+            py_json(&params),
+        );
+        let recent = brief().lock().unwrap().get(&key).cloned();
+        if let Some((_, found)) = recent.filter(|(at, _)| at.elapsed() < BRIEF) {
+            return Ok(found);
+        }
+        let found = self.call_once(method, params, timeout)?;
+        let mut answers = brief().lock().unwrap();
+        answers.retain(|_, (at, _)| at.elapsed() < BRIEF);
+        answers.insert(key, (Instant::now(), found.clone()));
+        Ok(found)
     }
 
     fn call_once(&self, method: &str, params: Value, timeout: f64) -> Result<Value, Fault> {
@@ -549,17 +605,21 @@ impl Rpc {
                 deadline += Duration::from_secs_f64(wait);
             }
             let answer = self.exchange(&request, limit, deadline, &mut sent);
-            if let (Some((host, _)), Ok((_, _, (_, limit, left)))) = (&paced, &answer) {
+            if let (Some((host, _)), Ok((_, _, hints))) = (&paced, &answer) {
                 pace::with(host, |window| {
-                    if let Some(limit) = limit {
-                        window.learn(method, *limit);
-                    }
-                    if let Some(left) = left {
-                        window.left(method, *left, pace::now());
-                    }
+                    window.learn(
+                        method,
+                        hints.method_limit.zip(hints.method_left),
+                        hints.free,
+                        hints
+                            .all_limit
+                            .zip(hints.all_left)
+                            .map(|(limit, left)| limit.saturating_sub(left)),
+                        pace::now(),
+                    )
                 });
             }
-            let (status, body, (retry, _, _)) = match answer {
+            let (status, body, hints) = match answer {
                 Ok(answer) => answer,
                 Err(Failure::Setup(text) | Failure::Io(text)) => return Err(fail(text)),
             };
@@ -586,7 +646,7 @@ impl Rpc {
                     .cloned()
                     .ok_or_else(|| fail("'result'".into()));
             }
-            let wait = busy_wait(retry);
+            let wait = busy_wait(hints.retry);
             if status != 429
                 || waits_left == 0
                 || Instant::now() + Duration::from_secs_f64(wait) > deadline
