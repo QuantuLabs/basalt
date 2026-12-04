@@ -48,13 +48,13 @@ SDK reads require their stated bounds.
 
 ## Primitives and PDA
 
-The SHA-256 implementations in native hashing and the on-chain syscall must return the
+The SHA-256 implementations in native hashing and the onchain syscall must return the
 standard digest on the ordered concatenation of the supplied bytes. The runtime and
 linked verifier share a hash provider. `Basalt.RuntimeBridge.linked_hash` proves that
 they use the same digest on the same bytes. [Cryptographic assumptions](../proofs/TRUST.md#linked-receipts-and-cryptographic-interpretation)
 
 PDA derivation uses the runtime's curve predicate and hashing primitives. Applying
-that derivation on-chain assumes the curve predicate is implemented faithfully.
+that derivation onchain assumes the curve predicate is implemented faithfully.
 `Basalt.RuntimeBridge.find_pda_canonical` proves that a successful search derives the
 returned address with the greatest working bump. The search tries 255 down to 1, and
 the maximality result also compares a supplied bump of zero. For unique transaction
