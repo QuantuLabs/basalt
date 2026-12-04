@@ -28,14 +28,16 @@ private theorem join_cut (ns : List Nat) (b : Bytes) : (cut ns b).flatten = b.ta
   | nil => rfl
   | cons n ns ih => simp only [cut,List.flatten_cons,ih,List.sum_cons,List.take_add]
 
-/-- Receipt writes appear as stage, key, binding, node, little-endian tree, and little-endian leaf. -/
+/-- Receipt writes appear as stage, key, binding, node, little-endian tree, and little-endian
+leaf. -/
 def parts (out : Slice U8) : List Bytes := cut [1,32,32,16,8,4] (Slh.bytes out.val)
 
 /-- At the codec's canonical output, the six VM payloads are exactly the extracted field values. -/
 theorem codec_parts (key binding : Shell.Addr) (p : basalt_slh.Progress) :
     parts (Slh.Receipt.Codec.encoded key binding p) =
       [Slh.bytes [(⟨BitVec.ofNat 8 (p.layers.val+1)⟩ : U8)], (pubkey key).bytes,
-       (pubkey binding).bytes, Slh.bytes p.node.val, Slh.bytes (core.num.U64.to_le_bytes p.tree).val,
+       (pubkey binding).bytes, Slh.bytes p.node.val,
+         Slh.bytes (core.num.U64.to_le_bytes p.tree).val,
        Slh.bytes (core.num.U32.to_le_bytes p.leaf).val] := by
   simp [parts,cut,Slh.Receipt.Codec.encode,Slh.bytes,pubkey,List.take_append,List.drop_append,
     List.append_assoc]
@@ -90,7 +92,8 @@ private theorem finish {n : Nat} {W : World} {before after : TxState} {f : Frame
     (shape : out.length = 93 ∧ 1 ≤ out.val[0]!.val ∧ out.val[0]!.val ≤ 8)
     (events : Emits W before f .second [.put 0 (parts out)])
     (ran : ProcInstr W before f (.ok after))
-    (h : Shell.dispatch w c o l slot refs.val wire.val = .ok (Shell.put l r.idx {l r.idx with data := out})) :
+    (h : Shell.dispatch w c o l slot refs.val wire.val = .ok (Shell.put l r.idx
+      {l r.idx with data := out})) :
     Outcome w o l slot refs wire r out before after := by
   obtain ⟨_,safe,bytes⟩ := receipt_edits _ out size shape.1
   obtain ⟨rep',target,others⟩ := proc_records .second r s frame (Ne.symm different) rep coherent
@@ -113,7 +116,8 @@ theorem begin_proc_instruction {W : World} {before after : TxState} {f : Frame}
     (tag : shellBytes f.data = 5#u8 :: fields)
     (frame : f.accounts = [instrAcct s,instrAcct r]) (different : s.idx ≠ r.idx)
     (parsed : Shell.ReceiptBeginFields) (parse : Shell.parseReceiptBegin fields = .ok parsed)
-    (checks : Shell.SponsoredReceipt (shellWorld W before.keys unique (before.key f.programIdx) program)
+    (checks : Shell.SponsoredReceipt (shellWorld W before.keys unique
+      (before.key f.programIdx) program)
       l s r parsed.seed) (out : Slice U8)
     (start : @Link.start (hashModel W.prims) (l r.idx).data parsed.key parsed.context parsed.message
       parsed.head.val = .ok out)
@@ -121,7 +125,8 @@ theorem begin_proc_instruction {W : World} {before after : TxState} {f : Frame}
     (coherent : IndexCoherent before) (copied : W.prof.memConfig = .L)
     (events : Emits W before f .second [.put 0 (parts out)])
     (ran : ProcInstr W before f (.ok after)) (callee : Shell.Callee before.keys.length)
-    (oracle : Shell.Oracle (shellWorld W before.keys unique (before.key f.programIdx) program) callee) :
+    (oracle : Shell.Oracle (shellWorld W before.keys unique
+      (before.key f.programIdx) program) callee) :
     let w := shellWorld W before.keys unique (before.key f.programIdx) program
     Shell.beginReceipt w l s r fields = .ok (.begin fields parsed parse checks out start) ∧
       Outcome w oracle l (word64 W.sysvars.clock.slot) refs wire r out before after := by
@@ -129,7 +134,8 @@ theorem begin_proc_instruction {W : World} {before after : TxState} {f : Frame}
   change Shell.SponsoredReceipt w l s r parsed.seed at checks
   have source : w.crypto.start (l r.idx).data parsed.key parsed.context parsed.message
       parsed.head.val = .ok out := start
-  have handler : Shell.beginReceipt w l s r fields = .ok (.begin fields parsed parse checks out source) := by
+  have handler : Shell.beginReceipt w l s r fields = .ok
+    (.begin fields parsed parse checks out source) := by
     simp only [Shell.beginReceipt,Shell.observe_of_ok parse,Bind.bind,Except.bind,sponsored checks,
       Shell.observe_of_ok source,pure,Except.pure]
   obtain ⟨ctx,msg,head,actual⟩ := @Link.start_ok (hashModel W.prims) _ _ _ _ _ _ start
@@ -154,14 +160,16 @@ theorem advance_proc_instruction {W : World} {before after : TxState} {f : Frame
     (frame : f.accounts = [instrAcct s,instrAcct r]) (different : s.idx ≠ r.idx)
     (seed : Shell.ReceiptSeed) (layers : Shell.Bytes)
     (parse : Shell.chunk 16#usize fields = .ok (seed,layers))
-    (checks : Shell.SponsoredReceipt (shellWorld W before.keys unique (before.key f.programIdx) program)
+    (checks : Shell.SponsoredReceipt (shellWorld W before.keys unique
+      (before.key f.programIdx) program)
       l s r seed) (out : Slice U8)
     (step : @Link.step (hashModel W.prims) (l r.idx).data layers = .ok out)
     (rep : Represents (shellWorld W before.keys unique (before.key f.programIdx) program) l before)
     (coherent : IndexCoherent before) (copied : W.prof.memConfig = .L)
     (events : Emits W before f .second [.put 0 (parts out)])
     (ran : ProcInstr W before f (.ok after)) (callee : Shell.Callee before.keys.length)
-    (oracle : Shell.Oracle (shellWorld W before.keys unique (before.key f.programIdx) program) callee) :
+    (oracle : Shell.Oracle (shellWorld W before.keys unique
+      (before.key f.programIdx) program) callee) :
     let w := shellWorld W before.keys unique (before.key f.programIdx) program
     Shell.advanceReceipt w l s r fields = .ok (.advance fields seed layers parse checks out step) ∧
       Outcome w oracle l (word64 W.sysvars.clock.slot) refs wire r out before after := by
@@ -170,7 +178,8 @@ theorem advance_proc_instruction {W : World} {before after : TxState} {f : Frame
   have source : w.crypto.step (l r.idx).data layers = .ok out := step
   have handler : Shell.advanceReceipt w l s r fields =
       .ok (.advance fields seed layers parse checks out source) := by
-    simp only [Shell.advanceReceipt,Shell.observe_of_ok parse,Bind.bind,Except.bind,sponsored checks,
+    simp only [Shell.advanceReceipt,Shell.observe_of_ok parse,Bind.bind,Except.bind,
+      sponsored checks,
       Shell.observe_of_ok source,pure,Except.pure]
   obtain ⟨chunk,actual⟩ := @Link.step_ok (hashModel W.prims) _ _ _ step
   have shape := @Slh.Public.step_total (hashModel W.prims) (l r.idx).data chunk

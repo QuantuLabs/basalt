@@ -60,7 +60,8 @@ theorem encode_edits (s out : Slice U8) (v : Vault) (cap : Nat)
     refine ⟨?_, ?_⟩
     · simpa [encoder, flag, Admitted, Edit.Fits, Slh.bytes, nonce] using inside
     · simp only [encoder,flag,Bool.false_eq_true,↓reduceIte,List.append_nil,
-        List.foldl_cons,List.foldl_nil,Edit.apply,List.flatten_cons,List.flatten_nil,List.append_nil]
+        List.foldl_cons,List.foldl_nil,Edit.apply,List.flatten_cons,List.flatten_nil,
+          List.append_nil]
       rw [fact.2]; exact (set_bytes _ nonce _ inside).symm
   | true =>
     have len : s.length = 121 := by simpa [flag] using size
@@ -158,10 +159,12 @@ theorem proc_instruction {W : World} {before after : TxState} {f : Frame}
     (events : Emits W before f .first (edits (l v.idx).data x.next))
     (ran : ProcInstr W before f (.ok after))
     (callee : Shell.Callee before.keys.length)
-    (oracle : Shell.Oracle (shellWorld W before.keys unique (before.key f.programIdx) program) callee) :
+    (oracle : Shell.Oracle (shellWorld W before.keys unique
+      (before.key f.programIdx) program) callee) :
     let w := shellWorld W before.keys unique (before.key f.programIdx) program
     let slot := word64 W.sysvars.clock.slot
-    Shell.walletAuthorize w l slot v p x.fields = .ok x ∧ Returned w oracle l x.ledger slot refs wire ∧
+    Shell.walletAuthorize w l slot v p x.fields = .ok x ∧
+      Returned w oracle l x.ledger slot refs wire ∧
       Represents w x.ledger after ∧
       after.acct v.idx.val = {before.acct v.idx.val with data := Slh.bytes x.data.val} ∧
       (after.acct v.idx.val).data.length =

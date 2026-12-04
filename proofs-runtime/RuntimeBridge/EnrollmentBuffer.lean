@@ -60,14 +60,14 @@ structure Overwrite (before after : Bytes) (start size : Nat) : Prop where
   outside : ∀ k n, k + n ≤ start ∨ start + size ≤ k → slice after k n = slice before k n
 
 /-- One write preserves the buffer length and every disjoint slice. -/
-private theorem overwrite {buf bs : Bytes} {o : Nat} (fits : o + bs.length ≤ buf.length) :
+theorem overwrite {buf bs : Bytes} {o : Nat} (fits : o + bs.length ≤ buf.length) :
     Overwrite buf (writeAt buf o bs) o bs.length := by
   refine ⟨length_writeAt fits, ?_⟩
   intro k n sep
   exact sep.elim (slice_writeAt_left fits) (slice_writeAt_right fits)
 
 /-- A containing interval includes the footprint of both writes. -/
-private theorem combine {a b d : Bytes} {o n p m k z : Nat}
+theorem combine {a b d : Bytes} {o n p m k z : Nat}
     (x : Overwrite a b o n) (y : Overwrite b d p m)
     (x0 : k ≤ o) (x1 : o + n ≤ k + z) (y0 : k ≤ p) (y1 : p + m ≤ k + z) :
     Overwrite a d k z := by

@@ -45,7 +45,8 @@ def Admitted (cap : Nat) (old : Bytes) : List Edit → Prop
 stores on either role interspersed between them. -/
 inductive Ordered (t p : Nat) : List Edit → List (Nat × Bytes) → Prop where
   | done : Ordered t p [] []
-  | marker {ed : List Edit} {ops : List (Nat × Bytes)} {o : Nat} {bs : Bytes} (atHeader : (o = t ∨ o = p) ∧ bs.length ≤ 1) :
+  | marker {ed : List Edit} {ops : List (Nat × Bytes)} {o : Nat} {bs : Bytes} (atHeader : (o = t ∨
+    o = p) ∧ bs.length ≤ 1) :
       Ordered t p ed ops → Ordered t p ed ((o,bs) :: ops)
   | edit {ed ops} (e : Edit) : Ordered t p ed ops →
       Ordered t p (e :: ed) (e.stores t ++ ops)

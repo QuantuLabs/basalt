@@ -105,7 +105,8 @@ theorem proc_records {n : Nat} {W : World} {before after : TxState} {f : Frame}
     · exact atP ▸ peer
     apply ran.readonly_account coherent
     rintro ⟨ia, member, eq, _⟩
-    cases side <;> simp only [frame, Side.order, List.mem_cons, List.not_mem_nil, or_false] at member
+    cases side <;> simp only [frame, Side.order, List.mem_cons, List.not_mem_nil,
+      or_false] at member
     all_goals rcases member with rfl | rfl <;> first | exact ne eq.symm | exact atP eq.symm
   have k := ran.frame after rfl
   refine ⟨⟨k.keys ▸ rep.keyCount, k.length ▸ rep.accountCount, ?_, ?_⟩, target, other⟩
@@ -121,7 +122,8 @@ theorem proc_records {n : Nat} {W : World} {before after : TxState} {f : Frame}
 /-- The public account dispatcher, extracted ledger entry and translated Rust dispatcher all
 return the specified application ledger for the same wire and ordered account views. -/
 structure Returned {n : Nat} (w : Shell.World n) {c : Shell.Callee n} (o : Shell.Oracle w c)
-    (l out : Shell.Ledger n) (slot : U64) (refs : Slice (Shell.Ref n)) (wire : Slice U8) : Prop where
+    (l out : Shell.Ledger n) (slot : U64) (refs : Slice (Shell.Ref n))
+      (wire : Slice U8) : Prop where
   shell : Shell.dispatch w c o l slot refs.val wire.val = .ok out
   raw : EntryLedger.raw w o l slot refs wire = .ok out
   rust : basalt.entry.dispatch (EntryLedger.runtime w o slot (refs.val.head?.map Shell.Ref.idx))

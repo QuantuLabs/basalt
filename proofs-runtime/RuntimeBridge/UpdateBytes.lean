@@ -72,7 +72,8 @@ theorem Pair.marker {c : InvCtx} {s d : InvState} {t p cap : Nat} {a b : Account
     (run : PaymentBuffer.stores c s [(o,bs)] = .ok d) : Pair d.buf t p cap a b := by
   have outside : Overwrite s.buf d.buf o bs.length :=
     ⟨PaymentBuffer.stores_length cfg run, fun k n sep =>
-      PaymentBuffer.stores_slice cfg run k n (by intro op mem; obtain rfl := List.mem_singleton.mp mem; exact sep)⟩
+      PaymentBuffer.stores_slice cfg run k n (by
+        intro op mem; obtain rfl := List.mem_singleton.mp mem; exact sep)⟩
   have apart := h.separate
   have fits := h.fits
   obtain ⟨whereAt, size⟩ := marker
@@ -177,7 +178,8 @@ private theorem stores_possible {c : InvCtx} (cfg : c.cfg = .L) (s : InvState)
       · exact ⟨s,by simp [storeRegion,empty]⟩
       · have region : inRegion s (MM_INPUT_START + off) bytes.length = true := by
           simpa [inRegion] using fits
-        exact ⟨{s with buf := writeAt s.buf off bytes},by simp [storeRegion,empty,region,storeAt,cfg]⟩
+        exact ⟨{s with buf := writeAt s.buf off bytes},by simp [storeRegion,empty,
+          region,storeAt,cfg]⟩
     obtain ⟨mid, step⟩ := step
     have single : PaymentBuffer.stores c s [(off,bytes)] = .ok mid := by
       simp [PaymentBuffer.stores,foldE,step]

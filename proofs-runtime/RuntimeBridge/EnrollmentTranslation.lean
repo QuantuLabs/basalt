@@ -167,7 +167,7 @@ theorem Caller.of_keys {ts out : TxState} {f : Frame} {p v sys : Nat}
   · simpa only [instrAcctOf, TxState.key, keys] using caller.system
 
 /-- A unique, in-range transaction key is found at exactly its own index. -/
-private theorem key_lookup {ts : TxState} (unique : ts.keys.Nodup) {i : Nat}
+theorem key_lookup {ts : TxState} (unique : ts.keys.Nodup) {i : Nat}
     (valid : i < ts.keys.length) : txIndexOf ts (ts.key i) = some i := by
   have key : ts.key i = ts.keys[i] := by simp [TxState.key, List.getD_eq_getElem?_getD, valid]
   rw [txIndexOf, key, List.idxOf?_eq_some_iff]

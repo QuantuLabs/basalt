@@ -158,6 +158,33 @@ dispatch and the translated dispatcher under the ledger runtime return it.
 
 Concrete fixtures apply only to their stated inputs and primitives.
 
+## Signed external calls
+
+For a successful copied-memory CPI, `Basalt.RuntimeBridge.execute_call` derives
+all six clauses of the public callee permission for the synchronized child
+entry and return. The loaded program supplies the ordered instruction and seed
+groups. The input and output ledgers represent those two tables. The current
+program is the Basalt caller, its key differs from the sysvar owner, the child
+entry has a coherent Instructions sysvar, and caller references and flags match
+the frame. The runtime validates the PDA and privileges. Its reentry rule,
+setters, System processor, loader and nested invocation semantics establish the
+two ownership clauses. A different target can invoke the owner of another
+account, as `ExternalOwnerFixture.nested_owner_changes` shows.
+
+`ExecuteTrace.ordered_call` uses a normalized store and load schedule supplied
+by the loaded SDK. It recovers the actual child execution, caller copy-back and
+two balance words. `ExecuteCopyIn.accounts` identifies the indices copied into
+the child table. An omitted vault can still have pending encoded bytes in the
+caller buffer. `ExecuteCopyBack.ordered_return` identifies the writes and
+length replies at return. The individual copy-back field theorem also covers
+shortening. `ExecuteTrace.failed_transaction` connects an actual failed
+instruction to the bank's rollback after an arbitrary successful prefix.
+
+`ExecuteSource.returned` derives public and translated dispatch for a selector
+returning the witnessed child ledger and the successful held comparison. Connecting
+the pending outer stores, every returned slot, loader read-back and pop to that
+same ledger for arbitrary opcode-four metadata remains an external obligation.
+
 ## Bank storage
 
 For unique message keys, `Basalt.RuntimeBridge.commit_at` identifies the entire bank
