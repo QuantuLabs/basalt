@@ -346,6 +346,23 @@ pub fn rent_split(rent: u64, held: u64) -> (u64, u64) {
     (now, rent - now)
 }
 
+/// Names the network in a refusal that says an account is not a mint or a Core asset.
+fn on_network(error: Error, network: &str) -> Error {
+    match error {
+        Error::Refused(text) => Error::Refused(
+            text.replace(
+                " is not a token mint.",
+                &format!(" is not a token mint on {network}. Check the mint with basalt assets."),
+            )
+            .replace(
+                " is not a Metaplex Core asset.",
+                &format!(" is not a Metaplex Core asset on {network}."),
+            ),
+        ),
+        other => other,
+    }
+}
+
 fn network() -> Error {
     Error::Invalid("Could not read the network response. Check the network and try again.".into())
 }
@@ -569,7 +586,8 @@ pub fn send(
             &asset,
             &recipient,
             collection.map(Pubkey),
-        )?;
+        )
+        .map_err(|e| on_network(e, rpc.profile.name))?;
         flow::dry_run(rpc, &fee_address, std::slice::from_ref(&call))?;
         description =
             format!("Send one Core asset {asset} to {recipient}.\nThe fee address is the payer named to the Core program.");
@@ -578,7 +596,8 @@ pub fn send(
         return refuse("Enter the amount to send.");
     } else if let Some(mint) = token {
         let mint = Pubkey(mint);
-        let details = basalt_assets::mint_details(rpc, &mint)?;
+        let details =
+            basalt_assets::mint_details(rpc, &mint).map_err(|e| on_network(e, rpc.profile.name))?;
         let decimals = details.decimals;
         let amount = send_amount(amount_text.unwrap_or_default(), decimals, raw)?;
         let prepared = basalt_assets::prepare_token(
@@ -912,7 +931,8 @@ pub fn close_token(
     sign: &mut flow::Sign,
 ) -> Out {
     let mint = Pubkey(args.bytes("token").unwrap());
-    let close = basalt_assets::prepare_close(rpc, &wallet.address, &mint)?;
+    let close = basalt_assets::prepare_close(rpc, &wallet.address, &mint)
+        .map_err(|e| on_network(e, rpc.profile.name))?;
     let sponsor = fee_pubkey(payer);
     flow::dry_run(rpc, &sponsor, std::slice::from_ref(&close.instruction))?;
     let mut description = format!(
@@ -1671,5 +1691,74 @@ mod tests {
             total_line(&cost, (u64::MAX as u128) * 2),
             "Total cost: up to 36,893,488,147,419,103,230 lamports from the fee address, 15 of them returned or kept there after the send."
         );
+    }
+}
+
+#[cfg(test)]
+mod mistakes {
+    use super::*;
+    use basalt_base::{Account, Reader};
+
+    struct Wallet;
+
+    impl Reader for Wallet {
+        fn account(&self, _: &Pubkey) -> Result<Option<Account>, Error> {
+            Ok(Some(Account {
+                owner: basalt_assets::SYSTEM,
+                data: vec![],
+                lamports: 1,
+            }))
+        }
+        fn rpc(&self, method: &str, _: Value) -> Result<Value, Error> {
+            Err(Error::Rpc(format!(
+                "Solana RPC {method}: Invalid param: could not find mint"
+            )))
+        }
+    }
+
+    #[test]
+    fn mistakes_on_the_key_commands_read_as_plain_sentences() {
+        let key = Pubkey([7; 32]);
+        let named = |r: Result<(), Error>| on_network(r.unwrap_err(), "mainnet").to_string();
+        let cases = [
+            (
+                send_amount("0", 9, false)
+                    .map(drop)
+                    .unwrap_err()
+                    .to_string(),
+                "Enter a positive amount, such as 0.25.".to_string(),
+            ),
+            (
+                basalt_wire::recipient_address("notanaddress")
+                    .unwrap_err()
+                    .to_string(),
+                "notanaddress is not a Solana address.".to_string(),
+            ),
+            (
+                named(basalt_assets::mint_details(&Wallet, &key).map(drop)),
+                format!("{key} is not a token mint on mainnet. Check the mint with basalt assets."),
+            ),
+            (
+                named(basalt_assets::prepare_close(&Wallet, &Pubkey([1; 32]), &key).map(drop)),
+                format!("{key} is not a token mint on mainnet. Check the mint with basalt assets."),
+            ),
+            (
+                named(
+                    basalt_assets::prepare_core(
+                        &Wallet,
+                        &Pubkey([1; 32]),
+                        &Pubkey([2; 32]),
+                        &key,
+                        &Pubkey([3; 32]),
+                        None,
+                    )
+                    .map(drop),
+                ),
+                format!("{key} is not a Metaplex Core asset on mainnet."),
+            ),
+        ];
+        for (actual, expected) in cases {
+            assert_eq!(actual, expected);
+        }
     }
 }

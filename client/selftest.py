@@ -122,4 +122,31 @@ if __name__ == "__main__":
             raise AssertionError("accepted an empty choice")
         except ValueError:
             pass
+    import assets
+    from solders.pubkey import Pubkey as Key
+    mint, system = Key(bytes([7] * 32)), str(Key(bytes(32)))
+
+    def refusing(method, params):
+        raise localnet.RPCError(method, "Invalid param: could not find mint")
+
+    def text(call):
+        try:
+            call()
+        except (ValueError, argparse.ArgumentTypeError) as error:
+            return str(error)
+        raise AssertionError("accepted a mistake")
+    named = argparse.Namespace(profile=MAINNET)
+    owned = lambda rpc, address: (system, b"", 1)
+    others = [Key(bytes([n] * 32)) for n in (1, 2, 3)]
+    for actual, expected in [
+        (text(lambda: wallet.send_amount("0", 9, False)), "Enter a positive amount, such as 0.25."),
+        (text(lambda: wallet.recipient_address("notanaddress")), "notanaddress is not a Solana address."),
+        (text(lambda: wallet.on_network(lambda: assets.mint_details(refusing, owned, mint), named)),
+         f"{mint} is not a token mint on mainnet. Check the mint with ./basalt assets."),
+        (text(lambda: wallet.on_network(lambda: assets.prepare_close(refusing, owned, others[0], mint), named)),
+         f"{mint} is not a token mint on mainnet. Check the mint with ./basalt assets."),
+        (text(lambda: wallet.on_network(lambda: assets.prepare_core(refusing, owned, others[0], others[1], mint, others[2], None), named)),
+         f"{mint} is not a Metaplex Core asset on mainnet."),
+    ]:
+        assert actual == expected, (actual, expected)
     print("Basalt client self-test passed")

@@ -32,7 +32,7 @@
    "program": "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d"
   },
   "accounts": {},
-  "err": "unsupported token program",
+  "err": "This token uses a token program basalt does not support.",
   "rpc": []
  },
  {
@@ -398,7 +398,7 @@
     2039280
    ]
   },
-  "err": "insufficient token balance",
+  "err": "The wallet does not hold enough of this token.",
   "rpc": []
  },
  {
@@ -423,7 +423,7 @@
     2039280
    ]
   },
-  "err": "token amount must be a positive u64 in base units",
+  "err": "Enter a positive amount, such as 0.25.",
   "rpc": []
  },
  {
@@ -448,7 +448,7 @@
     2039280
    ]
   },
-  "err": "token amount must be a positive u64 in base units",
+  "err": "Enter a positive amount, such as 0.25.",
   "rpc": []
  },
  {
@@ -473,7 +473,7 @@
     2039280
    ]
   },
-  "err": "recipient must differ from vault",
+  "err": "Choose a different recipient address.",
   "rpc": []
  },
  {
@@ -604,7 +604,7 @@
     1
    ]
   },
-  "err": "token account mint or wallet owner mismatch",
+  "err": "This token account does not belong to the wallet.",
   "rpc": []
  },
  {
@@ -684,7 +684,7 @@
     1
    ]
   },
-  "err": "token account must be initialized",
+  "err": "This token account is not open.",
   "rpc": []
  },
  {
@@ -805,7 +805,7 @@
     1
    ]
   },
-  "err": "invalid token account option tag",
+  "err": "This token's accounts cannot be read by basalt. Choose another token.",
   "rpc": []
  },
  {
@@ -855,7 +855,7 @@
     1
    ]
   },
-  "err": "invalid legacy token account length",
+  "err": "This token's accounts cannot be read by basalt. Choose another token.",
   "rpc": []
  },
  {
@@ -982,7 +982,7 @@
     2039280
    ]
   },
-  "err": "invalid or uninitialized mint",
+  "err": "This token mint is not open. Check the mint with ./basalt assets.",
   "rpc": []
  },
  {
@@ -1007,7 +1007,7 @@
     2039280
    ]
   },
-  "err": "truncated token account layout",
+  "err": "This token's accounts cannot be read by basalt. Choose another token.",
   "rpc": []
  },
  {
@@ -1032,7 +1032,7 @@
     2039280
    ]
   },
-  "err": "mint missing or not owned by a supported token program",
+  "err": "FqUwnBMN1shpeqKVm7W5fN73tvrjVr19TQFFgkoFFzhq is not a token mint.",
   "rpc": []
  },
  {
@@ -1808,7 +1808,7 @@
     1
    ]
   },
-  "err": "Token-2022 nontransferable tokens cannot be transferred",
+  "err": "This token cannot be transferred.",
   "rpc": []
  },
  {
@@ -1833,7 +1833,7 @@
     1
    ]
   },
-  "err": "Token-2022 CPI Guard blocks vault-authorized transfers",
+  "err": "This token account blocks transfers by the wallet program, so its token cannot be sent.",
   "rpc": []
  },
  {
@@ -2082,7 +2082,7 @@
     1
    ]
   },
-  "err": "Token-2022 destination requires a memo; unsupported by this transfer API",
+  "err": "This recipient needs a memo with each transfer. Ask the recipient for another account.",
   "rpc": []
  },
  {
@@ -2112,7 +2112,7 @@
     1
    ]
   },
-  "err": "Token-2022 destination disables non-confidential transfers",
+  "err": "This recipient accepts only confidential transfers of this token. Ask the recipient for another account.",
   "rpc": []
  },
  {
@@ -2268,7 +2268,7 @@
     2074080
    ]
   },
-  "err": "invalid Token-2022 account type or padding",
+  "err": "This token's accounts cannot be read by basalt. Choose another token.",
   "rpc": []
  },
  {
@@ -2293,7 +2293,7 @@
     2074080
    ]
   },
-  "err": "invalid Token-2022 account type or padding",
+  "err": "This token's accounts cannot be read by basalt. Choose another token.",
   "rpc": []
  },
  {
@@ -2318,7 +2318,7 @@
     2074080
    ]
   },
-  "err": "unknown or misplaced Token-2022 extension 99",
+  "err": "This token's accounts cannot be read by basalt. Choose another token.",
   "rpc": []
  },
  {
@@ -2343,7 +2343,7 @@
     2074080
    ]
   },
-  "err": "unknown or misplaced Token-2022 extension 2",
+  "err": "This token's accounts cannot be read by basalt. Choose another token.",
   "rpc": []
  },
  {
@@ -2368,7 +2368,7 @@
     2074080
    ]
   },
-  "err": "invalid Token-2022 extension layout",
+  "err": "This token's accounts cannot be read by basalt. Choose another token.",
   "rpc": []
  },
  {
@@ -2393,7 +2393,7 @@
     2074080
    ]
   },
-  "err": "invalid Token-2022 extension 6 size",
+  "err": "This token's accounts cannot be read by basalt. Choose another token.",
   "rpc": []
  },
  {
@@ -2418,7 +2418,7 @@
     2074080
    ]
   },
-  "err": "invalid Token-2022 extension layout",
+  "err": "This token's accounts cannot be read by basalt. Choose another token.",
   "rpc": []
  },
  {
@@ -2443,7 +2443,7 @@
     2074080
    ]
   },
-  "err": "truncated Token-2022 extension header",
+  "err": "This token's accounts cannot be read by basalt. Choose another token.",
   "rpc": []
  },
  {
@@ -2566,7 +2566,7 @@
     2074080
    ]
   },
-  "err": "invalid Token-2022 extension 19 size",
+  "err": "This token's accounts cannot be read by basalt. Choose another token.",
   "rpc": []
  },
  {
@@ -2690,7 +2690,7 @@
     2074080
    ]
   },
-  "err": "invalid Token-2022 mint extension combination",
+  "err": "This token's accounts cannot be read by basalt. Choose another token.",
   "rpc": []
  },
  {
@@ -2715,7 +2715,7 @@
     2074080
    ]
   },
-  "err": "invalid Token-2022 mint extension combination",
+  "err": "This token's accounts cannot be read by basalt. Choose another token.",
   "rpc": []
  },
  {
@@ -2740,7 +2740,7 @@
     1
    ]
   },
-  "err": "Token-2022 nontransferable tokens cannot be transferred",
+  "err": "This token cannot be transferred.",
   "rpc": []
  },
  {
@@ -2841,7 +2841,7 @@
     2039280
    ]
   },
-  "err": "only an empty token account can be closed",
+  "err": "This token account still holds tokens. Send them before closing it.",
   "rpc": []
  },
  {
@@ -2900,7 +2900,7 @@
     1
    ]
   },
-  "err": "token account close authority must match vault",
+  "err": "Another address controls closing this token account, so the wallet cannot close it.",
   "rpc": []
  },
  {
@@ -3001,7 +3001,7 @@
     1
    ]
   },
-  "err": "token account has withheld fees; harvest them before closing",
+  "err": "This token account holds withheld token fees. Harvest them before closing it.",
   "rpc": []
  },
  {
@@ -3018,7 +3018,7 @@
     1
    ]
   },
-  "err": "token account has confidential balances; empty them before closing",
+  "err": "This token account holds confidential balances. Empty them before closing it.",
   "rpc": []
  },
  {
@@ -3511,7 +3511,7 @@
     1
    ]
   },
-  "err": "invalid Core collection account",
+  "err": "The collection of this Core asset cannot be read. Check --collection.",
   "rpc": []
  },
  {
@@ -3531,7 +3531,7 @@
     3000000
    ]
   },
-  "err": "invalid Core collection account",
+  "err": "The collection of this Core asset cannot be read. Check --collection.",
   "rpc": []
  },
  {
@@ -3611,7 +3611,7 @@
     3000000
    ]
   },
-  "err": "expected Core AssetV1 owned by vault",
+  "err": "This Core asset is not held by the wallet.",
   "rpc": []
  },
  {
@@ -3631,7 +3631,7 @@
     3000000
    ]
   },
-  "err": "Core asset missing or wrong program owner",
+  "err": "FNiKANejAn3VguZYF6vGtHiWXEYWsoMLEiGh1xr6sB6F is not a Metaplex Core asset.",
   "rpc": []
  },
  {
@@ -3651,7 +3651,7 @@
     3000000
    ]
   },
-  "err": "invalid Core update authority",
+  "err": "This Core asset cannot be read by basalt.",
   "rpc": []
  },
  {
@@ -3671,7 +3671,7 @@
     3000000
    ]
   },
-  "err": "truncated Core update authority",
+  "err": "This Core asset cannot be read by basalt.",
   "rpc": []
  },
  {
@@ -3691,7 +3691,7 @@
     3000000
    ]
   },
-  "err": "truncated Core asset string",
+  "err": "This Core asset cannot be read by basalt.",
   "rpc": []
  },
  {
@@ -3711,7 +3711,7 @@
     3000000
    ]
   },
-  "err": "invalid Core asset string",
+  "err": "This Core asset cannot be read by basalt.",
   "rpc": []
  },
  {
@@ -3731,7 +3731,7 @@
     3000000
    ]
   },
-  "err": "invalid Core asset sequence",
+  "err": "This Core asset cannot be read by basalt.",
   "rpc": []
  },
  {
@@ -3751,7 +3751,7 @@
     3000000
    ]
   },
-  "err": "invalid Core asset sequence",
+  "err": "This Core asset cannot be read by basalt.",
   "rpc": []
  },
  {
@@ -3831,7 +3831,7 @@
     3000000
    ]
   },
-  "err": "Core transfer accounts must not have conflicting roles",
+  "err": "Choose a recipient other than the wallet and the fee address.",
   "rpc": []
  },
  {
@@ -3851,7 +3851,7 @@
     3000000
    ]
   },
-  "err": "Core transfer accounts must not have conflicting roles",
+  "err": "Choose a recipient other than the wallet and the fee address.",
   "rpc": []
  },
  {
@@ -3871,7 +3871,7 @@
     3000000
    ]
   },
-  "err": "Core transfer accounts must not have conflicting roles",
+  "err": "Choose a recipient other than the wallet and the fee address.",
   "rpc": []
  },
  {
@@ -4161,7 +4161,7 @@
    "describe": true
   },
   "accounts": {},
-  "err": "mint owned by another token program",
+  "err": "A token in this wallet has a mint basalt cannot read.",
   "rpc": [
    {
     "method": "getTokenAccountsByOwner",
@@ -4261,7 +4261,7 @@
    "describe": true
   },
   "accounts": {},
-  "err": "mint missing or unreadable",
+  "err": "A token in this wallet has a mint basalt cannot read.",
   "rpc": [
    {
     "method": "getTokenAccountsByOwner",
@@ -4415,7 +4415,7 @@
    "describe": false
   },
   "accounts": {},
-  "err": "invalid token account listing response",
+  "err": "Could not read the network response. Check the network and try again.",
   "rpc": [
    {
     "method": "getTokenAccountsByOwner",
@@ -4447,7 +4447,7 @@
    "describe": false
   },
   "accounts": {},
-  "err": "invalid token account listing",
+  "err": "Could not read the network response. Check the network and try again.",
   "rpc": [
    {
     "method": "getTokenAccountsByOwner",
@@ -4509,7 +4509,7 @@
    "describe": false
   },
   "accounts": {},
-  "err": "invalid token account listing",
+  "err": "Could not read the network response. Check the network and try again.",
   "rpc": [
    {
     "method": "getTokenAccountsByOwner",
@@ -4558,7 +4558,7 @@
    "describe": false
   },
   "accounts": {},
-  "err": "invalid token account listing",
+  "err": "Could not read the network response. Check the network and try again.",
   "rpc": [
    {
     "method": "getTokenAccountsByOwner",
@@ -4607,7 +4607,7 @@
    "describe": false
   },
   "accounts": {},
-  "err": "invalid token account listing",
+  "err": "Could not read the network response. Check the network and try again.",
   "rpc": [
    {
     "method": "getTokenAccountsByOwner",
@@ -4656,7 +4656,7 @@
    "describe": false
   },
   "accounts": {},
-  "err": "invalid token account listing",
+  "err": "Could not read the network response. Check the network and try again.",
   "rpc": [
    {
     "method": "getTokenAccountsByOwner",
@@ -4705,7 +4705,7 @@
    "describe": false
   },
   "accounts": {},
-  "err": "invalid token account listing",
+  "err": "Could not read the network response. Check the network and try again.",
   "rpc": [
    {
     "method": "getTokenAccountsByOwner",
@@ -4754,7 +4754,7 @@
    "describe": false
   },
   "accounts": {},
-  "err": "invalid token account listing",
+  "err": "Could not read the network response. Check the network and try again.",
   "rpc": [
    {
     "method": "getTokenAccountsByOwner",
@@ -4803,7 +4803,7 @@
    "describe": false
   },
   "accounts": {},
-  "err": "invalid token account listing",
+  "err": "Could not read the network response. Check the network and try again.",
   "rpc": [
    {
     "method": "getTokenAccountsByOwner",
@@ -4852,7 +4852,7 @@
    "describe": false
   },
   "accounts": {},
-  "err": "invalid token account listing",
+  "err": "Could not read the network response. Check the network and try again.",
   "rpc": [
    {
     "method": "getTokenAccountsByOwner",

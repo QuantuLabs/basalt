@@ -15,6 +15,8 @@ pub const MPL_CORE: Pubkey = Pubkey(bs("CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZN
 /// System program.
 pub const SYSTEM: Pubkey = Pubkey([0; 32]);
 
+const UNREAD: &str = "This token's accounts cannot be read by basalt. Choose another token.";
+
 const NOT_HELD: &str =
     "No token account holds this token at that address. Check the mint with basalt assets.";
 
@@ -75,7 +77,9 @@ pub fn associated_address(
     token_program: &Pubkey,
 ) -> Result<Pubkey, Error> {
     if *token_program != TOKEN && *token_program != TOKEN_2022 {
-        return Err(refused("unsupported token program"));
+        return Err(refused(
+            "This token uses a token program basalt does not support.",
+        ));
     }
     Pubkey::find_program_address(&[&owner.0, &token_program.0, &mint.0], &ASSOCIATED_TOKEN)
         .map(|(address, _)| address)
@@ -140,11 +144,11 @@ fn layout(
     account_type: u8,
 ) -> Result<Extensions, Error> {
     if raw.len() < base {
-        return Err(refused("truncated token account layout"));
+        return Err(refused(UNREAD));
     }
     if *program == TOKEN {
         if raw.len() != base {
-            return Err(refused("invalid legacy token account length"));
+            return Err(refused(UNREAD));
         }
         return Ok(Extensions::new());
     }
@@ -152,7 +156,7 @@ fn layout(
         return Ok(Extensions::new());
     }
     if raw.len() == 355 || raw.len() < 166 || any(&raw[base..165]) || raw[165] != account_type {
-        return Err(refused("invalid Token-2022 account type or padding"));
+        return Err(refused(UNREAD));
     }
     let mut pos = 166;
     let mut extensions = Extensions::new();
@@ -161,24 +165,20 @@ fn layout(
             break;
         }
         if raw.len() - pos < 4 {
-            return Err(refused("truncated Token-2022 extension header"));
+            return Err(refused(UNREAD));
         }
         let kind = u16::from_le_bytes([raw[pos], raw[pos + 1]]);
         let size = u16::from_le_bytes([raw[pos + 2], raw[pos + 3]]) as usize;
         pos += 4;
         if kind == 0 || extensions.contains_key(&kind) || pos + size > raw.len() {
-            return Err(refused("invalid Token-2022 extension layout"));
+            return Err(refused(UNREAD));
         }
         let spec = match extension_spec(kind) {
             Some(spec) if spec.0 == account_type => spec,
-            _ => {
-                return Err(refused(format!(
-                    "unknown or misplaced Token-2022 extension {kind}"
-                )))
-            }
+            _ => return Err(refused(UNREAD)),
         };
         if spec.1.is_some_and(|fixed| size != fixed) || (kind == 19 && size < 80) {
-            return Err(refused(format!("invalid Token-2022 extension {kind} size")));
+            return Err(refused(UNREAD));
         }
         if kind == 14 && any(&raw[pos + 32..pos + size]) {
             return Err(refused(
@@ -206,10 +206,10 @@ fn token_account(
     let raw = &account.data;
     let extensions = layout(raw, program, 165, 2)?;
     if raw[..32] != mint.0 || raw[32..64] != owner.0 {
-        return Err(refused("token account mint or wallet owner mismatch"));
+        return Err(refused("This token account does not belong to the wallet."));
     }
     if [72, 109, 129].iter().any(|&at| u32_at(raw, at) > 1) {
-        return Err(refused("invalid token account option tag"));
+        return Err(refused(UNREAD));
     }
     if raw[108] == 2 && !frozen {
         return Err(refused(
@@ -217,10 +217,10 @@ fn token_account(
         ));
     }
     if raw[108] != 1 && raw[108] != 2 {
-        return Err(refused("token account must be initialized"));
+        return Err(refused("This token account is not open."));
     }
     if u64_at(raw, 64) < amount {
-        return Err(refused("insufficient token balance"));
+        return Err(refused("The wallet does not hold enough of this token."));
     }
     Ok(extensions)
 }
@@ -242,21 +242,19 @@ pub struct MintDetails {
 pub fn mint_details(reader: &dyn Reader, mint: &Pubkey) -> Result<MintDetails, Error> {
     let account = match reader.account(mint)? {
         Some(account) if account.owner == TOKEN || account.owner == TOKEN_2022 => account,
-        _ => {
-            return Err(refused(
-                "mint missing or not owned by a supported token program",
-            ))
-        }
+        _ => return Err(refused(format!("{mint} is not a token mint."))),
     };
     let program = account.owner;
     let raw = &account.data;
     let extensions = layout(raw, &program, 82, 1)?;
     if raw[45] != 1 || u32_at(raw, 0) > 1 || u32_at(raw, 46) > 1 {
-        return Err(refused("invalid or uninitialized mint"));
+        return Err(refused(
+            "This token mint is not open. Check the mint with basalt assets.",
+        ));
     }
     let has = |kind| extensions.contains_key(&kind);
     if has(16) != (has(1) && has(4)) || (has(24) && !has(4)) {
-        return Err(refused("invalid Token-2022 mint extension combination"));
+        return Err(refused(UNREAD));
     }
     let mut required = BTreeSet::new();
     if program == TOKEN_2022 {
@@ -314,7 +312,7 @@ pub fn prepare_token(
     details: &MintDetails,
 ) -> Result<TokenTransfer, Error> {
     if amount == 0 {
-        return Err(refused("token amount must be a positive u64 in base units"));
+        return Err(refused("Enter a positive amount, such as 0.25."));
     }
     let program = &details.program;
     let mint_extensions = &details.extensions;
@@ -326,7 +324,7 @@ pub fn prepare_token(
     let source = associated_address(vault, mint, program)?;
     let destination = associated_address(recipient, mint, program)?;
     if source == destination {
-        return Err(refused("recipient must differ from vault"));
+        return Err(refused("Choose a different recipient address."));
     }
     let source_account = reader.account(&source)?;
     if source_account.is_none() {
@@ -335,13 +333,11 @@ pub fn prepare_token(
     let source_extensions =
         token_account(source_account.as_ref(), program, mint, vault, amount, false)?;
     if source_extensions.contains_key(&13) {
-        return Err(refused(
-            "Token-2022 nontransferable tokens cannot be transferred",
-        ));
+        return Err(refused("This token cannot be transferred."));
     }
     if source_extensions.get(&11).is_some_and(|guard| any(guard)) {
         return Err(refused(
-            "Token-2022 CPI Guard blocks vault-authorized transfers",
+            "This token account blocks transfers by the wallet program, so its token cannot be sent.",
         ));
     }
     let existing = reader.account(&destination)?;
@@ -361,7 +357,7 @@ pub fn prepare_token(
         let found = token_account(existing.as_ref(), program, mint, recipient, 0, false)?;
         if found.get(&8).is_some_and(|memo| any(memo)) {
             return Err(refused(
-                "Token-2022 destination requires a memo; unsupported by this transfer API",
+                "This recipient needs a memo with each transfer. Ask the recipient for another account.",
             ));
         }
         if found
@@ -369,7 +365,7 @@ pub fn prepare_token(
             .is_some_and(|confidential| confidential[262] == 0)
         {
             return Err(refused(
-                "Token-2022 destination disables non-confidential transfers",
+                "This recipient accepts only confidential transfers of this token. Ask the recipient for another account.",
             ));
         }
         if found.contains_key(&13) {
@@ -422,20 +418,29 @@ pub fn prepare_token(
 }
 
 fn held_elsewhere(reader: &dyn Reader, vault: &Pubkey, mint: &Pubkey) -> Result<(), Error> {
-    let response = reader.rpc(
-        "getTokenAccountsByOwner",
-        json!([vault.to_string(), {"mint": mint.to_string()},
-               {"encoding": "base64", "dataSlice": {"offset": 0, "length": 72}, "commitment": "confirmed"}]),
-    )?;
+    let response = reader
+        .rpc(
+            "getTokenAccountsByOwner",
+            json!([vault.to_string(), {"mint": mint.to_string()},
+                   {"encoding": "base64", "dataSlice": {"offset": 0, "length": 72}, "commitment": "confirmed"}]),
+        )
+        .or_else(|error| match reader.account(mint)? {
+            Some(account) if account.owner == TOKEN || account.owner == TOKEN_2022 => Err(error),
+            _ => Err(refused(format!("{mint} is not a token mint."))),
+        })?;
     let entries = response
         .get("value")
         .and_then(Value::as_array)
-        .ok_or_else(|| refused("invalid token account listing response"))?;
+        .ok_or_else(|| {
+            refused("Could not read the network response. Check the network and try again.")
+        })?;
     for entry in entries {
         let token = [TOKEN, TOKEN_2022]
             .iter()
             .find_map(|program| parse_entry(entry, program, vault))
-            .ok_or_else(|| refused("invalid token account listing"))?;
+            .ok_or_else(|| {
+                refused("Could not read the network response. Check the network and try again.")
+            })?;
         let associated = token.address == associated_address(vault, mint, &token.token_program)?;
         if token.mint == *mint && !associated {
             return Err(refused(format!(
@@ -498,19 +503,23 @@ fn close_account(
     let raw = &account.data;
     let native = u32_at(raw, 109) != 0;
     if !native && u64_at(raw, 64) != 0 {
-        return Err(refused("only an empty token account can be closed"));
+        return Err(refused(
+            "This token account still holds tokens. Send them before closing it.",
+        ));
     }
     if u32_at(raw, 129) != 0 && raw[133..165] != vault.0 {
-        return Err(refused("token account close authority must match vault"));
+        return Err(refused(
+            "Another address controls closing this token account, so the wallet cannot close it.",
+        ));
     }
     if extensions.get(&2).is_some_and(|v| any(v)) || extensions.get(&17).is_some_and(|v| any(v)) {
         return Err(refused(
-            "token account has withheld fees; harvest them before closing",
+            "This token account holds withheld token fees. Harvest them before closing it.",
         ));
     }
     if extensions.get(&5).is_some_and(|v| any(&v[33..225])) {
         return Err(refused(
-            "token account has confidential balances; empty them before closing",
+            "This token account holds confidential balances. Empty them before closing it.",
         ));
     }
     Ok(TokenClose {
@@ -540,19 +549,19 @@ pub fn prepare_core(
 ) -> Result<Instruction, Error> {
     let account = match reader.account(asset)? {
         Some(account) if account.owner == MPL_CORE => account,
-        _ => return Err(refused("Core asset missing or wrong program owner")),
+        _ => return Err(refused(format!("{asset} is not a Metaplex Core asset."))),
     };
     let raw = &account.data;
     if raw.len() < 34 || raw[0] != 1 || raw[1..33] != vault.0 {
-        return Err(refused("expected Core AssetV1 owned by vault"));
+        return Err(refused("This Core asset is not held by the wallet."));
     }
     let authority = raw[33];
     if authority > 2 {
-        return Err(refused("invalid Core update authority"));
+        return Err(refused("This Core asset cannot be read by basalt."));
     }
     let mut pos = 34 + if authority != 0 { 32 } else { 0 };
     if raw.len() < pos {
-        return Err(refused("truncated Core update authority"));
+        return Err(refused("This Core asset cannot be read by basalt."));
     }
     let expected = (authority == 2).then(|| Pubkey(raw[34..66].try_into().unwrap()));
     let collection = match collection {
@@ -566,25 +575,29 @@ pub fn prepare_core(
     };
     for _ in 0..2 {
         if raw.len() < pos + 4 {
-            return Err(refused("truncated Core asset string"));
+            return Err(refused("This Core asset cannot be read by basalt."));
         }
         let size = u32_at(raw, pos) as usize;
         pos += 4;
         if raw.len() < pos + size {
-            return Err(refused("truncated Core asset string"));
+            return Err(refused("This Core asset cannot be read by basalt."));
         }
         if core::str::from_utf8(&raw[pos..pos + size]).is_err() {
-            return Err(refused("invalid Core asset string"));
+            return Err(refused("This Core asset cannot be read by basalt."));
         }
         pos += size;
     }
     if raw.len() <= pos || raw[pos] > 1 || raw.len() < pos + 1 + 8 * raw[pos] as usize {
-        return Err(refused("invalid Core asset sequence"));
+        return Err(refused("This Core asset cannot be read by basalt."));
     }
     if let Some(group) = &collection {
         match reader.account(group)? {
             Some(found) if found.owner == MPL_CORE && found.data.first() == Some(&5) => {}
-            _ => return Err(refused("invalid Core collection account")),
+            _ => {
+                return Err(refused(
+                    "The collection of this Core asset cannot be read. Check --collection.",
+                ))
+            }
         }
     }
     if [*vault, *sponsor, *asset, SYSTEM, MPL_CORE].contains(recipient)
@@ -592,7 +605,7 @@ pub fn prepare_core(
         || sponsor == asset
     {
         return Err(refused(
-            "Core transfer accounts must not have conflicting roles",
+            "Choose a recipient other than the wallet and the fee address.",
         ));
     }
     Ok(Instruction {
@@ -691,7 +704,9 @@ pub fn list_tokens(reader: &dyn Reader, vault: &Pubkey) -> Result<Listing, Error
         let entries = response
             .get("value")
             .and_then(Value::as_array)
-            .ok_or_else(|| refused("invalid token account listing response"))?;
+            .ok_or_else(|| {
+                refused("Could not read the network response. Check the network and try again.")
+            })?;
         count += entries.len();
         if entries.len() > LISTING_LIMIT {
             return Ok(Listing {
@@ -702,7 +717,9 @@ pub fn list_tokens(reader: &dyn Reader, vault: &Pubkey) -> Result<Listing, Error
         for entry in entries {
             let mut token = parse_entry(entry, &program, vault)
                 .filter(|token| seen.insert(token.address))
-                .ok_or_else(|| refused("invalid token account listing"))?;
+                .ok_or_else(|| {
+                    refused("Could not read the network response. Check the network and try again.")
+                })?;
             token.associated = token.address == associated_address(vault, &token.mint, &program)?;
             all.push(token);
         }
@@ -759,7 +776,9 @@ fn read_mints(reader: &dyn Reader, tokens: &mut [TokenEntry], listing: bool) -> 
             .get("value")
             .and_then(Value::as_array)
             .filter(|values| values.len() == group.len())
-            .ok_or_else(|| refused("invalid mint accounts response"))?;
+            .ok_or_else(|| {
+                refused("Could not read the network response. Check the network and try again.")
+            })?;
         for (mint, value) in group.iter().zip(values) {
             if listing && value.is_null() {
                 continue;
@@ -773,9 +792,12 @@ fn read_mints(reader: &dyn Reader, tokens: &mut [TokenEntry], listing: bool) -> 
                 let owner: Pubkey = value.get("owner")?.as_str()?.parse().ok()?;
                 Some((owner, STANDARD.decode(data[0].as_str()?).ok()?))
             };
-            let (owner, raw) = read().ok_or_else(|| refused("mint missing or unreadable"))?;
+            let (owner, raw) = read()
+                .ok_or_else(|| refused("A token in this wallet has a mint basalt cannot read."))?;
             if raw.len() < 82 || raw[45] != 1 {
-                return Err(refused("invalid or uninitialized mint"));
+                return Err(refused(
+                    "This token mint is not open. Check the mint with basalt assets.",
+                ));
             }
             let kinds = mint_kinds(&raw);
             let scaled = kinds.contains(&10) || kinds.contains(&25);
@@ -788,7 +810,9 @@ fn read_mints(reader: &dyn Reader, tokens: &mut [TokenEntry], listing: bool) -> 
             continue;
         };
         if owner != token.token_program {
-            return Err(refused("mint owned by another token program"));
+            return Err(refused(
+                "A token in this wallet has a mint basalt cannot read.",
+            ));
         }
         token.decimals = decimals;
         token.scaled = scaled;

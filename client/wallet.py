@@ -93,9 +93,22 @@ def vault_address(key, domain=DEMO_DOMAIN, program=DEMO_PROGRAM):
     return address
 
 
+def on_network(call, args):
+    try:
+        return call()
+    except ValueError as error:
+        text = str(error)
+        network = getattr(args.profile, "name", None)
+        named = (text.replace(" is not a token mint.", f" is not a token mint on {network}. Check the mint with ./basalt assets.")
+                 .replace(" is not a Metaplex Core asset.", f" is not a Metaplex Core asset on {network}."))
+        if network is None or named == text or text.startswith("Solana RPC"):
+            raise
+        raise ValueError(named) from error
+
+
 def hex32(value):
     if not re.fullmatch(r"[0-9a-fA-F]{64}", value):
-        raise argparse.ArgumentTypeError("expected exactly 64 hex digits")
+        raise argparse.ArgumentTypeError(f"{value} is not 64 hex digits.")
     return bytes.fromhex(value)
 
 
@@ -103,34 +116,36 @@ def recipient_address(value):
     if re.fullmatch(r"[a-fA-F0-9]{64}", value):
         return bytes.fromhex(value)
     try:
-        return bytes(solana_pubkey().from_string(value))
-    except ValueError as error:
-        raise argparse.ArgumentTypeError(str(error)) from error
+        if len(value) <= 44:
+            return bytes(solana_pubkey().from_string(value))
+    except ValueError:
+        pass
+    raise argparse.ArgumentTypeError(f"{value} is not a Solana address.")
 
 
 def uint64(value):
     if not re.fullmatch(r"[0-9]+", value):
-        raise argparse.ArgumentTypeError("expected an unsigned 64-bit decimal integer")
+        raise argparse.ArgumentTypeError(f"{value} is not a whole number. Enter digits only, such as 1000.")
     digits = value.lstrip("0") or "0"
     if len(digits) > 20 or int(digits) >= 1 << 64:
-        raise argparse.ArgumentTypeError("value exceeds unsigned 64-bit range")
+        raise argparse.ArgumentTypeError(f"{value} is too large.")
     return int(digits)
 
 
 def payment(value):
     recipient, separator, amount = value.partition(":")
     if not separator:
-        raise argparse.ArgumentTypeError("expected RECIPIENT:LAMPORTS")
+        raise argparse.ArgumentTypeError(f"{value} is not a payment. Write it as RECIPIENT:LAMPORTS.")
     amount = uint64(amount)
     if not amount:
-        raise argparse.ArgumentTypeError("payment amount must be positive")
+        raise argparse.ArgumentTypeError("Enter a positive amount, such as 0.25.")
     return recipient_address(recipient), amount
 
 
 def positive_amount(value):
     amount = uint64(value)
     if not amount:
-        raise argparse.ArgumentTypeError("amount must be positive")
+        raise argparse.ArgumentTypeError("Enter a positive amount, such as 0.25.")
     return amount
 
 
@@ -531,7 +546,8 @@ def send(args, rpc, program, wallet, payer, sign):
             raise ValueError("For a Core asset, give its address with --asset and omit the amount.")
         asset = pubkey(args.asset)
         collection = pubkey(args.collection) if args.collection is not None else None
-        call = prepare_core(rpc, read_account, wallet.address, fee_address, asset, recipient, collection)
+        call = on_network(lambda: prepare_core(rpc, read_account, wallet.address, fee_address, asset, recipient, collection),
+                          args)
         dry_run(rpc, fee_address, [call])
         description = (f"Send one Core asset {asset} to {recipient}."
                        "\nThe fee address is the payer named to the Core program.")
@@ -542,7 +558,7 @@ def send(args, rpc, program, wallet, payer, sign):
         from assets import mint_details, prepare_token
 
         mint = pubkey(args.token)
-        details = mint_details(rpc, read_account, mint)
+        details = on_network(lambda: mint_details(rpc, read_account, mint), args)
         _, decimals, space, _ = details
         amount = send_amount(args.amount, decimals, args.raw)
         setup, call, token_fee, missing = prepare_token(rpc, read_account, wallet.address, fee_address, mint,
@@ -674,7 +690,8 @@ def close_token(args, rpc, program, wallet, payer, sign):
     from localnet import dry_run, read_account, relay, settled
 
     mint = solana_pubkey().from_bytes(args.token)
-    call, address, rent, native = prepare_close(rpc, read_account, wallet.address, mint)
+    call, address, rent, native = on_network(lambda: prepare_close(rpc, read_account, wallet.address, mint),
+                                             args)
     dry_run(rpc, payer.pubkey(), [call])
     description = f"Close {'' if native else 'empty '}token account {address} and return {rent:,} lamports to {wallet.address}."
     if any(wallet.head):

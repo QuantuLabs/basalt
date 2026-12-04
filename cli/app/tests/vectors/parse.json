@@ -102,7 +102,7 @@
    "abc"
   ],
   "stdout": "",
-  "stderr": "usage: basalt reclaim [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                      [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                      [--priority-fee MICROLAMPORTS]\n                      [WALLET] [REQUEST]\nbasalt reclaim: error: argument WALLET: String is the wrong size\n",
+  "stderr": "usage: basalt reclaim [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                      [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                      [--priority-fee MICROLAMPORTS]\n                      [WALLET] [REQUEST]\nbasalt reclaim: error: argument WALLET: abc is not a Solana address.\n",
   "exit_code": 2
  },
  {
@@ -116,7 +116,7 @@
    "0000000000000000000000000000000000000000000000000000000000000000"
   ],
   "stdout": "",
-  "stderr": "usage: basalt claim [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                    [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                    [--priority-fee MICROLAMPORTS] --request NUMBER --next\n                    CODE [--wallet ADDRESS]\n                    recipient LAMPORTS\nbasalt claim: error: argument recipient: String is the wrong size\n",
+  "stderr": "usage: basalt claim [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                    [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                    [--priority-fee MICROLAMPORTS] --request NUMBER --next\n                    CODE [--wallet ADDRESS]\n                    recipient LAMPORTS\nbasalt claim: error: argument recipient: x is not a Solana address.\n",
   "exit_code": 2
  },
  {
@@ -137,7 +137,7 @@
    "--cancel"
   ],
   "stdout": "",
-  "stderr": "usage: basalt plan [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS] [--request NUMBER]\n                   [--expires SLOT] (--pay RECIPIENT:LAMPORTS | --cancel)\nbasalt plan: error: argument --pay: expected an unsigned 64-bit decimal integer\n",
+  "stderr": "usage: basalt plan [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS] [--request NUMBER]\n                   [--expires SLOT] (--pay RECIPIENT:LAMPORTS | --cancel)\nbasalt plan: error: argument --pay: b is not a whole number. Enter digits only, such as 1000.\n",
   "exit_code": 2
  },
  {
@@ -170,7 +170,7 @@
    "x"
   ],
   "stdout": "",
-  "stderr": "usage: basalt send [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS]\n                   [--token MINT | --asset ASSET] [--collection ADDRESS]\n                   [--raw]\n                   RECIPIENT [AMOUNT]\nbasalt send: error: argument --priority-fee: expected an unsigned 64-bit decimal integer\n",
+  "stderr": "usage: basalt send [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS]\n                   [--token MINT | --asset ASSET] [--collection ADDRESS]\n                   [--raw]\n                   RECIPIENT [AMOUNT]\nbasalt send: error: argument --priority-fee: x is not a whole number. Enter digits only, such as 1000.\n",
   "exit_code": 2
  },
  {
@@ -181,7 +181,7 @@
    "99999999999999999999999"
   ],
   "stdout": "",
-  "stderr": "usage: basalt send [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS]\n                   [--token MINT | --asset ASSET] [--collection ADDRESS]\n                   [--raw]\n                   RECIPIENT [AMOUNT]\nbasalt send: error: argument --priority-fee: value exceeds unsigned 64-bit range\n",
+  "stderr": "usage: basalt send [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS]\n                   [--token MINT | --asset ASSET] [--collection ADDRESS]\n                   [--raw]\n                   RECIPIENT [AMOUNT]\nbasalt send: error: argument --priority-fee: 99999999999999999999999 is too large.\n",
   "exit_code": 2
  },
  {
@@ -192,7 +192,7 @@
    "000000000000000000000000000000000000000000000"
   ],
   "stdout": "",
-  "stderr": "usage: basalt send [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS]\n                   [--token MINT | --asset ASSET] [--collection ADDRESS]\n                   [--raw]\n                   RECIPIENT [AMOUNT]\nbasalt send: error: argument --token: String is the wrong size\n",
+  "stderr": "usage: basalt send [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS]\n                   [--token MINT | --asset ASSET] [--collection ADDRESS]\n                   [--raw]\n                   RECIPIENT [AMOUNT]\nbasalt send: error: argument --token: 000000000000000000000000000000000000000000000 is not a Solana address.\n",
   "exit_code": 2
  },
  {
@@ -203,7 +203,7 @@
    "0OIl"
   ],
   "stdout": "",
-  "stderr": "usage: basalt send [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS]\n                   [--token MINT | --asset ASSET] [--collection ADDRESS]\n                   [--raw]\n                   RECIPIENT [AMOUNT]\nbasalt send: error: argument --token: Invalid Base58 string\n",
+  "stderr": "usage: basalt send [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS]\n                   [--token MINT | --asset ASSET] [--collection ADDRESS]\n                   [--raw]\n                   RECIPIENT [AMOUNT]\nbasalt send: error: argument --token: 0OIl is not a Solana address.\n",
   "exit_code": 2
  },
  {
@@ -227,7 +227,7 @@
    "0000000000000000000000000000000000000000000000000000000000000000"
   ],
   "stdout": "",
-  "stderr": "usage: basalt claim [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                    [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                    [--priority-fee MICROLAMPORTS] --request NUMBER --next\n                    CODE [--wallet ADDRESS]\n                    recipient LAMPORTS\nbasalt claim: error: argument LAMPORTS: amount must be positive\n",
+  "stderr": "usage: basalt claim [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                    [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                    [--priority-fee MICROLAMPORTS] --request NUMBER --next\n                    CODE [--wallet ADDRESS]\n                    recipient LAMPORTS\nbasalt claim: error: argument LAMPORTS: Enter a positive amount, such as 0.25.\n",
   "exit_code": 2
  },
  {
@@ -241,7 +241,7 @@
    "zz"
   ],
   "stdout": "",
-  "stderr": "usage: basalt claim [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                    [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                    [--priority-fee MICROLAMPORTS] --request NUMBER --next\n                    CODE [--wallet ADDRESS]\n                    recipient LAMPORTS\nbasalt claim: error: argument --next: expected exactly 64 hex digits\n",
+  "stderr": "usage: basalt claim [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                    [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                    [--priority-fee MICROLAMPORTS] --request NUMBER --next\n                    CODE [--wallet ADDRESS]\n                    recipient LAMPORTS\nbasalt claim: error: argument --next: zz is not 64 hex digits.\n",
   "exit_code": 2
  },
  {
@@ -287,7 +287,7 @@
    "0"
   ],
   "stdout": "",
-  "stderr": "usage: basalt sign [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] --request NUMBER\n                   --expires SLOT --recipient RECIPIENT --amount LAMPORTS\nbasalt sign: error: argument --amount: amount must be positive\n",
+  "stderr": "usage: basalt sign [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] --request NUMBER\n                   --expires SLOT --recipient RECIPIENT --amount LAMPORTS\nbasalt sign: error: argument --amount: Enter a positive amount, such as 0.25.\n",
   "exit_code": 2
  },
  {
@@ -297,7 +297,7 @@
    "abc"
   ],
   "stdout": "",
-  "stderr": "usage: basalt plan [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS] [--request NUMBER]\n                   [--expires SLOT] (--pay RECIPIENT:LAMPORTS | --cancel)\nbasalt plan: error: argument --pay: expected RECIPIENT:LAMPORTS\n",
+  "stderr": "usage: basalt plan [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS] [--request NUMBER]\n                   [--expires SLOT] (--pay RECIPIENT:LAMPORTS | --cancel)\nbasalt plan: error: argument --pay: abc is not a payment. Write it as RECIPIENT:LAMPORTS.\n",
   "exit_code": 2
  },
  {
@@ -307,7 +307,7 @@
    "US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx:0"
   ],
   "stdout": "",
-  "stderr": "usage: basalt plan [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS] [--request NUMBER]\n                   [--expires SLOT] (--pay RECIPIENT:LAMPORTS | --cancel)\nbasalt plan: error: argument --pay: payment amount must be positive\n",
+  "stderr": "usage: basalt plan [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS] [--request NUMBER]\n                   [--expires SLOT] (--pay RECIPIENT:LAMPORTS | --cancel)\nbasalt plan: error: argument --pay: Enter a positive amount, such as 0.25.\n",
   "exit_code": 2
  },
  {
@@ -317,7 +317,7 @@
    "12"
   ],
   "stdout": "",
-  "stderr": "usage: basalt plan [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS] [--request NUMBER]\n                   [--expires SLOT] (--pay RECIPIENT:LAMPORTS | --cancel)\nbasalt plan: error: argument --domain: expected exactly 64 hex digits\n",
+  "stderr": "usage: basalt plan [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS] [--request NUMBER]\n                   [--expires SLOT] (--pay RECIPIENT:LAMPORTS | --cancel)\nbasalt plan: error: argument --domain: 12 is not 64 hex digits.\n",
   "exit_code": 2
  },
  {
@@ -327,7 +327,7 @@
    "-1"
   ],
   "stdout": "",
-  "stderr": "usage: basalt reclaim [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                      [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                      [--priority-fee MICROLAMPORTS]\n                      [WALLET] [REQUEST]\nbasalt reclaim: error: argument REQUEST: expected an unsigned 64-bit decimal integer\n",
+  "stderr": "usage: basalt reclaim [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                      [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                      [--priority-fee MICROLAMPORTS]\n                      [WALLET] [REQUEST]\nbasalt reclaim: error: argument REQUEST: -1 is not a whole number. Enter digits only, such as 1000.\n",
   "exit_code": 2
  },
  {
@@ -386,7 +386,7 @@
    "5"
   ],
   "stdout": "",
-  "stderr": "Error. Basalt is not on mainnet yet. Use basalt --network devnet for test SOL.\n",
+  "stderr": "Error. Could not open /nonexistent-basalt-home/.basalt/key.pem. Check the path or run ./basalt new.\n",
   "exit_code": 2
  },
  {
@@ -407,7 +407,7 @@
    "x"
   ],
   "stdout": "",
-  "stderr": "usage: basalt sign [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] --request NUMBER\n                   --expires SLOT --recipient RECIPIENT --amount LAMPORTS\nbasalt sign: error: argument --request/--nonce: expected an unsigned 64-bit decimal integer\n",
+  "stderr": "usage: basalt sign [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] --request NUMBER\n                   --expires SLOT --recipient RECIPIENT --amount LAMPORTS\nbasalt sign: error: argument --request/--nonce: x is not a whole number. Enter digits only, such as 1000.\n",
   "exit_code": 2
  },
  {
@@ -417,7 +417,7 @@
    "bad"
   ],
   "stdout": "",
-  "stderr": "usage: basalt claim [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                    [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                    [--priority-fee MICROLAMPORTS] --request NUMBER --next\n                    CODE [--wallet ADDRESS]\n                    recipient LAMPORTS\nbasalt claim: error: argument --wallet: String is the wrong size\n",
+  "stderr": "usage: basalt claim [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                    [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                    [--priority-fee MICROLAMPORTS] --request NUMBER --next\n                    CODE [--wallet ADDRESS]\n                    recipient LAMPORTS\nbasalt claim: error: argument --wallet: bad is not a Solana address.\n",
   "exit_code": 2
  },
  {
