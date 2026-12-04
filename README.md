@@ -57,8 +57,8 @@ python3 -m pip install -r client/requirements.txt
   each send. `./basalt send fees 0.01` refills it from the wallet.
 
 Devnet program: [`ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u`](https://explorer.solana.com/address/ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u?cluster=devnet),
-ELF SHA-256 `8dd7dfa73ade498fbc63d293c236691998025d86c2fc4a2a7b6e516ae633a9a4`,
-38,528 bytes. Other commands: `plan` and `claim` for ordered payments signed
+ELF SHA-256 `1ca2923c223d6b7d457905085c6debaff00f5afaee484e5956bf736595f7f545`,
+37,312 bytes. Other commands: `plan` and `claim` for ordered payments signed
 once, `reclaim` after an interrupted send, `close-token`, `sign` for an offline
 signature. The [local guide](docs/LOCALNET.md) runs everything on your own
 validator.
@@ -70,12 +70,12 @@ back.
 
 | Action, local validator | Bytes | Compute units | Fees |
 | --- | ---: | ---: | ---: |
-| First SOL send, opens the wallet | 3,491 + 3,753 + 1,760 | 347,889 | 15,000 lamports |
-| Later SOL send | 3,387 + 3,753 + 1,760 | 359,366 | 15,000 lamports |
-| SPL token to an existing account | 3,387 + 3,753 + 1,973 | 347,548 | 15,000 lamports |
-| Token-2022 to a new account | 3,387 + 3,753 + 1,973 | 361,127 | 15,000 lamports |
-| Metaplex Core asset | 3,387 + 3,753 + 1,862 | 361,819 | 15,000 lamports |
-| Payment of a plan signed earlier | 297 | 2,644 | 5,000 lamports |
+| First SOL send, opens the wallet | 3,491 + 3,753 + 1,760 | 363,036 | 15,000 lamports |
+| Later SOL send | 3,387 + 3,753 + 1,760 | 366,198 | 15,000 lamports |
+| SPL token to an existing account | 3,387 + 3,753 + 1,973 | 348,722 | 15,000 lamports |
+| Token-2022 to a new account | 3,387 + 3,753 + 1,973 | 395,739 | 15,000 lamports |
+| Metaplex Core asset | 3,387 + 3,753 + 1,862 | 351,583 | 15,000 lamports |
+| Payment of a plan signed earlier | 297 | 2,645 | 5,000 lamports |
 
 During a send the receipt holds a deposit, 569,075 lamports on devnet,
 returned when the third transaction succeeds. Compute units vary with the
@@ -83,7 +83,7 @@ signature: 334,273 to 357,095 for the SOL sends measured on devnet.
 
 | Where | To confirmation | To finalization |
 | --- | ---: | ---: |
-| Local validator, slots of about 240 ms, ten SOL sends | 0.58 s median | 9.3 s for the first send |
+| Local validator, slots of about 240 ms, ten SOL sends | 0.51 s median | 8.1 s for the first send |
 | Devnet, public RPC, six SOL sends | 1.70 s median (1.46 to 1.77) | 1.77 s median (1.52 to 1.83) |
 
 Each time is the whole command: reads, signing, three sends, then the wait.
