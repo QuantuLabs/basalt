@@ -300,6 +300,8 @@ def connections(log):
 
 def sent(log, step):
     """The signatures the endpoint accepted during a step."""
+    if not os.path.exists(log):
+        return []
     with open(log) as rows:
         rows = [json.loads(line) for line in rows if line.strip()]
     return sorted({r["sig"] for r in rows if r.get("step") == step and r.get("sig")})
