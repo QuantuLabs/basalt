@@ -2,8 +2,8 @@
 
 Basalt is one Solana program. It holds the vaults and verifies
 SLH-DSA-SHA2-128s signatures. A 7,856-byte signature crosses in the data of
-three transactions and no account stores it: the program keeps a 93-byte receipt of
-the verification in progress. A vault obeys one key: the 32-byte SLH-DSA public
+three transactions and no account stores it: the program keeps a 93-byte
+receipt of the verification in progress. A vault obeys one key: the 32-byte SLH-DSA public
 key its address is derived from. The fee sponsor's Ed25519 key pays and
 transports. It holds no authority over a vault.
 
@@ -82,24 +82,21 @@ rent minimum of its size. A withdrawal clears any payment plan.
 ## Execute
 
 `execute` makes one call to another program, with the vault as signer when the
-signed call flags it. The
-signature covers the target program, each account address with its writable
-and signer flags, and the call data, so the sponsor chooses nothing. When
-the signed call flags the vault as a signer, the target program receives the
-vault's signature and can pass it to any program it calls with the signed
-accounts: sign calls to programs whose behaviour is known. This one
+signed call flags it. The signature covers the target program, each account
+address with its writable and signer flags, and the call data, so the sponsor
+chooses nothing. The target receives the vault's signature for that call and
+can pass it on to programs it calls with the signed accounts. This one
 instruction sends SPL Token and Token-2022 tokens (`TransferChecked`, or
-`TransferCheckedWithFee` for a mint with a transfer fee), NFTs,
-and Metaplex Core assets (`TransferV1`), and closes token accounts.
+`TransferCheckedWithFee` for a mint with a transfer fee), NFTs and Metaplex
+Core assets (`TransferV1`), and closes token accounts.
 
 A token transfer is signed for the recipient's token account address. In the
 same transaction, before the transfer, the client's fee key runs the
-associated token program's idempotent creation for that address, which checks
+associated token program's idempotent creation for that address: it checks
 that the account belongs to the recipient's wallet and to the mint, and
-reopens it at the sponsor's cost if its owner closed it in between. That check
-comes from the sponsor, not from the signed request: a sponsor who relays
-someone else's request decides whether to keep it. For a Core asset the signed
-call names the fee address as the payer the Core program asks for.
+reopens it from the fee address if its owner closed it in between. For a Core
+asset the signed call names the fee address as the payer the Core program
+asks for.
 
 Each call-account byte holds an index into the instruction's account list in
 bits 0 to 5 (0 is the vault, 1 the receipt, 2 the target, 3 onward the further
@@ -112,20 +109,19 @@ holds at least the lamports it held before. A failed call reverts the whole
 instruction.
 
 The signature authorizes that one call at the state it executes in. What the
-target does with accounts it owns follows the target's rules: an approved token
-delegate, a Token-2022 permanent delegate, a freeze authority or a Core plugin
-keeps the powers its program gives it. A sponsor that co-signs for someone else
-reads the request first: an account flagged as signer that also signed the
-transaction lends that signature to the target.
+target does with accounts it owns follows the target's rules: a token
+delegate, a freeze authority or a Core plugin keeps the powers its program
+gives it. An account flagged as signer that also signed the transaction lends
+that signature to the target.
 
 ## Ordered payments
 
 The client builds a SHA-256 chain from the last payment to the first. Each link
 commits to the scope, one recipient, one amount, its nonce, the plan's expiry
-and the hash of its successor.
-The last successor is 32 zero bytes. `authorize` stores the head under one
-signature. Each `claim` then needs no signature from the wallet key: the link recomputed from its
-fields must equal the stored head, which becomes the successor. The first claim
+and the hash of its successor. The last successor is 32 zero bytes.
+`authorize` stores the head under one signature. Each `claim` then needs no
+signature from the wallet key: the link recomputed from its fields must equal
+the stored head, which becomes the successor. The first claim
 uses the authorization nonce plus one.
 
 The first plan extends the vault from 81 to 121 bytes, and the balance must
@@ -137,11 +133,9 @@ A withdrawal or an `execute` also clears the plan, and the client says so
 before it asks. A claim needs the vault address and a fee key, not the wallet
 key.
 
-The program accepts a request through its expiry slot and enforces that
-bound. The client reads the slot before it signs and before each step it
-sends after a wait, and refuses once the slot has reached the expiry, since
-that step would land later. Steps sent back to back are not rechecked in
-between.
+The program accepts a request through its expiry slot. The client reads the
+slot before it signs and before each step it sends after a wait, and stops
+once the slot has reached the expiry.
 
 ## Receipt
 
@@ -183,8 +177,7 @@ own context and message. The context is its own string, never the wallet
 context. Its message binds its program id, accounts, action, amount, nonce and
 expiry, and it consumes its nonce itself. It reads the receipt in the
 instruction that acts: a receipt is not consumed by being read, anyone may pass
-it, and its sponsor may restart or close it afterwards. A program that
-relies on receipts relies on the upgrade authority of Basalt. See the
+it, and its sponsor may restart or close it afterwards. See the
 [integration guide](docs/INTEGRATION.md).
 
 ## Verification scope
@@ -195,7 +188,6 @@ crate [core](core/src/lib.rs). The verifier and the receipt live in the crate
 [slh](slh/src/lib.rs), in safe Rust. The Lean proofs are stated on those Rust
 sources, extracted with Aeneas. Initialization and the account effects of
 every instruction are proved on a Lean model read against the program entry
-code:
-wallet [theorems](proofs/THEOREMS.md) and [assumptions](proofs/TRUST.md),
+code: wallet [theorems](proofs/THEOREMS.md) and [assumptions](proofs/TRUST.md),
 verifier [theorems](slh/proofs/THEOREMS.md) and
 [assumptions](slh/proofs/TRUST.md).

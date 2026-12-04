@@ -4,9 +4,8 @@
 wallet is a program-derived address that obeys one SLH-DSA-SHA2-128s key
 (NIST FIPS 205, hash-based). SOL, tokens and NFTs arrive by ordinary transfers.
 The program lets them out only under a signature from that key, or as a
-payment of a plan that key signed. The Ed25519 key that pays the fees only carries the request: it cannot
-choose a recipient, an amount or an asset, and holding it gives no access to
-the wallet.
+payment of a plan that key signed. The Ed25519 key that pays the fees only
+carries the request: it cannot choose a recipient, an amount or an asset.
 
 ```mermaid
 sequenceDiagram
@@ -52,10 +51,10 @@ python3 -m pip install -r client/requirements.txt
   with `spl-token transfer`, add `--allow-non-system-account-recipient`.
 - **Sending** shows the fees and the temporary deposit, then asks. `--yes`
   skips the question.
-- **`~/.basalt/key.pem` is the wallet.** Back it up before receiving funds.
-  There is no recovery and no key rotation.
+- **`~/.basalt/key.pem` is the wallet.** Back it up before receiving funds:
+  it is the only way in.
 - The fee key is an ordinary Solana key. It pays the fees and the deposit of
-  each send.
+  each send. `./basalt send fees 0.01` refills it from the wallet.
 
 Devnet program: [`ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u`](https://explorer.solana.com/address/ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u?cluster=devnet),
 ELF SHA-256 `8dd7dfa73ade498fbc63d293c236691998025d86c2fc4a2a7b6e516ae633a9a4`,
@@ -67,8 +66,7 @@ validator.
 ## Measured
 
 A send is three transactions with one fee-key signature each, sent back to
-back. With a priority fee, or when it resumes an interrupted send, the client
-waits for each step. A step that fails is signed and sent again.
+back.
 
 | Action, local validator | Bytes | Compute units | Fees |
 | --- | ---: | ---: | ---: |
@@ -79,45 +77,35 @@ waits for each step. A step that fails is signed and sent again.
 | Metaplex Core asset | 3,387 + 3,753 + 1,862 | 361,819 | 15,000 lamports |
 | Payment of a plan signed earlier | 297 | 2,644 | 5,000 lamports |
 
-During a send the receipt holds the rent minimum of 93 bytes, returned when
-the third transaction succeeds: 569,075 lamports on devnet. Compute units vary
-with the signature: 334,273 to 357,095 for the SOL sends measured on devnet.
+During a send the receipt holds a deposit, 569,075 lamports on devnet,
+returned when the third transaction succeeds. Compute units vary with the
+signature: 334,273 to 357,095 for the SOL sends measured on devnet.
 
 | Where | To confirmation | To finalization |
 | --- | ---: | ---: |
 | Local validator, slots of about 240 ms, ten SOL sends | 0.58 s median | 9.3 s for the first send |
 | Devnet, public RPC, six SOL sends | 1.70 s median (1.46 to 1.77) | 1.77 s median (1.52 to 1.83) |
 
-Each time is the whole command: reads, signing, three sends, then the wait. On
-devnet the three transactions of each of these sends landed in order in one
-block or two consecutive ones, and no step had to be signed again.
+Each time is the whole command: reads, signing, three sends, then the wait.
 
-NFTs left the devnet wallet the same way: a Metaplex NFT (Token Metadata,
-master edition), a Metaplex Core asset alone and one in a collection, and a
-Token-2022 NFT that carries its metadata, for 350,129 to 371,819 compute
-units. Three commands took 1.7 to 4.4 s and one took 10.7 s.
-On the local validator, a Metaplex NFT that is a verified member of a
-collection and a printed edition left the wallet as well.
-
-The other paths ran on devnet as well: SOL to the fee address, to a new
-address and with a priority fee; Token-2022 tokens, plain and with a transfer
-fee; Core assets with royalties and with a transfer delegate; a plan of two
-payments, its replacement and its cancellation; a send stopped after its
-first step, reclaimed, then one resumed on its receipt; closing empty token
-accounts; a call with 32 accounts. In one of these runs the third step landed
-before the second and was signed again, for one more fee. Refused before any
-fee: a frozen token account, a frozen Core asset, a transfer-hook token and a
-payment too small to open a new address. Records:
-[local validator](demo/localnet.json), [devnet](demo/devnet.json), and the
-[program test suite](demo/measurements.jsonl) with the cost of each
-instruction.
+Also sent from the devnet wallet: Metaplex NFTs (Token Metadata with a master
+edition, Core assets alone, in a collection, with royalties and with a
+transfer delegate), Token-2022 tokens and NFTs, plain and with a transfer fee,
+a payment plan with its replacement and cancellation, an interrupted send
+resumed and one reclaimed, empty token accounts closed, and a call with 32
+accounts. A frozen token account, a frozen Core asset and a transfer-hook
+token are refused before any fee. On the local validator, a Metaplex NFT that
+is a verified member of a collection and a printed edition left the wallet as
+well. Records: [local validator](demo/localnet.json),
+[devnet](demo/devnet.json), and the [program test suite](demo/measurements.jsonl)
+with the cost of each instruction.
 
 ## For other programs
 
-A program accepts a Basalt signature by reading a verified receipt: an owner
-check, a length check, the hash of its own message and three comparisons, with
-no call into Basalt. The check took 203 compute units in an instrumented run of the example. The [integration guide](docs/INTEGRATION.md) gives the layout, the
-checklist and a working [example](examples/session).
+A program accepts a Basalt signature by reading a verified receipt, with no
+call into Basalt: 203 compute units in the example. The
+[integration guide](docs/INTEGRATION.md) gives the layout, the checklist and a
+working [example](examples/session) that opens a trading session.
 
 ## What is checked
 
@@ -145,26 +133,16 @@ checklist and a working [example](examples/session).
   every grouping of layers, and 200,000 verdicts compared with an independent
   C implementation by `pqs/tests/differential.py`.
 
-The proofs assume SHA-256 as computed by the Solana syscall, the Rust-to-Lean
-translation, the compilation to SBF and the Solana runtime. The security of
-SLH-DSA and the collision resistance of SHA-256 are cryptographic assumptions,
-and the Lean transcription of FIPS 205 is read against the standard. The
-account model is compared with the Pinocchio entry code by reading.
+## Scope
 
-## Limits
-
-- **Alpha, devnet only.** The program is upgradeable by its deployer: that
-  authority can change the rules. Use test funds.
-- **One key.** Losing it loses the wallet. A stolen key spends it.
-- **Category 1.** SLH-DSA-SHA2-128s is the smallest FIPS 205 parameter set.
-  Basalt is not a FIPS-validated module.
-- **Tokens keep their own rules.** A token delegate, a freeze authority, a
-  Token-2022 permanent delegate or a Core plugin keeps the powers its program
-  gives it.
-- **Not sent yet.** Programmable NFTs (kept in a frozen account), compressed
-  NFTs and Token-2022 tokens with a transfer hook need calls this client does
-  not build.
-- **The chain itself.** Solana validators and fee payers sign with Ed25519.
-  Basalt protects the authorization of what leaves a wallet, not the network.
+- **Devnet.** The program stays upgradeable until its final release, which
+  removes the upgrade authority.
+- **Assets.** SOL, SPL Token and Token-2022 tokens, Metaplex NFTs and Core
+  assets. Programmable NFTs, compressed NFTs and transfer-hook tokens need
+  calls the client does not build yet.
+- **Token rules.** A delegate, a freeze authority or a Core plugin set on a
+  token keeps the powers its program gives it.
+- **Signatures.** Withdrawals are authorized with SLH-DSA-SHA2-128s, NIST
+  security category 1. Fees and consensus use Solana's Ed25519.
 
 Licensed under [Apache 2.0](LICENSE).

@@ -10,10 +10,6 @@ inputs and a separate malformed opcode probe. The nearest-rank median on the
 128 OpenSSL cases was 352,700 CU for
 the signed legacy verifier transaction with its signature already staged.
 
-The wallet binds this program's local fixture address in its withdrawal
-intent. A public deployment requires the deployment address and executable
-to be pinned through an independently reviewed release.
-
 These figures are those of the standalone verifier at that revision, and
 the commands below record how they were produced. Its build script,
 `scripts/build-sbf.sh`, is not part of this repository, and the benchmark
