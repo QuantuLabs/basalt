@@ -224,7 +224,7 @@ fn refusals(demo: &mut Demo, key: &SlhKey, other: &SlhKey, probe: bool) -> Resul
         ("duplicate_meta_other_flags", variant(&|c| c.metas.push(3)), InvalidArgument),
         ("index_out_of_range", variant(&|c| c.metas[1] = 10), InvalidArgument),
         ("n_larger_than_provided", { let mut i = ix.clone(); i.data[17] = 15; i }, InvalidInstructionData),
-        ("n_over_32", { let mut i = ix.clone(); i.data[17] = 33; i.data.extend([0u8; 40]); i }, InvalidInstructionData),
+        ("n_over_61", { let mut i = ix.clone(); i.data[17] = 62; i.data.extend([0u8; 80]); i }, InvalidInstructionData),
         ("target_is_basalt", variant(&|c| c.target = BASALT), IncorrectProgramId),
         ("target_not_executable", variant(&|c| c.target = owner), IncorrectProgramId),
         ("expired", call.ix(&wallet, r, 0, SLOT - 1), InvalidArgument),
@@ -265,19 +265,19 @@ fn refusals(demo: &mut Demo, key: &SlhKey, other: &SlhKey, probe: bool) -> Resul
     demo.reject_ix("E_refuse_signer_flag_not_signed", uix, PrivilegeEscalation, &t)?;
 
     if !probe {
-        demo.skip("E_32_accounts", "probe ELF not provided");
+        demo.skip("E_59_accounts", "probe ELF not provided");
         return Ok(());
     }
-    let extra: Vec<AccountMeta> = (0..32).map(|_| ro(Keypair::new().pubkey())).collect();
-    let wide = Call { target: PROBE, metas: (3..35).collect(), data: vec![0], extra: extra.clone() };
+    let extra: Vec<AccountMeta> = (0..59).map(|_| ro(Keypair::new().pubkey())).collect();
+    let wide = Call { target: PROBE, metas: (3..62).collect(), data: vec![0], extra: extra.clone() };
     let wix = wide.ix(&wallet, r, 1, EXPIRY);
-    ctx.verify(demo, "E_sig_32_accounts", wallet.execute_digest(&wix))?;
-    demo.accept("E_32_accounts", Tx::v1(&[wix]), |demo, _| {
+    ctx.verify(demo, "E_sig_59_accounts", wallet.execute_digest(&wix))?;
+    demo.accept("E_59_accounts", Tx::v1(&[wix]), |demo, _| {
         equal(wallet.nonce(demo)?, 2).map(|_| Value::Null)
     })?;
     let mut over = wide.clone();
-    over.extra.push(ro(Keypair::new().pubkey()));
-    demo.reject_ix("E_refuse_33_extra_accounts", over.ix(&wallet, r, 2, EXPIRY), InvalidArgument, &[v, r])?;
+    over.extra.extend_from_slice(&extra[..3]);
+    demo.reject_ix("E_refuse_62_extra_accounts", over.ix(&wallet, r, 2, EXPIRY), InvalidArgument, &[v, r])?;
     Ok(())
 }
 

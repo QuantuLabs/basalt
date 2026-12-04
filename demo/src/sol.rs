@@ -216,7 +216,7 @@ pub(super) fn measurements(demo: &mut Demo) {
     advance.insert("6".into(), json!("not representable: 6 layers need more than 4,096 bytes with the seed and transaction overhead"));
     let txs: serde_json::Map<String, Value> = [
         "A_tx1_begin", "A_tx2_advance", "A_tx3_advance_withdraw_close", "D_authorize_tx3_authorize", "D_claim_1",
-        "E_spl_token_tx3_execute", "E_core_transfer_v1_tx3_execute", "E_32_accounts", "F_probe_accepts_receipt",
+        "E_spl_token_tx3_execute", "E_core_transfer_v1_tx3_execute", "E_59_accounts", "F_probe_accepts_receipt",
     ].iter().map(|l| (l.to_string(), demo.stat(l))).collect();
     let bytes = |len: usize| (128 + len as u64) * 6_960;
     let row = json!({

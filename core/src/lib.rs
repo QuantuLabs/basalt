@@ -5,7 +5,7 @@
 
 pub const VAULT_LEN: usize = 81;
 pub const PLAN_VAULT_LEN: usize = 121;
-pub const MAX_CPI_ACCOUNTS: usize = 32;
+pub const MAX_CPI_ACCOUNTS: usize = 61;
 
 pub const MAGIC: [u8; 8] = *b"QKEEPV01";
 /// FIPS 205 context string of every wallet signature. Other uses of a key carry another context.
@@ -93,7 +93,7 @@ fn settle(vault: &Vault, payment: &Payment) -> Result<(u64, u64, u64), Refusal> 
         Some(kept) => kept,
         None => return Err(Refusal::Funds),
     };
-    if kept < payment.rent_floor {
+    if kept == 0 || kept < payment.rent_floor {
         return Err(Refusal::Funds);
     }
     let credited = match payment.recipient_lamports.checked_add(payment.amount) {
