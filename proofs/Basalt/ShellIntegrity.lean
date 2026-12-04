@@ -1,5 +1,18 @@
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
 import Basalt.Shell
 import Basalt.ShellStorage
+
+/-! # Reachable account origins and receipt integrity
+
+Under the supplied receipt-layout contract, proves that reachable program-owned 93-byte receipt
+accounts are blank or produced by successful verifier transitions, and that reachable
+program-owned decodable vaults originate in enrollment. System allocation and receipt closure
+are included in the reachability analysis.
+-/
 
 open Aeneas Aeneas.Std basalt_core
 
@@ -113,7 +126,7 @@ theorem Success.integrity (x : Success w c l slot) (layout : ReceiptLayout w.cry
     simp only [Success.ledger] at owner size ⊢
     by_cases hv : i = v.idx
     · subst i
-      have h := x.P0.2.2.2.2.1
+      have h := x.enrollment_record.2.2.2.2.1
       omega
     · by_cases hp : i = p.idx
       · subst i
@@ -145,9 +158,11 @@ structure SystemAllocation (w : World n) (l : Ledger n) (i : Fin n) where
   length : Usize
   owner : Addr
 
+/-- The zero-filled byte slice produced by the modeled allocation. -/
 def SystemAllocation.data (a : SystemAllocation w l i) : Slice U8 :=
   Slice.from (List.replicate a.length.val 0#u8) (by scalar_tac)
 
+/-- Applies the modeled System allocation to the account ledger. -/
 def SystemAllocation.ledger (a : SystemAllocation w l i) : Ledger n :=
   put l i { l i with owner := a.owner, data := a.data }
 
@@ -342,28 +357,5 @@ theorem close_reallocate_receipt (x : ReceiptChange w l s r)
   | close fields seed parse checks writable credited refunded =>
     apply system_allocate_receipt
     simp [ReceiptChange.ledger, closedReceipt, emptyReceiptData, Slice.length, checks.nonexec]
-
-/-- A one-cell empty System ledger admits the explicit 93-byte allocation. -/
-theorem system_allocate93_witness (w : World 1) :
-    let l : Ledger 1 := fun _ => ⟨systemId, 7#u64, emptyReceiptData, false⟩
-    ∃ a : SystemAllocation w l ⟨0, by decide⟩,
-      (a.ledger ⟨0, by decide⟩).owner = w.program ∧
-      (a.ledger ⟨0, by decide⟩).data = blank := by
-  dsimp
-  apply system_allocate_receipt
-  simp [emptyReceiptData, Slice.length]
-
-/-- The concrete close transformer clears a seven-lamport receipt before reallocation. -/
-theorem close_reallocate93_witness (w : World 1) :
-    let l : Ledger 1 := fun _ => closedReceipt ⟨w.program, 7#u64, blank, false⟩
-    (l ⟨0, by decide⟩).lamports = 0#u64 ∧
-    ∃ a : SystemAllocation w l ⟨0, by decide⟩,
-      (a.ledger ⟨0, by decide⟩).owner = w.program ∧
-      (a.ledger ⟨0, by decide⟩).data = blank := by
-  dsimp
-  constructor
-  · rfl
-  · apply system_allocate_receipt
-    simp [closedReceipt, emptyReceiptData, Slice.length]
 
 end Basalt.Shell

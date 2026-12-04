@@ -1,16 +1,26 @@
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
 import Basalt.Shell
 import Basalt.ShellAuth
-import Basalt.ShellFixture
+import Basalt.Fixtures.AccountAuth
+import Basalt.Fixtures.ShellFixture
 import Basalt.Uniform
+
+/-! # Raw authorization claim and invocation examples
+
+Provides concrete raw-opcode successes for authorization, claim and an identity callee with the
+vault signer, alongside malformed-execute refusal and unchanged commit. Cryptographic acceptance
+is supplied by a constant-digest test interface.
+-/
 
 open Aeneas Aeneas.Std basalt_core
 
 namespace Basalt.Shell.Cases
 
 set_option backward.isDefEq.respectTransparency false
-set_option maxRecDepth 8192
-set_option maxHeartbeats 4000000
-set_option linter.unusedSimpArgs false
 
 open Fixture (address domain key program addresses empty scope)
 
@@ -18,8 +28,11 @@ deriving instance DecidableEq for Record
 deriving instance DecidableEq for Vault
 deriving instance DecidableEq for Paid
 
+/-- Uses 32 repetitions of byte 9 as the raw-opcode fixture's test digest and active plan head. -/
 def digest : Addr := address 9
 
+/-- Defines constant-digest test cryptography accepting the fixed receipt bytes and the wallet
+context with signature byte 7. -/
 def crypto : Crypto where
   sha256 := fun _ => digest
   start := fun _ _ _ _ _ => .ok AuthWitness.data
@@ -60,25 +73,38 @@ theorem sound : ReceiptSound crypto := by
   · simp [crypto, hb.2]
   · simp [crypto]
 
+/-- Replaces the six-account fixture world's cryptography with the constant-digest raw-opcode test
+interface. -/
 def world : World 6 := { Fixture.world [] with crypto := crypto }
+/-- Selects writable, nonsigning account 1 as the fixture vault. -/
 def vaultRef : Ref 6 := ⟨1, true, false⟩
+/-- Selects readonly, nonsigning account 4 as the fixture receipt. -/
 def receiptRef : Ref 6 := ⟨4, false, false⟩
+/-- Selects writable, nonsigning account 3 as the fixture payment recipient. -/
 def recipientRef : Ref 6 := ⟨3, true, false⟩
+/-- Selects readonly, nonsigning account 5 as the fixture invocation target. -/
 def targetRef : Ref 6 := ⟨5, false, false⟩
 
+/-- Constructs an extended fixture enrollment record with the supplied nonce, head and expiry and
+bump 255. -/
 def record (nonce : U64) (head : Addr) (expiry : U64) : Record :=
   ⟨domain, key, nonce, 255#u8, true, head, expiry⟩
 
+/-- Serializes the extended fixture record's magic, enrollment identity, nonce, bump, head and
+expiry into vault account data. -/
 def bytes (nonce : U64) (head : Addr) (expiry : U64) : Slice U8 :=
   Slice.from (MAGIC.val ++ domain.val ++ key.val ++ Basalt.leBytes nonce ++
     [255#u8] ++ head.val ++ Basalt.leBytes expiry) (by
       simp [Basalt.leBytes, BitVec.toLEBytes_length, MAGIC, domain, key, address]; scalar_tac)
 
+/-- Installs the parameterized extended vault with 100 lamports and a 10-lamport test receipt into
+the six-account ledger. -/
 def ledger (nonce : U64) (head : Addr) (expiry : U64) : Ledger 6 := fun i =>
   if i = 1 then ⟨program, 100#u64, bytes nonce head expiry, false⟩
   else if i = 4 then ⟨program, 10#u64, AuthWitness.data, false⟩
   else Fixture.initial i
 
+/-- Starts the raw-opcode fixture with nonce zero, a nonzero digest head and expiry 90. -/
 def entry : Ledger 6 := ledger 0#u64 digest 90#u64
 
 theorem receipt_reachable : ReceiptReach crypto AuthWitness.data :=
@@ -92,20 +118,8 @@ theorem entry_integrity : Integrity crypto world.program entry := by
     domain, key, address, digest]
   exact Or.inr receipt_reachable
 
-private theorem word_readback (v : U64) :
-    core.num.U64.from_le_bytes (core.num.U64.to_le_bytes v) = v := by
-  have bytes : (core.num.U64.to_le_bytes v).val.map U8.bv = v.bv.toLEBytes := by
-    have le := core.num.U64.to_le_bytes.step_spec v
-    simp only [lift, WP.spec_ok] at le
-    rw [le, List.map_map]
-    simp
-  have value := core.num.U64.from_le_bytes.step_spec (core.num.U64.to_le_bytes v)
-  simp only [lift, WP.spec_ok] at value
-  have bits := congrArg BitVec.toNat value
-  simp only [BitVec.toNat_cast] at bits
-  rw [bytes, BitVec.fromLEBytes_toLEBytes (by decide : 64 % 8 = 0)] at bits
-  exact UScalar.eq_imp _ _ bits
-
+-- The fixture unfolds the same account and dispatch equations across its concrete cases.
+set_option linter.unusedSimpArgs false in
 theorem entry_decode : decode (entry 1).data = .ok (some (record 0#u64 digest 90#u64)) := by
   obtain ⟨r, hr⟩ := (Basalt.decode_accepts_iff (entry 1).data).mpr
     (by constructor <;> simp [entry, ledger, bytes, Slice.length, MAGIC, Basalt.leBytes])
@@ -122,13 +136,15 @@ theorem entry_decode : decode (entry 1).data = .ok (some (record 0#u64 digest 90
   obtain ⟨hh, ⟨be, hv, ev⟩⟩ := hp
   have h : r.head = digest := Std.Array.ext _ _ (hh.trans (by simp [entry, ledger, bytes, Slice.length, MAGIC, domain, key, digest, address, Basalt.leBytes, core.num.U64.to_le_bytes, List.take_append, List.drop_append, BitVec.toLEBytes_length]))
   have eb : be = core.num.U64.to_le_bytes 90#u64 := Std.Array.ext _ _ (hv.trans (by simp [entry, ledger, bytes, Slice.length, MAGIC, domain, key, digest, address, Basalt.leBytes, core.num.U64.to_le_bytes, List.take_append, List.drop_append, BitVec.toLEBytes_length]))
-  have nr : r.nonce = 0#u64 := nv.trans (nb ▸ word_readback _)
-  have er : r.expiry = 90#u64 := ev.trans (eb ▸ word_readback _)
+  have nr : r.nonce = 0#u64 := nv.trans (nb ▸ Basalt.word_readback _)
+  have er : r.expiry = 90#u64 := ev.trans (eb ▸ Basalt.word_readback _)
   have same : r = record 0#u64 digest 90#u64 := by
     cases r
     simp_all [record]
   simpa only [same] using hr
 
+/-- Certifies ownership, decoding and PDA derivation for account 1 of the raw-opcode entry ledger.
+-/
 def loaded : Loaded world entry 1 where
   record := record 0#u64 digest 90#u64
   owned := rfl
@@ -140,31 +156,14 @@ theorem signed_accepts (msg : Bytes) : signed world (entry 4) key msg = .ok true
   simp [signed, world, Fixture.world, ledger, entry, crypto, fromOption, Bind.bind, Except.bind,
     pure, Except.pure]
 
-
+/-- Records authorization's unchanged 100-lamport balance, incremented nonce 1 and active digest
+head expiring at 90. -/
 def nextVault : Vault := ⟨100#u64, 1#u64, true, digest, 90#u64⟩
+/-- Encodes nonce zero, expiry 90 and the digest head as raw authorization fields. -/
 def authFields : Bytes := Basalt.leBytes 0#u64 ++ Basalt.leBytes 90#u64 ++ digest.val
 
-private theorem fixed_array (a : Array U8 size) : fixed size a.val = .ok a := by
-  unfold fixed
-  split
-  · congr 1; apply Std.Array.ext; simp
-  · rename_i h; exact False.elim (h a.property)
-
-private theorem chunk_array (a : Array U8 size) (rest : Bytes) :
-    chunk size (a.val ++ rest) = .ok (a, rest) := by
-  have ht : (a.val ++ rest).take size.val = a.val := by simp [List.take_append, a.property]
-  have hd : (a.val ++ rest).drop size.val = rest := by simp [List.drop_append, a.property]
-  simp [chunk, ht, hd, fixed_array, Bind.bind, Except.bind, pure, Except.pure]
-
-private theorem word_le (v : U64) (rest : Bytes) :
-    Basalt.Shell.word (Basalt.leBytes v ++ rest) = .ok (v, rest) := by
-  have le : (core.num.U64.to_le_bytes v).val = Basalt.leBytes v := by
-    simp [core.num.U64.to_le_bytes, Basalt.leBytes]
-  rw [← le]
-  simp [Basalt.Shell.word, chunk_array, word_readback, Bind.bind, Except.bind, pure, Except.pure]
-
 theorem auth_parse : planFields authFields = .ok (0#u64, 90#u64, digest) := by
-  simp [authFields, planFields, List.append_assoc, word_le, fixed_array,
+  simp [authFields, planFields, List.append_assoc, Basalt.Shell.word_le, Basalt.Shell.fixed_array,
     Bind.bind, Except.bind, pure, Except.pure]
 
 theorem auth_core : authorize loaded.vault 0#u64 90#u64 digest 90#u64 10#u64 true =
@@ -175,26 +174,16 @@ theorem auth_core : authorize loaded.vault 0#u64 90#u64 digest 90#u64 10#u64 tru
     nextVault, lift, core.result.Result.Insts.CoreOpsTry.branch,
     Basalt.wallet_array_ne, hz, hn]
 
+-- The fixture unfolds the same account and dispatch equations across its concrete cases.
+set_option linter.unusedSimpArgs false in
 theorem auth_encoded : ∃ out, encode (entry 1).data nextVault = .ok (true, out) := by
   obtain ⟨⟨b, out⟩, enc, hb, _⟩ := Basalt.returns_of_spec
     (Basalt.encode_plan_spec (entry 1).data nextVault (by simp [entry, ledger, bytes, Slice.length, MAGIC, domain, key, digest, address, Basalt.leBytes, core.num.U64.to_le_bytes, List.take_append, List.drop_append, BitVec.toLEBytes_length]) rfl)
   cases hb
   exact ⟨out, enc⟩
 
-private theorem observe_ok {m : Res α} {a : α} (h : m = .ok a) :
-    observe m = .ok ⟨a, h⟩ := by cases h; rfl
-
-private theorem extracted_ok {m : Aeneas.Std.Result α} {a : α} (h : m = .ok a) :
-    extracted m = .ok ⟨a, h⟩ := by cases h; rfl
-
-private theorem decision_ok {m : Aeneas.Std.Result (core.result.Result α Refusal)} {a : α}
-    (h : m = .ok (.Ok a)) : decision m = .ok ⟨a, h⟩ := by cases h; rfl
-
-private theorem store_ok {s out : Slice U8} {v : Vault} (h : encode s v = .ok (true, out)) :
-    store s v = .ok ⟨out, h⟩ := by
-  simp only [store, extracted_ok h, Bind.bind, Except.bind]
-  rfl
-
+-- The fixture unfolds the same account and dispatch equations across its concrete cases.
+set_option linter.unusedSimpArgs false in
 theorem authorize_handler : ∃ x : Authorized world entry 90#u64 vaultRef receiptRef,
     walletAuthorize world entry 90#u64 vaultRef receiptRef authFields = .ok x ∧
     x.loaded = loaded ∧ x.next = nextVault := by
@@ -203,21 +192,23 @@ theorem authorize_handler : ∃ x : Authorized world entry 90#u64 vaultRef recei
   have hs : signed world (entry receiptRef.idx) loaded.record.key msg.val = .ok true :=
     signed_accepts _
   unfold walletAuthorize
-  simp only [observe_ok auth_parse, Bind.bind, Except.bind]
+  simp only [Basalt.Shell.observe_of_ok auth_parse, Bind.bind, Except.bind]
   simp only [vaultRef, check, ↓reduceDIte, Bind.bind, Except.bind]
   simp only [load_complete loaded, Bind.bind, Except.bind]
-  simp only [extracted_ok hm, Bind.bind, Except.bind]
-  simp only [observe_ok hs, Bind.bind, Except.bind]
+  simp only [Basalt.Shell.extracted_ok hm, Bind.bind, Except.bind]
+  simp only [Basalt.Shell.observe_of_ok hs, Bind.bind, Except.bind]
   have hc : authorize loaded.vault 0#u64 90#u64 digest 90#u64 (world.rent 121) true =
       .ok (.Ok nextVault) := auth_core
-  simp only [decision_ok hc, Bind.bind, Except.bind]
+  simp only [Basalt.Shell.decision_ok hc, Bind.bind, Except.bind]
   have ha : storeInput (entry 1).data true nextVault = (entry 1).data := by
     simp [storeInput, growData, nextVault, show (entry 1).data.length = 121 from by simp [entry, ledger, bytes, Slice.length, MAGIC, domain, key, digest, address, Basalt.leBytes, core.num.U64.to_le_bytes, List.take_append, List.drop_append, BitVec.toLEBytes_length]]
   have hoe : encode (storeInput (entry 1).data true nextVault) nextVault = .ok (true, out) := by
     rw [ha]; exact ho
-  simp only [store_ok hoe, Bind.bind, Except.bind]
+  simp only [Basalt.Shell.store_ok hoe, Bind.bind, Except.bind]
   exact ⟨_, rfl, rfl, rfl⟩
 
+/-- Selects the successful authorization certificate supplied by the concrete handler existence
+theorem. -/
 noncomputable def plan : Authorized world entry 90#u64 vaultRef receiptRef :=
   Classical.choose authorize_handler
 
@@ -227,8 +218,11 @@ theorem plan_handler : walletAuthorize world entry 90#u64 vaultRef receiptRef au
 theorem plan_loaded : plan.loaded = loaded := (Classical.choose_spec authorize_handler).2.1
 theorem plan_next : plan.next = nextVault := (Classical.choose_spec authorize_handler).2.2
 
+/-- Projects the ledger produced by the fixture's successful authorization. -/
 noncomputable def planned : Ledger 6 := plan.ledger
 
+/-- Certifies that the authorized fixture vault decodes with nonce 1, the digest head and expiry 90.
+-/
 noncomputable def plannedLoad : Loaded world planned 1 where
   record := record 1#u64 digest 90#u64
   owned := by simp [planned, Authorized.ledger, vaultRef]; exact loaded.owned
@@ -246,16 +240,20 @@ theorem planned_signature (msg : Bytes) : signed world (planned 4) key msg = .ok
   rw [same]
   exact signed_accepts _
 
+/-- Unconditionally Cases.plannedLoad has nonzero head, stored expiry 90 and nonce 1. -/
 theorem planned_nonempty : plannedLoad.vault.head ≠ Basalt.zeroHead ∧
     plannedLoad.vault.expiry = 90#u64 ∧ plannedLoad.vault.nonce = 1#u64 := by
   exact ⟨by decide, rfl, rfl⟩
 
+/-- Encodes a three-lamport claim with nonce 1 and a zero terminating head. -/
 def claimFields : Bytes := Basalt.leBytes 3#u64 ++ Basalt.leBytes 1#u64 ++ Basalt.zeroHead.val
 
 theorem claim_parse : planFields claimFields = .ok (3#u64, 1#u64, Basalt.zeroHead) := by
-  simp only [claimFields, planFields, List.append_assoc, word_le, fixed_array,
+  simp only [claimFields, planFields, List.append_assoc, Basalt.Shell.word_le, Basalt.Shell.fixed_array,
     Bind.bind, Except.bind, pure, Except.pure]
 
+/-- Records a three-lamport claim leaving 97 vault lamports, nonce 2, no active plan and recipient
+balance 43. -/
 def paid : Paid := ⟨⟨97#u64, 2#u64, true, Basalt.zeroHead, 0#u64⟩, 43#u64⟩
 
 theorem claim_core : claim plannedLoad.vault
@@ -290,13 +288,14 @@ theorem claim_handler : ∃ x : Claimed world planned 90#u64 vaultRef recipientR
       (planned recipientRef.idx).executable = false := by
     simp [vaultRef, recipientRef, planned, Authorized.ledger, entry, ledger, Fixture.initial]
   have hl : load world planned vaultRef.idx = .ok plannedLoad := load_complete plannedLoad
-  have he : store (planned vaultRef.idx).data paid.vault = .ok ⟨out, ho⟩ := store_ok ho
-  simp only [walletClaim, observe_ok claim_parse, Bind.bind, Except.bind,
-    check, dite_eq_left writable, hl, extracted_ok hm,
-    decision_ok hc, he]
+  have he : store (planned vaultRef.idx).data paid.vault = .ok ⟨out, ho⟩ := Basalt.Shell.store_ok ho
+  simp only [walletClaim, Basalt.Shell.observe_of_ok claim_parse, Bind.bind, Except.bind,
+    check, dite_eq_left writable, hl, Basalt.Shell.extracted_ok hm,
+    Basalt.Shell.decision_ok hc, he]
   exact ⟨_, rfl, rfl⟩
 
-
+/-- For every callee relation and corresponding oracle in Cases.world, raw authorize at slot 90 on
+Cases.entry with vault/receipt references returns Cases.planned. -/
 theorem authorize_dispatch (c : Callee 6) (o : Oracle world c) :
     dispatch world c o entry 90#u64 [vaultRef, receiptRef] (2#u8 :: authFields) = .ok planned := by
   have hh := plan_handler
@@ -304,18 +303,23 @@ theorem authorize_dispatch (c : Callee 6) (o : Oracle world c) :
   simp [dispatch, run, route, check, vaultRef, receiptRef, hh,
     planned, Success.ledger, Bind.bind, Except.bind, pure, Except.pure]
 
+/-- For every callee/oracle, execute opcode-only data [4] on the prepared Cases.planned ledger with
+vault/receipt/target returns instruction error. -/
 theorem malformed_dispatch (c : Callee 6) (o : Oracle world c) :
     dispatch world c o planned 90#u64 [vaultRef, receiptRef, targetRef] [4#u8] = .error .instruction := by
   simp [dispatch, run, route, check, vaultRef, receiptRef, targetRef,
     walletExecute, readExecute, Basalt.Shell.word, chunk, fixed, observe,
     Bind.bind, Except.bind, pure, Except.pure]
 
+/-- For every callee/oracle, committing the malformed execute dispatch on Cases.planned returns that
+exact ledger. -/
 theorem malformed_rollback (c : Callee 6) (o : Oracle world c) :
     commit planned (dispatch world c o planned 90#u64 [vaultRef, receiptRef, targetRef] [4#u8]) = planned :=
   refusal_unchanged _ _ _ _ _ _ _ _ (malformed_dispatch c o)
 
-
+/-- Invokes target account 5 with the vault as writable signer and the single data byte 42. -/
 def call : Call 6 := ⟨5, 1, domain, key, 255#u8, [⟨vaultRef, true, true⟩], [42#u8]⟩
+/-- Permits only invocations whose output ledger equals their input ledger. -/
 def identityCallee : Callee 6 := fun _ before after => after = before
 
 theorem identity_permitted (before : Ledger 6) : Permitted world call before before where
@@ -329,17 +333,24 @@ theorem identity_permitted (before : Ledger 6) : Permitted world call before bef
 deriving instance DecidableEq for CallEntry
 deriving instance DecidableEq for Call
 
+/-- Accepts only the fixture call and supplies its unchanged ledger with the required permission
+evidence. -/
 def identityOracle : Oracle world identityCallee := fun c before =>
   if h : c = call then .ok ⟨before, rfl, h ▸ identity_permitted before⟩ else .error .runtime
 
+/-- Encodes nonce 1, expiry 90, one writable-signing vault metadata byte and invocation data byte
+42. -/
 def executeFields : Bytes := Basalt.leBytes 1#u64 ++ Basalt.leBytes 90#u64 ++ [1#u8, 192#u8, 42#u8]
+/-- Supplies the bounded parsed execute request with nonce 1, expiry 90, metadata byte 192 and data
+byte 42. -/
 def executeParsed : ExecuteFields :=
   ⟨1#u64, 90#u64, 1#u8, Slice.from [192#u8] (by scalar_tac), [42#u8], by decide, rfl⟩
 
 theorem execute_parse : readExecute executeFields = .ok executeParsed := by
-  simp [readExecute, executeFields, List.append_assoc, word_le, check,
+  simp [readExecute, executeFields, List.append_assoc, Basalt.Shell.word_le, check,
     executeParsed, Bind.bind, Except.bind, pure, Except.pure]
 
+/-- Requests outer account index zero as both writable and signer for the fixture invocation. -/
 def metaValue : Meta := ⟨0#usize, true, true⟩
 theorem meta_result : basalt_core.meta 192#u8 3#usize = .ok (.Ok metaValue) := by
   have hi : UScalar.cast .Usize (192#u8 &&& 63#u8) = 0#usize := by
@@ -361,22 +372,29 @@ theorem flag_result : meta_flags metaValue = .ok 3#u8 := by
   change Aeneas.Std.Result.ok (1#u8 ||| 2#u8) = Aeneas.Std.Result.ok 3#u8
   congr 1
 
+/-- Certifies parsing metadata byte 192 and converting it to writable-signer flag byte 3 for three
+outer accounts. -/
 def flagReads : FlagReads 3#usize [192#u8] :=
   .cons ⟨metaValue, meta_result, 3#u8, flag_result⟩ .nil
 
+/-- Certifies that metadata byte 192 resolves to the fixture vault among the three outer references.
+-/
 def metaReads : MetaReads [vaultRef, receiptRef, targetRef] 3#usize [192#u8] :=
   .cons ⟨metaValue, meta_result, vaultRef, by simp [metaValue]⟩ .nil
 
 theorem flags_result : readFlags 3#usize [192#u8] = .ok flagReads := by
-  simp only [readFlags, decision_ok meta_result, extracted_ok flag_result, Bind.bind,
+  simp only [readFlags, Basalt.Shell.decision_ok meta_result, Basalt.Shell.extracted_ok flag_result, Bind.bind,
     Except.bind, pure, Except.pure]
   rfl
 
+-- The fixture unfolds the same account and dispatch equations across its concrete cases.
+set_option linter.unusedSimpArgs false in
 theorem metas_result : resolveMetas [vaultRef, receiptRef, targetRef] 3#usize [192#u8] = .ok metaReads := by
-  simp only [resolveMetas, decision_ok meta_result, Bind.bind, Except.bind]
+  simp only [resolveMetas, Basalt.Shell.decision_ok meta_result, Bind.bind, Except.bind]
   simp only [metaValue, show (0#usize).val = 0 from rfl, List.getElem?_cons_zero]
   rfl
 
+/-- Records execute's unchanged 100-lamport balance, nonce 2 and cleared plan head and expiry. -/
 def executedVault : Vault := ⟨100#u64, 2#u64, true, Basalt.zeroHead, 0#u64⟩
 
 theorem execute_core : execute plannedLoad.vault 1#u64 90#u64 90#u64 true = .ok (.Ok executedVault) := by
@@ -384,6 +402,8 @@ theorem execute_core : execute plannedLoad.vault 1#u64 90#u64 90#u64 true = .ok 
   simp [execute, live, next_nonce, Loaded.vault, plannedLoad, record, planned_balance,
     executedVault, lift, core.result.Result.Insts.CoreOpsTry.branch, hn]
 
+-- The fixture unfolds the same account and dispatch equations across its concrete cases.
+set_option linter.unusedSimpArgs false in
 theorem execute_handler : ∃ x : Executed world identityCallee planned 90#u64
     vaultRef receiptRef targetRef [] executeFields,
     walletExecute world identityCallee identityOracle planned 90#u64
@@ -411,19 +431,19 @@ theorem execute_handler : ∃ x : Executed world identityCallee planned 90#u64
   have ht : (planned targetRef.idx).executable = true := by
     simp [planned, Authorized.ledger, targetRef, vaultRef, entry, ledger, Fixture.initial]
   have hp : world.addr targetRef.idx ≠ world.program := by decide
-  have he : store (planned vaultRef.idx).data executedVault = .ok ⟨out, ho⟩ := store_ok ho
+  have he : store (planned vaultRef.idx).data executedVault = .ok ⟨out, ho⟩ := Basalt.Shell.store_ok ho
   have hi : identityOracle call (executeStored planned 1 out) =
       .ok ⟨executeStored planned 1 out, rfl, identity_permitted _⟩ := by simp [identityOracle]
   have heldEq : held (executeStored planned 1 out 1).lamports
       (executeStored planned 1 out 1).lamports = .ok (.Ok ()) := by simp [held]
-  simp only [walletExecute, observe_ok execute_parse, Bind.bind, Except.bind]
-  simp only [extracted_ok hu, check, dite_eq_left rfl, dite_eq_left ht, dite_eq_left hp,
-    Bind.bind, Except.bind, hl, extracted_ok hh]
+  simp only [walletExecute, Basalt.Shell.observe_of_ok execute_parse, Bind.bind, Except.bind]
+  simp only [Basalt.Shell.extracted_ok hu, check, dite_eq_left rfl, dite_eq_left ht, dite_eq_left hp,
+    Bind.bind, Except.bind, hl, Basalt.Shell.extracted_ok hh]
   have hw : vaultRef.writable = true := rfl
   simp only [_root_.dite_true, dite_eq_left hw, Bind.bind, Except.bind]
   have hheader : execute_header plannedLoad.scope executeParsed.nonce executeParsed.expiry
       (world.addr targetRef.idx) executeParsed.count = .ok header := hh
-  simp only [extracted_ok hheader, Bind.bind, Except.bind]
+  simp only [Basalt.Shell.extracted_ok hheader, Bind.bind, Except.bind]
   have hmval : executeParsed.metas.val = [192#u8] := by simp [executeParsed]
   have hcount : [vaultRef, receiptRef, targetRef].length#usize = 3#usize := rfl
   have hf : readFlags [vaultRef, receiptRef, targetRef].length#usize executeParsed.metas.val =
@@ -432,14 +452,14 @@ theorem execute_handler : ∃ x : Executed world identityCallee planned 90#u64
   have hmeta : resolveMetas [vaultRef, receiptRef, targetRef]
       [vaultRef, receiptRef, targetRef].length#usize executeParsed.metas.val = .ok metaReads := by
     with_unfolding_all exact metas_result
-  simp only [hf, observe_ok hmeta, Bind.bind, Except.bind]
+  simp only [hf, Basalt.Shell.observe_of_ok hmeta, Bind.bind, Except.bind]
   have hs' : signed world (planned receiptRef.idx) plannedLoad.record.key
       (header.val ++ executeSuffix world flagReads metaReads ++ executeParsed.data) = .ok true := hs
-  simp only [observe_ok hs', Bind.bind, Except.bind]
+  simp only [Basalt.Shell.observe_of_ok hs', Bind.bind, Except.bind]
   have hc : execute plannedLoad.vault executeParsed.nonce executeParsed.expiry 90#u64 true =
       .ok (.Ok executedVault) := execute_core
-  simp only [decision_ok hc, Bind.bind, Except.bind]
-  simp only [he, Bind.bind, Except.bind, observe_ok hmeta]
+  simp only [Basalt.Shell.decision_ok hc, Bind.bind, Except.bind]
+  simp only [he, Bind.bind, Except.bind, Basalt.Shell.observe_of_ok hmeta]
   have hi' : identityOracle
       ⟨targetRef.idx, vaultRef.idx, plannedLoad.record.domain, plannedLoad.record.key,
         plannedLoad.record.bump, metaReads.entries, executeParsed.data⟩
@@ -449,10 +469,12 @@ theorem execute_handler : ∃ x : Executed world identityCallee planned 90#u64
   simp only [hi', Bind.bind, Except.bind]
   have hheld : held (executeStored planned vaultRef.idx out vaultRef.idx).lamports
       (executeStored planned 1 out vaultRef.idx).lamports = .ok (.Ok ()) := heldEq
-  simp only [decision_ok hheld, Bind.bind, Except.bind]
+  simp only [Basalt.Shell.decision_ok hheld, Bind.bind, Except.bind]
   exact ⟨_, rfl, rfl, rfl⟩
 
-
+/-- For every callee and corresponding oracle, there exists Claimed for Cases.planned at slot 90
+whose handler succeeds and whose raw claim dispatch with vault/recipient references returns its exit
+ledger. -/
 theorem claim_dispatch (c : Callee 6) (o : Oracle world c) :
     ∃ x : Claimed world planned 90#u64 vaultRef recipientRef,
       walletClaim world planned 90#u64 vaultRef recipientRef claimFields = .ok x ∧
@@ -463,6 +485,8 @@ theorem claim_dispatch (c : Callee 6) (o : Oracle world c) :
   simp [dispatch, run, route, check, vaultRef, recipientRef, h,
     Success.ledger, Bind.bind, Except.bind, pure, Except.pure]
 
+/-- There exists Executed from Cases.planned at slot 90 under the permitted identity callee such
+that raw execute succeeds and its invoked entries are exactly one writable/signing vault entry. -/
 theorem execute_dispatch : ∃ x : Executed world identityCallee planned 90#u64
     vaultRef receiptRef targetRef [] executeFields,
     dispatch world identityCallee identityOracle planned 90#u64

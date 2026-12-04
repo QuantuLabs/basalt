@@ -6,11 +6,10 @@ Authors: Lean Colada Engine Contributors
 import RuntimeBridge.PaymentBuffer
 import Solanalib.Runtime
 
-/-! # Events of the payment handlers
+/-! # Payment handler runtime event traces
 
-Input loads, PDA, SHA-256, sysvar queries and account stores in
-`program/src/lib.rs::{withdraw,claim}` (2d148fe1) use the copied loader buffer.
-Solanalib checks the replies and supplies the state to read-back.
+Models copied-buffer loads, PDA and hash queries, sysvar reads and account stores for withdrawal
+and claim. Checked runtime replies determine the state passed to payment readback.
 -/
 
 open Solanalib.Runtime
@@ -36,8 +35,8 @@ theorem payment_query_state {W : World} {c : InvCtx} {s s' : InvState}
     repeat' split at step <;> try contradiction
     all_goals cases step; rfl
 
-/-- Payment stores in source order. The program supplies the input-region offsets and
-bytes; every read and syscall reply still belongs to the actual execution. -/
+/-- A payment trace records stores at input-region offsets in source order, interleaved with loads
+and permitted hash, PDA, sysvar, or copy queries carrying their observed replies. -/
 inductive PaymentTrace : List (Nat × Bytes) → List (Event × Reply) → Prop where
   | done : PaymentTrace [] []
   | load {ops evs} (addr len : Nat) (bs : Bytes) : PaymentTrace ops evs →

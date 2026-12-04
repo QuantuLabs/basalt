@@ -1,5 +1,17 @@
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
 import Basalt.ShellBase
 import Basalt.ShellStorage
+
+/-! # Vault enrollment account model
+
+Models canonical PDA enrollment, conditional payer top-up to the greater of rent and one
+lamport, System allocation and assignment, and initial identity bytes. Successful certificates
+expose funding, conservation and enrollment-record properties.
+-/
 
 open Aeneas Aeneas.Std basalt_core
 
@@ -17,6 +29,7 @@ structure InitTransfer (payer vault : Cell) (amount : U64) where
   received : credit.val = vault.lamports.val + amount.val
   source : 0 < amount.val → payer.owner = systemId ∧ payer.data.length = 0
 
+/-- Models the requested balance transfer from payer to vault during enrollment. -/
 def initTransfer (payer vault : Cell) (amount : U64) :
     Res (InitTransfer payer vault amount) := do
   if hz : amount.val = 0 then
@@ -38,8 +51,8 @@ def initTransfer (payer vault : Cell) (amount : U64) :
       exact add.2.1
     return ⟨debit.val, credit.val, spent, received, fun _ => ⟨owned.down, source.down⟩⟩
 
-/-- Successful System allocate model: runtime validates the PDA signer and empty System account.
-The runtime's allocation/borrow availability is outside this deterministic successful-CPI model. -/
+/-- Initialization allocation checks the vault PDA and an empty, nonexecutable System-owned account
+before replacing its data with 81 zero bytes. -/
 def initAllocate (w : World n) (address domain key : Addr) (bump : U8) (v : Cell) : Res Cell := do
   let _ ← check (w.derivePda w.program domain key bump = some address) .runtime
   let _ ← check (v.owner = systemId ∧ v.data.length = 0 ∧ v.executable = false) .runtime
@@ -51,10 +64,14 @@ def initAssign (w : World n) (address domain key : Addr) (bump : U8) (v : Cell) 
   let _ ← check (v.owner = systemId) .runtime
   return { v with owner := w.program }
 
+/-- Parses exactly 64 enrollment payload bytes as a 32-byte domain followed by a 32-byte signing
+key. -/
 def initFields (fields : Bytes) : Res (Addr × Addr) := do
   let (domain, rest) ← chunk 32#usize fields
   return (domain, ← fixed 32#usize rest)
 
+/-- Records successful enrollment checks, the top-up to at least one lamport and modeled rent,
+System allocation and assignment, and the final vault bounds. -/
 structure Initialized (w : World n) (l : Ledger n) (payer vault system : Ref n) where
   fields : Bytes
   domain : Addr
@@ -83,17 +100,7 @@ structure Initialized (w : World n) (l : Ledger n) (payer vault system : Ref n) 
 
 variable {n : Nat} {w : World n} {l : Ledger n} {payer vault system : Ref n}
 
-/-! Initialization in `program/src/lib.rs`. The two signed System calls use the same seeds.
-
-| Rust lines | Model operation |
-| --- | --- |
-| 86–89 | Split exactly two 32-byte fields. |
-| 89–100 | Require payer signature, writable payer/vault, read-only executable System id, and empty non-executable System-owned vault. |
-| 101–108 | Require nonzero domain/key, perform canonical PDA search, compare the account address. |
-| 110–127 | Top up to the greater of one lamport and the 81-byte rent minimum. A positive amount invokes a System transfer. |
-| 128–137 | Allocate 81 zero bytes and assign the vault to Basalt using the stored seed tuple. |
-| 139–148 | Check owner, size and rent, then write magic, domain, key, zero nonce and bump. |
--/
+/-- The initialization certificate records the canonical PDA, System calls and enrollment bytes. -/
 def «initialize» (w : World n) (l : Ledger n) (payer vault system : Ref n) (fields : Bytes) :
     Res (Initialized w l payer vault system) := do
   let parsed ← observe (initFields fields)
@@ -126,9 +133,11 @@ def «initialize» (w : World n) (l : Ledger n) (payer vault system : Ref n) (fi
     allocated := allocated.val, allocate_call := allocated.property,
     assigned := assigned.val, assign_call := assigned.property, postcheck := post.down }
 
+/-- The payer cell produced by the modeled enrollment transfer. -/
 def Initialized.payerCell (r : Initialized w l payer vault system) : Cell :=
   { l payer.idx with lamports := r.transfer.debit }
 
+/-- The funded, assigned, initialized vault cell. -/
 def Initialized.vaultCell (r : Initialized w l payer vault system) : Cell :=
   { r.assigned with data := initialData r.domain r.key r.bump }
 
@@ -166,6 +175,8 @@ theorem Initialized.payer_effect (r : Initialized w l payer vault system)
     (distinct : payer.idx ≠ vault.idx) : r.ledger payer.idx = r.payerCell := by
   simp [Initialized.ledger, distinct]
 
+/-- For every Initialized certificate, its exit ledger at the vault index equals its constructed
+vaultCell. -/
 theorem Initialized.vault_effect (r : Initialized w l payer vault system) :
     r.ledger vault.idx = r.vaultCell := by simp [Initialized.ledger]
 
@@ -205,9 +216,10 @@ theorem initTransfer_zero (payer vault : Cell) (amount : U64) (zero : amount.val
       r.debit = payer.lamports ∧ r.credit = vault.lamports := by
   simp [initTransfer, zero, pure, Except.pure]
 
-/-- Initialization-specific P0: entry ownership and empty data, canonical find result,
-81-byte program state, exact decoded enrollment and nonce zero. Other transitions are separate. -/
-theorem Initialized.P0 (r : Initialized w l payer vault system) :
+/-- Successful enrollment turns an empty System-owned vault at the returned PDA into an 81-byte
+program-owned record with the supplied domain, key and bump, nonce zero, base allocation, and zero
+plan fields. -/
+theorem Initialized.enrollment_record (r : Initialized w l payer vault system) :
     (l vault.idx).owner = systemId ∧ (l vault.idx).data.length = 0 ∧
     w.findPda w.program r.domain r.key = some (w.addr vault.idx, r.bump) ∧
     (r.ledger vault.idx).owner = w.program ∧ (r.ledger vault.idx).data.length = 81 ∧

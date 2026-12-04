@@ -5,11 +5,10 @@ Authors: Lean Colada Engine Contributors
 -/
 import RuntimeBridge.Close
 
-/-! # Concrete close execution
+/-! # Concrete receipt close runtime execution
 
-A finite runtime fixture exercises `program/src/lib.rs::close` (2d148fe1) at ABI-v1/L.
-Its SHA-256 provider is a constant mock digest for this fixture alone. It does not
-represent the deployed cryptographic primitive or transaction admission.
+A finite ABI-v1 execution with a constant mock digest records the close stores, loader readback
+and instruction outcome for the account-model fixture.
 -/
 
 open Aeneas.Std Solanalib.Runtime

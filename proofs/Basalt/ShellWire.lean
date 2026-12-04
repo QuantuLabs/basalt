@@ -1,4 +1,16 @@
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
 import Basalt.Shell
+
+/-! # Raw instruction fields and account envelopes
+
+Reconstructs raw fields and account references from success certificates and relates parsed
+nonces and account counts to instruction routing. Proves refusal controls for repeated
+references, unknown opcodes, malformed plan fields and empty-plan claims.
+-/
 
 open Aeneas Aeneas.Std basalt_core
 
@@ -7,12 +19,7 @@ namespace Basalt.Shell
 variable {n : Nat} {w : World n} {c : Callee n} {o : Oracle w c}
   {l : Ledger n} {slot : U64} {p v r t g : Ref n} {fields : Bytes}
 
-private theorem wire_bind_ok {α β : Type} {m : Res α} {f : α → Res β} {out : β}
-    (h : (m >>= f) = .ok out) : ∃ a, m = .ok a ∧ f a = .ok out := by
-  cases hm : m with
-  | error e => simp [hm, Bind.bind, Except.bind] at h
-  | ok a => exact ⟨a, rfl, by simpa [hm, Bind.bind, Except.bind] using h⟩
-
+/-- Reconstructs the instruction fields corresponding to the recorded receipt change. -/
 def ReceiptChange.fieldBytes : ReceiptChange w l p r → Bytes
   | .begin fields .. => fields
   | .advance fields .. => fields
@@ -21,7 +28,7 @@ def ReceiptChange.fieldBytes : ReceiptChange w l p r → Bytes
 theorem initialize_fields {x : Initialized w l p v t}
     (h : Basalt.Shell.initialize w l p v t fields = .ok x) : x.fields = fields := by
   unfold Basalt.Shell.initialize at h
-  iterate 12 obtain ⟨_, _, h⟩ := wire_bind_ok h
+  iterate 12 obtain ⟨_, _, h⟩ := Basalt.Shell.exists_ok_of_bind_ok h
   have same := Except.ok.inj h
   cases same
   rfl
@@ -29,7 +36,7 @@ theorem initialize_fields {x : Initialized w l p v t}
 theorem withdraw_fields {x : Withdrawn w l slot v r t}
     (h : walletWithdraw w l slot v r t fields = .ok x) : x.fields = fields := by
   unfold walletWithdraw at h
-  iterate 7 obtain ⟨_, _, h⟩ := wire_bind_ok h
+  iterate 7 obtain ⟨_, _, h⟩ := Basalt.Shell.exists_ok_of_bind_ok h
   have same := Except.ok.inj h
   cases same
   rfl
@@ -37,7 +44,7 @@ theorem withdraw_fields {x : Withdrawn w l slot v r t}
 theorem authorize_fields {x : Authorized w l slot v t}
     (h : walletAuthorize w l slot v t fields = .ok x) : x.fields = fields := by
   unfold walletAuthorize at h
-  iterate 7 obtain ⟨_, _, h⟩ := wire_bind_ok h
+  iterate 7 obtain ⟨_, _, h⟩ := Basalt.Shell.exists_ok_of_bind_ok h
   have same := Except.ok.inj h
   cases same
   rfl
@@ -45,7 +52,7 @@ theorem authorize_fields {x : Authorized w l slot v t}
 theorem claim_fields {x : Claimed w l slot v r}
     (h : walletClaim w l slot v r fields = .ok x) : x.fields = fields := by
   unfold walletClaim at h
-  iterate 6 obtain ⟨_, _, h⟩ := wire_bind_ok h
+  iterate 6 obtain ⟨_, _, h⟩ := Basalt.Shell.exists_ok_of_bind_ok h
   have same := Except.ok.inj h
   cases same
   rfl
@@ -53,7 +60,7 @@ theorem claim_fields {x : Claimed w l slot v r}
 theorem begin_fields {x : ReceiptChange w l p r}
     (h : beginReceipt w l p r fields = .ok x) : x.fieldBytes = fields := by
   unfold beginReceipt at h
-  iterate 3 obtain ⟨_, _, h⟩ := wire_bind_ok h
+  iterate 3 obtain ⟨_, _, h⟩ := Basalt.Shell.exists_ok_of_bind_ok h
   have same := Except.ok.inj h
   cases same
   rfl
@@ -61,7 +68,7 @@ theorem begin_fields {x : ReceiptChange w l p r}
 theorem advance_fields {x : ReceiptChange w l p r}
     (h : advanceReceipt w l p r fields = .ok x) : x.fieldBytes = fields := by
   unfold advanceReceipt at h
-  iterate 3 obtain ⟨_, _, h⟩ := wire_bind_ok h
+  iterate 3 obtain ⟨_, _, h⟩ := Basalt.Shell.exists_ok_of_bind_ok h
   have same := Except.ok.inj h
   cases same
   rfl
@@ -69,7 +76,7 @@ theorem advance_fields {x : ReceiptChange w l p r}
 theorem close_fields {x : ReceiptChange w l p r}
     (h : closeReceipt w l p r fields = .ok x) : x.fieldBytes = fields := by
   unfold closeReceipt at h
-  iterate 4 obtain ⟨_, _, h⟩ := wire_bind_ok h
+  iterate 4 obtain ⟨_, _, h⟩ := Basalt.Shell.exists_ok_of_bind_ok h
   have same := Except.ok.inj h
   cases same
   rfl
@@ -83,6 +90,7 @@ def Success.inputs : Success w c l slot → List (Ref n)
   | .execute (v := v) (t := t) (g := g) (extras := extras) .. => v :: t :: g :: extras
   | .receipt (s := s) (r := r) .. => [s,r]
 
+/-- Reconstructs the modeled successful branch's raw payload fields. -/
 def Success.fieldBytes : Success w c l slot → Bytes
   | .init _ x => x.fields
   | .withdraw _ x => x.fields
@@ -100,41 +108,41 @@ theorem route_wire {opcode : Nat} {refs : List (Ref n)}
   unfold route at h
   split at h
   · split at h
-    · obtain ⟨a, ha, h⟩ := wire_bind_ok h
+    · obtain ⟨a, ha, h⟩ := Basalt.Shell.exists_ok_of_bind_ok h
       have same := Except.ok.inj h
       cases same
       have hf := initialize_fields ha
       exact ⟨rfl, rfl, hf⟩
     · simp at h
   · split at h
-    · obtain ⟨a, ha, h⟩ := wire_bind_ok h
+    · obtain ⟨a, ha, h⟩ := Basalt.Shell.exists_ok_of_bind_ok h
       have same := Except.ok.inj h
       cases same
       have hf := withdraw_fields ha
       exact ⟨rfl, rfl, hf⟩
     · simp at h
   · split at h
-    · obtain ⟨a, ha, h⟩ := wire_bind_ok h
+    · obtain ⟨a, ha, h⟩ := Basalt.Shell.exists_ok_of_bind_ok h
       have same := Except.ok.inj h
       cases same
       have hf := authorize_fields ha
       exact ⟨rfl, rfl, hf⟩
     · simp at h
   · split at h
-    · obtain ⟨a, ha, h⟩ := wire_bind_ok h
+    · obtain ⟨a, ha, h⟩ := Basalt.Shell.exists_ok_of_bind_ok h
       have same := Except.ok.inj h
       cases same
       have hf := claim_fields ha
       exact ⟨rfl, rfl, hf⟩
     · simp at h
   · split at h
-    · obtain ⟨a, ha, h⟩ := wire_bind_ok h
+    · obtain ⟨a, ha, h⟩ := Basalt.Shell.exists_ok_of_bind_ok h
       have same := Except.ok.inj h
       cases same
       exact ⟨rfl, rfl, rfl⟩
     · simp at h
   · split at h
-    · obtain ⟨a, ha, h⟩ := wire_bind_ok h
+    · obtain ⟨a, ha, h⟩ := Basalt.Shell.exists_ok_of_bind_ok h
       have same := Except.ok.inj h
       cases same
       have hf := begin_fields ha
@@ -142,7 +150,7 @@ theorem route_wire {opcode : Nat} {refs : List (Ref n)}
       simp [Success.opcode, Success.inputs, Success.fieldBytes, hk, hf]
     · simp at h
   · split at h
-    · obtain ⟨a, ha, h⟩ := wire_bind_ok h
+    · obtain ⟨a, ha, h⟩ := Basalt.Shell.exists_ok_of_bind_ok h
       have same := Except.ok.inj h
       cases same
       have hf := advance_fields ha
@@ -150,7 +158,7 @@ theorem route_wire {opcode : Nat} {refs : List (Ref n)}
       simp [Success.opcode, Success.inputs, Success.fieldBytes, hk, hf]
     · simp at h
   · split at h
-    · obtain ⟨a, ha, h⟩ := wire_bind_ok h
+    · obtain ⟨a, ha, h⟩ := Basalt.Shell.exists_ok_of_bind_ok h
       have same := Except.ok.inj h
       cases same
       have hf := close_fields ha
@@ -166,8 +174,8 @@ theorem run_wire {refs : List (Ref n)} {data : Bytes} {x : Success w c l slot}
       x.inputs = refs ∧ (refs.map Ref.idx).Nodup ∧
       0 < refs.length ∧ refs.length ≤ maxAccounts := by
   unfold run at h
-  obtain ⟨bound, hb, h⟩ := wire_bind_ok h
-  obtain ⟨distinct, hd, h⟩ := wire_bind_ok h
+  obtain ⟨bound, hb, h⟩ := Basalt.Shell.exists_ok_of_bind_ok h
+  obtain ⟨distinct, hd, h⟩ := Basalt.Shell.exists_ok_of_bind_ok h
   have bounds : 0 < refs.length ∧ refs.length ≤ maxAccounts := by
     unfold check at hb
     split at hb
@@ -192,6 +200,8 @@ def Success.wireNonce : Success w c l slot → Option U64
   | .execute x => some x.request.nonce
   | .init .. | .receipt .. => none
 
+/-- Parses the nonce position appropriate to withdrawal, authorization, claim or execute and returns
+no nonce for other opcodes. -/
 def parsedWireNonce (opcode : Nat) (fields : Bytes) : Res (Option U64) :=
   match opcode with
   | 1 => do return some (← withdrawFields fields).2.1
@@ -235,6 +245,18 @@ theorem run_count_refused (refs : List (Ref n)) (data : Bytes)
     (bad : ¬ (0 < refs.length ∧ refs.length ≤ maxAccounts)) :
     run w c o l slot refs data = .error .argument := by
   simp [run, check, -maxAccounts, bad, Bind.bind, Except.bind]
+
+/-- An admitted execute instruction has at most 64 outer accounts and at most 61 CPI entries. -/
+theorem execute_account_bounds {refs : List (Ref n)} {data : Bytes} {v r target extras fields}
+    {x : Executed w c l slot v r target extras fields}
+    (accepted : run w c o l slot refs data = .ok (.execute x)) :
+    refs.length ≤ 64 ∧ x.request.count.val ≤ 61 := by
+  refine ⟨?_, x.request.bounded⟩
+  by_contra tooMany
+  have refused := run_count_refused (w := w) (c := c) (o := o) (l := l) (slot := slot)
+    refs data (fun bounds => tooMany bounds.2)
+  rw [accepted] at refused
+  cases refused
 
 /-- Repeated positions are refused before tag dispatch. -/
 theorem run_repeated_refused (refs : List (Ref n)) (data : Bytes)
@@ -294,6 +316,8 @@ theorem run_active_role {refs : List (Ref n)} {data : Bytes}
   rw [← hr]
   exact x.active_role i active
 
+/-- Requires three references for initialization and withdrawal, at least three for execute and two
+for other routed opcodes. -/
 def wireCount (opcode count : Nat) : Prop :=
   match opcode with
   | 0 | 1 => count = 3
@@ -346,12 +370,5 @@ theorem run_parsed_nonce {refs : List (Ref n)} {tag : U8} {fields : Bytes}
   obtain ⟨ht, _, hf⟩ := run_envelope h
   rw [← ht, ← hf]
   exact x.nonce_parsed
-
-/-- Concrete allocated, funded, current-nonce input with an empty plan is declined. -/
-theorem claim_empty_plan_value :
-    basalt_core.claim ⟨20#u64, 5#u64, true, Basalt.zeroHead, 90#u64⟩
-      ⟨3#u64, 5#u64, 40#u64, 17#u64⟩ Basalt.zeroHead 10#u64 Basalt.zeroHead =
-        .ok (.Err Refusal.Plan) :=
-  claim_empty_plan_refused _ _ _ _ _ rfl
 
 end Basalt.Shell

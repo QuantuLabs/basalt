@@ -1,3 +1,16 @@
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
+
+/-! # Owned declaration axiom checks
+
+Defines the command that checks declarations in selected owned modules and their transitive
+axioms, rejects axiom and opaque declarations, and reports module coverage. Only propositional
+extensionality, classical choice and quotient soundness are admitted as dependencies.
+-/
+
 open Lean Elab Command in
 elab "audit_owned " mods:str : command => do
   let env := (← getEnv).setExporting false

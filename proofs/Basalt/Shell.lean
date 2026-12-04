@@ -1,15 +1,26 @@
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
 import Basalt.ShellInit
 import Basalt.ShellWallet
 import Basalt.ShellExecute
 import Basalt.ShellReceipt
 
-/-! Hand-written instruction entry and application-account commit for `program/src/lib.rs`. -/
+/-! # Instruction success and account commit
+
+Defines opcode routing and successful instruction certificates for the account model and
+projects each successful exit ledger. Application-account commit preserves the input ledger on
+refusal.
+-/
+
 open Aeneas Aeneas.Std basalt_core
 
 namespace Basalt.Shell
 
-/-- A successful instruction retains the results of its actual calls. Pair distinctness comes
-from the instruction-wide duplicate check. -/
+/-- A successful instruction carries its initialization, withdrawal, authorization, claim,
+execution, or receipt result and any required pairwise account distinctness. -/
 inductive Success (w : World n) (callee : Callee n) (l : Ledger n) (slot : U64) where
   | init {p v s} (distinct : p.idx ≠ v.idx) (x : Initialized w l p v s)
   | withdraw {v r t} (distinct : v.idx ≠ r.idx) (x : Withdrawn w l slot v r t)
@@ -20,6 +31,7 @@ inductive Success (w : World n) (callee : Callee n) (l : Ledger n) (slot : U64) 
 
 variable {n : Nat} {w : World n} {callee : Callee n} {l : Ledger n} {slot : U64}
 
+/-- Returns the ending ledger carried by a successful branch. -/
 def Success.ledger : Success w callee l slot → Ledger n
   | .init _ x => x.ledger
   | .withdraw _ x => x.ledger
@@ -28,7 +40,8 @@ def Success.ledger : Success w callee l slot → Ledger n
   | .execute x => x.ledger
   | .receipt _ x => x.ledger
 
-/-- The selected wallet action. Initialization has its own postcondition. -/
+/-- The active account is the vault of a withdrawal, authorization, claim, or execution, and is
+absent for initialization and receipt operations. -/
 def Success.active : Success w callee l slot → Option (Fin n)
   | .withdraw (v := v) _ _ => some v.idx
   | .authorize (v := v) _ => some v.idx
@@ -36,6 +49,7 @@ def Success.active : Success w callee l slot → Option (Fin n)
   | .execute (v := v) _ => some v.idx
   | .init .. | .receipt .. => none
 
+/-- Returns the instruction tag corresponding to the successful branch. -/
 def Success.opcode : Success w callee l slot → Nat
   | .init .. => 0
   | .withdraw .. => 1
@@ -49,7 +63,7 @@ private theorem first_two {a b : Ref n} {rest : List (Ref n)}
   intro same
   exact (List.nodup_cons.mp distinct).1 (by simp [same])
 
-/-- Lines 51–64. Count errors for recognized tags and unknown tags have distinct results. -/
+/-- Count errors for recognized tags and unknown tags have distinct results. -/
 def route (w : World n) (callee : Callee n) (oracle : Oracle w callee) (l : Ledger n)
     (slot : U64) (opcode : Nat) (fields : Bytes) (refs : List (Ref n))
     (distinct : (refs.map Ref.idx).Nodup) (bound : refs.length ≤ maxAccounts) :
@@ -90,8 +104,8 @@ def route (w : World n) (callee : Callee n) (oracle : Oracle w callee) (l : Ledg
     | _ => exact malformed
   | _ => exact .error .instruction
 
-/-- Lines 30–34 count accounts; 35–44 reject duplicate positions; 45–49 read the tag;
-51–64 dispatch. The address map is injective, so position equality is account identity. -/
+/-- Dispatch first requires a nonempty, bounded list of distinct account positions, then reads and
+routes the instruction opcode. -/
 def run (w : World n) (callee : Callee n) (oracle : Oracle w callee) (l : Ledger n)
     (slot : U64) (refs : List (Ref n)) (data : Bytes) : Res (Success w callee l slot) := do
   let bound ← check (0 < refs.length ∧ refs.length ≤ maxAccounts) .argument
@@ -100,6 +114,7 @@ def run (w : World n) (callee : Callee n) (oracle : Oracle w callee) (l : Ledger
   | [] => .error .instruction
   | opcode :: fields => route w callee oracle l slot opcode.val fields refs distinct.down bound.down.2
 
+/-- Runs the model on the input bytes and accounts and returns the successful ledger. -/
 def dispatch (w : World n) (callee : Callee n) (oracle : Oracle w callee) (l : Ledger n)
     (slot : U64) (refs : List (Ref n)) (data : Bytes) : Res (Ledger n) := do
   return (← run w callee oracle l slot refs data).ledger

@@ -16,6 +16,7 @@ pinocchio::no_allocator!();
 #[cfg(target_os = "solana")]
 pinocchio::nostd_panic_handler!();
 
+#[inline(never)]
 fn process(program_id: &Address, accounts: &[AccountView], data: &[u8]) -> ProgramResult {
     match data.split_first() {
         Some((0, _)) => Ok(()),

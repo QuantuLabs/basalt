@@ -1180,5 +1180,35 @@
     "fee_address_lamports_after": 162550965
    }
   ]
+ },
+ "upgrade_2": {
+  "note": "The program was upgraded in place a second time. The runs below are on this build, sent with the basalt executable.",
+  "previous_elf_sha256": "1ca2923c223d6b7d457905085c6debaff00f5afaee484e5956bf736595f7f545",
+  "previous_elf_bytes": 37312,
+  "previous_deployed_in_slot": 529332951,
+  "elf_sha256": "1ff4557ff6b1942ae4fe881c431d87863ef8179eab9399dc61a838e4b676cca8",
+  "elf_bytes": 35712,
+  "deployed_in_slot": 529404716,
+  "deploy_signature": "2ZuMdv8tBQE7QQG3zrLx7DiBG2bFTfA3xG2UqaKDgiwPxa1BGdfZYYJHRF5AeKQxkgEU2dZ6Zz8dzeHJxKvciPrc",
+  "runs": [
+   {
+    "label": "sol_send",
+    "signature": "62zU2bgf2A7C9RJs9pLPWrM17GNZfAWy1B53bmEur3vjKZtxymELwLJnFsjuAdiE14NsfVDRboM4bF8oj31Ljmoq",
+    "transactions": [
+     "4MDW98EJkZBqVYEXxQejh32BH3RGnTmmzcsXrD22oRiQV1SQTe2rKiCn19XpeVW6vA8HV8zeEhwMGSy9RWi966Pi",
+     "4iTwzAa1RgGWYEUtZuTXuVtMtGoYJYJM5JymXNYipSvAEgw2ycd3hPfeSoRVShA1aZ2gdsLGdn6ZzFS1MFYbWLHw",
+     "62zU2bgf2A7C9RJs9pLPWrM17GNZfAWy1B53bmEur3vjKZtxymELwLJnFsjuAdiE14NsfVDRboM4bF8oj31Ljmoq"
+    ]
+   },
+   {
+    "label": "spl_token_send",
+    "signature": "45wCn3UWaSdmAGkcv1L5RTXdBtMGkA8PH6efqcjM9n7Tx9wgkdeafgZ6nceZHXS8W4MenKZbxN4bNChyfMb49vXQ",
+    "transactions": [
+     "3Ln1xA2P8Y4HBRW5sWBqNPfUd1uTtq5787mT61BmXWXtZ9FW744vCCGLJttgD6zi4jiBJgVoernTNPNNAkPvJMFF",
+     "3eALa6tHmBPRKvxVCzFYVujMUL75X5kY6pH2XHDAMSJERwinSc6fFCiGSxWbfRWXteJA4BybxnKhzjyqHudbdGjd",
+     "45wCn3UWaSdmAGkcv1L5RTXdBtMGkA8PH6efqcjM9n7Tx9wgkdeafgZ6nceZHXS8W4MenKZbxN4bNChyfMb49vXQ"
+    ]
+   }
+  ]
  }
 }

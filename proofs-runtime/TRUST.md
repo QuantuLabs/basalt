@@ -1,53 +1,150 @@
-# Runtime correspondence
+# Runtime trust boundary
 
-The bridge uses the 39 production modules imported by `Solanalib.Runtime` at revision
-`8f3f5c6dcf4de6e175fecaefe6d589bdeb0b047e`. The close, withdrawal and claim theorems use ABI v1 and
-copied account memory (configuration L). Application cells contain the owner, balance,
-logical data and executable bit. Transaction keys supply their addresses. A successful
-instruction starts from loaded accounts, after fee deduction. The bank save and rollback
-theorems use the runtime's full account records.
+## Deployment boundary
 
-- **Runtime implementation.** Application to a validator relies on Agave implementing
-  the selected Solanalib profile, including dispatch, account loading, sysvars, fee and
-  durable-nonce validation, loader synchronization and account storage. Frame signer and
-  writable bits are the effective invocation privileges. Top-level signature and bank
-  admission checks supply their external provenance.
-- **Program operations.** Application to the deployed program relies on the entry,
-  SDK account views and compiled program performing the handler operations specified in
-  the theorem. For close, `PerformsClose` specifies the accepted input checks and the
-  ordered sponsor balance, receipt resize counter and receipt header stores. Solanalib
-  checks the execution of the trace, its loader read-back and its account effects.
-  The close guard check reads the free marker. For payments, `PerformsPayment` binds
-  each successful program trace to the public parser, vault load, verifier or message
-  hash, decision and encoder equations for that invocation. The prefix writes leave
-  the new encoded logical bytes in the vault and respect the other account fields.
-  The two balance stores follow. Solanalib executes these stores, checks each setter,
-  and supplies the post-pop accounts. Normalized memory copies use loader store events.
-  For initialization, the subcall comparison starts with the program’s checked inputs and
-  the native System operations on one account table. The translated CPI account infos are
-  a source input. The outer caller-buffer correspondence through the three CPIs and the
-  final enrollment stores remains open. Fixtures use their stated test primitives and inputs.
-- **Primitives.** The SHA-256 provider supplies the digest of the ordered input bytes
-  to both the runtime and the extracted verifier. PDA derivation uses the runtime's
-  curve predicate. Applications rely on the implementations of those primitives,
-  the values supplied by the bank's clock and rent sysvars, and the checked bounds of
-  successful SDK reads. Collision resistance or signature unforgeability enters only
-  when interpreting a cryptographic security claim.
-- **Checking.** Lean 4.36.0 checks every declaration in the bridge and vendored runtime
-  with the wallet's kernel audit. Allowed transitive axioms are `propext`,
-  `Classical.choice` and `Quot.sound`. The wallet's Rust extraction, linked verifier and
-  dependencies use its existing pins. A local run can reuse compiled wallet and
-  dependency products and relies on their provenance. The hosted job builds the wallet
-  dependencies from the pinned sources before running the bridge gate.
+The bridge uses 39 pinned runtime modules, including `Solanalib.Runtime`, at revision
+`8f3f5c6dcf4de6e175fecaefe6d589bdeb0b047e`. The logical foundations are `propext`,
+`Classical.choice` and `Quot.sound`.
 
-Successful close removal concerns a save-eligible receipt still at zero at transaction
-commit. A processed failure restores ordinary application accounts, with fee-payer and
-advanced durable-nonce processing following the bank rules. At a represented committed
-prefix, the enrollment floor keeps the vault positive under every rent schedule. Saving
-stores its final account. An unsaved vault retains its prior bank record. The general
-transaction-to-trace correspondence is a separate obligation.
+Source correspondence assumes that the translation of Rust through LLBC, its library
+models and backend semantics faithfully represent `core/src/lib.rs`, `program/src/entry.rs`
+and `slh/src`, including reachable private callees and byte layouts. Reused compiled
+proofs and dependencies must correspond to those pinned sources and logical foundations.
+Compilation to SBF and execution of that output are external assumptions.
 
-Run `bash proofs-runtime/scripts/check.sh` from the repository root with the pinned
-Lean binary on `PATH` and the wallet proof products installed. The gate checks the
-vendor manifest, compiles every vendored and bridge module, and prints its declaration count.
-The wallet bootstrap and dependency-cache procedure are in [CHECKING.md](../proofs/CHECKING.md).
+The Pinocchio entry in `program/src/adapter.rs` must call `entry::dispatch`. The loader
+must supply ordered account views, duplicate markers, the program id and instruction
+bytes. The adapter, SDK views and deployed entry must implement the account, borrow,
+sysvar, PDA, hash, verifier and CPI operations of `basalt.entry.Runtime`.
+[Translated handler and entry equalities](../proofs/TRUST.md#scope-and-correspondence)
+
+Application to a validator assumes that Agave implements the selected runtime profile's
+dispatch, account loading, sysvars, fee and durable-nonce validation, loader synchronization,
+native programs, CPI privileges, re-entry, rollback and storage rules. Re-entry into
+a program already on the stack is allowed only from its own immediate frame, subject
+to the remaining push checks. The transaction model takes the fee, additional loaded-size
+contribution and pre-execution bank check as inputs. Signer and writable bits describe
+the effective invocation frame. Message sanitization, top-level signature validation
+and bank admission supply the provenance required for claims about outer signers.
+
+## Accounts and runtime inputs
+
+Application cells represent owner, balance, logical data and executable status.
+Transaction keys supply the addresses. Successful instruction correspondence starts
+from loaded accounts after fee deduction. Bank storage and rollback concern the full
+runtime account records.
+
+The wallet interpretation uses normal returns for account borrowing, validated context
+access, sysvar reads, vault growth and receipt closure. Runtime failures at these
+operations may refuse the instruction. An interrupted computation has refusal class
+`runtime`. During initialization, an underfunded System top-up returns custom 1 with
+class `funds`. [Linked verifier refusals](../proofs/TRUST.md#linked-receipts-and-cryptographic-interpretation)
+
+Clock and rent are runtime inputs. In a coherent world with unique transaction keys
+and a non-System program, `Basalt.RuntimeBridge.rent_clock` recovers the selected rent
+and slot exactly when both fit below 2⁶⁴. It also identifies the cached Clock and Rent
+byte prefixes and the agreement between the rent sysvar and the profile. Successful
+SDK reads require their stated bounds.
+
+## Primitives and PDA
+
+The SHA-256 implementations in native hashing and the onchain syscall must return the
+standard digest on the ordered concatenation of the supplied bytes. The runtime and
+linked verifier share a hash provider. `Basalt.RuntimeBridge.linked_hash` proves that
+they use the same digest on the same bytes. [Cryptographic assumptions](../proofs/TRUST.md#linked-receipts-and-cryptographic-interpretation)
+
+PDA derivation uses the runtime's curve predicate and hashing primitives. Applying
+that derivation onchain assumes the curve predicate is implemented faithfully.
+`Basalt.RuntimeBridge.find_pda_canonical` proves that a successful search derives the
+returned address with the greatest working bump. The search tries 255 down to 1, and
+the maximality result also compares a supplied bump of zero. For unique transaction
+keys and a non-System program, `Basalt.RuntimeBridge.world_canonical` supplies the wallet's
+`Canonical` contract. `Basalt.RuntimeBridge.InitCpi.signer_iff` equates construction of
+the signer from the exact seed group with stored-bump derivation, and
+`Basalt.RuntimeBridge.InitCpi.canonical_signer` obtains that signer after a successful
+canonical search. CPI preparation still requires the actual caller privileges and account
+lookup. [Local seed-tuple uniqueness](../proofs/TRUST.md#pda-and-callee-contracts)
+
+## Close and payment traces
+
+Close, withdrawal and claim correspondence uses ABI v1 and copied account memory
+(configuration L). The deployed ELF must satisfy `Basalt.RuntimeBridge.PerformsClose`
+or `Basalt.RuntimeBridge.PerformsPayment` for the relevant invocation. The instruction
+theorems take a supplied Shell callee and oracle. Applying them to concrete outcomes,
+including nested calls, requires the wallet callee contract. [Callee contract](../proofs/TRUST.md#pda-and-callee-contracts)
+
+`PerformsClose` constrains successful traces of the selected program after an admitted
+push. It requires the accepted close inputs and the ordered stores to the sponsor
+balance, receipt resize counter and receipt header. The close guard reads the free
+marker. Given successful instruction execution, represented entry accounts, coherent
+indices, matching program and hash, and a sponsor data length below 2⁶⁴,
+`Basalt.RuntimeBridge.close_proc_instruction` derives a successful Shell dispatch,
+represented post-pop accounts, conservation of loaded lamports and a touched receipt.
+
+`PerformsPayment` specifies the distinct, ordered account roles. Each successful trace
+must match the parser, vault load, verifier or message hash, decision and encoder for
+that invocation. `PaymentWrites` constrains the prefix stores to leave the encoded vault
+bytes and preserve the vault owner, balance and length, plus the owner, balance, length
+and data of the recipient and optional receipt. The vault and recipient balance stores
+follow in order. Normalized memory copies use loader store events. For unique keys,
+a non-System program, represented input accounts, coherent indices and rent below 2⁶⁴
+at the entry vault length, `Basalt.RuntimeBridge.payment_proc_instruction` derives from
+successful execution a matching Shell dispatch, represented post-pop accounts and a
+positive, rent-covered vault. The runtime model executes the stores, checks the account
+setters and reads the buffers back through the loader.
+
+## Initialization and external System operations
+
+The native System model gives separate results for the three operations used in
+enrollment. For a successful positive transfer with distinct in-range accounts and the
+System program, `Basalt.RuntimeBridge.InitSystem.transfer_result` derives the signing,
+write, ownership and empty-data conditions, sufficient funds, a bounded destination
+credit and exact account effects. A zero top-up skips transfer and preserves the state.
+`Basalt.RuntimeBridge.InitSystem.allocate_result` derives signer authorization for the
+supplied address and seed tuple, writable access to the selected empty System account,
+and 81 zero bytes after successful allocation at a valid index. For a valid index and
+the System program, `Basalt.RuntimeBridge.InitSystem.assign_result` preserves all
+non-owner fields. A change of owner requires the supplied address to be authorized,
+writable access, System ownership and zero data. Assignment to the existing owner may
+leave the state untouched without a signer. The System decoder and CPI preparation
+connect the supplied address to the selected vault. [Abstract external System step](../proofs/TRUST.md#finite-account-model)
+
+`Basalt.RuntimeBridge.InitStages.initialize_from_subcalls` composes successful native
+subcalls on one account table. It takes represented accounts, parsed nonzero domain and
+key, distinct payer/vault/System roles, a signing payer, writable payer and vault, a
+readonly executable System account, an empty nonexecutable System-owned vault, linked
+PDA operations with successful search, the specified top-up, native account bounds,
+the System key at assignment and the `max 1 (rent 81)` post-balance check. It proves
+successful Shell initialization and matching native payer and assigned-vault records
+before enrollment bytes are written. CPI preparation takes translated account infos
+and actual caller privileges as inputs. Correspondence of the outer caller buffer
+through the three CPIs and the final enrollment stores remains an external obligation.
+Concrete fixtures apply only to their stated inputs and primitives.
+
+## Bank storage
+
+For unique message keys, `Basalt.RuntimeBridge.commit_at` identifies the entire bank
+record after a successful commit. An unsaved key keeps its prior record. A saved key
+is removed at zero and stores its entire final account at positive balance.
+`Basalt.RuntimeBridge.close_removed` requires a touched, save-eligible receipt still at
+zero when the transaction commits. `Basalt.RuntimeBridge.close_transaction` connects
+that result to bank admission, successful nonce, fee-payer and load checks, successful
+transaction execution, representation of the final close ledger and aligned unique keys.
+Any subsequent instructions must leave the required final close state in place.
+
+`Basalt.RuntimeBridge.enrollment_bank_presence` proves a positive runtime vault and bank
+presence under every rent schedule. It requires successful enrollment, a finite committed
+ledger trace from its exit, representation of the final runtime state, aligned unique
+message keys and either a prior bank record or final `savesAccount` eligibility.
+`Basalt.RuntimeBridge.committed_vault_present` starts from a funded, Basalt-owned,
+decodable vault and also identifies the entire saved record. The mainnet specialization
+`Basalt.RuntimeBridge.enrolled_vault_committed` takes the mainnet rent equality at 81
+bytes. General correspondence between transaction execution and the supplied committed
+ledger trace remains an external obligation.
+
+`Basalt.RuntimeBridge.refusal_keeps_account` preserves the full pretransaction record
+on unsuccessful bank processing for every key distinct from the fee payer and every
+validated durable nonce. The fee payer and advanced durable nonce follow the bank's
+rollback rules.
+
+[Runtime theorem index](THEOREMS.md) · [Reproduction and dependencies](../proofs/CHECKING.md)

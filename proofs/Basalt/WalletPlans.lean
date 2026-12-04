@@ -1,9 +1,19 @@
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
 import Basalt.Wallet
+
+/-! # Plan authorization and claim contracts
+
+Proves totality and success facts for extracted authorization and claim decisions, including
+allocation, installed or cleared plan fields, matching links and refusal of claims on base
+vaults.
+-/
+
 open Aeneas Aeneas.Std Aeneas.Std.Result Aeneas.Std.WP basalt_core
-set_option linter.unusedSimpArgs false
-set_option linter.unusedTactic false
-set_option linter.unnecessarySeqFocus false
-set_option linter.unreachableTactic false
+
 namespace Basalt
 /-- Rust authorize: exact nonce, money, allocation and plan transition on success. -/
 structure WalletAuthorizeFacts (v : Vault) (n e : U64) (newHead : Array U8 32#usize)
@@ -17,8 +27,7 @@ structure WalletAuthorizeFacts (v : Vault) (n e : U64) (newHead : Array U8 32#us
   head : out.head = newHead
   expiry : out.expiry = if newHead = zeroHead then 0#u64 else e
   expansion_rent : v.extended = false → newHead ≠ zeroHead → rent.val ≤ v.lamports.val
-/-- Rust authorize — unconditional Rust-result totality. The caller supplies the verification
-answer. -/
+/-- Authorize returns a normal success or refusal result for every input. -/
 theorem wallet_authorize_total (v : Vault) (n e : U64) (newHead : Array U8 32#usize)
     (s rent : U64) (signed : Bool) : ∃ r, authorize v n e newHead s rent signed = .ok r := by
   obtain ⟨lr,hl⟩ := wallet_live_total s e
@@ -27,11 +36,12 @@ theorem wallet_authorize_total (v : Vault) (n e : U64) (newHead : Array U8 32#us
   cases lr <;> cases nr <;> cases signed <;>
     simp [core.result.Result.Insts.CoreOpsTry.branch,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, wallet_array_ne]
-  all_goals by_cases hz : newHead = zeroHead <;> cases he : v.extended <;>
+  by_cases hz : newHead = zeroHead <;> cases he : v.extended <;>
     simp_all [zeroHead]
-  all_goals split <;> simp
-/-- Rust authorize — all successful core effects including rent on base expansion. The caller
-supplies the verification answer. -/
+  split <;> simp
+/-- Successful authorization requires the supplied verification answer to be true and a live
+current-nonce request, increments the nonce, preserves funds, installs or clears the requested plan,
+retains any extended allocation, and requires expansion rent when activating a base vault. -/
 theorem wallet_authorize_success (v : Vault) (n e : U64) (newHead : Array U8 32#usize)
     (s rent : U64) (signed : Bool) (out : Vault)
     (h : authorize v n e newHead s rent signed = .ok (.Ok out)) :
@@ -46,7 +56,7 @@ theorem wallet_authorize_success (v : Vault) (n e : U64) (newHead : Array U8 32#
   have lf := wallet_live_success s e hl
   split at h <;> cases he : v.extended <;> simp [he] at h
   all_goals try (split at h <;> simp_all)
-  all_goals cases h; constructor <;> simp_all <;> omega
+  all_goals cases h; constructor <;> simp_all
 /-- Rust claim: exact successful core effects; link hashing remains a wrapper obligation. -/
 structure WalletClaimFacts (v : Vault) (p : Payment) (next : Array U8 32#usize)
     (s : U64) (link : Array U8 32#usize) (out : Paid) : Prop where
@@ -58,22 +68,25 @@ structure WalletClaimFacts (v : Vault) (p : Payment) (next : Array U8 32#usize)
   allocation : out.vault.extended = true
   head : out.vault.head = next
   expiry : out.vault.expiry = if next = zeroHead then 0#u64 else v.expiry
-/-- Rust claim — unconditional Rust-result totality. The caller supplies the payment link. -/
+/-- Claim returns a normal success or refusal result for every input. -/
 theorem wallet_claim_total (v : Vault) (p : Payment) (next : Array U8 32#usize)
     (s : U64) (link : Array U8 32#usize) : ∃ r, claim v p next s link = .ok r := by
   obtain ⟨lr,hl⟩ := wallet_live_total s v.expiry
   obtain ⟨pr,hp⟩ := wallet_settle_total v p
   simp only [claim, wallet_array_eq, wallet_array_ne, hl, hp]
-  cases he : v.extended <;> simp [he]
+  cases he : v.extended <;> simp
   by_cases hz : v.head = Array.repeat 32#usize 0#u8 <;> simp only [hz, ↓reduceIte]
   · exact ⟨_,rfl⟩
-  by_cases hm : v.head = link <;> simp only [hm, decide_true, decide_false, ↓reduceIte]
+  by_cases hm : v.head = link <;> simp only [hm, ↓reduceIte]
   all_goals cases lr <;> cases pr <;>
     simp [core.result.Result.Insts.CoreOpsTry.branch,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual]
-  all_goals rename_i u triple; rcases triple with ⟨k,c,n⟩; split <;> exact ⟨_,rfl⟩
-/-- Rust claim — successful payment requires the current nonempty matching commitment. The caller
-supplies the payment link. -/
+  rename_i u triple
+  rcases triple with ⟨k,c,n⟩
+  split <;> exact ⟨_,rfl⟩
+/-- A successful claim requires a live extended vault with a nonzero head matching the supplied
+link, makes an exact positive rent-safe payment with one nonce increment, and installs the successor
+while clearing expiry only for a zero successor. -/
 theorem wallet_claim_success (v : Vault) (p : Payment) (next : Array U8 32#usize)
     (s : U64) (link : Array U8 32#usize) (out : Paid)
     (h : claim v p next s link = .ok (.Ok out)) : WalletClaimFacts v p next s link out := by
@@ -97,12 +110,12 @@ theorem wallet_claim_success (v : Vault) (p : Payment) (next : Array U8 32#usize
       simp only [core.result.Result.Insts.CoreOpsTry.branch] at h
       simp at h
       split at h <;> simp_all
-      all_goals split at h <;> simp only [Result.ok.injEq, core.result.Result.Ok.injEq] at h <;> cases h
+      split at h <;> simp only [Result.ok.injEq, core.result.Result.Ok.injEq] at h <;> cases h
       all_goals exact ⟨wallet_settle_success v p k c n hp,he,by simp_all [zeroHead],
         wallet_live_success s v.expiry hl,by simp_all,rfl,by simp_all,by simp_all [zeroHead]⟩
-/-- On a live verified request with an available next nonce, Rust `authorize`
-returns the exact installed, replaced or cancelled state, or Funds on unfunded
-base expansion. The caller supplies verification and the expansion rent. -/
+/-- A current-nonce request with a true supplied verification answer, nonzero inclusive expiry, and
+an available next nonce installs, replaces, or cancels the exact requested plan, except that an
+underfunded nonzero base expansion returns Funds. -/
 theorem wallet_authorize_plan_result (v : Vault) (e s rent next : U64)
     (head : Array U8 32#usize) (nonzero : e ≠ 0#u64) (onTime : s ≤ e)
     (advance : U64.checked_add v.nonce 1#u64 = some next) :
@@ -120,8 +133,7 @@ theorem wallet_authorize_plan_result (v : Vault) (e s rent next : U64)
     simp [authorize, hl, hn, core.result.Result.Insts.CoreOpsTry.branch, wallet_array_ne,
       zeroHead, he, hz, hr]
 
-/-- Rust `claim` on any base vault returns Plan before it can pay. The account allocation
-flag is an input to the core. -/
+/-- Claim always returns Plan for a base-allocated vault. -/
 theorem wallet_claim_base_refused (v : Vault) (p : Payment) (next link : Array U8 32#usize)
     (s : U64) (base : v.extended = false) :
     claim v p next s link = .ok (.Err Refusal.Plan) := by simp [claim, base]

@@ -6,11 +6,11 @@ Authors: Lean Colada Engine Contributors
 import Basalt.Shell
 import RuntimeBridge.Representation
 
-/-! # Payment instruction entry
+/-! # Payment entry observations and dispatch
 
-Elementary observations from `program/src/lib.rs` (2d148fe1), withdraw lines 234–263
-and claim lines 318–347, determine the public Shell dispatch result. Runtime wrappers
-bind those observations to the projected transaction table, frame payload and bank clock.
+Shows that successful withdrawal and claim source observations determine account-model dispatch
+results. Runtime wrappers bind those observations to the projected transaction accounts,
+invocation payload and bank clock.
 -/
 
 open Aeneas Aeneas.Std basalt_core

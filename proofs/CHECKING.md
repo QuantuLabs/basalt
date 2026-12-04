@@ -1,8 +1,14 @@
 # Checking the wallet proofs
 
-From the repository root, run `bash proofs/scripts/check.sh`. With the pinned inputs installed it runs offline. It checks the dependency revisions, regenerates both Rust extractions, builds the wallet and verifier modules with warnings as errors, and reports the transitive axioms of every declaration in both projects. The `../slh/proofs` Lake path uses the verifier sources in the same checkout and shares the pinned Aeneas and Mathlib dependencies.
+With the pinned inputs installed, run the wallet gate followed by the runtime bridge gate from the repository root.
 
-The source digests in `scripts/shell.sha256` identify the hand-reviewed Rust shell and receipt layout. Recheck the correspondence table when those source bytes change. The verifier project pins its entire Rust source, including its hashing internals, in its own extraction manifest. The link proves the instruction-head and receipt length constants against that extraction.
+```bash
+bash proofs/scripts/check.sh && bash proofs-runtime/scripts/check.sh
+```
+
+Both gates run offline. The wallet gate builds the products consumed by the runtime bridge gate. It checks the dependency revisions, regenerates the core, instruction and verifier translations, builds the wallet and verifier modules with warnings as errors, and reports the transitive axioms of every declaration in both projects. The `../slh/proofs` Lake path uses the verifier sources in the same checkout and shares the pinned Aeneas and Mathlib dependencies.
+
+The source digests in `scripts/shell.sha256` identify the entrypoint, instruction handlers, Pinocchio adapter, core and receipt layout. The verifier project pins its entire Rust source, including its hashing internals, in its own extraction manifest. The link proves the instruction-head and receipt length constants against that extraction.
 
 ## Reproduce the extraction
 
@@ -11,12 +17,12 @@ Use the Aeneas release `nightly-2026.11.25-fb44cb4`, its bundled Charon `0.1.324
 ```bash
 bash proofs/scripts/link-aeneas.sh "$AENEAS_BIN/backends/lean"
 bash proofs/scripts/extract.sh --check
-bash proofs/scripts/check.sh
+bash proofs/scripts/check.sh && bash proofs-runtime/scripts/check.sh
 ```
 
 The link helper verifies the backend source digest. Lake uses `proofs/.lake/packages` and the backend's compiled artifacts. An existing cache for the same source revisions and Lean version can be reused. Reused compiled files carry the provenance of that cache: the Git check covers tracked sources only. A run that serves as release evidence starts from a fresh checkout with empty dependency and build directories and a rustup home that does not hold the dated toolchain yet, as the hosted job does: rustup reuses a toolchain already installed under that name. The bootstrap and the link helpers take absolute paths. A fresh installation can use the bootstrap below.
 
-`extract.sh` runs Charon on the locked Rust library with Cargo offline, then runs the Aeneas Lean backend in a temporary build directory. The explicit roots cover all fifteen public functions in `core/src/lib.rs`, the vault magic and the FIPS context. Dependencies are extracted transitively. The default `--check` compares the complete generated file, including its constants, private helpers and source locations. To record a source change, run `bash proofs/scripts/extract.sh --write`, inspect the diff, and run the complete check again.
+`extract.sh` runs Charon on the locked core and program libraries with Cargo offline. Aeneas translates their reachable functions in a temporary build directory. Core roots include the decisions, codec, message builders, vault magic and FIPS context. The program roots are `entry::account_count`, `read_accounts`, `dispatch` and `fault`. The dispatcher reaches all eight handlers. The linker resolves calls to the existing core definitions and checks the shared type and constant definitions. The default `--check` compares both `BasaltCore.lean` and `Basalt/Entry.lean` byte for byte. To record a source change, run `bash proofs/scripts/extract.sh --write`, inspect the diff, and run the complete check again.
 
 ## Clean Ubuntu 24.04
 
@@ -28,7 +34,7 @@ bash proofs/scripts/ci-setup.sh
 aeneas_dir=$(dirname "$(find "$RUNNER_TEMP/aeneas" -type f -name aeneas -print -quit)")
 export PATH="$RUNNER_TEMP/lean/bin:$aeneas_dir:$PATH"
 cargo +nightly-2026-09-17 test --manifest-path core/Cargo.toml --offline --locked
-bash proofs/scripts/check.sh
+bash proofs/scripts/check.sh && bash proofs-runtime/scripts/check.sh
 ```
 
 ### Downloads
@@ -55,12 +61,16 @@ bash proofs/scripts/check.sh
 | batteries | [`b4b25a3886a16daacaf6615c2eea7170a6e8f458`](https://github.com/leanprover-community/batteries/tree/b4b25a3886a16daacaf6615c2eea7170a6e8f458) |
 | Cli | [`50810f72af7618bee62fe9800dc26e806c188703`](https://github.com/leanprover/lean4-cli/tree/50810f72af7618bee62fe9800dc26e806c188703) |
 
-CI compiles the necessary import closure from these sources. ProofWidgets includes its JavaScript bundles and build traces at its pinned revision. The wallet core has no registry dependencies. Both extractions run with Cargo offline after bootstrap. The build disables remote Lake caches and uses npm's offline setting. Local checking can reuse the matching compiled Mathlib and Aeneas artifacts.
+CI compiles the necessary import closure from these sources. ProofWidgets includes its JavaScript bundles and build traces at its pinned revision. The wallet core has no registry dependencies. All three translations run with Cargo offline after bootstrap. The build disables remote Lake caches and uses npm's offline setting. Local checking can reuse the matching compiled Mathlib and Aeneas artifacts.
 
 ## Kernel and source gates
 
 `scan.py` enumerates owned Lean sources, including the audit code. Both projects reject holes, declared assumptions, source-level unsafe or partial definitions, opaque declarations, native decision procedures, disabled warning checks and kernel-bypass options. The verifier also retains its own source checker pattern. Its early-termination check recognizes commands and permits local pattern names. Both inventories go through the same all-declaration kernel audit. The vendored dependency link and Lake build outputs are outside the owned-source sweep.
 
-Lake builds every source module in the inventory, using `-DwarningAsError=true`, one Lean elaboration thread and an 8192 MiB Lean allocation limit for project modules. The Lake scheduler uses one thread locally by default and two on the hosted runner.
+Lake builds every source module in the inventory, using `-DwarningAsError=true`, one Lean elaboration thread and an 8192 MiB Lean allocation limit for project modules. The Lake scheduler defaults to one thread locally. The hosted wallet-only job uses two scheduler threads. The hosted runtime job builds the wallet with one thread before checking the bridge.
 
 The audit uses ordinary imports for traditional Lean modules and `import all` for Lean module-system files. It selects declarations by their defining module in the environment, including private names, generated recursors, definitions and the audit command's own declarations. `Lean.collectAxioms` runs for each selected constant. The compiler also builds the verifier’s import-only façade. The audit recognizes that exact source form and reports its zero declarations. Empty inventories in declaration-bearing modules, missing modules, owned axiom or opaque declarations, and dependencies outside `propext`, `Classical.choice` and `Quot.sound` fail the check. Each `AUDIT` line names a declaration and its axiom dependencies. Each `COVERED` line reports its module's declaration count.
+
+## Runtime bridge inventory
+
+The bridge reads the wallet products built by the first gate and verifies the wallet, verifier and dependency source pins. Its scanner checks the exact 39-module Solanalib vendor manifest and discovers the bridge modules under `RuntimeBridge`. It compiles each module in import order with `-M8192 -j1` and warnings as errors. The same kernel audit enumerates declarations by defining module and enforces the wallet axiom allowlist. Each `COVERED` line gives a module's declaration count. The import-only runtime façade contributes zero.

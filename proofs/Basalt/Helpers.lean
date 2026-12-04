@@ -1,6 +1,15 @@
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
 import BasaltCore
 
-/-! Arithmetic and byte decoding in `core/src/lib.rs`. -/
+/-! # Wallet arithmetic and metadata decoding
+
+Specifies held and refunded lamports, metadata indices and flags, and normal returns for the
+extracted arithmetic and byte-decoding helpers.
+-/
 
 open Aeneas Aeneas.Std Aeneas.Std.Result Aeneas.Std.WP basalt_core
 
@@ -12,24 +21,19 @@ theorem returns_of_spec {m : Result α} {P : α → Prop} (h : spec m P) :
     ∃ value, m = ok value ∧ P value := by
   cases m <;> simp_all
 
-/-- Every extracted Rust function, including `refund`, has a unique returned value
-for fixed inputs. This says nothing about changes to inputs by an external caller. -/
-theorem returned_value_unique {m : Result α} {x y : α} (first : m = ok x) (second : m = ok y) :
-    x = y := by simpa only [Result.ok.injEq] using first.symm.trans second
-
-/-- Rust `held` accepts exactly nondecreasing balances. The CPI is outside the core. -/
+/-- Held succeeds exactly when the final balance is at least the initial balance. -/
 theorem held_ok_iff (before after : U64) :
     held before after = ok (.Ok ()) ↔ before.val ≤ after.val := by
   simp [held]
 
-/-- Rust `held` returns the Funds refusal on a decrease and a value on every input. The program
-supplies both balances. -/
+/-- Held returns Funds on a balance decrease and succeeds otherwise. -/
 theorem held_result (before after : U64) :
     held before after = ok (if after.val < before.val then .Err .Funds else .Ok ()) := by
   unfold held
   split <;> simp_all
 
-/-- Rust `refund` credits the full mathematical sum or reports overflow. The transfer is external. -/
+/-- Refund returns the exact natural-number sum when representable, or Overflow with a sum at least
+two to the sixty-fourth power. -/
 theorem refund_result (s b : U64) :
     (∃ total, refund s b = ok (.Ok total) ∧ total.val = s.val + b.val) ∨
     (refund s b = ok (.Err .Overflow) ∧ 2^64 ≤ s.val + b.val) := by
@@ -46,7 +50,7 @@ theorem refund_result (s b : U64) :
     rw [h] at facts
     exact ⟨t, by simp [refund, h, lift], facts.2.1⟩
 
-/-- Rust `refund` cannot wrap a successful sum. The buffer ownership check is external. -/
+/-- A successful refund equals the natural-number sum of its two input balances. -/
 theorem refund_exact {s b t : U64} (h : refund s b = ok (.Ok t)) :
     t.val = s.val + b.val := by
   rcases refund_result s b with ⟨_, h', _⟩ | ⟨h', _⟩ <;> simp_all
@@ -71,8 +75,8 @@ private theorem meta_index (b : U8) :
   rw [U8.cast_Usize_val_eq, UScalar.val_and]
   exact Nat.and_two_pow_sub_one_eq_mod b.val 6
 
-/-- Rust `meta` returns the decoded fields or a Meta refusal for every byte and count.
-Account privilege enforcement belongs to the runtime. -/
+/-- Metadata decoding uses the low six bits as the account index and bits six and seven as writable
+and signer flags, returning Meta when the index is out of range. -/
 theorem meta_result (b : U8) (accounts : Usize) :
     «meta» b accounts = ok (if b.val % 64 < accounts.val then
       .Ok ⟨UScalar.cast .Usize (b &&& 63#u8), b.val.testBit 6, b.val.testBit 7⟩
@@ -87,8 +91,8 @@ theorem meta_result (b : U8) (accounts : Usize) :
   by_cases valid : b.val % 64 < accounts.val <;>
     simp [«meta», lift, Nat.le_of_not_gt, *]
 
-/-- Rust `meta` only returns an in-range index, bit 6 as writable and bit 7 as signer.
-These flags describe the request before runtime privilege checks. -/
+/-- Successfully decoded metadata has an in-range low-six-bit index and writable and signer flags
+equal to bits six and seven. -/
 theorem meta_ok {b : U8} {accounts : Usize} {m : Meta}
     (h : «meta» b accounts = ok (.Ok m)) :
     m.index.val = b.val % 64 ∧ m.index.val < accounts.val ∧
@@ -101,7 +105,7 @@ theorem meta_ok {b : U8} {accounts : Usize} {m : Meta}
     exact ⟨meta_index _, (meta_index _).symm ▸ valid, rfl, rfl⟩
   · simp at h
 
-/-- Rust `meta_flags` puts writable in bit 0 and signer in bit 1. Hashing is external. -/
+/-- Metadata flag encoding returns writable in bit zero and signer in bit one. -/
 theorem meta_flags_result (m : Meta) :
     meta_flags m = ok (if m.signer then
       (if m.writable then 3#u8 else 2#u8) else (if m.writable then 1#u8 else 0#u8)) := by
@@ -113,32 +117,5 @@ theorem meta_flags_result (m : Meta) :
   rw [UScalar.val_or, hv]
   cases m.signer <;> cases m.writable <;> simp [IScalar.toNat] <;>
     simp [U8.size, U8.numBits]
-
-/-- Rust `held` and `refund` exercise exact equality, a decrease, a credit and overflow.
-Balances are scalar inputs from the caller. -/
-theorem balances_witness :
-    held 10#u64 10#u64 = ok (.Ok ()) ∧ held 10#u64 9#u64 = ok (.Err .Funds) ∧
-    refund 5#u64 7#u64 = ok (.Ok 12#u64) ∧
-    refund 18446744073709551615#u64 1#u64 = ok (.Err .Overflow) := by
-  refine ⟨(held_ok_iff ..).2 (by simp), by simp [held_result], ?_, ?_⟩
-  · rcases refund_result 5#u64 7#u64 with ⟨v, h, hv⟩ | ⟨_, bad⟩
-    · have eq : v = 12#u64 := UScalar.eq_imp _ _ (by simpa using hv)
-      simpa [eq] using h
-    · simp at bad
-  · rcases refund_result 18446744073709551615#u64 1#u64 with ⟨v, _, hv⟩ | ⟨h, _⟩
-    · have := v.hmax
-      simp at hv
-      scalar_tac
-    · exact h
-
-/-- Rust `meta` and `meta_flags` decode both flags at the last valid index.
-The same byte is refused for a shorter account list. Actual accounts are supplied externally. -/
-theorem meta_witness :
-    «meta» 195#u8 4#usize = ok (.Ok ⟨3#usize, true, true⟩) ∧
-    meta_flags ⟨3#usize, true, true⟩ = ok 3#u8 ∧
-    «meta» 195#u8 3#usize = ok (.Err .Meta) := by
-  simp [meta_result, meta_flags_result]
-  refine ⟨UScalar.eq_imp _ _ ?_, by decide, by decide⟩
-  simp [UScalar.val_and]
 
 end Basalt

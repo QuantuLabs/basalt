@@ -1,4 +1,16 @@
+/-
+Copyright (c) 2026 QuantuLabs. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Lean Colada Engine Contributors
+-/
 import Basalt.EncodingLayout
+
+/-! # Signed message injectivity
+
+Proves that each canonical wallet message encoding uniquely determines its scope and action
+fields, using little-endian word and fixed-array injectivity.
+-/
+
 open Aeneas Aeneas.Std Result
 namespace Basalt
 /-- Rust u64 little-endian bytes determine the integer; no hash assumption. -/
@@ -103,33 +115,5 @@ theorem execute_header_injective (s s2 : basalt_core.Scope) (n n2 e e2 : U64) (t
   have h2 := List.append_inj h1.2 (by simp [leBytes])
   have h3 := List.append_inj h2.2 (by simp)
   exact ⟨scopeBytes_injective h0.1, leBytes_injective h1.1, leBytes_injective h2.1, array_val_injective h3.1, List.singleton_injective h3.2⟩
-
-/-- Rust `withdraw_message` — a successful concrete input satisfies the injectivity premises.
-Digest equality is outside this result. -/
-theorem withdraw_message_injective_witness : ∃ out : Std.Array U8 201#usize,
-    basalt_core.withdraw_message encodingScope encodingZero 0#u64 0#u64 0#u64 = ok out ∧ (encodingScope = encodingScope ∧ encodingZero = encodingZero ∧ (0#u64 : U64) = 0#u64 ∧ (0#u64 : U64) = 0#u64 ∧ (0#u64 : U64) = 0#u64) := by
-  obtain ⟨out, ho⟩ := withdraw_message_total encodingScope encodingZero 0#u64 0#u64 0#u64
-  exact ⟨out, ho, withdraw_message_injective encodingScope encodingScope encodingZero encodingZero 0#u64 0#u64 0#u64 0#u64 0#u64 0#u64 out ho ho⟩
-
-/-- Rust `plan_message` — a successful concrete input satisfies the injectivity premises. Digest
-equality is outside this result. -/
-theorem plan_message_injective_witness : ∃ out : Std.Array U8 189#usize,
-    basalt_core.plan_message encodingScope 0#u64 0#u64 encodingZero = ok out ∧ (encodingScope = encodingScope ∧ (0#u64 : U64) = 0#u64 ∧ (0#u64 : U64) = 0#u64 ∧ encodingZero = encodingZero) := by
-  obtain ⟨out, ho⟩ := plan_message_total encodingScope 0#u64 0#u64 encodingZero
-  exact ⟨out, ho, plan_message_injective encodingScope encodingScope 0#u64 0#u64 0#u64 0#u64 encodingZero encodingZero out ho ho⟩
-
-/-- Rust `pay_message` — a successful concrete input satisfies the injectivity premises. Digest
-equality is outside this result. -/
-theorem pay_message_injective_witness : ∃ out : Std.Array U8 228#usize,
-    basalt_core.pay_message encodingScope encodingZero 0#u64 0#u64 0#u64 encodingZero = ok out ∧ (encodingScope = encodingScope ∧ encodingZero = encodingZero ∧ (0#u64 : U64) = 0#u64 ∧ (0#u64 : U64) = 0#u64 ∧ (0#u64 : U64) = 0#u64 ∧ encodingZero = encodingZero) := by
-  obtain ⟨out, ho⟩ := pay_message_total encodingScope encodingZero 0#u64 0#u64 0#u64 encodingZero
-  exact ⟨out, ho, pay_message_injective encodingScope encodingScope encodingZero encodingZero 0#u64 0#u64 0#u64 0#u64 0#u64 0#u64 encodingZero encodingZero out ho ho⟩
-
-/-- Rust `execute_header` — a successful concrete input satisfies the injectivity premises. Digest
-equality is outside this result. -/
-theorem execute_header_injective_witness : ∃ out : Std.Array U8 193#usize,
-    basalt_core.execute_header encodingScope 0#u64 0#u64 encodingZero 0#u8 = ok out ∧ (encodingScope = encodingScope ∧ (0#u64 : U64) = 0#u64 ∧ (0#u64 : U64) = 0#u64 ∧ encodingZero = encodingZero ∧ (0#u8 : U8) = 0#u8) := by
-  obtain ⟨out, ho⟩ := execute_header_total encodingScope 0#u64 0#u64 encodingZero 0#u8
-  exact ⟨out, ho, execute_header_injective encodingScope encodingScope 0#u64 0#u64 0#u64 0#u64 encodingZero encodingZero 0#u8 0#u8 out ho ho⟩
 
 end Basalt

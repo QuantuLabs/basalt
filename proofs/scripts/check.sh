@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export LEAN_NUM_THREADS="${LEAN_NUM_THREADS:-1}" CARGO_NET_OFFLINE=true MATHLIB_NO_CACHE_ON_UPDATE=1
 export npm_config_offline=true npm_config_ignore_scripts=true
+python3 scripts/lint.py
 shasum -a 256 -c scripts/shell.sha256
 python3 scripts/scan.py
 python3 scripts/scan.py --dependencies
