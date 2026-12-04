@@ -270,3 +270,20 @@ The close fixture uses a constant test digest.
 | `Basalt.RuntimeBridge.InitSignFixture.allocate_prepared` | With the actual serialization pointers, the mainnet profile accepts Allocate(81) and produces the one writable signer vault slot. |
 | `Basalt.RuntimeBridge.InitSignFixture.missing_seed_refused` | Removing just the signer seed group causes the same CPI request to return PrivilegeEscalation. |
 | `Basalt.RuntimeBridge.InitSignFixture.outer_vault_unsigned` | The fixture has a nonsigning outer vault, a signing writable inner vault, and executable System and caller accounts. |
+
+### EnrollmentBuffer
+
+| Lean name | Checked statement |
+| --- | --- |
+| `Basalt.RuntimeBridge.EnrollmentBuffer.serialized_fields` | A complete serialized ABI-v1 record exposes the exact owner, lamports, length word and logical data at its original offset. |
+| `Basalt.RuntimeBridge.EnrollmentBuffer.Fields.loader` | Loader decoding returns all four represented fields when lamports and length fit the wire words. |
+| `Basalt.RuntimeBridge.EnrollmentBuffer.Fields.caller` | An in-region account info with the live length reads the same four copied fields in its ABI-v1 caller. |
+| `Basalt.RuntimeBridge.EnrollmentBuffer.Fields.disjoint` | An overwrite disjoint from a record's live fields preserves those fields. |
+| `Basalt.RuntimeBridge.EnrollmentBuffer.caller_refresh` | Successful in-region copied-memory copy-back with equal or growing data returns the new length and writes the native result at the original record. |
+| `Basalt.RuntimeBridge.EnrollmentBuffer.refreshed_fields` | A fitting refresh from the previous length word establishes the four new fields and preserves disjoint slices. |
+| `Basalt.RuntimeBridge.EnrollmentBuffer.callee_fields` | One successful synchronized copy-in preserves buffer, account table and keys when its account-info fields already represent the account. |
+| `Basalt.RuntimeBridge.EnrollmentBuffer.callee_table` | A sequence of synchronized copy-ins preserves the input buffer, account table and keys. |
+| `Basalt.RuntimeBridge.EnrollmentBuffer.Info.live_length` | The SDK length read from a represented record is its current logical data length. |
+| `Basalt.RuntimeBridge.EnrollmentBuffer.copyback_fields` | A successful writable copy-back refreshes the current fields, returns the SDK length and preserves the transaction state. |
+| `Basalt.RuntimeBridge.EnrollmentBuffer.stores_chunks` | Consecutive successful copied-memory stores of an in-bounds sequence overwrite exactly its concatenated bytes. |
+| `Basalt.RuntimeBridge.EnrollmentBuffer.enrollment_stores` | The five consecutive source stores install all 81 enrollment bytes, retain the account header and preserve all disjoint slices and the transaction state. |
