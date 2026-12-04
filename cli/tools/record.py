@@ -2,6 +2,8 @@
 """Record the reference Python client end to end against a stub RPC; writes cli/fixtures/<name>.json.
 
 Usage: record.py [NAME ...]   (default: every scenario)
+Scenarios in BASALT_ONLY cover behaviour the Python client lacks; they are recorded with the client given in
+BASALT_CLIENT (a debug build of the basalt executable) and checked by hand before they are kept.
 """
 
 import base64
@@ -260,33 +262,58 @@ SCENARIOS = {
                                World([opened(), recipient()]), True),
     "send_sol_below_minimum_verbose": ([*SEND[:2], str(RECIPIENT), "1.999", *SEND[2:], "--verbose"],
                                        World([opened(), recipient()]), True),
+    "send_after_interrupted": ([*SEND[:2], str(RECIPIENT), "0.25", *SEND[2:]], World([
+        opened(nonce=5), recipient(), (RECEIPT, str(PROGRAM), b"\x03" + bytes(range(92)), rent(93)),
+    ]), True),
+}
+
+BASALT_ONLY = {
+    "guided_start_no_key": (["--local"], World(), {}),
+    "guided_start_with_key": (["--local"], World([
+        opened(nonce=5), (RECEIPT, str(PROGRAM), b"\x03" + bytes(92), rent(93)),
+    ]), {".basalt/key.pem": PEM, ".basalt/fees.json": PAYER.to_json()}),
+    "fee_key_created": ([*SEND[:2], str(RECIPIENT), "0.25", *SEND[2:]], World([opened(), recipient()]),
+                        {"key.pem": PEM}),
 }
 
 
 def record(name):
-    argv, world, has_key = SCENARIOS[name]
-    files = {"fees.json": PAYER.to_json()}
-    if has_key:
-        files["key.pem"] = PEM
+    if name in BASALT_ONLY:
+        argv, world, files = BASALT_ONLY[name]
+        client = os.environ["BASALT_CLIENT"].split()
+    else:
+        argv, world, has_key = SCENARIOS[name]
+        files = {"fees.json": PAYER.to_json()}
+        if has_key:
+            files["key.pem"] = PEM
+        client = PYCLIENT
     fixture = {"name": name, "argv": argv, "files": files, "genpkey": NEW_PEM if name == "new" else None,
-               "signatures": []}
+               "feekey": PAYER.to_json() if name == "fee_key_created" else None, "signatures": []}
+    if name in BASALT_ONLY:
+        fixture["reference"] = "basalt"
     work = os.path.join(STATE, "run", "work")
     env = prepare(work, fixture)
     log = os.path.join(STATE, "run", "signatures.log")
     if os.path.exists(log):
         os.remove(log)
+    if name == "fee_key_created":
+        with open(os.path.join(FIXTURES, "send_sol_later.json")) as file:
+            fixture["signatures"] = json.load(file)["signatures"]
+        env["BASALT_TEST_SIGNATURES"] = os.path.join(STATE, "run", "signatures.txt")
+        with open(env["BASALT_TEST_SIGNATURES"], "w") as file:
+            file.write("\n".join(fixture["signatures"]) + "\n")
     stub = Stub(world)
     try:
-        stdout, stderr, code = run_client(PYCLIENT, argv, {**env, "BASALT_TEST_SIGNATURE_LOG": log}, stub.port, work)
+        stdout, stderr, code = run_client(client, argv, {**env, "BASALT_TEST_SIGNATURE_LOG": log}, stub.port, work)
     finally:
         stub.close()
-    if os.path.exists(log):
+    if os.path.exists(log) and client is PYCLIENT:
         with open(log) as file:
             fixture["signatures"] = file.read().split()
     fixture["exchanges"] = stub.exchanges
     fixture["transactions"] = [{"exchange": index, "base64": item["params"][0], **decode_transaction(item["params"][0])}
                                for index, item in enumerate(stub.exchanges) if item["method"] == "sendTransaction"]
-    fixture.update(stdout=stdout, stderr=stderr, exit_code=code)
+    fixture.update(stdout=stdout.replace(work, "{HOME}"), stderr=stderr.replace(work, "{HOME}"), exit_code=code)
     with open(os.path.join(FIXTURES, f"{name}.json"), "w") as file:
         json.dump(fixture, file, indent=1)
         file.write("\n")

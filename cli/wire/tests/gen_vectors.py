@@ -261,6 +261,25 @@ def compiling():
     dump("compile.json", cases)
 
 
+def unsigned_cases():
+    from solders.message import MessageV1, TransactionConfig
+    from solders.transaction import VersionedTransaction
+    cases = []
+    for i in range(24):
+        payer = key()
+        keys = [payer] + [key() for _ in range(rng.randrange(1, 10))]
+        ixs = [random_ix(keys) for _ in range(rng.randrange(0, 4))]
+        if i < 4:
+            ixs.append(Instruction(keys[-1], rb(8), [AccountMeta(payer, True, True)] +
+                                   [AccountMeta(k, True, i % 2 == 0) for k in keys[1:i + 2]]))
+        config = TransactionConfig(compute_unit_limit=localnet.MAX_CU, loaded_accounts_data_size_limit=64 * 1024 * 1024)
+        message = MessageV1.try_compile(payer, ixs, Hash.default(), config)
+        unsigned = VersionedTransaction.populate(message, [Signature.default()] * message.header.num_required_signatures)
+        cases.append({"payer": str(payer), "instructions": [ix_json(x) for x in ixs], "ok": bytes(unsigned).hex(),
+                      "signers": message.header.num_required_signatures})
+    dump("unsigned.json", cases)
+
+
 class Chain:
     """A recorded cluster for one flow: accounts, rent and fee answers; captured transactions."""
 
@@ -414,3 +433,4 @@ if __name__ == "__main__":
     instructions()
     compiling()
     flows()
+    unsigned_cases()

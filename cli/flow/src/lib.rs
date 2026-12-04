@@ -4,8 +4,8 @@ use basalt_base::{Error, Instruction, Pubkey, Reader};
 use basalt_keys::fee_signature;
 use basalt_net::{
     blockhash, check_expiry, confirmed, current_slot, fee_balance, minimum_balance, read_account,
-    receipt_race, send_step, settled, submit, wait, Build, Fault, Rpc, Step, BURST, EXPIRY_SLOTS,
-    PIPELINE, RECLAIM,
+    receipt_race, send_step, settled, wait, Build, Fault, Rpc, Step, BURST, EXPIRY_SLOTS, PIPELINE,
+    RECLAIM,
 };
 use basalt_wire::{
     close, compile, expected_receipt, initialize, packets, priority, receipt_address,
@@ -95,15 +95,21 @@ fn step(
     send_step(rpc, label, build, price, options)
 }
 
-fn submit_step(
+/// Sends one transaction signed by the fee key alone and waits for its confirmation.
+pub fn submit(
     rpc: &Rpc,
     label: &str,
-    payer: &SigningKey,
     instructions: &[Instruction],
+    payer: &SigningKey,
     price: u64,
 ) -> Result<String, Fault> {
     let build = &mut *builder(payer, instructions);
-    submit(rpc, label, build, price)
+    basalt_net::submit(rpc, label, build, price)
+}
+
+/// Simulates the token or asset call at top level before anything is signed.
+pub fn dry_run(rpc: &Rpc, payer: &Pubkey, instructions: &[Instruction]) -> Result<(), Fault> {
+    basalt_net::dry_run(rpc, &basalt_wire::unsigned(payer, instructions))
 }
 
 fn failed(label: &str, signature: &str, failure: &Value) -> Fault {
@@ -245,7 +251,7 @@ pub fn reclaim(
     }
     approve(&quote)?;
     let instructions = [close(program, &sponsor, &address, &seed)];
-    let signature = submit_step(rpc, "reclaim rent", payer, &instructions, price)?;
+    let signature = submit(rpc, "reclaim rent", &instructions, payer, price)?;
     let refunded = settled(rpc, &signature, &sponsor, true);
     Ok(
         json!({"receipt": address.to_string(), "refunded_lamports": refunded.unwrap_or(rent),
@@ -434,7 +440,7 @@ pub fn burst(
         two = step(rpc, "step 2", payer, second, 0, options)?;
         confirmed(rpc, &two, "step 2")?;
     }
-    let three = submit_step(rpc, "step 3", payer, third, 0)?;
+    let three = submit(rpc, "step 3", third, payer, 0)?;
     Ok([one, two, three])
 }
 
@@ -634,7 +640,7 @@ pub fn relay_timed(
             )?;
             check_expiry(rpc, slot)?;
             progress("3/3 Completing the send");
-            let signature = submit_step(rpc, "step 3", payer, &third, price)?;
+            let signature = submit(rpc, "step 3", &third, payer, price)?;
             [one, two, signature]
         };
         Ok(

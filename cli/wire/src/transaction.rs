@@ -1,4 +1,4 @@
-use crate::{LOADED_DATA_LIMIT, V1_LIMIT};
+use crate::{LOADED_DATA_LIMIT, MAX_CU, V1_LIMIT};
 use basalt_base::{Error, Instruction, Pubkey};
 use base64::Engine;
 use std::collections::BTreeMap;
@@ -28,6 +28,35 @@ pub fn compile(
     limit: Option<u32>,
     priority: u64,
 ) -> Result<Message, Error> {
+    let message = message(payer, instructions, blockhash, limit, priority);
+    if message.num_required_signatures != 1 {
+        return Err(Error::Refused(
+            "This send requires more than the fee key. Check the recipient and asset.".to_string(),
+        ));
+    }
+    if message.bytes.len() + 64 > V1_LIMIT {
+        return Err(Error::Refused(
+            "This request is too large to send.".to_string(),
+        ));
+    }
+    Ok(message)
+}
+
+/// An unsigned transaction with every signer, the largest compute-unit limit and a zero blockhash, for a simulation.
+pub fn unsigned(payer: &Pubkey, instructions: &[Instruction]) -> Vec<u8> {
+    let message = message(payer, instructions, &[0; 32], Some(MAX_CU), 0);
+    let mut out = message.bytes;
+    out.resize(out.len() + 64 * message.num_required_signatures as usize, 0);
+    out
+}
+
+fn message(
+    payer: &Pubkey,
+    instructions: &[Instruction],
+    blockhash: &[u8; 32],
+    limit: Option<u32>,
+    priority: u64,
+) -> Message {
     let mut flags: BTreeMap<Pubkey, (bool, bool)> = BTreeMap::new();
     for ix in instructions {
         flags.entry(ix.program_id).or_default();
@@ -52,11 +81,6 @@ pub fn compile(
     keys.extend(group(false, true));
     let readonly: Vec<Pubkey> = group(false, false).collect();
     keys.extend(&readonly);
-    if signers != 1 {
-        return Err(Error::Refused(
-            "This send requires more than the fee key. Check the recipient and asset.".to_string(),
-        ));
-    }
     let index = |key: &Pubkey| keys.iter().position(|k| k == key).unwrap() as u8;
     let mut mask = 1u32 << 3;
     let mut values = Vec::new();
@@ -92,15 +116,10 @@ pub fn compile(
         out.extend(ix.accounts.iter().map(|meta| index(&meta.pubkey)));
         out.extend_from_slice(&ix.data);
     }
-    if out.len() + 64 > V1_LIMIT {
-        return Err(Error::Refused(
-            "This request is too large to send.".to_string(),
-        ));
-    }
-    Ok(Message {
+    Message {
         bytes: out,
         num_required_signatures: signers as u8,
-    })
+    }
 }
 
 /// Wire bytes of a signed transaction: the message followed by its signatures.

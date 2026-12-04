@@ -1,9 +1,9 @@
 //! The commands, as `client/wallet.py` runs them.
 
 use crate::args::Args;
-use crate::flow::{self, Vault};
 use crate::{expand, refuse, Fail};
 use basalt_base::{Error, Instruction, Pubkey};
+use basalt_flow::{self as flow, check_spendable, payee_cost, Vault};
 use basalt_keys::{public_key, read_fee_key, read_key, vault_address};
 use basalt_net::{minimum_balance, read_account, verify_genesis, Profile, Rpc};
 use basalt_wire::{
@@ -161,37 +161,6 @@ pub fn new(args: &Args, profile: &Profile, key_path: &Path, fee_path: &Path) -> 
     Ok(Value::Object(out))
 }
 
-/// Rent the recipient's new address keeps, refusing recipients that cannot receive.
-pub fn payee_cost(
-    rpc: &Rpc,
-    vault: &Pubkey,
-    program: &Pubkey,
-    recipient: &Pubkey,
-    amount: u64,
-) -> Result<u64, Fail> {
-    if [*vault, Pubkey([0; 32]), *program].contains(recipient) {
-        return refuse("Choose a different recipient address.");
-    }
-    let account = read_account(rpc, recipient)?;
-    if account
-        .as_ref()
-        .is_some_and(|a| a.owner.to_string() == "Sysvar1111111111111111111111111111111111111")
-    {
-        return refuse("This address cannot receive SOL. Choose another recipient.");
-    }
-    if account.is_none() {
-        let minimum = minimum_balance(rpc, 0)?;
-        if amount < minimum {
-            return refuse(format!(
-                "Send at least {} lamports to open this recipient address.",
-                grouped(minimum)
-            ));
-        }
-        return Ok(minimum);
-    }
-    Ok(0)
-}
-
 /// Asks once for approval, unless `--yes`.
 pub fn confirm(args: &Args) -> Result<(), Error> {
     if args.flag("yes") {
@@ -299,29 +268,6 @@ pub fn total_line(cost: &Map<String, Value>, required: u64) -> String {
         grouped(required),
         grouped(held)
     )
-}
-
-/// Refuses an amount above what the wallet can spend.
-pub fn check_spendable(
-    rpc: &Rpc,
-    wallet: &Vault,
-    amount: u64,
-    size: Option<u64>,
-) -> Result<(), Fail> {
-    if wallet.balance == 0 {
-        return refuse("Fund the wallet address with SOL before sending.");
-    }
-    let size = size
-        .or((wallet.size > 0).then_some(wallet.size))
-        .unwrap_or(81);
-    let spendable = wallet.balance.saturating_sub(minimum_balance(rpc, size)?);
-    if amount > spendable {
-        return refuse(format!(
-            "Only {} lamports are spendable. Send less or fund the wallet address.",
-            grouped(spendable)
-        ));
-    }
-    Ok(())
 }
 
 fn execute_builder<'a>(
@@ -1221,6 +1167,12 @@ pub fn ensure_fee_key(rpc: &Rpc, fee_path: &Path) -> Result<SigningKey, Fail> {
     if lexists(fee_path) {
         return Ok(read_fee_key(fee_path)?);
     }
+    #[cfg(debug_assertions)]
+    let payer = match std::env::var("BASALT_TEST_FEEKEY") {
+        Ok(test) => read_fee_key(Path::new(&test))?,
+        Err(_) => basalt_keys::create_fee_key()?,
+    };
+    #[cfg(not(debug_assertions))]
     let payer = basalt_keys::create_fee_key()?;
     let budget = flow::fee_budget(rpc, &fee_pubkey(&payer))?;
     basalt_keys::save_key(fee_path, basalt_keys::fee_key_json(&payer).as_bytes())?;

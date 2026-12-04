@@ -9,6 +9,7 @@ use fips205::traits::{KeyGen, SerDes, Signer};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
+#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 
@@ -97,11 +98,7 @@ pub fn public_key(pem: &[u8]) -> Result<[u8; 32], Error> {
 
 /// Bytes of a key file, refusing links and anything but a regular file.
 pub fn read_key(path: &Path) -> Result<Vec<u8>, Error> {
-    let mut file = OpenOptions::new()
-        .read(true)
-        .custom_flags(libc_flags())
-        .open(path)
-        .map_err(os)?;
+    let mut file = open_file(path).map_err(os)?;
     if !file.metadata().map_err(os)?.is_file() {
         return Err(invalid("key must be a regular file"));
     }
@@ -110,11 +107,31 @@ pub fn read_key(path: &Path) -> Result<Vec<u8>, Error> {
     Ok(data)
 }
 
-fn libc_flags() -> i32 {
+#[cfg(unix)]
+fn open_file(path: &Path) -> std::io::Result<File> {
     #[cfg(target_os = "linux")]
-    return 0o400000 | 0o4000;
+    let flags = 0o400000 | 0o4000;
     #[cfg(not(target_os = "linux"))]
-    return 0x0100 | 0x0004;
+    let flags = 0x0100 | 0x0004;
+    OpenOptions::new().read(true).custom_flags(flags).open(path)
+}
+
+#[cfg(windows)]
+fn open_file(path: &Path) -> std::io::Result<File> {
+    if fs::symlink_metadata(path)?.file_type().is_symlink() {
+        return Err(std::io::Error::other("key must be a regular file"));
+    }
+    OpenOptions::new().read(true).open(path)
+}
+
+#[cfg(unix)]
+fn private_file(options: &mut OpenOptions) -> &mut OpenOptions {
+    options.mode(0o600)
+}
+
+#[cfg(windows)]
+fn private_file(options: &mut OpenOptions) -> &mut OpenOptions {
+    options
 }
 
 /// Write a new private file (mode 0600) at a path that must not exist yet.
@@ -134,12 +151,7 @@ pub fn save_key(path: &Path, data: &[u8]) -> Result<(), Error> {
     };
     let temporary = loop {
         let name = directory.join(format!(".tmp{:016x}", u64::from_le_bytes(random()?)));
-        match OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&name)
-        {
+        match private_file(OpenOptions::new().write(true).create_new(true)).open(&name) {
             Ok(file) => break (name, file),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(os(e)),
@@ -147,6 +159,7 @@ pub fn save_key(path: &Path, data: &[u8]) -> Result<(), Error> {
     };
     let (name, mut file): (_, File) = temporary;
     let result = (|| {
+        #[cfg(unix)]
         file.set_permissions(fs::Permissions::from_mode(0o600))?;
         file.write_all(data)?;
         file.sync_all()?;
@@ -277,7 +290,11 @@ pub fn check_signature(key: &[u8; 32], digest: &[u8; 32], signature: &[u8]) -> R
 /// Refuse a key directory that is not a private directory owned by the caller.
 pub fn private_directory(path: &Path, create: bool) -> Result<(), Error> {
     if create {
-        match fs::DirBuilder::new().mode(0o700).create(path) {
+        #[cfg(unix)]
+        let created = fs::DirBuilder::new().mode(0o700).create(path);
+        #[cfg(windows)]
+        let created = fs::create_dir(path);
+        match created {
             Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return Err(os(e)),
             _ => {}
         }
@@ -285,9 +302,12 @@ pub fn private_directory(path: &Path, create: bool) -> Result<(), Error> {
     let Ok(info) = fs::symlink_metadata(path) else {
         return Ok(());
     };
+    #[cfg(unix)]
     // SAFETY: getuid has no preconditions.
-    let uid = unsafe { getuid() };
-    if !info.is_dir() || info.uid() != uid || info.mode() & 0o7777 != 0o700 {
+    let private = info.uid() == unsafe { getuid() } && info.mode() & 0o7777 == 0o700;
+    #[cfg(windows)]
+    let private = !info.file_type().is_symlink();
+    if !info.is_dir() || !private {
         return Err(invalid(format!(
             "{} must be a private directory you own with mode 0700.",
             path.display()
@@ -296,6 +316,7 @@ pub fn private_directory(path: &Path, create: bool) -> Result<(), Error> {
     Ok(())
 }
 
+#[cfg(unix)]
 extern "C" {
     fn getuid() -> u32;
 }
@@ -308,11 +329,7 @@ pub fn read_fee_key(path: &Path) -> Result<SigningKey, Error> {
             path.display()
         ))
     };
-    let mut file = OpenOptions::new()
-        .read(true)
-        .custom_flags(libc_flags())
-        .open(path)
-        .map_err(|_| refused())?;
+    let mut file = open_file(path).map_err(|_| refused())?;
     if !file.metadata().map_err(|_| refused())?.is_file() {
         return Err(refused());
     }

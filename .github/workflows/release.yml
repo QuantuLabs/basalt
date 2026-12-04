@@ -46,15 +46,18 @@ jobs:
         if: contains(matrix.target, 'musl')
         run: sudo apt-get update && sudo apt-get install -y musl-tools
       - name: Install the Rust target
-        run: rustup update stable && rustup default stable && rustup target add ${{ matrix.target }}
+        working-directory: cli
+        run: rustup target add ${{ matrix.target }}
       - name: Build
         shell: bash
         env:
           CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
         run: |
-          cargo build --release --locked --manifest-path cli/app/Cargo.toml --target ${{ matrix.target }}
+          cd cli
+          cargo build --release --locked -p basalt --target ${{ matrix.target }}
+          cd ..
           mkdir -p dist
-          cp "cli/app/target/${{ matrix.target }}/release/basalt${{ matrix.ext }}" \
+          cp "cli/target/${{ matrix.target }}/release/basalt${{ matrix.ext }}" \
             "dist/basalt-${{ needs.version.outputs.version }}-${{ matrix.target }}${{ matrix.ext }}"
       - name: Check the Linux binary is static
         if: contains(matrix.target, 'musl')

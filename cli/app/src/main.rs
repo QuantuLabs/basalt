@@ -2,13 +2,12 @@
 
 mod args;
 mod commands;
-mod flow;
 mod guide;
 
 use args::{parse, Args, Parsed};
 use basalt_base::Error;
-use basalt_net::{py_json, py_repr, Profile};
-use serde_json::{json, Value};
+use basalt_net::{py_json, Profile};
+use serde_json::Value;
 use std::path::{Component, Path, PathBuf};
 
 /// What `basalt --version` prints.
@@ -23,7 +22,12 @@ pub struct Fail {
 
 impl From<Error> for Fail {
     fn from(error: Error) -> Self {
-        let detail = format!("ValueError({})", py_repr(&json!(error.to_string())));
+        let kind = match &error {
+            Error::Refused(_) => "refused",
+            Error::Rpc(_) => "network",
+            Error::Invalid(_) => "invalid",
+        };
+        let detail = format!("{kind}: {error}");
         let text = match &error {
             Error::Rpc(text) if text.starts_with("Solana RPC") => {
                 "Could not read the network response. Check the network and try again.".to_string()
@@ -47,7 +51,9 @@ pub fn refuse<T>(text: impl Into<String>) -> Result<T, Fail> {
 
 /// `os.path.expanduser` for `~` and `~/...`.
 pub fn expand(path: &str) -> PathBuf {
-    let home = std::env::var("HOME").unwrap_or_default();
+    let home = std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .unwrap_or_default();
     match path.strip_prefix('~') {
         Some("") => PathBuf::from(home),
         Some(rest) if rest.starts_with('/') => {
@@ -133,10 +139,7 @@ pub fn key_paths(args: &Args, profile: &Profile) -> Result<(Option<PathBuf>, Pat
     {
         let create = matches!(args.command.as_str(), "new" | "keygen");
         if create {
-            let _ = std::fs::create_dir(&directory).map(|_| {
-                use std::os::unix::fs::PermissionsExt;
-                std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700))
-            });
+            let _ = basalt_keys::private_directory(&directory, true);
         }
         basalt_keys::private_directory(&directory, false)?;
     }
@@ -145,8 +148,8 @@ pub fn key_paths(args: &Args, profile: &Profile) -> Result<(Option<PathBuf>, Pat
 
 fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
-    if argv.is_empty() {
-        std::process::exit(guide::start());
+    if argv.is_empty() || argv == ["--local"] {
+        std::process::exit(guide::start(!argv.is_empty()));
     }
     if argv.len() == 1 && argv[0] == "--version" {
         println!("{VERSION}");

@@ -29,7 +29,7 @@ def byte_difference(want, got):
             f"expected {want[at:at + 16].hex()} got {got[at:at + 16].hex()}")
 
 
-def replay(command, fixture):
+def replay(command, fixture, python):
     expected = fixture["exchanges"]
     position = [0]
     differences = []
@@ -68,7 +68,8 @@ def replay(command, fixture):
         stub.close()
     if not differences and position[0] < len(expected):
         differences.append(f"request {position[0]}: missing {expected[position[0]]['method']}")
-    for label, got, want in (("stdout", stdout, fixture["stdout"]), ("stderr", stderr, fixture["stderr"]),
+    for label, got, want in (("stdout", stdout, fixture["stdout"].replace("{HOME}", work)),
+                             ("stderr", stderr, (fixture["stderr"] if python else fixture.get("stderr_basalt", fixture["stderr"])).replace("{HOME}", work)),
                              ("exit code", code, fixture["exit_code"])):
         if not differences and got != want:
             if isinstance(got, str):
@@ -88,16 +89,20 @@ def main():
     args = parser.parse_args()
     command = shlex.split(args.client) if args.client else PYCLIENT
     paths = args.fixtures or sorted(glob.glob(os.path.join(ROOT, "cli", "fixtures", "*.json")))
-    failed = 0
+    failed = skipped = 0
     for path in paths:
         with open(path) as file:
             fixture = json.load(file)
-        differences = replay(command, fixture)
+        if command is PYCLIENT and fixture.get("reference") == "basalt":
+            skipped += 1
+            print(f"skip {fixture['name']} (the Python client lacks this behaviour)")
+            continue
+        differences = replay(command, fixture, command is PYCLIENT)
         print(f"{'ok  ' if not differences else 'DIFF'} {fixture['name']}")
         if differences:
             failed += 1
             print("  " + differences[0])
-    print(f"{len(paths) - failed}/{len(paths)} match")
+    print(f"{len(paths) - failed - skipped}/{len(paths) - skipped} match")
     raise SystemExit(1 if failed else 0)
 
 

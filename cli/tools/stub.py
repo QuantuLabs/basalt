@@ -59,6 +59,8 @@ def prepare(work, fixture):
     shutil.rmtree(work, ignore_errors=True)
     os.makedirs(work)
     for name, text in fixture["files"].items():
+        if os.path.dirname(name):
+            os.makedirs(os.path.join(work, os.path.dirname(name)), mode=0o700, exist_ok=True)
         with open(os.path.join(work, name), "w") as file:
             file.write(text)
         os.chmod(os.path.join(work, name), 0o600)
@@ -69,6 +71,11 @@ def prepare(work, fixture):
         with open(path, "w") as file:
             file.write(fixture["genpkey"])
         env["BASALT_TEST_GENPKEY"] = os.path.abspath(path)
+    if fixture.get("feekey"):
+        path = os.path.join(work, "..", "feekey.json")
+        with open(path, "w") as file:
+            file.write(fixture["feekey"])
+        env["BASALT_TEST_FEEKEY"] = os.path.abspath(path)
     return env
 
 

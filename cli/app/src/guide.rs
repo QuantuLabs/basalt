@@ -2,7 +2,7 @@
 
 use crate::args::{Args, Value};
 use crate::{expand, run_main};
-use std::io::{BufRead, IsTerminal, Write};
+use std::io::{BufRead, Write};
 
 /// The wallet key path used when nothing is chosen: `BASALT_KEY`, else `~/.basalt/key.pem`.
 pub fn default_key() -> std::path::PathBuf {
@@ -12,25 +12,29 @@ pub fn default_key() -> std::path::PathBuf {
     }
 }
 
-fn command(name: &str) -> Args {
-    Args {
+fn command(name: &str, local: bool) -> Args {
+    let mut args = Args {
         command: name.into(),
         ..Args::default()
+    };
+    if local {
+        args.values.insert("local", Value::Flag);
     }
+    args
 }
 
 /// `basalt` alone: creates the wallet after one confirmation, or shows it with example commands.
-pub fn start() -> i32 {
+pub fn start(local: bool) -> i32 {
     let key = default_key();
     if std::fs::symlink_metadata(&key).is_ok() {
-        return show_wallet();
+        return show_wallet(local);
     }
     println!("{}", intro(&key));
     if !ask("Create the wallet now? [y/N] ") {
         println!("Nothing was created.");
         return 0;
     }
-    let code = run_main(command("new"));
+    let code = run_main(command("new", local));
     if code == 0 {
         println!("{}", backup_line(&key));
     }
@@ -54,9 +58,6 @@ pub fn backup_line(key: &std::path::Path) -> String {
 }
 
 fn ask(prompt: &str) -> bool {
-    if !std::io::stdin().is_terminal() {
-        return false;
-    }
     print!("{prompt}");
     std::io::stdout().flush().ok();
     let mut line = String::new();
@@ -64,12 +65,12 @@ fn ask(prompt: &str) -> bool {
     matches!(line.trim().to_lowercase().as_str(), "y" | "yes")
 }
 
-fn show_wallet() -> i32 {
-    if let Err(fail) = resume() {
+fn show_wallet(local: bool) -> i32 {
+    if let Err(fail) = resume(local) {
         eprintln!("Error. {}", fail.text);
         return 2;
     }
-    let code = run_main(command("assets"));
+    let code = run_main(command("assets", local));
     if code == 0 {
         println!("{}", examples());
     }
@@ -77,16 +78,20 @@ fn show_wallet() -> i32 {
 }
 
 /// Returns the deposit of an interrupted send of the default wallet on the default network.
-fn resume() -> Result<(), crate::Fail> {
-    let profile = basalt_net::devnet();
-    let args = command("assets");
+fn resume(local: bool) -> Result<(), crate::Fail> {
+    let profile = if local {
+        basalt_net::local()
+    } else {
+        basalt_net::devnet()
+    };
+    let args = command("assets", local);
     let (Some(key_path), fee_path) = crate::key_paths(&args, &profile)? else {
         return Ok(());
     };
     let (_, key, address) = crate::commands::wallet_key(&key_path, &profile)?;
     let (rpc, program) = basalt_net::open(&profile)?;
     let payer = basalt_keys::read_fee_key(&fee_path)?;
-    let wallet = crate::flow::vault_state(&rpc, &program, &profile.domain, &key, &address)?;
+    let wallet = basalt_flow::vault_state(&rpc, &program, &profile.domain, &key, &address)?;
     crate::commands::return_interrupted_deposit(&rpc, &program, &wallet, &payer)?;
     Ok(())
 }

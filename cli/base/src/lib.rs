@@ -116,12 +116,23 @@ mod tests {
 
     #[test]
     fn derives_the_associated_token_address() {
-        let owner: Pubkey = "7qZTvJesTLP4tFZ7p83HBEUdQpAUQVLDKrgFtr63CDSx".parse().unwrap();
-        let token: Pubkey = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA".parse().unwrap();
-        let mint: Pubkey = "EXuj98vrXnDfxCQJvtQ1rSDeqXLvdi37FsnvCsXBQnJX".parse().unwrap();
-        let ata_program: Pubkey = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL".parse().unwrap();
+        let owner: Pubkey = "7qZTvJesTLP4tFZ7p83HBEUdQpAUQVLDKrgFtr63CDSx"
+            .parse()
+            .unwrap();
+        let token: Pubkey = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+            .parse()
+            .unwrap();
+        let mint: Pubkey = "EXuj98vrXnDfxCQJvtQ1rSDeqXLvdi37FsnvCsXBQnJX"
+            .parse()
+            .unwrap();
+        let ata_program: Pubkey = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
+            .parse()
+            .unwrap();
         let (address, _) =
             Pubkey::find_program_address(&[&owner.0, &token.0, &mint.0], &ata_program);
-        assert_eq!(address.to_string(), "AY42sK5x8kiZgendEFRxQ795wVBz9pUbY3CGwu2pQdKE");
+        assert_eq!(
+            address.to_string(),
+            "AY42sK5x8kiZgendEFRxQ795wVBz9pUbY3CGwu2pQdKE"
+        );
     }
 }

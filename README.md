@@ -31,19 +31,33 @@ settled request cannot be replayed. The full rules are in the
 
 ## Use it on devnet
 
-You need Python 3.12 and OpenSSL 3.5 or later with SLH-DSA-SHA2-128s. Set
-`PQS_OPENSSL` to the OpenSSL executable if it is not the default one.
+`basalt` is one executable: nothing else to install, no Python, no OpenSSL.
 
 ```sh
-python3.12 -m venv .venv && . .venv/bin/activate
-python3 -m pip install -r client/requirements.txt
-./basalt new                              # creates ~/.basalt/key.pem and a fee key, prints both addresses
-./basalt address                          # shows the wallet address and the fee address
-./basalt assets                           # after funding both addresses with devnet SOL
-./basalt send RECIPIENT 0.01              # SOL
-./basalt send RECIPIENT 2.5 --token MINT  # SPL Token or Token-2022, NFTs included
-./basalt send RECIPIENT --asset ASSET     # Metaplex Core asset
+curl -fsSL https://raw.githubusercontent.com/QuantuLabs/basalt/main/scripts/install.sh | sh
 ```
+
+Windows, checksums and the release files are in the [install guide](docs/INSTALL.md).
+Or build it yourself with Rust:
+
+```sh
+git clone https://github.com/QuantuLabs/basalt.git
+cd basalt/cli
+cargo build --release --locked -p basalt   # binary at cli/target/release/basalt
+```
+
+```sh
+basalt                                    # guided start: creates ~/.basalt/key.pem and a fee key, or shows the wallet
+basalt send 0.5 SOL RECIPIENT             # SOL
+basalt address                            # the wallet address and the fee address
+basalt assets                             # after funding both addresses with devnet SOL
+basalt send RECIPIENT 2.5 --token MINT    # SPL Token or Token-2022, NFTs included
+basalt send RECIPIENT --asset ASSET       # Metaplex Core asset
+```
+
+The Python client in `client/` is the reference implementation the tests
+compare the executable against; it needs Python 3.12 and OpenSSL 3.5 or later
+with SLH-DSA-SHA2-128s.
 
 - **Receiving** needs no Basalt instruction. Send SOL to the wallet address.
   Tokens go to the wallet's associated token account and Core assets name the
@@ -54,7 +68,7 @@ python3 -m pip install -r client/requirements.txt
 - **`~/.basalt/key.pem` is the wallet.** Back it up before receiving funds:
   it is the only way in.
 - The fee key is an ordinary Solana key. It pays the fees and the deposit of
-  each send. `./basalt send fees 0.01` refills it from the wallet.
+  each send. `basalt send fees 0.01` refills it from the wallet.
 
 Devnet program: [`ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u`](https://explorer.solana.com/address/ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u?cluster=devnet),
 ELF SHA-256 `1ca2923c223d6b7d457905085c6debaff00f5afaee484e5956bf736595f7f545`,

@@ -7,6 +7,40 @@ on:
 permissions:
   contents: read
 jobs:
+  client-executable:
+    name: Client executable
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check whether cli/ or slh/ changed
+        id: changed
+        env:
+          BEFORE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          if [ -z "$BEFORE" ] || [ "$BEFORE" = 0000000000000000000000000000000000000000 ] \
+            || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null \
+            || [ -n "$(git diff --name-only "$BEFORE" "$AFTER" -- cli slh)" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Tests
+        if: steps.changed.outputs.run == 'true'
+        working-directory: cli
+        run: cargo test --workspace --locked -- --test-threads=2
+      - name: Clippy
+        if: steps.changed.outputs.run == 'true'
+        working-directory: cli
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Format
+        if: steps.changed.outputs.run == 'true'
+        working-directory: cli
+        run: cargo fmt --all --check
   wallet-elf:
     name: Reproducible wallet ELF
     runs-on: ubuntu-24.04

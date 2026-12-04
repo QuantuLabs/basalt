@@ -100,5 +100,6 @@
  "transactions": [],
  "stdout": "Local network for test SOL.\n",
  "stderr": "Error. Only 1,998,545,360 lamports are spendable. Send less or fund the wallet address.\nDetails ValueError('Only 1,998,545,360 lamports are spendable. Send less or fund the wallet address.')\n",
- "exit_code": 2
+ "exit_code": 2,
+ "stderr_basalt": "Error. Only 1,998,545,360 lamports are spendable. Send less or fund the wallet address.\nDetails invalid: Only 1,998,545,360 lamports are spendable. Send less or fund the wallet address.\n"
 }

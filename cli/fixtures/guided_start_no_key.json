@@ -1,0 +1,16 @@
+{
+ "name": "guided_start_no_key",
+ "argv": [
+  "--local"
+ ],
+ "files": {},
+ "genpkey": null,
+ "feekey": null,
+ "signatures": [],
+ "reference": "basalt",
+ "exchanges": [],
+ "transactions": [],
+ "stdout": "No wallet key yet. Basalt creates a wallet key at {HOME}/.basalt/key.pem and a fee key next to it that pays the network fees of your sends. Nothing is sent to the network.\nCreate the wallet now? [y/N] Nothing was created.\n",
+ "stderr": "",
+ "exit_code": 0
+}

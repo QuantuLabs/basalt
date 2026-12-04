@@ -502,3 +502,18 @@ fn withdraw_refuses_the_receipt_as_recipient() {
         ))
     );
 }
+
+#[test]
+fn unsigned_transactions() {
+    let cases = load("unsigned.json");
+    assert!(cases.iter().any(|case| num(&case["signers"]) > 1));
+    for case in &cases {
+        let ixs: Vec<_> = case["instructions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(ix)
+            .collect();
+        same_bytes(&case["ok"], &unsigned(&key(&case["payer"]), &ixs));
+    }
+}

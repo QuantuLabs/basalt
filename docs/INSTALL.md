@@ -39,21 +39,21 @@ On Windows, compare the printed hash with the matching line of `SHA256SUMS`. The
 
 ## Build it yourself
 
-Install Rust with [rustup](https://rustup.rs) (stable toolchain; tested with Rust 1.98), then:
+Install Rust with [rustup](https://rustup.rs), then build (the file `cli/rust-toolchain.toml` pins Rust 1.98.0; rustup fetches it on the first build):
 
 ```sh
 git clone https://github.com/QuantuLabs/basalt.git
-cd basalt/cli/app
-cargo build --release --locked
+cd basalt/cli
+cargo build --release --locked -p basalt
 ```
 
-The binary lands in `cli/app/target/release/basalt` (`basalt.exe` on Windows). Copy it anywhere on your `PATH`.
+The binary lands in `cli/target/release/basalt` (`basalt.exe` on Windows). Copy it anywhere on your `PATH`.
 
 ## Cutting a release (maintainers)
 
 Versions go 0.1.0, 0.1.1 … 0.1.9, then 0.2.0.
 
-1. Set `version` in `cli/app/Cargo.toml` and run `cargo update -p basalt` there so `Cargo.lock` carries the new version.
+1. Set `version` in `cli/app/Cargo.toml` and run `cargo update -p basalt` in `cli/` so `cli/Cargo.lock` carries the new version.
 2. Commit: `git commit -am "Release 0.1.1"` and push to `main`.
 3. Tag and push the tag: `git tag v0.1.1 && git push origin v0.1.1`.
 
