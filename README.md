@@ -217,6 +217,11 @@ working [example](examples/session) that opens a trading session.
   finalized transactions on a local validator, signatures made by OpenSSL in
   every grouping of layers, and 200,000 verdicts compared with an independent
   C implementation by `pqs/tests/differential.py`.
+- **Mainnet.** Every command and the wallet screen, from an empty folder
+  through the public RPC: sends of SOL, SPL and Token-2022 tokens, a payment
+  plan and its two claims, an interrupted send reclaimed, token accounts
+  closed. 754 requests, none refused, recorded in
+  [`demo/mainnet.json`](demo/mainnet.json).
 - **Devnet.** Sends of every supported asset kind, a payment plan with its
   replacement and cancellation, an interrupted send resumed and one reclaimed,
   and a call with 48 accounts, each recorded in [`demo/devnet.json`](demo/devnet.json).

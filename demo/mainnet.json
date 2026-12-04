@@ -1,0 +1,263 @@
+{
+ "cluster": "mainnet-beta",
+ "genesis_hash": "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d",
+ "program_id": "BASALLukwuXwv7d2iNsg1DeC6wmooo5GuoUfLzuRdQrz",
+ "program_data": "DCrcnVQtEHboVGU6EL6NKCXuxMcas47w7Jkt1sZeg4wZ",
+ "upgrade_authority": "2KmHw8VbShuz9xfj3ecEjBM5nPKR5BcYHRDSFfK1286t",
+ "elf_sha256": "1ff4557ff6b1942ae4fe881c431d87863ef8179eab9399dc61a838e4b676cca8",
+ "elf_bytes": 35712,
+ "deployed_in_slot": 477426761,
+ "deploy_signature": "3nNGKVNhZgwu5ZxeTzRV3yHpJaHFwSZMu7FhVMM1oRhPN6RqWdqYMtSznR8o1sMWxRWFZ7M8rWfKgXDJ2TTif7R5",
+ "rent_lamports_per_byte": 5080,
+ "receipt_deposit_lamports": 1122680,
+ "rpc": "https://api.mainnet.solana.com",
+ "date": "2026-12-04",
+ "client_commit": "28aa717874fd91eb2296fc75f26377eab7d7ddfc",
+ "timing_note": "Seconds are the whole command through the public RPC, from process start to the confirmation, as the test script measured them.",
+ "command_line": {
+  "wallet": "3shF9qKjACPpGdxWxswSJLVbbTQfqYA6Vyf38wiyv8UT",
+  "public_rpc": {
+   "requests": 335,
+   "refused": 0
+  },
+  "steps": [
+   {
+    "step": "guided-start",
+    "transactions": 0,
+    "compute_units": 0,
+    "fees_lamports": 0,
+    "seconds": 0.0,
+    "signatures": []
+   },
+   {
+    "step": "new",
+    "transactions": 0,
+    "compute_units": 0,
+    "fees_lamports": 0,
+    "seconds": 0.0,
+    "signatures": []
+   },
+   {
+    "step": "address",
+    "transactions": 0,
+    "compute_units": 0,
+    "fees_lamports": 0,
+    "seconds": 0.0,
+    "signatures": []
+   },
+   {
+    "step": "assets",
+    "transactions": 0,
+    "compute_units": 0,
+    "fees_lamports": 0,
+    "seconds": 1.0,
+    "signatures": []
+   },
+   {
+    "step": "send-sol-first",
+    "transactions": 3,
+    "compute_units": 365802,
+    "fees_lamports": 15000,
+    "seconds": 3.0,
+    "signatures": [
+     "2GS7skFAST7m1e1obsMPtdeFaSVU3BUkorboxvynKS52Sknuw4nB2zP28s5PiaV86B1p5i6PvLdt2tQr84jSLRtP",
+     "4f8p4rw3G4sdxPmMcFkaV4cXJpiE6GWHRwpvyUzGGp9rrge4SpYCatGCGzaktM8AH31eZjeL4k2mRChrW5xWJkWJ",
+     "kpwjQVALsPVFe24SDCLhc9gyTnCtvH68V7nD5ttqqCqgJNyan4dph5sT3HJbqV6QH7FS1LGkQYMkMNFhKHwqSEu"
+    ]
+   },
+   {
+    "step": "send-sol-second",
+    "transactions": 3,
+    "compute_units": 356951,
+    "fees_lamports": 15000,
+    "seconds": 7.0,
+    "signatures": [
+     "4VQXhn9usyYkcNo6gexPwiZeBLYUGXyWqfZUorwG3DZXNjwng3DYZAZwu9wU1mokXmTmuN3CAyHsJAyd3bXDgKZh",
+     "FH5b5kfWcPKfvpiyNCVyMJ3cg6CCn7HjrgGzWLG1Meni5dFdaHSSMHyVTgfWYD8qS13HPzpQrEnRLSiYucnrbG7",
+     "RrS6dMA9xFuB5AwkbKxgbtHBqJWcpYWdQfzymszNTX5V8T7tVSM8Xxj9ny4ENvYwLTWQFpXLvRWEwrA26zixrok"
+    ]
+   },
+   {
+    "step": "send-spl",
+    "transactions": 3,
+    "compute_units": 357622,
+    "fees_lamports": 15000,
+    "seconds": 3.0,
+    "signatures": [
+     "3cXE6gvGzrh5oPhMsV5YMwSoH2hMmShBA4Q2WrP5HBV29CCdrvpKGaw9S9FpjZeyJbX6AZzroy1x7Ri5186pC4h3",
+     "4KFMLLxk4L1CwmAz2XsEx5gyyb3nuMjGbUbmyVsKTQt5bj7VqhCSUUUjePY1qFpetef5f7RH7HsqZ9NosABWnta4",
+     "5A7Ydnz3Uet8L5Zr3zSxxYFdpRJTqYtPGXE896EHMrHQbrNKEwHfARBMJqmN7gzrTtnA1WxqSpY1akJZ5e4XpJwG"
+    ]
+   },
+   {
+    "step": "send-token-2022-new",
+    "transactions": 3,
+    "compute_units": 383694,
+    "fees_lamports": 15000,
+    "seconds": 5.0,
+    "signatures": [
+     "2csSVYUimiBHxGKz1X7dv9NKjPEBZfLUqrPtM7LHz9SW5sEbXWHrQyj2EvvLgTAfr1WhyxEtkus7rSxhSVugY3R6",
+     "2jaM1uwGKGDsL5zfnaXEqmCkg1LRFTuGCnaBQNDYotP2V5naZFPGPDsfwS4N75f3nMPKP1MZyNhkxFc4RDdcd8th",
+     "3CrsB7xJyW4gH63PNKbABfzA1yyc3NTEUynitR9ppg1KbmcvAjRE6bxKU1b4bDV1o6TzKaRnCPbuTkiAukR6gXaj"
+    ]
+   },
+   {
+    "step": "send-token-2022-fee",
+    "transactions": 3,
+    "compute_units": 380040,
+    "fees_lamports": 15000,
+    "seconds": 7.0,
+    "signatures": [
+     "2yc7PLQaKSGcwcM9BZzZjB9YPqRy7yWbVspnB89tKLda29wzZ5pFnrVdBZZ6FRNmxM5JK7UHQsbKG2FA7dGMWcJa",
+     "2zVHjyvvBNnZ8ZmfDTZHPQtT23bJhNtjyJAfX8ZuvBqHdPP5MwwfxCBuXCZaMuRJy3PxsneHCp6iUYxEpnTsZKFn",
+     "5XeKbWg6FegrgK9egb7Xe3V7DwXzxAFEdtyGbaJrUwhtBSfwrJNTuXSC2FzHDf94UA6xEHVh5EyubiUgrnsLqjG6"
+    ]
+   },
+   {
+    "step": "plan",
+    "transactions": 3,
+    "compute_units": 320528,
+    "fees_lamports": 15000,
+    "seconds": 6.0,
+    "signatures": [
+     "29UEhj3R9uNZJLoNEY5VwmTXx4bL7PRWhGH5Bo6AdZDpqgoz53W8RmbVB2kz2tghD3jggrWbjW4FmvrGYdMWmk6r",
+     "2dxjc4chDn6t4HkWPyN9paGbYnErs91oR39jt7fmSxamNmSjpr8F5A8YVU8Mrq3diwENxf3JhZfzyunmR3SLqrQb",
+     "ygpaMtK4m9M6LRQicKsLTJK7tt1MQY9cpiyqToFmLB6fUf7FCsW9sHorxvyPwN6mHJSJJwQecjQiFd3v7Dt3hwp"
+    ]
+   },
+   {
+    "step": "claim-1",
+    "transactions": 1,
+    "compute_units": 2615,
+    "fees_lamports": 5000,
+    "seconds": 4.0,
+    "signatures": [
+     "3H4M4ubwPa6jRyTG2kJSBanFWrLtCwgFNTHjDtkcMupo2o3mGzdbKnt8cFVv6ujJ3QsNaKvD33WUGQdCpq9sJeaH"
+    ]
+   },
+   {
+    "step": "claim-2",
+    "transactions": 1,
+    "compute_units": 2612,
+    "fees_lamports": 5000,
+    "seconds": 4.0,
+    "signatures": [
+     "5WVWty6RdamLQTRMCu1kxff8WRVKZDY4xf9pBT82AnrXqs8yd1urqv3E5yeThoWAHPzeWCcEhyhALtd7nn7Yi63C"
+    ]
+   },
+   {
+    "step": "close-token",
+    "transactions": 3,
+    "compute_units": 327958,
+    "fees_lamports": 15000,
+    "seconds": 4.0,
+    "signatures": [
+     "3yLwxipCVhuYL5RsQfExvYFBzH3d8q2XEjvw2W7cyckUnwbh32MLNzQMgoRR7q1pAzAHQe2iCcJMRpGRcARrmTtZ",
+     "4cwPQbeDUb1wZFgCbUoyChbBh6ux82kkAN5B3BrfKWvbSoirLUsFPPmf4DnEx5xiSmVqLgfqBWM24AAxQqgye19C",
+     "4nRW3tAmKmN287UCsNyRrouLJg89risq8JZcbCFc8iu9H4ryw5TPHm5j8vHRdbbMAbno99SYDEK4K5PFBGjwU9iB"
+    ]
+   },
+   {
+    "step": "close-token-2022",
+    "transactions": 3,
+    "compute_units": 379486,
+    "fees_lamports": 15000,
+    "seconds": 6.0,
+    "signatures": [
+     "2SCMJCcky28VFrnAHxKchRyJLvEiQFcPgZupK9172BDZhWEkjLUmQm1RbwR7wgrJ4xRp9r7JNZt7WGH9MF5qc13Y",
+     "3FnnXFvLLUyrpcEj4pfyZdxEmRQsPWEDAFNEfUJAdNYZSqeMf9aUBMn2h52M8kcY2kURWRpRrXBSTrzfSwPFHNTH",
+     "4HWmNaK7f95JQBmM7FZQBGYP1V4q8wAN92wT5P4ffLowNn99b588hZatV7M5yLGx2tzhLqUaP7Hg3ago1asZTsZq"
+    ]
+   },
+   {
+    "step": "close-token-2022-fee",
+    "transactions": 3,
+    "compute_units": 350061,
+    "fees_lamports": 15000,
+    "seconds": 4.0,
+    "signatures": [
+     "24vQTDkxBTRZJaCgkjjf7P2KcAnSjhtMJgYFnHzRs7Rd7HhTiLryf26xxySnvR1tgDWWc2VyxNEjW2NBBKshYVXq",
+     "39QybPhxiwVGkdG1JsP4Kdfk15ErjbdJHXGdnizfKZrvohVVWX3DN7aDQx7RReyoAAec5FbCw5L9fxntMSDKAC6M",
+     "Y5qFjEBoPum5zsu8teCXQY2EdTXNdQRymqRgWT5RoHEUhNnredBzz2ZJT9kq3TiP6tppU5iJeYPuua41aJ2uzkt"
+    ]
+   },
+   {
+    "step": "send-refused",
+    "transactions": 0,
+    "compute_units": 0,
+    "fees_lamports": 0,
+    "seconds": 1.0,
+    "signatures": []
+   },
+   {
+    "step": "send-stopped",
+    "transactions": null,
+    "compute_units": null,
+    "fees_lamports": null,
+    "seconds": 11.0,
+    "signatures": [
+     "3xv7Axdt5rFwrEip8dhq8PxhMiYTymJGfQPe46MRnx4kgB1mw2SZr2DxkzmnXEMnmYcoqTFut4TNN7z8wRUcASJp"
+    ]
+   },
+   {
+    "step": "guided-shows-deposit",
+    "transactions": 0,
+    "compute_units": 0,
+    "fees_lamports": 0,
+    "seconds": 0.0,
+    "signatures": []
+   },
+   {
+    "step": "reclaim",
+    "transactions": 1,
+    "compute_units": 264,
+    "fees_lamports": 5000,
+    "seconds": 1.0,
+    "signatures": [
+     "5zt9Nxe2mkDhxvnHK3JYAhj9shDwh7ARYioJUwrRerGYYuajrPtZxEyL26gSz7ZUGWwdqdd2TeS87AavJhNC9RTu"
+    ]
+   },
+   {
+    "step": "send-back",
+    "transactions": 3,
+    "compute_units": 368413,
+    "fees_lamports": 15000,
+    "seconds": 2.0,
+    "signatures": [
+     "2RAZcFHpMkiUPLs6bN1S9V3bF9kYopA1X28D6upJAMHMSsZKG5exgjQFzgpmQbWghgaVnz34AmqXL28VLogtxNyz",
+     "2sD3cEtVMhobrfugCQjNU36GdmzuKsa2Gbpf6SxUrYJwobWRvvh7CGB4X25sYX8VbY8aGRhH798aCF6eqJA5VkoN",
+     "5B9WfwPMfKAappAcH34XFPpKdbzenD6KLboF11beuLr9PYBCLfHHXAFcP2FjZ2Ndu7UwVAJtUewg3J5vcdMz2ZSZ"
+    ]
+   }
+  ]
+ },
+ "wallet_screen": {
+  "steps_passed": [
+   "first-start",
+   "fund-and-refresh",
+   "receive",
+   "send-sol",
+   "send-declined",
+   "send-bad-input",
+   "send-spl",
+   "send-token-2022",
+   "send-token-2022-fee",
+   "send-nft-like",
+   "close-token",
+   "stopped-send-and-return",
+   "keys-changed",
+   "stale-refresh",
+   "backup",
+   "quit-and-end-of-input",
+   "no-terminal",
+   "finalized",
+   "close-rest",
+   "send-back"
+  ],
+  "signatures_finalized_without_error": 21,
+  "public_rpc": {
+   "requests": 419,
+   "refused": 0
+  }
+ }
+}
