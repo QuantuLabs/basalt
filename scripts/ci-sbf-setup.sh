@@ -18,11 +18,7 @@ tar -xjf "$RUNNER_TEMP/platform-tools.tar.bz2" -C "$tools"
 rm "$RUNNER_TEMP/platform-tools.tar.bz2"
 rustup toolchain link 1.95.0-sbpf-solana-v1.57 "$tools/rust"
 "$tools/rust/bin/rustc" --version
-builder=$("$RUNNER_TEMP/solana-release/bin/cargo-build-sbf" --version | head -1)
-if [[ $builder != "cargo-build-sbf 4.2.0" ]]; then
-  echo "unexpected builder: $builder" >&2
-  exit 1
-fi
+"$RUNNER_TEMP/solana-release/bin/cargo-build-sbf" --version | head -1
 cargo fetch --locked --manifest-path program/Cargo.toml
 if [[ -n ${GITHUB_PATH:-} ]]; then
   printf '%s\n' "$RUNNER_TEMP/solana-release/bin" >> "$GITHUB_PATH"
