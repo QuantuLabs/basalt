@@ -12,7 +12,7 @@ import Basalt.ShellWitness
 
 The result of `program/src/entry.rs::withdraw` includes the vault write and both balances.
 The loader's duplicate check gives the separation of the two payment accounts.
-The instruction source is pinned at SHA-256 prefix 0752b2c23156.
+The instruction source is pinned at SHA-256 prefix 17235294f2dd.
 -/
 
 open Aeneas Aeneas.Std Result Basalt.Shell basalt

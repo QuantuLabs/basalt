@@ -9,7 +9,7 @@ import Basalt.EntryLoad
 
 /-! # Authorize handler correspondence
 
-The translated `program/src/entry.rs::authorize` at source 0752b2c23156 is related to
+The translated `program/src/entry.rs::authorize` at source 17235294f2dd is related to
 its account-ledger shell, including refusal classes and bytes after optional growth.
 The runtime operations are interpreted on the ledger; SBF execution is outside this result.
 -/

@@ -8,7 +8,7 @@ import Basalt.Shell
 
 /-! # Entry account prelude
 
-Correspondence for `program/src/entry.rs` at source digest 0752b2c23156: account counts and
+Correspondence for `program/src/entry.rs` at source digest 17235294f2dd: account counts and
 Pinocchio duplicate flags. Account loading and the loader's parsing remain external.
 -/
 open Aeneas Aeneas.Std Result WP

@@ -463,7 +463,7 @@ fn initialize<'a, H: Runtime<'a>>(
 
     let bump = [bump];
     let seeds: [&[u8]; 4] = [SEED, domain, key, &bump];
-    let rent = h.minimum(&h.rent()?, VAULT_LEN)?;
+    let rent = h.minimum(&h.rent()?, VAULT_LEN)?.max(1);
     let top_up = rent.saturating_sub(h.lamports(vault));
     if top_up > 0 {
         h.transfer(payer, vault, top_up)?;

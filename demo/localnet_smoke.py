@@ -193,7 +193,7 @@ def instrument_cli(trace, mode, args):
         original_execute_builder = wallet.execute_builder
 
         def wide(vault, program, payer, call, setup=()):
-            extra = [AccountMeta(Keypair().pubkey(), False, False) for _ in range(32 - len(call.accounts))]
+            extra = [AccountMeta(Keypair().pubkey(), False, False) for _ in range(48 - len(call.accounts))]
             return original_execute_builder(vault, program, payer,
                                             Instruction(call.program_id, call.data, [*call.accounts, *extra]), setup)
 
@@ -450,7 +450,7 @@ def smoke(state, elf, fixture, prefund_key):
         "--allow-unfunded-recipient", "--allow-non-system-account-recipient")
     token_send("send_nft", TOKEN, nft, "1", 0, 0, 1)
     hook = Pubkey.from_string(spl("hook_mint", TOKEN_2022, "create-token", "--decimals", 0,
-                                  "--enable-transfer-hook")["address"])
+                                  "--transfer-hook", PROGRAM)["address"])
     cli("send", token_recipient, "1", "--token", hook, "--key", token_pem, "--yes", error="needs an extra approval")
     receive = ("--fund-recipient", "--allow-unfunded-recipient", "--allow-non-system-account-recipient")
     described, _ = token_fixture("t22_nft", TOKEN_2022, 0, 1, "--enable-metadata")
@@ -712,7 +712,7 @@ def smoke(state, elf, fixture, prefund_key):
              if prefund_tx.message.account_keys[ix.program_id_index] == SYSTEM] == [2, 9, 10],
             "prefunded receipt did not use top-up, allocate and assign")
     wide = finalized[groups["wide_execute"][0]["signatures"][-1]][0]
-    require(any(ix.data[0] == 4 and ix.data[17] == 32 for ix in wide.message.instructions
+    require(any(ix.data[0] == 4 and ix.data[17] == 48 for ix in wide.message.instructions
                 if wide.message.account_keys[ix.program_id_index] == PROGRAM), "32-account transfer was not executed")
     require(account(bench_recipient)[1] == 32_000_000 and account(source) is None
             and account(asset.pubkey())[2][1:33] == bytes(core_recipient)

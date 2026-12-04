@@ -9,7 +9,7 @@ import Basalt.EntryAccess
 
 /-! # Production initializer correspondence
 
-The initialization handler translated from `program/src/entry.rs` at 0752b2c23156 is
+The initialization handler translated from `program/src/entry.rs` at 17235294f2dd is
 related to the account-ledger initialization model, including refusal outcomes.
 This result concerns the ledger runtime; SBF execution is separate.
 -/
@@ -267,7 +267,7 @@ theorem initialize_result {n : Nat} (w : World n) {c : Callee n} (o : Oracle w c
                     core.num.U64.saturating_sub]
                   have vault_len : basalt_core.VAULT_LEN = 81#usize := by
                     simp +zetaHave only [basalt_core.VAULT_LEN]
-                  simp +zetaHave only [vault_len]
+                  simp +zetaHave only [vault_len, initialize_rent_floor]
                   erw [transfer_step w o slot i l p v _ _ hpv]
                   simp +zetaHave only [signer_seeds, fromOption, Option.bind_some,
                     Bind.bind, Except.bind]
@@ -278,7 +278,7 @@ theorem initialize_result {n : Nat} (w : World n) {c : Callee n} (o : Oracle w c
                   simp +zetaHave only [cast_len, check, ↓reduceDIte,
                     pure, Except.pure, Bind.bind, Except.bind, transfer, Option.elim, len_val]
                   erw [len_val]
-                  let topup := UScalar.saturating_sub (w.rent 81) (l v.idx).lamports
+                  let topup := UScalar.saturating_sub (max 1#u64 (w.rent 81)) (l v.idx).lamports
                   obtain ⟨e, moved_eq⟩ | ⟨moved, moved_eq⟩ :=
                     res_cases (initTransfer (l p.idx) (l v.idx) topup)
                   · dsimp only [topup] at moved_eq
@@ -334,13 +334,13 @@ theorem initialize_result {n : Nat} (w : World n) {c : Callee n} (o : Oracle w c
                         simp +zetaHave only [Bind.bind, Except.bind]
                         by_cases post : assigned.owner = w.program ∧
                             assigned.data.length = 81 ∧
-                            (w.rent 81).val ≤ assigned.lamports.val
+                            (max 1#u64 (w.rent 81)).val ≤ assigned.lamports.val
                         · conv_rhs => erw [dite_eq_left post]
                           have length_eq : assigned.data.len = 81#usize := by
                             apply UScalar.eq_of_val_eq
                             exact post.2.1
-                          have rent_ok : ¬ assigned.lamports < w.rent 81 := by
-                            change ¬ assigned.lamports.val < (w.rent 81).val
+                          have rent_ok : ¬ assigned.lamports < max 1#u64 (w.rent 81) := by
+                            change ¬ assigned.lamports.val < (max 1#u64 (w.rent 81)).val
                             omega
                           simp +zetaHave only [post, post.1, decide_true, length_eq,
                             bne_self_eq_false, Bool.false_eq_true, rent_ok, ↓reduceIte,
@@ -363,8 +363,8 @@ theorem initialize_result {n : Nat} (w : World n) {c : Callee n} (o : Oracle w c
                             · have length_eq : assigned.data.len = 81#usize := by
                                 apply UScalar.eq_of_val_eq
                                 exact length
-                              have rent_bad : assigned.lamports < w.rent 81 := by
-                                change assigned.lamports.val < (w.rent 81).val
+                              have rent_bad : assigned.lamports < max 1#u64 (w.rent 81) := by
+                                change assigned.lamports.val < (max 1#u64 (w.rent 81)).val
                                 by_contra h
                                 exact post ⟨owner, length, by omega⟩
                               simp [owner, length_eq, rent_bad, outcome_err, errorClass]

@@ -10,7 +10,7 @@ import Basalt.EntryBytes
 The operations of `program/src/entry.rs` read and update the ledger used by the account theorems.
 The invocation oracle supplies the outcome of the signed call. Clock, rent and account borrows
 take their normal return. The loader supplies the account references and instruction slice.
-The instruction source is pinned at SHA-256 prefix 0752b2c23156.
+The instruction source is pinned at SHA-256 prefix 17235294f2dd.
 -/
 
 open Aeneas Aeneas.Std Basalt.Shell basalt

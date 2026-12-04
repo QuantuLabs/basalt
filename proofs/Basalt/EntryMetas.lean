@@ -8,7 +8,7 @@ import Basalt.Uniform
 
 /-! # Ordered invocation accounts
 
-The bounded loops in `program/src/entry.rs` (source 0752b2c23156) resolve each instruction
+The bounded loops in `program/src/entry.rs` (source 17235294f2dd) resolve each instruction
 index, preserve order and pass the requested signer and writable flags to the invocation.
 -/
 

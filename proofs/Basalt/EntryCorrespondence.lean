@@ -16,7 +16,7 @@ import Basalt.ShellVerification
 
 /-! # Production dispatch on the account ledger
 
-The loader checks and dispatcher in `program/src/entry.rs` (source 0752b2c23156) determine
+The loader checks and dispatcher in `program/src/entry.rs` (source 17235294f2dd) determine
 the refusal class or the complete exit ledger for every account and instruction slice.
 -/
 

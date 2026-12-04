@@ -1,5 +1,6 @@
 //! Test callee: opcode 0 accepts any accounts; opcode 1 accepts an action only with a
-//! Basalt receipt verified for this program's context and SHA-256(program id ∥ action).
+//! Basalt receipt verified for this program's context and SHA-256(program id ∥ action);
+//! opcode 2 accepts only when SHA-256 of every account (address, then writable | signer << 1) equals its data.
 #![no_std]
 
 use pinocchio::{error::ProgramError, AccountView, Address, ProgramResult};
@@ -35,6 +36,22 @@ fn process(program_id: &Address, accounts: &[AccountView], data: &[u8]) -> Progr
                 || state[33..65] != binding.as_ref()[..]
             {
                 return Err(ProgramError::Custom(7));
+            }
+            Ok(())
+        }
+        Some((2, rest)) => {
+            const FLAGS: [[u8; 1]; 4] = [[0], [1], [2], [3]];
+            let expected: &[u8; 32] = rest.try_into().map_err(|_| ProgramError::InvalidInstructionData)?;
+            let mut parts: [&[u8]; 2 * 64] = [&[]; 2 * 64];
+            if accounts.len() > 64 {
+                return Err(ProgramError::Custom(8));
+            }
+            for (pair, account) in parts.chunks_exact_mut(2).zip(accounts) {
+                pair[0] = account.address().as_ref();
+                pair[1] = &FLAGS[usize::from(account.is_writable()) | usize::from(account.is_signer()) << 1];
+            }
+            if hashv(&parts[..2 * accounts.len()]).as_ref() != expected {
+                return Err(ProgramError::Custom(8));
             }
             Ok(())
         }

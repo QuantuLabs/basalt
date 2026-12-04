@@ -7,7 +7,7 @@ import Basalt.EntryReceipt
 
 /-! # Receipt begin correspondence
 
-The production `program/src/entry.rs::begin` at source 0752b2c23156 agrees with
+The production `program/src/entry.rs::begin` at source 17235294f2dd agrees with
 `Shell.beginReceipt` on all representable fields and runtime receipt results.
 -/
 

@@ -9,7 +9,7 @@ import Basalt.EntryRoute
 
 The loader inputs to `program/src/entry.rs::dispatch` select the same account roles and fields as
 `Basalt.Shell.route`. Each selected result retains the entire ledger or the refusal class.
-The instruction source is pinned at SHA-256 prefix 0752b2c23156.
+The instruction source is pinned at SHA-256 prefix 17235294f2dd.
 -/
 
 open Aeneas Aeneas.Std Result Basalt.Shell basalt

@@ -9,7 +9,7 @@ public import BasaltSlh.Funs
 
 /-! # Production instruction dispatch
 
-Translation of `program/src/entry.rs` at source 0752b2c23156.
+Translation of `program/src/entry.rs` at source 17235294f2dd.
 The runtime supplies account and invocation operations.
 The loader prelude is in `program/src/adapter.rs`.
 -/
@@ -1246,9 +1246,12 @@ def entry.initialize
                                     |
                                       core.ops.control_flow.ControlFlow.Continue
                                       val4 =>
+                                      let rent ←
+                                        lift (core.cmp.impls.OrdU64.max val4
+                                          1#u64)
                                       let i2 ← RuntimeInst.lamports h vault
                                       let top_up ←
-                                        lift (core.num.U64.saturating_sub val4
+                                        lift (core.num.U64.saturating_sub rent
                                           i2)
                                       if top_up > 0#u64
                                       then
@@ -1304,7 +1307,7 @@ def entry.initialize
                                                   let i5 ←
                                                     RuntimeInst.lamports h3
                                                       vault
-                                                  if i5 < val4
+                                                  if i5 < rent
                                                   then
                                                     ok (core.result.Result.Err
                                                       InvalidAccountData,
@@ -1489,7 +1492,7 @@ def entry.initialize
                                               else
                                                 let i5 ←
                                                   RuntimeInst.lamports h2 vault
-                                                if i5 < val4
+                                                if i5 < rent
                                                 then
                                                   ok (core.result.Result.Err
                                                     InvalidAccountData,

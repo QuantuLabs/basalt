@@ -9,7 +9,7 @@ import Basalt.EntryLedger
 
 The generated `program/src/entry.rs` helpers use the account-ledger runtime.
 These equalities cover normal results and refusals, without asserting SBF execution.
-The instruction source is pinned at SHA-256 prefix 0752b2c23156.
+The instruction source is pinned at SHA-256 prefix 17235294f2dd.
 -/
 
 open Aeneas Aeneas.Std Basalt.Shell basalt

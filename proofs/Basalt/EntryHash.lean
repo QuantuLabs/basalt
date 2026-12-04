@@ -8,7 +8,7 @@ import Basalt.EntryAccess
 
 /-! # Complete signed metadata buffer correspondence
 
-The translated `program/src/entry.rs` at source digest 0752b2c23156 constructs the exact
+The translated `program/src/entry.rs` at source digest 17235294f2dd constructs the exact
 header, resolved metadata suffix, and data consumed by the existing receipt check.
 -/
 

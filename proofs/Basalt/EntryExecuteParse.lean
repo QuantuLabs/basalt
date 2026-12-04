@@ -8,7 +8,7 @@ import Basalt.EntryRoute
 
 /-! # Execute instruction fields
 
-The field reads of `program/src/entry.rs::execute` at source 0752b2c23156 agree with
+The field reads of `program/src/entry.rs::execute` at source 17235294f2dd agree with
 `Shell.readExecute`. Malformed fields return before runtime operations.
 -/
 

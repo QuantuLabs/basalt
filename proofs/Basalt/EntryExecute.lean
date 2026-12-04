@@ -12,7 +12,7 @@ import Basalt.Uniform
 
 /-! # Production execute correspondence
 
-The translated `program/src/entry.rs::execute` at source 0752b2c23156 has the complete
+The translated `program/src/entry.rs::execute` at source 17235294f2dd has the complete
 account-ledger outcome of `Shell.walletExecute`, including refusal outcomes.
 The post-parser continuation uses the actual runtime helpers and invocation oracle.
 This result concerns the linked ledger runtime; SBF execution is separate.

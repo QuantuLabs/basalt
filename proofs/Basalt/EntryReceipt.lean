@@ -9,7 +9,7 @@ import Basalt.ShellWitness
 
 /-! # Extracted receipt handlers on the account ledger
 
-Correspondence for `program/src/entry.rs` at source digest 0752b2c23156: sponsorship and
+Correspondence for `program/src/entry.rs` at source digest 17235294f2dd: sponsorship and
 receipt close and advance, and begin on truncated fixed prefixes. Runtime account access
 follows `EntryLedger.runtime`; receipt operations use the world's cryptographic functions.
 -/

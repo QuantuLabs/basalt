@@ -9,7 +9,7 @@ import Basalt.EntryLoad
 
 /-! # Production claim correspondence
 
-The translated `program/src/entry.rs::claim` at source 0752b2c23156 agrees with the
+The translated `program/src/entry.rs::claim` at source 17235294f2dd agrees with the
 account-ledger claim, including refusals and payment updates. SBF execution is outside this result.
 -/
 

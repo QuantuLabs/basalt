@@ -10,7 +10,7 @@ import Basalt.Shell
 
 Exact results for `program/src/entry.rs` array conversion and shared array comparison.
 These lemmas concern byte parsing and comparison, independently of runtime account operations.
-The instruction source is pinned at SHA-256 prefix 0752b2c23156.
+The instruction source is pinned at SHA-256 prefix 17235294f2dd.
 -/
 open Aeneas Aeneas.Std
 

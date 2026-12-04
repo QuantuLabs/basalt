@@ -69,7 +69,7 @@ structure Initialized (w : World n) (l : Ledger n) (payer vault system : Ref n) 
   nonzero : domain ≠ systemId ∧ key ≠ systemId
   canonical : w.findPda w.program domain key = some (w.addr vault.idx, bump)
   rent : U64
-  rent_call : rent = w.rent 81
+  rent_call : rent = max 1#u64 (w.rent 81)
   topup : U64
   topup_call : topup = UScalar.saturating_sub rent (l vault.idx).lamports
   transfer : InitTransfer (l payer.idx) (l vault.idx) topup
@@ -97,7 +97,7 @@ def «initialize» (w : World n) (l : Ledger n) (payer vault system : Ref n) (fi
   let nz ← check (domain ≠ systemId ∧ key ≠ systemId) .argument
   let found ← observe (fromOption (w.findPda w.program domain key) .seeds)
   let address ← check (w.addr vault.idx = found.val.1) .seeds
-  let rent := w.rent 81
+  let rent := max 1#u64 (w.rent 81)
   let topup := UScalar.saturating_sub rent (l vault.idx).lamports
   let moved ← observe (initTransfer (l payer.idx) (l vault.idx) topup)
   let allocated ← observe (initAllocate w (w.addr vault.idx) domain key found.val.2

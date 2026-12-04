@@ -422,9 +422,13 @@ fn main() -> Result<()> {
         _ => return Err(USAGE.into()),
     };
     let release = env::var_os("BASALT_RELEASE").is_some_and(|v| v == "1");
-    if release {
-        let core = args.get(1).and_then(|path| fs::read(path).ok()).ok_or("release: Metaplex Core fixture missing")?;
-        equal(hex(&hash(&core)).as_str(), MPL_CORE_SHA256).map_err(|e| format!("release: Metaplex Core fixture: {e}"))?;
+    let core = match args.get(1).map(Path::new).filter(|p| p.exists()) {
+        Some(path) => Some(fs::read(path)?),
+        None if release => return Err("release: Metaplex Core fixture missing".into()),
+        None => None,
+    };
+    if let (true, Some(core)) = (release, &core) {
+        equal(hex(&hash(core)).as_str(), MPL_CORE_SHA256).map_err(|e| format!("release: Metaplex Core fixture: {e}"))?;
     }
     let started = Instant::now();
     let elf = fs::read(wallet_elf)?;
@@ -463,11 +467,13 @@ fn main() -> Result<()> {
     let scratch = tempfile::tempdir_in(wallet_elf.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")))?;
     let key = SlhKey::generate(scratch.path())?;
     let other_key = SlhKey::generate(scratch.path())?;
-    let core = args.get(1).map(Path::new);
+    if let Some(core) = &core {
+        demo.svm.add_program(exec::CORE, core)?;
+    }
     sol::run(&mut demo, &key, &other_key);
     receipts::run(&mut demo, &key, probe.is_some());
     plan::run(&mut demo, &key);
-    exec::run(&mut demo, &key, &other_key, core, probe.is_some());
+    exec::run(&mut demo, &key, &other_key, core.is_some(), probe.is_some());
     sol::measurements(&mut demo);
     if let Some(path) = env::var_os("BASALT_MEASUREMENTS") {
         use std::io::Write;
@@ -476,10 +482,17 @@ fn main() -> Result<()> {
             writeln!(file, "{row}")?;
         }
     }
+    let outcome = if demo.failed != 0 {
+        Err(format!("{} failed cases", demo.failed))
+    } else if release && demo.skipped != 0 {
+        Err(format!("release: {} skipped cases", demo.skipped))
+    } else {
+        Ok(())
+    };
     println!(
         "{}",
         json!({
-            "stage": "suite_result", "status": if demo.failed == 0 { "PASS" } else { "FAIL" },
+            "stage": "suite_result", "status": if outcome.is_ok() { "PASS" } else { "FAIL" },
             "elf_sha256": demo.elf_sha256, "passed": demo.passed, "failed": demo.failed,
             "skipped": demo.skipped, "transactions": demo.transactions,
             "max_wire_bytes": demo.max_wire_bytes, "fee_lamports": demo.fees,
@@ -488,14 +501,8 @@ fn main() -> Result<()> {
             "local_workflow_us": started.elapsed().as_micros(),
         })
     );
-    if demo.failed != 0 {
-        Err(format!("{} failed cases", demo.failed).into())
-    } else if release && demo.skipped != 0 {
-        Err(format!("release: {} skipped cases", demo.skipped).into())
-    } else {
-        if demo.skipped != 0 {
-            eprintln!("{} cases skipped; BASALT_RELEASE=1 makes them fail", demo.skipped);
-        }
-        Ok(())
+    if outcome.is_ok() && demo.skipped != 0 {
+        eprintln!("{} cases skipped; BASALT_RELEASE=1 makes them fail", demo.skipped);
     }
+    Ok(outcome?)
 }

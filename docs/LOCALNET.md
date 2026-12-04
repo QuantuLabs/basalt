@@ -13,9 +13,11 @@ python3 -m pip install -r client/requirements.txt
 
 Use Agave 4.2.1, cargo-build-sbf 4.2.0, and platform-tools v1.57. The commands
 below assume the SBF toolchain and crate dependencies are installed. Run them
-from the repository root. The build is reproducible:
-`bash scripts/elf-digest.sh --check program/ELF.sha256` rebuilds the ELF and
-compares it with the tracked SHA-256 and size.
+from the repository root. The build is reproducible on Linux x86-64, the
+host the release is built on: `bash scripts/elf-digest.sh --check
+program/ELF.sha256` rebuilds the ELF there and compares it with the tracked
+SHA-256 and size. The build host is part of the digest, so another host gives
+the same program under another digest.
 
 ```sh
 export BASALT_LOCAL_ELF="$PWD/target/wallet/basalt.so"
@@ -136,16 +138,16 @@ for a starting balance of 2,444,040 lamports. The wallet keeps a
 1,454,640-lamport reserve, which a prior SOL deposit can cover and which
 shows in its total.
 
-The first SOL send used 3,491, 3,753 and 1,760 bytes and totaled 347,889 CU.
-The command returned at confirmation after 0.478 seconds, key signing
-included. Finalization was observed at 9.271 seconds. The 32-account execute
-sample used 2,925 bytes for the last step.
+The first SOL send used 3,491, 3,753 and 1,760 bytes and totaled 363,036 CU.
+The command returned at confirmation after 0.466 seconds, key signing
+included. Finalization was observed at 8.121 seconds. The 48-account execute
+sample used 3,469 bytes for the last step.
 
 | Scheduling, slots of about 240 ms | Finalized sends | Median (s) | Min (s) | Max (s) |
 | --- | ---: | ---: | ---: | ---: |
-| Wait for each confirmation | 10 | 1.121 | 1.013 | 1.541 |
-| Allow step 2 from processed state | 10 | 1.125 | 0.998 | 1.452 |
-| Three steps back to back (default) | 10 | 0.577 | 0.481 | 0.684 |
+| Wait for each confirmation | 10 | 0.983 | 0.883 | 1.018 |
+| Allow step 2 from processed state | 10 | 0.985 | 0.973 | 1.088 |
+| Three steps back to back (default) | 10 | 0.512 | 0.459 | 0.575 |
 
 Each time is the whole command, from start to confirmation.
 

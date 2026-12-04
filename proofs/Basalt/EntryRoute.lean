@@ -10,7 +10,7 @@ import Basalt.EntryPrelude
 
 These equations identify the handler selected by `program/src/entry.rs::dispatch` and the
 exact fields and account views passed to it. Account cursor validation precedes this call.
-The instruction source is pinned at SHA-256 prefix 0752b2c23156.
+The instruction source is pinned at SHA-256 prefix 17235294f2dd.
 -/
 
 open Aeneas Aeneas.Std Result Basalt.Shell basalt

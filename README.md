@@ -57,8 +57,8 @@ python3 -m pip install -r client/requirements.txt
   each send. `./basalt send fees 0.01` refills it from the wallet.
 
 Devnet program: [`ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u`](https://explorer.solana.com/address/ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u?cluster=devnet),
-ELF SHA-256 `8dd7dfa73ade498fbc63d293c236691998025d86c2fc4a2a7b6e516ae633a9a4`,
-38,528 bytes. Other commands: `plan` and `claim` for ordered payments signed
+ELF SHA-256 `1ca2923c223d6b7d457905085c6debaff00f5afaee484e5956bf736595f7f545`,
+37,312 bytes. Other commands: `plan` and `claim` for ordered payments signed
 once, `reclaim` after an interrupted send, `close-token`, `sign` for an offline
 signature. The [local guide](docs/LOCALNET.md) runs everything on your own
 validator.
@@ -70,12 +70,12 @@ back.
 
 | Action, local validator | Bytes | Compute units | Fees |
 | --- | ---: | ---: | ---: |
-| First SOL send, opens the wallet | 3,491 + 3,753 + 1,760 | 347,889 | 15,000 lamports |
-| Later SOL send | 3,387 + 3,753 + 1,760 | 359,366 | 15,000 lamports |
-| SPL token to an existing account | 3,387 + 3,753 + 1,973 | 347,548 | 15,000 lamports |
-| Token-2022 to a new account | 3,387 + 3,753 + 1,973 | 361,127 | 15,000 lamports |
-| Metaplex Core asset | 3,387 + 3,753 + 1,862 | 361,819 | 15,000 lamports |
-| Payment of a plan signed earlier | 297 | 2,644 | 5,000 lamports |
+| First SOL send, opens the wallet | 3,491 + 3,753 + 1,760 | 363,036 | 15,000 lamports |
+| Later SOL send | 3,387 + 3,753 + 1,760 | 366,198 | 15,000 lamports |
+| SPL token to an existing account | 3,387 + 3,753 + 1,973 | 348,722 | 15,000 lamports |
+| Token-2022 to a new account | 3,387 + 3,753 + 1,973 | 395,739 | 15,000 lamports |
+| Metaplex Core asset | 3,387 + 3,753 + 1,862 | 351,583 | 15,000 lamports |
+| Payment of a plan signed earlier | 297 | 2,645 | 5,000 lamports |
 
 During a send the receipt holds a deposit, 569,075 lamports on devnet,
 returned when the third transaction succeeds. Compute units vary with the
@@ -83,7 +83,7 @@ signature: 334,273 to 357,095 for the SOL sends measured on devnet.
 
 | Where | To confirmation | To finalization |
 | --- | ---: | ---: |
-| Local validator, slots of about 240 ms, ten SOL sends | 0.58 s median | 9.3 s for the first send |
+| Local validator, slots of about 240 ms, ten SOL sends | 0.51 s median | 8.1 s for the first send |
 | Devnet, public RPC, six SOL sends | 1.70 s median (1.46 to 1.77) | 1.77 s median (1.52 to 1.83) |
 
 Each time is the whole command: reads, signing, three sends, then the wait.
@@ -92,9 +92,9 @@ Also sent from the devnet wallet: Metaplex NFTs (Token Metadata with a master
 edition, Core assets alone, in a collection, with royalties and with a
 transfer delegate), Token-2022 tokens and NFTs, plain and with a transfer fee,
 a payment plan with its replacement and cancellation, an interrupted send
-resumed and one reclaimed, empty token accounts closed, and a call with 32
-accounts. A frozen token account, a frozen Core asset and a transfer-hook
-token are refused before any fee. On the local validator, a Metaplex NFT that
+resumed and one reclaimed, empty token accounts closed, and a call with 48
+accounts. A frozen token account, a frozen Core asset and a token with an
+active transfer hook are refused before any fee. On the local validator, a Metaplex NFT that
 is a verified member of a collection and a printed edition left the wallet as
 well. Records: [local validator](demo/localnet.json),
 [devnet](demo/devnet.json), and the [program test suite](demo/measurements.jsonl)
@@ -138,8 +138,8 @@ working [example](examples/session) that opens a trading session.
 - **Devnet.** The program stays upgradeable until its final release, which
   removes the upgrade authority.
 - **Assets.** SOL, SPL Token and Token-2022 tokens, Metaplex NFTs and Core
-  assets. Programmable NFTs, compressed NFTs and transfer-hook tokens need
-  calls the client does not build yet.
+  assets. Programmable NFTs, compressed NFTs and tokens with an active transfer
+  hook need calls the client does not build yet.
 - **Token rules.** A delegate, a freeze authority or a Core plugin set on a
   token keeps the powers its program gives it.
 - **Signatures.** Withdrawals are authorized with SLH-DSA-SHA2-128s, NIST

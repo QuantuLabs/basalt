@@ -1,0 +1,18 @@
+name = "basalt-runtime"
+packagesDir = "../proofs/.lake/packages"
+defaultTargets = ["Solanalib", "RuntimeBridge"]
+moreLeanArgs = ["-DwarningAsError=true", "-M8192", "-j1"]
+
+[[require]]
+name = "basalt"
+path = "../proofs"
+
+[[lean_lib]]
+name = "Solanalib"
+srcDir = "vendor/solanalib-runtime"
+globs = ["Solanalib.Runtime", "Solanalib.Runtime.+"]
+
+[[lean_lib]]
+name = "RuntimeBridge"
+globs = ["RuntimeBridge.+"]
+moreLeanArgs = ["-DautoImplicit=false"]

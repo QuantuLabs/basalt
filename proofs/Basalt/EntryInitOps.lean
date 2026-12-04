@@ -7,7 +7,7 @@ import Basalt.EntryLedger
 
 /-! # Initialization byte and System operations
 
-The byte writes of `program/src/entry.rs::initialize` (source 0752b2c23156) use the extracted
+The byte writes of `program/src/entry.rs::initialize` (source 17235294f2dd) use the extracted
 slice primitives. Canonical seed tuples, System callbacks, ledger transfers and refusal classes
 are related to `Basalt.Shell`. The handler's preceding checks and their composition are separate.
 -/
@@ -19,6 +19,12 @@ namespace Basalt.EntryLedger
 set_option autoImplicit false
 
 variable {n : Nat}
+
+/-- The extracted rent floor equals the enrollment minimum used by the ledger. -/
+theorem initialize_rent_floor (r : U64) : core.cmp.impls.OrdU64.max r 1#u64 = max 1#u64 r := by
+  apply UScalar.eq_of_val_eq
+  rw [core.cmp.impls.OrdU64.max_val, max_def_lt 1#u64 r]
+  split <;> scalar_tac
 
 /-- A fixed address is retained by runtime seed parsing. -/
 theorem address_seed_array (a : Addr) : addressSeed a.to_slice = some a := by
