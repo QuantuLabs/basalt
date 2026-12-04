@@ -1,11 +1,34 @@
-# Basalt
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/header-dark.svg">
+    <img alt="Basalt, a post-quantum wallet for Solana" src="docs/header-light.svg" width="640">
+  </picture>
+</p>
 
 **A Solana wallet whose withdrawals need a post-quantum signature.** A Basalt
 wallet is a program-derived address that obeys one SLH-DSA-SHA2-128s key
 (NIST FIPS 205, hash-based). SOL, tokens and NFTs arrive by ordinary transfers.
 The program lets them out only under a signature from that key, or as a
 payment of a plan that key signed. The Ed25519 key that pays the fees only
-carries the request: it cannot choose a recipient, an amount or an asset.
+carries the request: the recipient, the amount and the asset are fixed by the
+signature.
+
+## Contents
+
+- [How it works](#how-it-works)
+- [Install](#install)
+- [Use it](#use-it)
+  - [The wallet screen](#the-wallet-screen)
+  - [The command line](#the-command-line)
+  - [Keys](#keys)
+- [Program](#program)
+- [Measured](#measured)
+- [For other programs](#for-other-programs)
+- [What is checked](#what-is-checked)
+- [Scope](#scope)
+- [License](#license)
+
+## How it works
 
 ```mermaid
 sequenceDiagram
@@ -23,21 +46,31 @@ sequenceDiagram
     Program-->>CLI: Receipt deposit back to the fee key
 ```
 
-No account stores the 7,856-byte signature. It crosses in the data of three
-transactions, and the program keeps 93 bytes of verification state between
-them. The request number advances in the same instruction as the payment, so a
+The 7,856-byte signature crosses in the data of three transactions, and the
+program keeps 93 bytes of verification state between them. The request number advances in the same instruction as the payment, so a
 settled request cannot be replayed. The full rules are in the
 [authorization contract](DESIGN.md).
 
-## Use it on devnet
+## Install
 
-`basalt` is one executable: nothing else to install, no Python, no OpenSSL.
+`basalt` is one self-contained executable.
+
+macOS and Linux:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/QuantuLabs/basalt/main/scripts/install.sh | sh
 ```
 
-Windows, checksums and the release files are in the [install guide](docs/INSTALL.md).
+Windows (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/QuantuLabs/basalt/main/scripts/install.ps1 | iex
+```
+
+Each release also carries a zip for macOS and Windows: unzip it and
+double-click `basalt`. Checksums, build provenance and the release files are in
+the [install guide](docs/INSTALL.md).
+
 Or build it yourself with Rust:
 
 ```sh
@@ -46,91 +79,107 @@ cd basalt/cli
 cargo build --release --locked -p basalt   # binary at cli/target/release/basalt
 ```
 
-`basalt` alone opens the wallet (on first start it creates `~/.basalt/key.pem` and a fee key):
+## Use it
+
+### The wallet screen
+
+`basalt` alone, or a double click on the executable, opens the wallet. On first
+start it creates the wallet key and a fee key in `~/.basalt`.
 
 ```text
   Basalt                                  devnet · test SOL only
   ──────────────────────────────────────────────────────────────
-  Address   qb1LqgUyqoLyRihp99Vd5AApdxh9AetL9WaG8ghV3sq
+
+  Wallet    qb1LqgUyqoLyRihp99Vd5AApdxh9AetL9WaG8ghV3sq
 
   SOL       1.25
 
-  1 Send  2 Receive  3 Refresh  4 More  q Quit
+  Fee key   8BRnY6F4RrLTu7qmWv8n5ivs4aNtsqXwiRMt7bjCdG8X
+  SOL       0.05          pays the network fees of your sends
+
+  1  Send
+  2  Receive
+  3  Refresh
+  4  More
+  q  Quit
+
+  >
 ```
 
-The same from the command line:
-
-```sh
-basalt send 0.5 SOL RECIPIENT             # SOL
-basalt address                            # the wallet address and the fee address
-basalt assets                             # after funding both addresses with devnet SOL
-basalt send RECIPIENT 2.5 --token MINT    # SPL Token or Token-2022, NFTs included
-basalt send RECIPIENT --asset ASSET       # Metaplex Core asset
-```
-
-The Python client in `client/` is the reference implementation the tests
-compare the executable against; it needs Python 3.12 and OpenSSL 3.5 or later
-with SLH-DSA-SHA2-128s.
-
-- **Receiving** needs no Basalt instruction. Send SOL to the wallet address.
+- **Receiving** is an ordinary transfer: send SOL to the wallet address.
   Tokens go to the wallet's associated token account and Core assets name the
   wallet as owner. Some tools ask before sending tokens to a program address:
   with `spl-token transfer`, add `--allow-non-system-account-recipient`.
-- **Sending** shows the fees and the temporary deposit, then asks. `--yes`
-  skips the question.
-- **`~/.basalt/key.pem` is the wallet.** Back it up before receiving funds:
-  it is the only way in.
-- The fee key is an ordinary Solana key. It pays the fees and the deposit of
-  each send. `basalt send fees 0.01` refills it from the wallet.
+- **Sending** shows the fees and the temporary deposit, then asks.
 
-Devnet program: [`ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u`](https://explorer.solana.com/address/ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u?cluster=devnet),
-ELF SHA-256 `1ff4557ff6b1942ae4fe881c431d87863ef8179eab9399dc61a838e4b676cca8`,
-35,712 bytes. Other commands: `plan` and `claim` for ordered payments signed
-once, `reclaim` after an interrupted send, `close-token`, `sign` for an offline
-signature. The [local guide](docs/LOCALNET.md) runs everything on your own
-validator.
+### The command line
+
+Everything the screen does, and more, is a command:
+
+```sh
+basalt send 0.5 SOL RECIPIENT             # SOL
+basalt send RECIPIENT 2.5 --token MINT    # SPL Token or Token-2022, NFTs included
+basalt send RECIPIENT --asset ASSET       # Metaplex Core asset
+basalt address                            # the wallet address and the fee address
+basalt assets                             # balances
+basalt send fees 0.01                     # refill the fee key from the wallet
+```
+
+| Command | What it does |
+| --- | --- |
+| `send` | Sends SOL, a token, an NFT or a Core asset. `--yes` skips the question. |
+| `plan`, `claim` | Ordered payments signed once, each paid later by one small transaction. |
+| `reclaim` | Returns the deposit of an interrupted send. |
+| `close-token` | Closes an empty token account and returns its rent. |
+| `sign` | Signs a SOL payment offline. |
+
+The [local guide](docs/LOCALNET.md) runs everything on your own validator. The
+Python client in `client/` is the reference implementation the tests compare
+the executable against; it needs Python 3.12 and OpenSSL 3.5 or later with
+SLH-DSA-SHA2-128s.
+
+### Keys
+
+- **`~/.basalt/key.pem` is the wallet.** Back it up before receiving funds: it
+  is the only way in.
+- **`~/.basalt/fees.json` is the fee key**, an ordinary Solana key. It pays
+  the fees and the deposit of each send, and it is the key that returns the
+  deposit of an interrupted send. Back it up too.
+- In the wallet screen, **More → Back up your keys** shows both files and opens
+  their folder.
+
+## Program
+
+| Network | Address | ELF SHA-256 | Size |
+| --- | --- | --- | ---: |
+| Devnet | [`ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u`](https://explorer.solana.com/address/ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u?cluster=devnet) | `1ff4557ff6b1942ae4fe881c431d87863ef8179eab9399dc61a838e4b676cca8` | 35,712 bytes |
+
+The build is reproducible: `scripts/elf-digest.sh` rebuilds the program and
+compares its digest with [`program/ELF.sha256`](program/ELF.sha256).
 
 ## Measured
 
-A send is three transactions with one fee-key signature each, sent back to
-back.
-
-| Action, local validator | Bytes | Compute units | Fees |
+| Action, local validator | Compute units | Transactions | Fees |
 | --- | ---: | ---: | ---: |
-| First SOL send, opens the wallet | 3,491 + 3,753 + 1,760 | 363,036 | 15,000 lamports |
-| Later SOL send | 3,387 + 3,753 + 1,760 | 366,198 | 15,000 lamports |
-| SPL token to an existing account | 3,387 + 3,753 + 1,973 | 348,722 | 15,000 lamports |
-| Token-2022 to a new account | 3,387 + 3,753 + 1,973 | 395,739 | 15,000 lamports |
-| Metaplex Core asset | 3,387 + 3,753 + 1,862 | 351,583 | 15,000 lamports |
-| Payment of a plan signed earlier | 297 | 2,645 | 5,000 lamports |
+| First SOL send, opens the wallet | 370,400 | 3 | 15,000 lamports |
+| Later SOL send | 357,002 | 3 | 15,000 lamports |
+| SPL token to an existing account | 367,520 | 3 | 15,000 lamports |
+| Token-2022 token | 372,044 | 3 | 15,000 lamports |
+| Metaplex Core asset | 355,821 | 3 | 15,000 lamports |
+| Payment of a plan signed earlier | 2,615 | 1 | 5,000 lamports |
 
-During a send the receipt holds a deposit, 569,075 lamports on devnet,
-returned when the third transaction succeeds. Compute units vary with the
-signature: 334,273 to 357,095 for the SOL sends measured on devnet.
+Compute units vary with the signature: 334,273 to 357,095 for the SOL sends
+measured on devnet. A send confirms in 1.7 s on devnet through the public RPC
+(median of six) and holds a deposit of 569,075 lamports, returned by its third
+transaction.
 
-| Where | To confirmation | To finalization |
-| --- | ---: | ---: |
-| Local validator, slots of about 240 ms, ten SOL sends | 0.51 s median | 8.1 s for the first send |
-| Devnet, public RPC, six SOL sends | 1.70 s median (1.46 to 1.77) | 1.77 s median (1.52 to 1.83) |
-
-Each time is the whole command: reads, signing, three sends, then the wait.
-
-Also sent from the devnet wallet: Metaplex NFTs (Token Metadata with a master
-edition, Core assets alone, in a collection, with royalties and with a
-transfer delegate), Token-2022 tokens and NFTs, plain and with a transfer fee,
-a payment plan with its replacement and cancellation, an interrupted send
-resumed and one reclaimed, empty token accounts closed, and a call with 48
-accounts. A frozen token account, a frozen Core asset and a token with an
-active transfer hook are refused before any fee. On the local validator, a Metaplex NFT that
-is a verified member of a collection and a printed edition left the wallet as
-well. Records: [local validator](demo/localnet.json),
-[devnet](demo/devnet.json), and the [program test suite](demo/measurements.jsonl)
-with the cost of each instruction.
+Records: [local validator](demo/localnet.json), [devnet](demo/devnet.json),
+[program test suite](demo/measurements.jsonl).
 
 ## For other programs
 
-A program accepts a Basalt signature by reading a verified receipt, with no
-call into Basalt: 203 compute units in the example. The
+A program accepts a Basalt signature by reading a verified receipt: 203
+compute units in the example. The
 [integration guide](docs/INTEGRATION.md) gives the layout, the checklist and a
 working [example](examples/session) that opens a trading session.
 
@@ -151,14 +200,19 @@ working [example](examples/session) that opens a trading session.
   signature only under a receipt for exactly that request, or a plan link it
   stored.
   [Wallet theorems](proofs/THEOREMS.md) and [assumptions](proofs/TRUST.md).
-- **No shortcuts.** 6,573 declarations, each audited down to the kernel for
+- **Kernel audit.** 6,573 declarations, each audited down to the kernel for
   the three standard axioms. `bash proofs/scripts/check.sh` re-extracts the
   Rust, rebuilds everything and prints the count for each module
   ([how](proofs/CHECKING.md)).
-- **Tests.** 351 program cases in LiteSVM, counted by `scripts/demo.sh`, 239
+- **Tests.** 375 program cases in LiteSVM, counted by `scripts/demo.sh`, 239
   finalized transactions on a local validator, signatures made by OpenSSL in
   every grouping of layers, and 200,000 verdicts compared with an independent
   C implementation by `pqs/tests/differential.py`.
+- **Devnet.** Sends of every supported asset kind, a payment plan with its
+  replacement and cancellation, an interrupted send resumed and one reclaimed,
+  and a call with 48 accounts, each recorded in [`demo/devnet.json`](demo/devnet.json).
+  A frozen token account, a frozen Core asset and a token with an active
+  transfer hook are refused before any fee.
 
 ## Scope
 
@@ -172,4 +226,6 @@ working [example](examples/session) that opens a trading session.
 - **Signatures.** Withdrawals are authorized with SLH-DSA-SHA2-128s, NIST
   security category 1. Fees and consensus use Solana's Ed25519.
 
-Licensed under [Apache 2.0](LICENSE).
+## License
+
+[Apache 2.0](LICENSE).
