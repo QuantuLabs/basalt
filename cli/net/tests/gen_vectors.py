@@ -69,7 +69,8 @@ class Stub:
                 if step.get("drop"):
                     return
                 text = step["body"] if isinstance(step["body"], str) else json.dumps(step["body"])
-                conn.sendall(f"HTTP/1.1 {step['status']} X\r\nContent-Type: application/json\r\nContent-Length: {len(text)}\r\n\r\n{text}".encode())
+                retry = f"Retry-After: {step['retry_after']}\r\n" if "retry_after" in step else ""
+                conn.sendall(f"HTTP/1.1 {step['status']} X\r\n{retry}Content-Type: application/json\r\nContent-Length: {len(text)}\r\n\r\n{text}".encode())
 
     def close(self):
         self.server.close()
@@ -83,7 +84,7 @@ def err(error):
     return {"status": 200, "body": {"jsonrpc": "2.0", "id": 1, "error": error}}
 
 
-BUSY = {"status": 429, "body": "busy"}
+BUSY = {"status": 429, "body": "busy", "retry_after": "0"}
 DROP = {"drop": True}
 
 builds = []
@@ -117,6 +118,7 @@ def run(name, fn, args, script, call, exact=True, env=None):
         os.environ[key] = value
     localnet._CONNECTIONS.clear()
     localnet._SENT.clear()
+    localnet.forget()
     builds.clear()
     rpc = localnet.connect(network.LOCAL)
     try:

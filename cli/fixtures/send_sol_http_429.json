@@ -407,17 +407,6 @@
    }
   },
   {
-   "method": "getMinimumBalanceForRentExemption",
-   "params": [
-    81,
-    {
-     "commitment": "confirmed"
-    }
-   ],
-   "status": 200,
-   "result": 1454640
-  },
-  {
    "method": "getBalance",
    "params": [
     "J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf",

@@ -34,7 +34,7 @@ MAINNET_PROGRAM = bytes(Pubkey.from_string('BASALLukwuXwv7d2iNsg1DeC6wmooo5GuoUf
 MAINNET = Profile(
     'mainnet', bytes(Pubkey.from_string(MAINNET_GENESIS)), MAINNET_PROGRAM,
     'BASALT_MAINNET_FEE_PAYER', MAINNET_GENESIS,
-    'https://api.mainnet-beta.solana.com',
+    'https://api.mainnet.solana.com',
 )
 ACCEPTED = (('1ff4557ff6b1942ae4fe881c431d87863ef8179eab9399dc61a838e4b676cca8', 35_712),)
 MAINNET_ABSENT = "Basalt is not on mainnet yet. Use basalt --network devnet for test SOL."

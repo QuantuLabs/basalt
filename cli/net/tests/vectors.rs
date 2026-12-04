@@ -73,8 +73,11 @@ fn handle(mut conn: TcpStream, index: usize, port: u16, log: Log, script: Script
             Value::String(text) => text.clone(),
             other => py_json(other),
         };
+        let retry = step["retry_after"]
+            .as_str()
+            .map_or(String::new(), |s| format!("Retry-After: {s}\r\n"));
         let reply = format!(
-            "HTTP/1.1 {} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{text}",
+            "HTTP/1.1 {} X\r\n{retry}Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{text}",
             step["status"],
             text.len()
         );
@@ -291,6 +294,7 @@ fn replays_the_python_exchanges() {
         let name = vector["name"].as_str().unwrap();
         let stub = Stub::start(&vector["script"]);
         std::env::set_var("PQS_LOCAL_PORT", stub.port.to_string());
+        basalt_net::forget();
         let started = Instant::now();
         let outcome = run(&vector);
         let log = stub.log.lock().unwrap().clone();

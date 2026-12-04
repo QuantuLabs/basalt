@@ -13,11 +13,13 @@
   "getSlot": [
    {
     "status": 429,
-    "body": "busy"
+    "body": "busy",
+    "retry_after": "0"
    },
    {
     "status": 429,
-    "body": "busy"
+    "body": "busy",
+    "retry_after": "0"
    },
    {
     "status": 200,
