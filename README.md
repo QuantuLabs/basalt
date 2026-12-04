@@ -46,8 +46,21 @@ cd basalt/cli
 cargo build --release --locked -p basalt   # binary at cli/target/release/basalt
 ```
 
+`basalt` alone opens the wallet (on first start it creates `~/.basalt/key.pem` and a fee key):
+
+```text
+  Basalt                                  devnet · test SOL only
+  ──────────────────────────────────────────────────────────────
+  Address   qb1LqgUyqoLyRihp99Vd5AApdxh9AetL9WaG8ghV3sq
+
+  SOL       1.25
+
+  1 Send  2 Receive  3 Refresh  4 More  q Quit
+```
+
+The same from the command line:
+
 ```sh
-basalt                                    # guided start: creates ~/.basalt/key.pem and a fee key, or shows the wallet
 basalt send 0.5 SOL RECIPIENT             # SOL
 basalt address                            # the wallet address and the fee address
 basalt assets                             # after funding both addresses with devnet SOL

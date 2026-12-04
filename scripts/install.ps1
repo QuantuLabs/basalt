@@ -59,3 +59,4 @@ if (-not (($userPath -split ';') -contains $dir)) {
     Write-Host "Note: $dir is not on your PATH. To add it for your user, run:"
     Write-Host "  [Environment]::SetEnvironmentVariable('Path', `"$dir;`$([Environment]::GetEnvironmentVariable('Path','User'))`", 'User')"
 }
+Write-Host 'Type basalt to open your wallet.'

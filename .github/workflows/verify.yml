@@ -49,8 +49,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-14, target: aarch64-apple-darwin, test: true, install: true }
-          - { os: macos-14, target: x86_64-apple-darwin, test: false, install: false }
+          - { os: macos-15, target: aarch64-apple-darwin, test: true, install: true }
+          - { os: macos-15, target: x86_64-apple-darwin, test: false, install: false }
           - { os: ubuntu-24.04, target: x86_64-unknown-linux-musl, test: false, install: true }
           - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, test: false, install: true }
           - { os: windows-2022, target: x86_64-pc-windows-msvc, test: true, install: true, ext: .exe }
@@ -85,10 +85,6 @@ jobs:
         run: |
           rustup target add ${{ matrix.target }}
           cargo build --release --locked -p basalt --target ${{ matrix.target }}
-      - name: Tests
-        if: steps.changed.outputs.run == 'true' && matrix.test
-        working-directory: cli
-        run: cargo test --workspace --locked -- --test-threads=2
       - name: Stage the binary as a release would publish it
         if: steps.changed.outputs.run == 'true'
         shell: bash
@@ -123,6 +119,17 @@ jobs:
           echo "0000000000000000000000000000000000000000000000000000000000000000  $(cd "$RUNNER_TEMP/rel" && ls basalt-*)" > "$RUNNER_TEMP/rel/SHA256SUMS"
           if sh scripts/install.sh; then echo "a wrong checksum was accepted" >&2; exit 1; fi
           "$BASALT_INSTALL_DIR/basalt" --version
+      - name: Zip the binary as a release would and run it from the unzipped folder
+        if: steps.changed.outputs.run == 'true' && matrix.target == 'aarch64-apple-darwin'
+        shell: bash
+        run: |
+          pkg="$RUNNER_TEMP/pkg" out="$RUNNER_TEMP/unzipped"
+          mkdir -p "$pkg" "$out"
+          cp "$RUNNER_TEMP"/rel/basalt-*-${{ matrix.target }} "$pkg/basalt"
+          chmod 755 "$pkg/basalt"
+          (cd "$pkg" && zip -q -X "$RUNNER_TEMP/basalt.zip" basalt)
+          cd "$out" && unzip -q "$RUNNER_TEMP/basalt.zip"
+          ./basalt --version
       - name: Install with install.ps1 and use the installed command
         if: steps.changed.outputs.run == 'true' && matrix.install && runner.os == 'Windows'
         shell: powershell
@@ -145,9 +152,14 @@ jobs:
             try { & ./scripts/install.ps1 } catch { $refused = $true }
             if (-not $refused) { throw 'a wrong checksum was accepted' }
             & $basalt --version; if ($LASTEXITCODE -ne 0) { throw 'the previous binary is gone' }
+            cmd /c "`"$basalt`" --version < NUL"; if ($LASTEXITCODE -ne 0) { throw 'the run with stdin closed failed' }
           } finally {
             Stop-Process -Id $server.Id -Force
           }
+      - name: Tests
+        if: steps.changed.outputs.run == 'true' && matrix.test
+        working-directory: cli
+        run: cargo test --workspace --locked -- --test-threads=2
   wallet-elf:
     name: Reproducible wallet ELF
     runs-on: ubuntu-24.04

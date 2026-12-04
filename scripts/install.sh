@@ -80,3 +80,4 @@ case ":$PATH:" in
      echo "  export PATH=\"$dir:\$PATH\""
      [ -z "$found" ] || echo "Until then, 'basalt' runs $found." ;;
 esac
+echo "Type basalt to open your wallet."

@@ -45,8 +45,8 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          - { os: macos-14, target: aarch64-apple-darwin }
-          - { os: macos-14, target: x86_64-apple-darwin }
+          - { os: macos-15, target: aarch64-apple-darwin }
+          - { os: macos-15, target: x86_64-apple-darwin }
           - { os: ubuntu-24.04, target: x86_64-unknown-linux-musl }
           - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
           - { os: windows-2022, target: x86_64-pc-windows-msvc, ext: .exe }
@@ -93,10 +93,26 @@ jobs:
           pattern: basalt-*
           path: dist
           merge-multiple: true
+      - name: Zip the macOS and Windows executables
+        working-directory: dist
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          test "$(ls | wc -l)" -eq 5
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            rm -rf pkg && mkdir pkg
+            cp "basalt-$VERSION-$target" pkg/basalt
+            chmod 755 pkg/basalt
+            (cd pkg && zip -q -X "../basalt-$VERSION-$target.zip" basalt)
+          done
+          rm -rf pkg && mkdir pkg
+          cp "basalt-$VERSION-x86_64-pc-windows-msvc.exe" pkg/basalt.exe
+          (cd pkg && zip -q -X "../basalt-$VERSION-windows-x64.zip" basalt.exe)
+          rm -rf pkg
       - name: Write SHA256SUMS
         working-directory: dist
         run: |
-          test "$(ls | wc -l)" -eq 5
+          test "$(ls | wc -l)" -eq 8
           sha256sum basalt-* > SHA256SUMS
           cat SHA256SUMS
       - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0

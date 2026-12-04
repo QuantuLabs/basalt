@@ -145,16 +145,20 @@ fn fee_keys_match() {
         }
         fs::remove_file(&path).unwrap();
     }
-    let link = dir.join("link.json");
     let created = create_fee_key().unwrap();
     write_private(&path, fee_key_json(&created).as_bytes());
     assert_eq!(read_fee_key(&path).unwrap(), created);
-    std::os::unix::fs::symlink(&path, &link).unwrap();
-    assert!(read_fee_key(&link).is_err());
+    #[cfg(unix)]
+    {
+        let link = dir.join("link.json");
+        std::os::unix::fs::symlink(&path, &link).unwrap();
+        assert!(read_fee_key(&link).is_err());
+    }
     assert!(read_fee_key(&dir).is_err());
     fs::remove_dir_all(dir).unwrap();
 }
 
+#[cfg(unix)]
 #[test]
 fn key_files_follow_the_python_rules() {
     let dir = scratch("files");
@@ -269,9 +273,13 @@ fn write_private(path: &Path, data: &[u8]) {
     set_mode(path, 0o600);
 }
 
+#[cfg(unix)]
 fn set_mode(path: &Path, mode: u32) {
     fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(mode)).unwrap();
 }
+
+#[cfg(windows)]
+fn set_mode(_path: &Path, _mode: u32) {}
 
 fn der_of(pem: &str) -> Vec<u8> {
     let body: String = pem.lines().filter(|l| !l.starts_with("-----")).collect();
@@ -325,6 +333,7 @@ fn only_the_written_pem_is_accepted() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+#[cfg(unix)]
 #[test]
 fn key_files_open_to_others_are_refused() {
     let dir = scratch("modes");

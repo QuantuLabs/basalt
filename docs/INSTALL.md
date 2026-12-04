@@ -2,6 +2,16 @@
 
 `basalt` is a single executable. It needs nothing else on your machine: no Python, no OpenSSL.
 
+## Start with a double click
+
+**Windows:** download `basalt-<version>-windows-x64.zip` from the release page, open it, and double-click `basalt.exe`. The first time, Windows shows "Windows protected your PC": choose More info, then Run anyway.
+
+**macOS:** download the zip for your Mac (`aarch64-apple-darwin` for Apple silicon, `x86_64-apple-darwin` for Intel), double-click it, then double-click `basalt`. The first time, macOS refuses a download it does not know: open System Settings → Privacy & Security and choose Open Anyway (on older versions: right-click the file, then Open).
+
+**Linux:** use the one-line install below, then type `basalt`.
+
+The wallet opens on its screen; every action is in the numbered menu.
+
 ## Install in one line
 
 macOS and Linux:
@@ -36,7 +46,7 @@ Prebuilt binaries: macOS arm64 and x86-64, Linux x86-64 and arm64 (static, musl)
 
 ## Check the download yourself
 
-Each release has one file per platform, named `basalt-<version>-<target>` (`.exe` on Windows), and a `SHA256SUMS` file. Download your file and `SHA256SUMS` from the release page, then:
+Each release has one file per platform, named `basalt-<version>-<target>` (`.exe` on Windows), and a `SHA256SUMS` file. The macOS and Windows binaries are also published as zips (`basalt-<version>-<target>.zip`, `basalt-<version>-windows-x64.zip`) holding the same binary named `basalt` or `basalt.exe`; each zip has its own line in `SHA256SUMS` and is checked the same way. Download your file and `SHA256SUMS` from the release page, then:
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS      # Linux
@@ -83,4 +93,4 @@ Versions go 0.1.0, 0.1.1 … 0.1.9, then 0.2.0.
 2. Commit: `git commit -am "Release 0.1.1"` and push to `main`.
 3. Tag and push the tag: `git tag v0.1.1 && git push origin v0.1.1`.
 
-The release workflow runs only on such a tag. It fails if the tag differs from the `Cargo.toml` version, if the tagged commit is not on `main`, if the client tests fail, or if any platform fails to build. Otherwise it creates a draft release with the five binaries, `SHA256SUMS` and generated notes; publish the draft by hand on GitHub.
+The release workflow runs only on such a tag. It fails if the tag differs from the `Cargo.toml` version, if the tagged commit is not on `main`, if the client tests fail, or if any platform fails to build. Otherwise it creates a draft release with the five binaries, the three zips, `SHA256SUMS` and generated notes; publish the draft by hand on GitHub.
