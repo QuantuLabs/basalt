@@ -277,6 +277,9 @@ SCENARIOS = {
     "plan_sum_too_large": (["--local", "plan", *KEY_ARGS, "--yes", "--pay", f"{RECIPIENT}:{2**63}",
                             "--pay", f"{OTHER}:{2**63}"], World([opened(), recipient()]), True),
     "reclaim_none": (["--local", "reclaim", *KEY_ARGS, "--yes"], World([opened(nonce=5)]), True),
+    "reclaim_earlier": (["--local", "reclaim", *KEY_ARGS, "--yes"], World([
+        opened(nonce=6), (RECEIPT, str(PROGRAM), b"\x01" + bytes(92), rent(93)),
+    ]), True),
     "reclaim_no_fee_key": (["--local", "reclaim", "--key", "key.pem", "--fees", "missing.json", "--yes"],
                            World([opened(nonce=5)]), True),
     "send_after_interrupted": ([*SEND[:2], str(RECIPIENT), "0.25", *SEND[2:]], World([

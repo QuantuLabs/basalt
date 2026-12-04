@@ -1,8 +1,9 @@
 //! The interactive wallet: one screen, numbered actions, each running the same command as the command line.
 
 use crate::args::{parse, Args, Parsed};
+use crate::commands::CHANGED;
 use crate::guide::{mark, reorder_send};
-use crate::{key_paths, run_main, show_error, Fail};
+use crate::{execute, key_paths, report, show_error, Fail};
 use basalt_assets::TokenEntry;
 use std::io::{BufRead, IsTerminal, Write};
 
@@ -11,7 +12,6 @@ const CONTINUE: &str = "  Press Enter to continue";
 const CLOSE: &str = "  Press Enter to close";
 const CREATE: &str = "  Create it now? [Y/n] ";
 const NOTHING: &str = "  Nothing was created.";
-const CHANGED: &str = "  The key files changed. Check the wallet shown now, then choose again.";
 const STALE: &str = "  Not refreshed: these balances are from the last successful read.";
 const RETRY: &str = "  r  Retry   q  Quit";
 const NO_WALLET: &str = "No wallet on this computer yet.";
@@ -226,7 +226,7 @@ pub fn screen(wallet: &Wallet, local: bool, styled: bool) -> String {
     out += &format!("  {}{}\n", label("Wallet"), wallet.address);
     out += &format!("  {}{}\n", label("SOL"), sol(wallet.sol));
     for token in &wallet.tokens {
-        let amount = format!("{:<14}", units(token));
+        let amount = format!("{:<14}", crate::commands::token_units(token));
         out += &format!("  {}{amount}{}\n", label("Token"), short(&token.mint));
     }
     if let Some(fee) = &wallet.fee {
@@ -335,11 +335,17 @@ impl Session {
         None
     }
 
-    fn run(&mut self, items: &[String]) {
+    /// Runs an action on the wallet and fee key shown; a different loaded key refreshes the screen.
+    fn act(&mut self, items: &[String], wallet: &Wallet) {
         match command(items, &self.options) {
-            Ok(args) => {
+            Ok(mut args) => {
                 println!();
-                run_main(args);
+                let fee = wallet.fee.as_ref().map(|f| f.address.clone());
+                args.expect = Some((wallet.address.clone(), fee));
+                let verbose = args.flag("verbose");
+                let result = execute(args);
+                self.changed = matches!(&result, Err(f) if f.text == CHANGED);
+                report(result, verbose);
             }
             Err(text) => eprint!("{text}"),
         }
@@ -361,28 +367,6 @@ impl Session {
         } else {
             basalt_net::devnet()
         }
-    }
-
-    /// True when the key files still hold the wallet and fee key shown; otherwise says so.
-    fn bound(&mut self, wallet: &Wallet) -> bool {
-        let same = || -> Result<bool, Fail> {
-            let (key_path, fee_path) = self.paths("assets")?;
-            let (_, _, address) = crate::commands::wallet_key(&key_path, &self.profile())?;
-            let fee = match &wallet.fee {
-                Some(fee) => {
-                    let payer = basalt_keys::read_fee_key(&fee_path)?;
-                    crate::commands::fee_pubkey(&payer).to_string() == fee.address
-                }
-                None => true,
-            };
-            Ok(fee && address.to_string() == wallet.address)
-        };
-        let bound = matches!(same(), Ok(true));
-        if !bound {
-            println!("\n{CHANGED}");
-            self.changed = true;
-        }
-        bound
     }
 
     fn wallet(&self) -> Result<Wallet, Fail> {
@@ -448,10 +432,7 @@ impl Session {
             }
         };
         let to = self.ask(TO, NOT_ADDRESS, |l| valid_address(l).then(|| l.to_string()))?;
-        if !self.bound(wallet) {
-            return None;
-        }
-        self.run(&send_words(token, &amount, &to));
+        self.act(&send_words(token, &amount, &to), wallet);
         Some(())
     }
 
@@ -489,9 +470,10 @@ impl Session {
                     println!("  {}  {}", at + 1, t.mint);
                 }
                 let at = self.ask(PICK, NOT_CHOICE, |l| pick(l, empty.len()))?;
-                if self.bound(wallet) {
-                    self.run(&words(&["close-token", &empty[at].mint.to_string()]));
-                }
+                self.act(
+                    &words(&["close-token", &empty[at].mint.to_string()]),
+                    wallet,
+                );
             }
             Some(BACKUP_TITLE) => {
                 self.title(BACKUP_TITLE);
@@ -595,8 +577,8 @@ pub fn run(options: Vec<String>) -> i32 {
                 }
             }
             Choice::Reclaim => {
-                if session.bound(&wallet) {
-                    session.run(&words(&["reclaim"]));
+                session.act(&words(&["reclaim"]), &wallet);
+                if !std::mem::take(&mut session.changed) {
                     session.pause(CONTINUE);
                 }
             }
@@ -709,14 +691,21 @@ mod tests {
             sol: 0,
             missing: 0,
         });
-        assert!(session.bound(&shown) && !session.changed);
         let (pa, pb) = (std::fs::read(&a).unwrap(), std::fs::read(&b).unwrap());
         std::fs::write(&a, &pb).unwrap();
-        std::fs::write(&b, &pa).unwrap();
-        assert!(!session.bound(&shown) && session.changed);
+        session.act(&send_words(None, "1", A), &shown);
+        assert!(session.changed);
         std::fs::write(&a, &pa).unwrap();
-        shown.fee.as_mut().unwrap().address = A.into();
-        assert!(!session.bound(&shown));
+        let (_, _, other) = crate::commands::wallet_key(&b, &basalt_net::local()).unwrap();
+        let fee = crate::commands::fee_pubkey(&payer);
+        let same = crate::commands::same_as_shown;
+        assert_eq!(
+            same(Some(&shown.address), &other).unwrap_err().text,
+            CHANGED
+        );
+        assert!(same(Some(&shown.address), &address).is_ok());
+        assert_eq!(same(Some(A), &fee).unwrap_err().text, CHANGED);
+        assert!(same(Some(&fee.to_string()), &fee).is_ok() && same(None, &fee).is_ok());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -727,7 +716,7 @@ mod tests {
         let text = screen(&w, true, false);
         assert!(text.contains(&format!("{RULE}\n{STALE}\n  Wallet    ")));
         assert!(text
-            .contains("  Token     1             So11…112\n  Token     1             US51…LFx\n"));
+            .contains("  Token     1 (unscaled)  So11…112\n  Token     1             US51…LFx\n"));
         assert_eq!(units(&w.tokens[0]), "1");
         assert!(one_unit(&w.tokens[1]) && !one_unit(&w.tokens[0]));
         w.stale = false;

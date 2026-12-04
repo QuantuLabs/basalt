@@ -1,7 +1,7 @@
 //! The commands, as `client/wallet.py` runs them.
 
 use crate::args::Args;
-use crate::{expand, refuse, Fail};
+use crate::{refuse, Fail};
 use basalt_base::{Error, Instruction, Pubkey};
 use basalt_flow::{self as flow, check_spendable, payee_cost, Vault};
 use basalt_keys::{public_key, read_fee_key, read_key, vault_address};
@@ -58,12 +58,12 @@ pub fn command_text(args: &Args, verb: &str, fees: Option<&str>, key: bool) -> S
     if let (true, Some(path)) = (key, args.text("key").filter(|k| !k.is_empty())) {
         parts.extend(["--key".into(), path.into()]);
     }
-    match (fees, args.text("fees").filter(|f| !f.is_empty())) {
-        (Some(fees), _) => parts.extend(["--fees".into(), fees.into()]),
-        (None, Some(path)) if expand("~/.basalt/fees.json") != Path::new(path) => {
-            parts.extend(["--fees".into(), path.into()])
-        }
-        _ => {}
+    let chosen = crate::chosen(&[
+        args.text("fees").map(str::to_string),
+        std::env::var("BASALT_FEES").ok(),
+    ]);
+    if let Some(path) = fees.map(str::to_string).or(chosen) {
+        parts.extend(["--fees".into(), path]);
     }
     parts
         .iter()
@@ -990,6 +990,17 @@ fn unhex(text: &str) -> Vec<u8> {
         .collect()
 }
 
+/// The text when a loaded key differs from the one the session screen shows.
+pub const CHANGED: &str = "The key files changed. Check the wallet shown now, then choose again.";
+
+/// Refuses when the session screen showed another address than the loaded key's.
+pub fn same_as_shown(shown: Option<&str>, loaded: &Pubkey) -> Result<(), Fail> {
+    match shown {
+        Some(shown) if shown != loaded.to_string() => refuse(CHANGED),
+        _ => Ok(()),
+    }
+}
+
 /// The PEM, public key and address of a wallet key file.
 pub type WalletKey = (zeroize::Zeroizing<Vec<u8>>, [u8; 32], Pubkey);
 
@@ -1033,6 +1044,9 @@ pub fn run(args: &Args, profile: &Profile, key_path: Option<PathBuf>, fee_path: 
     } else {
         Some(wallet_key(&key_path, profile)?)
     };
+    if let (Some((shown, _)), Some((_, _, address))) = (&args.expect, &owned) {
+        same_as_shown(Some(shown), address)?;
+    }
     if command == "address" {
         let (_, _, address) = owned.as_ref().unwrap();
         let tty = std::io::stdout().is_terminal();
@@ -1073,6 +1087,9 @@ pub fn run(args: &Args, profile: &Profile, key_path: Option<PathBuf>, fee_path: 
         "assets" => Some(read_fee_key(fee_path)?),
         _ => Some(ensure_fee_key(&rpc, fee_path)?),
     };
+    if let (Some((_, shown)), Some(payer)) = (&args.expect, &payer) {
+        same_as_shown(shown.as_deref(), &fee_pubkey(payer))?;
+    }
     progress_line(&network_label);
     let wallet = if explicit_claim {
         Some(flow::stored_vault(
@@ -1106,7 +1123,7 @@ pub fn run(args: &Args, profile: &Profile, key_path: Option<PathBuf>, fee_path: 
             println!(
                 "Token {} has {} ({} base units) in {}{tail}",
                 token.mint,
-                basalt_wire::display_amount(token.amount, token.decimals),
+                token_units(token),
                 grouped(token.amount),
                 token.address
             );
@@ -1162,22 +1179,37 @@ pub fn reclaim_command(
         .bytes("wallet")
         .map(Pubkey)
         .unwrap_or_else(|| wallet.unwrap().address);
-    let number = args
+    let last = args
         .number("request")
         .unwrap_or_else(|| wallet.unwrap().nonce);
+    let first = if explicit {
+        last
+    } else {
+        last.saturating_sub(EARLIER)
+    };
     let mut approve_reclaim = |cost: &Map<String, Value>| {
         approve(args, "Return the deposit from the interrupted send.", cost)
     };
     let price = args.number("priority_fee").unwrap_or(0);
-    let result = object(flow::reclaim(
-        rpc,
-        program,
-        payer,
-        &target,
-        number,
-        &mut approve_reclaim,
-        price,
-    )?);
+    let mut reclaim_at = |number: u64| -> Result<Map<String, Value>, Fail> {
+        Ok(object(flow::reclaim(
+            rpc,
+            program,
+            payer,
+            &target,
+            number,
+            &mut approve_reclaim,
+            price,
+        )?))
+    };
+    let mut result = reclaim_at(last)?;
+    let waiting = n(&result, "refunded_lamports") > 0;
+    for earlier in (first..last).rev().filter(|_| !waiting) {
+        if receipt_lamports(rpc, program, &target, earlier, payer)? > 0 {
+            result = reclaim_at(earlier)?;
+            break;
+        }
+    }
     let refunded = n(&result, "refunded_lamports");
     if refunded > 0 {
         println!(
@@ -1195,13 +1227,33 @@ pub fn reclaim_command(
             fee_pubkey(payer)
         );
     } else {
-        let earlier = command_text(args, "reclaim", None, false);
+        let requests = if first == last {
+            format!("request {last}")
+        } else {
+            format!("requests {first}–{last}")
+        };
         println!(
-            "No deposit is waiting for request {number} of wallet {target} under fee key {}. For an earlier interrupted send, run {earlier} --wallet {target} --request NUMBER.",
+            "No deposit is waiting for {requests} of wallet {target} under fee key {}.",
             fee_pubkey(payer)
         );
     }
     Ok(Value::Object(result))
+}
+
+/// The amount from base units and decimals, labelled when the RPC displays another amount.
+pub fn token_units(token: &basalt_assets::TokenEntry) -> String {
+    let computed = basalt_wire::display_amount(token.amount, token.decimals);
+    let ui = token.ui_amount.as_str();
+    let ui = if ui.contains('.') {
+        ui.trim_end_matches('0').trim_end_matches('.')
+    } else {
+        ui
+    };
+    if ui == computed {
+        computed
+    } else {
+        format!("{computed} (unscaled)")
+    }
 }
 
 fn token_json(token: &basalt_assets::TokenEntry) -> Value {
@@ -1210,6 +1262,9 @@ fn token_json(token: &basalt_assets::TokenEntry) -> Value {
            "decimals": token.decimals, "ui_amount": basalt_wire::display_amount(token.amount, token.decimals)})
 }
 
+/// How many requests before the current one a bare `reclaim` looks at.
+const EARLIER: u64 = 16;
+
 /// Lamports of the deposit an interrupted send left behind for this wallet and fee key; 0 when none.
 pub fn waiting_deposit(
     rpc: &Rpc,
@@ -1217,11 +1272,22 @@ pub fn waiting_deposit(
     wallet: &Vault,
     payer: &SigningKey,
 ) -> Result<u64, Fail> {
+    receipt_lamports(rpc, program, &wallet.address, wallet.nonce, payer)
+}
+
+/// Lamports of the receipt this fee key paid for one request of a wallet; 0 when none.
+fn receipt_lamports(
+    rpc: &Rpc,
+    program: &Pubkey,
+    wallet: &Pubkey,
+    request: u64,
+    payer: &SigningKey,
+) -> Result<u64, Fail> {
     let (_, receipt) = basalt_wire::receipt_address(
         &payer.to_bytes(),
         &fee_pubkey(payer),
-        &wallet.address,
-        wallet.nonce,
+        wallet,
+        request,
         program,
     );
     Ok(match read_account(rpc, &receipt)? {
@@ -1260,6 +1326,36 @@ pub fn ensure_fee_key(rpc: &Rpc, fee_path: &Path) -> Result<SigningKey, Fail> {
 mod tests {
     use super::*;
     use basalt_base::AccountMeta;
+
+    #[test]
+    fn fee_path_kept_when_chosen() {
+        let default = crate::expand("~/.basalt/fees.json").display().to_string();
+        let mut args = Args::default();
+        args.values
+            .insert("fees", crate::args::Value::Text(default.clone()));
+        let line = command_text(&args, "reclaim", None, false);
+        assert_eq!(line, format!("basalt reclaim --fees {}", quote(&default)));
+        std::env::set_var("BASALT_FEES", &default);
+        let line = command_text(&Args::default(), "reclaim", None, false);
+        std::env::remove_var("BASALT_FEES");
+        assert_eq!(line, format!("basalt reclaim --fees {}", quote(&default)));
+    }
+
+    #[test]
+    fn unscaled_label() {
+        let token = |ui: &str| basalt_assets::TokenEntry {
+            address: key(1),
+            token_program: key(2),
+            mint: key(3),
+            associated: true,
+            amount: 100,
+            decimals: 2,
+            ui_amount: ui.into(),
+        };
+        assert_eq!(token_units(&token("2")), "1 (unscaled)");
+        assert_eq!(token_units(&token("1")), "1");
+        assert_eq!(token_units(&token("1.00")), "1");
+    }
 
     fn key(byte: u8) -> Pubkey {
         Pubkey([byte; 32])

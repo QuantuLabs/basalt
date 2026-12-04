@@ -141,6 +141,13 @@ def display_amount(amount, decimals):
     return (digits[:-decimals] + "." + digits[-decimals:]).rstrip("0").rstrip(".")
 
 
+def token_units(token):
+    computed = display_amount(token["amount"], token["decimals"])
+    ui = token["ui_amount"]
+    ui = ui.rstrip("0").rstrip(".") if "." in ui else ui
+    return computed if ui == computed else f"{computed} (unscaled)"
+
+
 def send_amount(value, decimals, raw):
     if raw:
         return positive_amount(value)
@@ -275,6 +282,9 @@ def key_paths(args, profile):
     return key, fees
 
 
+EARLIER = 16
+
+
 def command_text(args, verb, fees=None, key=True):
     import shlex
 
@@ -286,8 +296,8 @@ def command_text(args, verb, fees=None, key=True):
         parts.extend(("--key", args.key))
     if fees:
         parts.extend(("--fees", fees))
-    elif getattr(args, "fees", None) and args.fees != os.path.expanduser("~/.basalt/fees.json"):
-        parts.extend(("--fees", args.fees))
+    elif getattr(args, "fees", None) or os.environ.get("BASALT_FEES"):
+        parts.extend(("--fees", getattr(args, "fees", None) or os.environ["BASALT_FEES"]))
     return shlex.join(parts)
 
 
@@ -694,7 +704,7 @@ def command_parser():
 
 
 def run(args, profile, key_path, fee_path):
-    from localnet import _open, _vault_state, fee_budget, read_fee_key, reclaim, stored_vault
+    from localnet import _open, _vault_state, fee_budget, read_account, read_fee_key, receipt_address, reclaim, stored_vault
     import localnet
     localnet.RECLAIM = command_text(args, "reclaim", fee_path)
     from assets import list_tokens
@@ -737,7 +747,7 @@ def run(args, profile, key_path, fee_path):
         balances = print_sol(rpc, wallet, payer and payer.pubkey())
         tokens = list_tokens(rpc, wallet.address)
         for token in tokens:
-            print(f"Token {token['mint']} has {display_amount(token['amount'], token['decimals'])} ({token['amount']:,} base units) "
+            print(f"Token {token['mint']} has {token_units(token)} ({token['amount']:,} base units) "
                   f"in {token['address']}" + ("." if token["associated"] else
                                               ", a token account that send and close-token do not use."))
         if payer:
@@ -750,18 +760,26 @@ def run(args, profile, key_path, fee_path):
         if explicit_reclaim != (args.request is not None):
             raise ValueError("Give both the wallet address and request number, or omit both.")
         target = solana_pubkey().from_bytes(args.wallet) if explicit_reclaim else wallet.address
-        number = args.request if explicit_reclaim else wallet.nonce
-        result = reclaim(rpc, program, payer, target, number,
-                         lambda cost: approve(args, "Return the deposit from the interrupted send.", cost),
-                         args.priority_fee)
+        last = args.request if explicit_reclaim else wallet.nonce
+        first = last if explicit_reclaim else max(last - EARLIER, 0)
+
+        def reclaim_at(number):
+            return reclaim(rpc, program, payer, target, number,
+                           lambda cost: approve(args, "Return the deposit from the interrupted send.", cost),
+                           args.priority_fee)
+        result = reclaim_at(last)
+        for earlier in range(last - 1, first - 1, -1) if not result["refunded_lamports"] else ():
+            account = read_account(rpc, receipt_address(payer, target, earlier, program)[1])
+            if account and account[0] == str(program) and account[2]:
+                result = reclaim_at(earlier)
+                break
         if result["refunded_lamports"]:
             print(f"Confirmed {result['signature']}")
             print(f"Returned {'' if result['settled'] else 'about '}{result['refunded_lamports']:,} lamports "
                   f"to {payer.pubkey()}.")
         else:
-            earlier = command_text(args, "reclaim", key=False)
-            print(f"No deposit is waiting for request {number} of wallet {target} under fee key {payer.pubkey()}. "
-                  f"For an earlier interrupted send, run {earlier} --wallet {target} --request NUMBER.")
+            requests = f"request {last}" if first == last else f"requests {first}–{last}"
+            print(f"No deposit is waiting for {requests} of wallet {target} under fee key {payer.pubkey()}.")
         return result
 
     def sign(request):

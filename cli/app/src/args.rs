@@ -32,6 +32,8 @@ pub enum Value {
 pub struct Args {
     pub command: String,
     pub values: BTreeMap<&'static str, Value>,
+    /// The wallet and fee addresses on the session screen; set only by the session.
+    pub expect: Option<(String, Option<String>)>,
 }
 
 impl Args {

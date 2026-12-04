@@ -11,7 +11,7 @@
  ],
  "files": {
   "fees.json": "[9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,253,23,36,56,90,160,199,91,100,251,120,205,96,47,161,217,145,253,235,247,107,19,197,142,215,2,234,200,53,233,246,24]",
-  "key.pem": "-----BEGIN PRIVATE KEY-----\nMFICAQAwCwYJYIZIAWUDBAMUBEDmis8O73Dn5pKiDSUoU+juSMO8DjH80LD1VZGp\n0SakdkIpS95rugv43DSkEg+mPGdNLfil074OyqLtOE4mkyur\n-----END PRIVATE KEY-----\n"
+  "key.pem": "-----BEGIN PRIVATE KEY-----\nMFICAQAwCwYJYIZIAWUDBAMUBEBzVOXbv/9Uf9KUZk+VpEA42mYcwzucmzfhXZK0\nWQ9LtwVRzPuotvvXwsJ7YpPmVLZwKuOUC/fl5c2FC0bQ6D5i\n-----END PRIVATE KEY-----\n"
  },
  "genpkey": null,
  "feekey": null,
@@ -58,7 +58,7 @@
   {
    "method": "getAccountInfo",
    "params": [
-    "Ci5757gm4w1C21CqJCyeJm4q47zPP2sHcG69D1GWNMsX",
+    "4JC16N7BQ7FymQpTcdHyDhnocUUffdHc7SBmbhwLDUAH",
     {
      "commitment": "confirmed",
      "encoding": "base64"
@@ -72,7 +72,7 @@
     },
     "value": {
      "data": [
-      "UUtFRVBWMDFCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkIpS95rugv43DSkEg+mPGdNLfil074OyqLtOE4mkyurBQAAAAAAAAD/",
+      "UUtFRVBWMDFCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQgVRzPuotvvXwsJ7YpPmVLZwKuOUC/fl5c2FC0bQ6D5iBQAAAAAAAAD9",
       "base64"
      ],
      "executable": false,
@@ -86,7 +86,97 @@
   {
    "method": "getAccountInfo",
    "params": [
-    "ETy31cugMWGGDzq4e9jtBaWJtRWPNbxwkkcBSxAo1QvE",
+    "BiqdAPzhrphHTfWU93U9avoVTr4mSNkzL4j99foeaYY",
+    {
+     "commitment": "confirmed",
+     "encoding": "base64"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": null
+   }
+  },
+  {
+   "method": "getAccountInfo",
+   "params": [
+    "2cjHZ71QktAC9pgcHpYpdZWeUEENLHAqjezjGLnkjUzU",
+    {
+     "commitment": "confirmed",
+     "encoding": "base64"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": null
+   }
+  },
+  {
+   "method": "getAccountInfo",
+   "params": [
+    "6x66KRCRYzT7qBDHUeKpL3EtcaxJjadxuLbKcgz5qH9S",
+    {
+     "commitment": "confirmed",
+     "encoding": "base64"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": null
+   }
+  },
+  {
+   "method": "getAccountInfo",
+   "params": [
+    "A9eHYjjVfxNJyYpXRjDjx1D27BMnx4HkwsBZT2SC9Wz1",
+    {
+     "commitment": "confirmed",
+     "encoding": "base64"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": null
+   }
+  },
+  {
+   "method": "getAccountInfo",
+   "params": [
+    "zponA3dF383HN9v79JAEDZkewMeRn95JFp47Dngo8Nt",
+    {
+     "commitment": "confirmed",
+     "encoding": "base64"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": null
+   }
+  },
+  {
+   "method": "getAccountInfo",
+   "params": [
+    "AP5eHG1XrJw1VwxFHCMKKzGFHzWiR3oYrkiBDHGdj924",
     {
      "commitment": "confirmed",
      "encoding": "base64"
@@ -103,7 +193,7 @@
   }
  ],
  "transactions": [],
- "stdout": "Local network for test SOL.\nNo deposit is waiting for request 5 of wallet Ci5757gm4w1C21CqJCyeJm4q47zPP2sHcG69D1GWNMsX under fee key J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf. For an earlier interrupted send, run ./basalt --local reclaim --fees fees.json --wallet Ci5757gm4w1C21CqJCyeJm4q47zPP2sHcG69D1GWNMsX --request NUMBER.\n",
+ "stdout": "Local network for test SOL.\nNo deposit is waiting for requests 0\u20135 of wallet 4JC16N7BQ7FymQpTcdHyDhnocUUffdHc7SBmbhwLDUAH under fee key J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf.\n",
  "stderr": "",
  "exit_code": 0
 }

@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+import os
 from unittest.mock import patch
 
 from solders.keypair import Keypair
@@ -51,6 +52,14 @@ if __name__ == "__main__":
     assert wallet.send_amount("0.25", 9, False) == 250_000_000
     assert wallet.send_amount("2.50", 2, False) == 250
     assert wallet.display_amount(250, 2) == "2.5"
+    token = {"amount": 100, "decimals": 2}
+    assert [wallet.token_units({**token, "ui_amount": ui}) for ui in ("2", "1", "1.00")] == ["1 (unscaled)", "1", "1"]
+    default = os.path.expanduser("~/.basalt/fees.json")
+    given = argparse.Namespace(local=False, fees=default)
+    assert wallet.command_text(given, "reclaim", key=False) == f"./basalt reclaim --fees {default}"
+    os.environ["BASALT_FEES"] = default
+    assert wallet.command_text(argparse.Namespace(local=False), "reclaim", key=False) == f"./basalt reclaim --fees {default}"
+    del os.environ["BASALT_FEES"]
     assert positive_amount("18446744073709551615") == (1 << 64) - 1
     assert recipient_address(str(vault)) == bytes(vault)
     for parse, value in [(positive_amount, x) for x in ("0", "-1", "18446744073709551616")] + [(recipient_address, "?")]:

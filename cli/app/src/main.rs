@@ -99,7 +99,8 @@ fn real(path: &Path) -> PathBuf {
     out
 }
 
-fn chosen(values: &[Option<String>]) -> Option<String> {
+/// The first non-empty value.
+pub fn chosen(values: &[Option<String>]) -> Option<String> {
     values
         .iter()
         .flatten()
@@ -185,16 +186,13 @@ fn main() {
 }
 
 /// Runs a parsed command as Python's `main` does and returns the exit code.
-pub fn run_main(mut args: Args) -> i32 {
+pub fn run_main(args: Args) -> i32 {
     let verbose = args.flag("verbose");
-    let result = (|| {
-        let profile = profile(&args)?;
-        let (key_path, fee_path) = key_paths(&args, &profile)?;
-        args.values
-            .entry("priority_fee")
-            .or_insert(args::Value::Number(0));
-        commands::run(&args, &profile, key_path, &fee_path)
-    })();
+    report(execute(args), verbose)
+}
+
+/// Prints a command result as `run_main` does and returns the exit code.
+pub fn report(result: Result<Value, Fail>, verbose: bool) -> i32 {
     match result {
         Ok(value) => {
             if verbose && value != Value::Null {
@@ -210,6 +208,16 @@ pub fn run_main(mut args: Args) -> i32 {
             2
         }
     }
+}
+
+/// Runs a parsed command and returns its result without printing it.
+pub fn execute(mut args: Args) -> Result<Value, Fail> {
+    let profile = profile(&args)?;
+    let (key_path, fee_path) = key_paths(&args, &profile)?;
+    args.values
+        .entry("priority_fee")
+        .or_insert(args::Value::Number(0));
+    commands::run(&args, &profile, key_path, &fee_path)
 }
 
 /// The network chosen by `--local` or `--devnet`.

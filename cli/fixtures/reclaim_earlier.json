@@ -1,0 +1,351 @@
+{
+ "name": "reclaim_earlier",
+ "argv": [
+  "--local",
+  "reclaim",
+  "--key",
+  "key.pem",
+  "--fees",
+  "fees.json",
+  "--yes"
+ ],
+ "files": {
+  "fees.json": "[9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,253,23,36,56,90,160,199,91,100,251,120,205,96,47,161,217,145,253,235,247,107,19,197,142,215,2,234,200,53,233,246,24]",
+  "key.pem": "-----BEGIN PRIVATE KEY-----\nMFICAQAwCwYJYIZIAWUDBAMUBEBzVOXbv/9Uf9KUZk+VpEA42mYcwzucmzfhXZK0\nWQ9LtwVRzPuotvvXwsJ7YpPmVLZwKuOUC/fl5c2FC0bQ6D5i\n-----END PRIVATE KEY-----\n"
+ },
+ "genpkey": null,
+ "feekey": null,
+ "signatures": [],
+ "exchanges": [
+  {
+   "method": "getGenesisHash",
+   "params": [],
+   "status": 200,
+   "result": "4uhcVJyU9pJkvQyS88uRDiswHXSCkY3zQawwpjk2NsNY"
+  },
+  {
+   "method": "getAccountInfo",
+   "params": [
+    "7VDNjuhymdWkPh1isgKCw36ESFCKf6uieAyzbVJWiyxs",
+    {
+     "commitment": "confirmed",
+     "encoding": "base64",
+     "dataSlice": {
+      "offset": 0,
+      "length": 0
+     }
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": {
+     "data": [
+      "",
+      "base64"
+     ],
+     "executable": true,
+     "lamports": 1141440,
+     "owner": "BPFLoaderUpgradeab1e11111111111111111111111",
+     "rentEpoch": 18446744073709551615,
+     "space": 36
+    }
+   }
+  },
+  {
+   "method": "getAccountInfo",
+   "params": [
+    "4JC16N7BQ7FymQpTcdHyDhnocUUffdHc7SBmbhwLDUAH",
+    {
+     "commitment": "confirmed",
+     "encoding": "base64"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": {
+     "data": [
+      "UUtFRVBWMDFCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQgVRzPuotvvXwsJ7YpPmVLZwKuOUC/fl5c2FC0bQ6D5iBgAAAAAAAAD9",
+      "base64"
+     ],
+     "executable": false,
+     "lamports": 2000000000,
+     "owner": "7VDNjuhymdWkPh1isgKCw36ESFCKf6uieAyzbVJWiyxs",
+     "rentEpoch": 18446744073709551615,
+     "space": 81
+    }
+   }
+  },
+  {
+   "method": "getAccountInfo",
+   "params": [
+    "5yxob5zDY6UZTtKKFfHKog8VUQXEsRzoUWk34D9GwfiX",
+    {
+     "commitment": "confirmed",
+     "encoding": "base64"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": null
+   }
+  },
+  {
+   "method": "getAccountInfo",
+   "params": [
+    "BiqdAPzhrphHTfWU93U9avoVTr4mSNkzL4j99foeaYY",
+    {
+     "commitment": "confirmed",
+     "encoding": "base64"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": {
+     "data": [
+      "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "base64"
+     ],
+     "executable": false,
+     "lamports": 1538160,
+     "owner": "7VDNjuhymdWkPh1isgKCw36ESFCKf6uieAyzbVJWiyxs",
+     "rentEpoch": 18446744073709551615,
+     "space": 93
+    }
+   }
+  },
+  {
+   "method": "getAccountInfo",
+   "params": [
+    "BiqdAPzhrphHTfWU93U9avoVTr4mSNkzL4j99foeaYY",
+    {
+     "commitment": "confirmed",
+     "encoding": "base64"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": {
+     "data": [
+      "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "base64"
+     ],
+     "executable": false,
+     "lamports": 1538160,
+     "owner": "7VDNjuhymdWkPh1isgKCw36ESFCKf6uieAyzbVJWiyxs",
+     "rentEpoch": 18446744073709551615,
+     "space": 93
+    }
+   }
+  },
+  {
+   "method": "getLatestBlockhash",
+   "params": [
+    {
+     "commitment": "confirmed"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": {
+     "blockhash": "9fXbjm2vPXbVc1P5W8f2YbXSo2eQmbDDZ3FJpThJ8rSD",
+     "lastValidBlockHeight": 400150
+    }
+   }
+  },
+  {
+   "method": "getFeeForMessage",
+   "params": [
+    "gQEAAAgAAACAvCoaMmH34QN5+bhIPm8m3DBaTa6fEXcqikMOiI3UwgAB/RckOFqgx1tk+3jNYC+h2ZH96/drE8WO1wLqyDXp9hgAAAAE",
+    {
+     "commitment": "confirmed"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": 5000
+   }
+  },
+  {
+   "method": "getBalance",
+   "params": [
+    "J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf",
+    {
+     "commitment": "confirmed"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": 50000000
+   }
+  },
+  {
+   "method": "getMinimumBalanceForRentExemption",
+   "params": [
+    0,
+    {
+     "commitment": "confirmed"
+    }
+   ],
+   "status": 200,
+   "result": 890880
+  },
+  {
+   "method": "getLatestBlockhash",
+   "params": [
+    {
+     "commitment": "confirmed"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": {
+     "blockhash": "9fXbjm2vPXbVc1P5W8f2YbXSo2eQmbDDZ3FJpThJ8rSD",
+     "lastValidBlockHeight": 400150
+    }
+   }
+  },
+  {
+   "method": "simulateTransaction",
+   "params": [
+    "gQEAAQwAAACAvCoaMmH34QN5+bhIPm8m3DBaTa6fEXcqikMOiI3UwgED/RckOFqgx1tk+3jNYC+h2ZH96/drE8WO1wLqyDXp9hgCvx1mrWj4fmBSK0nk7N9aU7O/yD+Za18oNvElUhlxMWBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgwFwVAAAAAAQCAhEAAAEHOTZiZWMwZTFiYjZkNTlhYgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+    {
+     "commitment": "confirmed",
+     "encoding": "base64"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": {
+     "err": null,
+     "logs": [],
+     "accounts": null,
+     "unitsConsumed": 23456,
+     "returnData": null,
+     "innerInstructions": null,
+     "replacementBlockhash": null
+    }
+   }
+  },
+  {
+   "method": "sendTransaction",
+   "params": [
+    "gQEAAQwAAACAvCoaMmH34QN5+bhIPm8m3DBaTa6fEXcqikMOiI3UwgED/RckOFqgx1tk+3jNYC+h2ZH96/drE8WO1wLqyDXp9hgCvx1mrWj4fmBSK0nk7N9aU7O/yD+Za18oNvElUhlxMWBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgNWAAAAAAAAQCAhEAAAEHOTZiZWMwZTFiYjZkNTlhYqj2dEJZnzhVjXLcZMm7rXUvyDx21X+5xEwx44CBwG24CImHaLZB7OD3ACvT3sRwrbhIoYpahm81gu7SQcTSxwc=",
+    {
+     "preflightCommitment": "confirmed",
+     "encoding": "base64",
+     "maxRetries": 0
+    }
+   ],
+   "status": 200,
+   "result": "4NvwyaWXM3M6Pra3zamCDqZEnA13DdGbxegJdQFDY2mNrbB6Qk8DJ5rwcWdJ9d7ZvJsfHmRbMSqAZZTZYu8d8yJN"
+  },
+  {
+   "method": "getSignatureStatuses",
+   "params": [
+    [
+     "4NvwyaWXM3M6Pra3zamCDqZEnA13DdGbxegJdQFDY2mNrbB6Qk8DJ5rwcWdJ9d7ZvJsfHmRbMSqAZZTZYu8d8yJN"
+    ]
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": [
+     {
+      "slot": 400001,
+      "confirmations": null,
+      "err": null,
+      "status": {
+       "Ok": null
+      },
+      "confirmationStatus": "confirmed"
+     }
+    ]
+   }
+  },
+  {
+   "method": "getTransaction",
+   "params": [
+    "4NvwyaWXM3M6Pra3zamCDqZEnA13DdGbxegJdQFDY2mNrbB6Qk8DJ5rwcWdJ9d7ZvJsfHmRbMSqAZZTZYu8d8yJN",
+    {
+     "commitment": "confirmed",
+     "encoding": "json",
+     "maxSupportedTransactionVersion": 1
+    }
+   ],
+   "status": 200,
+   "result": null
+  }
+ ],
+ "transactions": [
+  {
+   "exchange": 12,
+   "base64": "gQEAAQwAAACAvCoaMmH34QN5+bhIPm8m3DBaTa6fEXcqikMOiI3UwgED/RckOFqgx1tk+3jNYC+h2ZH96/drE8WO1wLqyDXp9hgCvx1mrWj4fmBSK0nk7N9aU7O/yD+Za18oNvElUhlxMWBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgNWAAAAAAAAQCAhEAAAEHOTZiZWMwZTFiYjZkNTlhYqj2dEJZnzhVjXLcZMm7rXUvyDx21X+5xEwx44CBwG24CImHaLZB7OD3ACvT3sRwrbhIoYpahm81gu7SQcTSxwc=",
+   "signature": "4NvwyaWXM3M6Pra3zamCDqZEnA13DdGbxegJdQFDY2mNrbB6Qk8DJ5rwcWdJ9d7ZvJsfHmRbMSqAZZTZYu8d8yJN",
+   "blockhash": "9fXbjm2vPXbVc1P5W8f2YbXSo2eQmbDDZ3FJpThJ8rSD",
+   "instructions": [
+    {
+     "program": "7VDNjuhymdWkPh1isgKCw36ESFCKf6uieAyzbVJWiyxs",
+     "accounts": [
+      [
+       "J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf",
+       true,
+       true
+      ],
+      [
+       "BiqdAPzhrphHTfWU93U9avoVTr4mSNkzL4j99foeaYY",
+       false,
+       true
+      ]
+     ],
+     "data": "Bzk2YmVjMGUxYmI2ZDU5YWI="
+    }
+   ]
+  }
+ ],
+ "stdout": "Local network for test SOL.\nReturn the deposit from the interrupted send.\nNetwork fees 5,000 lamports.\nThe temporary account holds 1,538,160 lamports, with 0 from the fee address now. All return when finished.\nConfirmed 4NvwyaWXM3M6Pra3zamCDqZEnA13DdGbxegJdQFDY2mNrbB6Qk8DJ5rwcWdJ9d7ZvJsfHmRbMSqAZZTZYu8d8yJN\nReturned about 1,538,160 lamports to J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf.\n",
+ "stderr": "",
+ "exit_code": 0
+}
