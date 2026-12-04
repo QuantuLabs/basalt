@@ -116,7 +116,10 @@ class World:
         self.genesis, self.program = genesis, program
         self.accounts = {str(a): (owner, data, lamports) for a, owner, data, lamports in accounts}
         self.accounts.setdefault(str(FEE_ADDRESS), (SYSTEM, b"", fee_lamports))
-        self.tokens = list(tokens)
+        self.tokens = [{key: value for key, value in token.items() if key != "mint"} for token in tokens]
+        for token in tokens:
+            mint, program, data = token["mint"]
+            self.accounts.setdefault(str(mint), (program, data, rent(len(data))))
         self.busy = dict(busy or {})
         self.refuse = refuse_simulation
 
@@ -153,7 +156,7 @@ class World:
     def getAccountInfo(self, address, options):
         if self.program is not None and address in self.program:
             return self.context({"data": [base64.b64encode(self.program[address]).decode(), "base64"],
-                                 "executable": address == str(MAINNET_PROGRAM), "lamports": 1141440, "owner": LOADER,
+                                 "executable": self.program[address][:1] == b"\x02", "lamports": 1141440, "owner": LOADER,
                                  "rentEpoch": 18446744073709551615, "space": len(self.program[address])})
         if address == str(PROGRAM):
             return self.context({"data": ["", "base64"], "executable": True, "lamports": 1141440,
@@ -165,8 +168,15 @@ class World:
                              "lamports": lamports, "owner": owner, "rentEpoch": 18446744073709551615,
                              "space": len(data)})
 
-    def getTokenAccountsByOwner(self, owner, program, options):
-        return self.context([token for token in self.tokens if token["account"]["owner"] == program["programId"]])
+    def getTokenAccountsByOwner(self, owner, wanted, options):
+        def matches(token):
+            if "mint" in wanted:
+                return base64.b64decode(token["account"]["data"][0])[:32] == bytes(Pubkey.from_string(wanted["mint"]))
+            return token["account"]["owner"] == wanted["programId"]
+        return self.context([token for token in self.tokens if matches(token)])
+
+    def getMultipleAccounts(self, addresses, options):
+        return self.context([self.getAccountInfo(address, options)["value"] for address in addresses])
 
     def simulateTransaction(self, wire, options):
         err = {"InstructionError": [0, {"Custom": 17}]} if self.refuse else None
@@ -184,14 +194,12 @@ class World:
         return None
 
 
-def listed(address, mint, program, amount, decimals, ui):
+def listed(address, mint, program, amount, decimals, extensions=b"", owner=None):
+    """A token account as the sliced listing gives it, with its mint for the world to hold."""
+    data = bytes(mint) + bytes(owner or VAULT) + struct.pack("<Q", amount)
     return {"pubkey": str(address), "account": {
         "owner": program, "executable": False, "lamports": rent(165), "rentEpoch": 18446744073709551615, "space": 165,
-        "data": {"program": "spl-token" if program == TOKEN else "spl-token-2022", "space": 165, "parsed": {
-            "type": "account", "info": {"mint": str(mint), "owner": str(VAULT), "state": "initialized",
-                                        "isNative": False, "tokenAmount": {
-                                            "amount": str(amount), "decimals": decimals,
-                                            "uiAmount": float(ui), "uiAmountString": ui}}}}}}
+        "data": [base64.b64encode(data).decode(), "base64"]}, "mint": (mint, program, mint_data(decimals, 10**9, extensions))}
 
 
 def opened(balance=2_000_000_000, nonce=3, head=None, expiry=0):
@@ -219,14 +227,27 @@ HEAD, FIRST = plan_state()
 RECEIPT = receipt_address(PAYER, VAULT, 5, PROGRAM)[1]
 SPL_SOURCE = ata(VAULT, MINT, TOKEN)
 SEND = ["--local", "send", *KEY_ARGS, "--yes"]
-MAINNET_PROGRAM = Pubkey.from_bytes(network.PROGRAM)
+MAINNET_PROGRAM = Pubkey.from_bytes(network.MAINNET_PROGRAM)
 MAINNET_VAULT = Pubkey.find_program_address([wallet.VAULT_SEED, bytes(Pubkey.from_string(network.MAINNET_GENESIS)), KEY],
                                             MAINNET_PROGRAM)[0]
-PROGRAM_DATA = Pubkey.find_program_address([bytes(MAINNET_PROGRAM)], Pubkey.from_string(LOADER))[0]
-with open(os.path.join(ROOT, "cli", "net", "tests", "accepted_program.so"), "rb") as _file:
-    DEPLOYED = {str(MAINNET_PROGRAM): b"\x02\0\0\0" + bytes(PROGRAM_DATA),
-                str(PROGRAM_DATA): b"\x03\0\0\0" + bytes(41) + _file.read() + bytes(512)}
+
+
+def deployed(program):
+    data = Pubkey.find_program_address([bytes(program)], Pubkey.from_string(LOADER))[0]
+    with open(os.path.join(ROOT, "cli", "net", "tests", "accepted_program.so"), "rb") as file:
+        return {str(program): b"\x02\0\0\0" + bytes(data), str(data): b"\x03\0\0\0" + bytes(41) + file.read() + bytes(512)}
+
+
+DEPLOYED = deployed(MAINNET_PROGRAM)
+DEVNET_DEPLOYED = deployed(Pubkey.from_bytes(network.PROGRAM))
 MAINNET_SEND = ["--rpc", "{RPC}", "send", str(RECIPIENT), "0.1", *KEY_ARGS, "--yes"]
+
+
+
+def held(count, first=40, amount=1_000_000):
+    """Associated token accounts holding `count` tokens of distinct mints."""
+    return [listed(ata(VAULT, addr(first + at), TOKEN), addr(first + at), TOKEN, amount + at if amount else 0, 6) for at in range(count)]
+
 
 SCENARIOS = {
     "mainnet_program_absent": (MAINNET_SEND, World(genesis=network.MAINNET_GENESIS, program={}), True),
@@ -236,17 +257,22 @@ SCENARIOS = {
     "endpoint_wrong_genesis": (["--network", "devnet", "--rpc", "{RPC}", "assets", *KEY_ARGS], World(), True),
     "endpoint_http_refused": (["--rpc", "http://rpc.example.com/v1/k", "assets", *KEY_ARGS], World(), True),
     "devnet_flag_assets": (["--devnet", "--rpc", "{RPC}", "assets", *KEY_ARGS],
-                           World(genesis=network.DEVNET_GENESIS, program=DEPLOYED), True),
+                           World(genesis=network.DEVNET_GENESIS, program=DEVNET_DEPLOYED), True),
     "devnet_network_assets": (["--network", "devnet", "--rpc", "{RPC}", "assets", *KEY_ARGS],
-                              World(genesis=network.DEVNET_GENESIS, program=DEPLOYED), True),
+                              World(genesis=network.DEVNET_GENESIS, program=DEVNET_DEPLOYED), True),
     "network_unknown_refused": (["--network", "testnet", "assets", *KEY_ARGS], World(), True),
     "new": (["--local", "new", *KEY_ARGS], World(), False),
     "address": (["--local", "address", *KEY_ARGS], World(), True),
     "assets_empty": (["--local", "assets", *KEY_ARGS], World(), True),
     "assets_filled": (["--local", "assets", *KEY_ARGS], World([opened()], [
-        listed(SPL_SOURCE, MINT, TOKEN, 1_500_000, 6, "1.5"),
-        listed(addr(30), MINT22, TOKEN_2022, 42, 0, "42"),
+        listed(SPL_SOURCE, MINT, TOKEN, 1_500_000, 6),
+        listed(addr(30), MINT22, TOKEN_2022, 42, 0),
     ]), True),
+    "assets_tokens_0": (["--local", "assets", *KEY_ARGS], World([opened()]), True),
+    "assets_tokens_3": (["--local", "assets", *KEY_ARGS], World([opened()], held(3)[::-1]), True),
+    "assets_tokens_25": (["--local", "assets", *KEY_ARGS], World([opened()], held(25)), True),
+    "assets_empty_accounts_4": (["--local", "assets", *KEY_ARGS], World([opened()], held(1) + held(4, 80, 0)), True),
+    "assets_all_empty_4": (["--local", "assets", "--all", *KEY_ARGS], World([opened()], held(1) + held(4, 80, 0)), True),
     "send_sol_first": ([*SEND[:2], str(RECIPIENT), "0.1", *SEND[2:]], World([unopened()]), True),
     "send_sol_later": ([*SEND[:2], str(RECIPIENT), "0.25", *SEND[2:]], World([opened(), recipient()]), True),
     "send_sol_below_minimum": ([*SEND[:2], str(RECIPIENT), "1.999", *SEND[2:]], World([opened(), recipient()]), True),
@@ -329,6 +355,9 @@ BASALT_ONLY = {
 BASALT_ONLY["session_first_start"] = (["--local"], World(), {".basalt/fees.json": PAYER.to_json()}, "\n\nq\n")
 BASALT_ONLY["session_send_sol"] = (["--local", *KEY_ARGS], World([opened(), recipient()]),
                                    {"key.pem": PEM, "fees.json": PAYER.to_json()}, f"1\n0.25\n{RECIPIENT}\ny\n\nq\n")
+
+BASALT_ONLY["session_tokens_25"] = (["--local", *KEY_ARGS], World([opened()], held(25)),
+                                    {"key.pem": PEM, "fees.json": PAYER.to_json()}, "n\np\nq\n")
 
 BORROWED = {"fee_key_created": "send_sol_later", "send_guided_spl": "send_spl_existing",
             "session_send_sol": "send_sol_later"}

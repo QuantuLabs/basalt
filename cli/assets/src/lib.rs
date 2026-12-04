@@ -422,8 +422,22 @@ pub fn prepare_token(
 }
 
 fn held_elsewhere(reader: &dyn Reader, vault: &Pubkey, mint: &Pubkey) -> Result<(), Error> {
-    for token in list_tokens(reader, vault)? {
-        if token.mint == *mint && !token.associated {
+    let response = reader.rpc(
+        "getTokenAccountsByOwner",
+        json!([vault.to_string(), {"mint": mint.to_string()},
+               {"encoding": "base64", "dataSlice": {"offset": 0, "length": 72}, "commitment": "confirmed"}]),
+    )?;
+    let entries = response
+        .get("value")
+        .and_then(Value::as_array)
+        .ok_or_else(|| refused("invalid token account listing response"))?;
+    for entry in entries {
+        let token = [TOKEN, TOKEN_2022]
+            .iter()
+            .find_map(|program| parse_entry(entry, program, vault))
+            .ok_or_else(|| refused("invalid token account listing"))?;
+        let associated = token.address == associated_address(vault, mint, &token.token_program)?;
+        if token.mint == *mint && !associated {
             return Err(refused(format!(
                 "This token is held in a token account that this command does not send from: {}.",
                 token.address
@@ -609,88 +623,222 @@ pub struct TokenEntry {
     pub associated: bool,
     /// Balance in base units.
     pub amount: u64,
-    /// Decimal places of the token.
+    /// Decimal places of the token, read from the mint by `describe`.
     pub decimals: u8,
-    /// Balance as the RPC formats it.
-    pub ui_amount: String,
+    /// True when the mint carries the scaled amount or interest extension.
+    pub scaled: bool,
 }
 
-fn parse_entry(
-    entry: &Value,
-    program: &Pubkey,
-    vault: &Pubkey,
-    seen: &BTreeSet<Pubkey>,
-) -> Option<TokenEntry> {
+/// Most token accounts one listing call can return.
+pub const LISTING_LIMIT: usize = 20_000;
+
+/// The vault's token accounts: those with a balance by mint, the empty ones, or a count past the limit.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Listing {
+    /// Accounts with a balance, ordered by mint then address.
+    pub tokens: Vec<TokenEntry>,
+    /// Accounts with a zero balance, in the same order.
+    pub empty: Vec<TokenEntry>,
+    /// Number of accounts seen when one call returned more than `LISTING_LIMIT`.
+    pub over: Option<usize>,
+}
+
+/// The text shown when a wallet has more token accounts than one listing can hold.
+pub fn over_limit_text(count: usize) -> String {
+    format!(
+        "This wallet has more token accounts than Basalt can list ({count}+). Send by mint address: basalt send AMOUNT MINT RECIPIENT."
+    )
+}
+
+fn parse_entry(entry: &Value, program: &Pubkey, vault: &Pubkey) -> Option<TokenEntry> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
     let address: Pubkey = entry.get("pubkey")?.as_str()?.parse().ok()?;
     let account = entry.get("account")?;
-    let data = account.get("data")?;
-    let parsed = data.get("parsed")?;
-    let info = parsed.get("info")?;
-    let mint: Pubkey = info.get("mint")?.as_str()?.parse().ok()?;
-    let balance = info.get("tokenAmount")?;
-    let amount = balance.get("amount")?;
-    let decimals = balance.get("decimals")?;
-    let ui = balance
-        .as_object()?
-        .get("uiAmountString")
-        .and_then(Value::as_str);
-    let program_name = if *program == TOKEN {
-        "spl-token"
-    } else {
-        "spl-token-2022"
-    };
+    let data = account.get("data")?.as_array()?;
+    if data.len() != 2 || data[1] != "base64" {
+        return None;
+    }
+    let raw = STANDARD.decode(data[0].as_str()?).ok()?;
     let ok = account.get("owner")?.as_str() == Some(&program.to_string())
         && account.get("executable")? == &Value::Bool(false)
-        && data.get("program")? == program_name
-        && parsed.get("type")? == "account"
-        && info.get("owner")?.as_str() == Some(&vault.to_string())
-        && matches!(info.get("state")?.as_str(), Some("initialized" | "frozen"))
-        && !seen.contains(&address);
-    let amount = amount
-        .as_str()
-        .filter(|text| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit()))?;
-    let amount: u64 = amount.parse().ok()?;
-    let ui = ui.filter(|text| text.len() <= 1024 && ui_format(text))?;
-    let decimals = u8::try_from(decimals.as_u64()?).ok()?;
+        && raw.len() == 72
+        && raw[32..64] == vault.0;
     ok.then(|| TokenEntry {
         address,
         token_program: *program,
-        mint,
+        mint: Pubkey(raw[..32].try_into().unwrap()),
         associated: false,
-        amount,
-        decimals,
-        ui_amount: ui.to_string(),
+        amount: u64::from_le_bytes(raw[64..72].try_into().unwrap()),
+        decimals: 0,
+        scaled: false,
     })
 }
 
-fn ui_format(text: &str) -> bool {
-    let (whole, fraction) = text.split_once('.').unwrap_or((text, "1"));
-    [whole, fraction]
-        .iter()
-        .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
-}
-
-/// Lists the vault's token accounts under both token programs.
-pub fn list_tokens(reader: &dyn Reader, vault: &Pubkey) -> Result<Vec<TokenEntry>, Error> {
-    let mut result = Vec::new();
+/// Lists the vault's token accounts under both token programs, reading 72 bytes of each.
+pub fn list_tokens(reader: &dyn Reader, vault: &Pubkey) -> Result<Listing, Error> {
+    let mut all = Vec::new();
     let mut seen = BTreeSet::new();
+    let mut count = 0;
     for program in [TOKEN, TOKEN_2022] {
         let response = reader.rpc(
             "getTokenAccountsByOwner",
             json!([vault.to_string(), {"programId": program.to_string()},
-                   {"encoding": "jsonParsed", "commitment": "confirmed"}]),
+                   {"encoding": "base64", "dataSlice": {"offset": 0, "length": 72}, "commitment": "confirmed"}]),
         )?;
         let entries = response
             .get("value")
             .and_then(Value::as_array)
             .ok_or_else(|| refused("invalid token account listing response"))?;
+        count += entries.len();
+        if entries.len() > LISTING_LIMIT {
+            return Ok(Listing {
+                over: Some(count),
+                ..Listing::default()
+            });
+        }
         for entry in entries {
-            let mut token = parse_entry(entry, &program, vault, &seen)
-                .ok_or_else(|| refused("invalid parsed token account listing"))?;
-            seen.insert(token.address);
+            let mut token = parse_entry(entry, &program, vault)
+                .filter(|token| seen.insert(token.address))
+                .ok_or_else(|| refused("invalid token account listing"))?;
             token.associated = token.address == associated_address(vault, &token.mint, &program)?;
-            result.push(token);
+            all.push(token);
         }
     }
-    Ok(result)
+    all.sort_by_key(|token| (token.mint, token.address));
+    let (tokens, empty) = all.into_iter().partition(|token| token.amount > 0);
+    Ok(Listing {
+        tokens,
+        empty,
+        over: None,
+    })
+}
+
+fn mint_kinds(raw: &[u8]) -> Vec<u16> {
+    let mut kinds = Vec::new();
+    let mut pos = 166;
+    while raw.len() > 82 && pos + 4 <= raw.len() {
+        let kind = u16::from_le_bytes([raw[pos], raw[pos + 1]]);
+        if kind == 0 {
+            break;
+        }
+        kinds.push(kind);
+        pos += 4 + u16::from_le_bytes([raw[pos + 2], raw[pos + 3]]) as usize;
+    }
+    kinds
+}
+
+/// Reads the mints of these tokens, at most 100 per call, and fills their decimals and scaling.
+pub fn describe(reader: &dyn Reader, tokens: &mut [TokenEntry]) -> Result<(), Error> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let mints: Vec<Pubkey> = tokens
+        .iter()
+        .map(|token| token.mint)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let mut facts = BTreeMap::new();
+    for group in mints.chunks(100) {
+        let keys: Vec<String> = group.iter().map(Pubkey::to_string).collect();
+        let reply = reader.rpc(
+            "getMultipleAccounts",
+            json!([keys, {"encoding": "base64", "commitment": "confirmed"}]),
+        )?;
+        let values = reply
+            .get("value")
+            .and_then(Value::as_array)
+            .filter(|values| values.len() == group.len())
+            .ok_or_else(|| refused("invalid mint accounts response"))?;
+        for (mint, value) in group.iter().zip(values) {
+            let read = || -> Option<(Pubkey, Vec<u8>)> {
+                let data = value.get("data")?.as_array()?;
+                (data.len() == 2
+                    && data[1] == "base64"
+                    && value.get("executable")? == &Value::Bool(false))
+                    .then_some(())?;
+                let owner: Pubkey = value.get("owner")?.as_str()?.parse().ok()?;
+                Some((owner, STANDARD.decode(data[0].as_str()?).ok()?))
+            };
+            let (owner, raw) = read().ok_or_else(|| refused("mint missing or unreadable"))?;
+            if raw.len() < 82 || raw[45] != 1 {
+                return Err(refused("invalid or uninitialized mint"));
+            }
+            let kinds = mint_kinds(&raw);
+            let scaled = kinds.contains(&10) || kinds.contains(&25);
+            facts.insert(*mint, (owner, raw[44], scaled));
+        }
+    }
+    for token in tokens {
+        let (owner, decimals, scaled) = facts[&token.mint];
+        if owner != token.token_program {
+            return Err(refused("mint owned by another token program"));
+        }
+        token.decimals = decimals;
+        token.scaled = scaled;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    struct Many(usize, Pubkey);
+
+    impl Reader for Many {
+        fn account(&self, _: &Pubkey) -> Result<Option<basalt_base::Account>, Error> {
+            unreachable!()
+        }
+        fn rpc(&self, _: &str, params: Value) -> Result<Value, Error> {
+            use base64::{engine::general_purpose::STANDARD, Engine};
+            if params[1]["programId"] != TOKEN.to_string() {
+                return Ok(json!({"value": []}));
+            }
+            let value: Vec<Value> = (0..self.0)
+                .map(|at| {
+                    let mut mint = [0u8; 32];
+                    mint[..8].copy_from_slice(&((at * 7919) % self.0.max(1)).to_be_bytes());
+                    let mut data = mint.to_vec();
+                    data.extend(self.1 .0);
+                    data.extend(((at % 3) as u64).to_le_bytes());
+                    let mut address = [1u8; 32];
+                    address[..8].copy_from_slice(&at.to_le_bytes());
+                    json!({"pubkey": Pubkey(address).to_string(), "account": {"owner": TOKEN.to_string(),
+                        "executable": false, "lamports": 1, "data": [STANDARD.encode(data), "base64"]}})
+                })
+                .collect();
+            Ok(json!({ "value": value }))
+        }
+    }
+
+    #[test]
+    fn lists_a_thousand_accounts_in_mint_order() {
+        let vault = Pubkey([9; 32]);
+        let started = Instant::now();
+        let listing = list_tokens(&Many(1_000, vault), &vault).unwrap();
+        assert!(started.elapsed().as_secs() < 5);
+        assert_eq!(listing.tokens.len() + listing.empty.len(), 1_000);
+        assert_eq!(listing.empty.len(), 334);
+        assert!(listing.tokens.iter().all(|t| t.amount > 0));
+        assert!(listing
+            .tokens
+            .windows(2)
+            .all(|w| (w[0].mint, w[0].address) < (w[1].mint, w[1].address)));
+        assert_eq!(listing, list_tokens(&Many(1_000, vault), &vault).unwrap());
+        assert_eq!(listing.over, None);
+    }
+
+    #[test]
+    fn stops_past_the_listing_limit() {
+        let vault = Pubkey([9; 32]);
+        let listing = list_tokens(&Many(LISTING_LIMIT + 1, vault), &vault).unwrap();
+        assert_eq!(listing.over, Some(20_001));
+        assert!(listing.tokens.is_empty() && listing.empty.is_empty());
+        assert_eq!(
+            over_limit_text(20_001),
+            "This wallet has more token accounts than Basalt can list (20001+). Send by mint address: basalt send AMOUNT MINT RECIPIENT."
+        );
+        let other = Pubkey([8; 32]);
+        assert!(list_tokens(&Many(3, vault), &other).is_err());
+    }
 }

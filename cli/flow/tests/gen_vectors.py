@@ -226,6 +226,10 @@ CASES = [
     relay_case("expiry_passed_on_retry", vault=(81, 5, 10 ** 9), expiry=1200, getLatestBlockhash=hashes(2),
                simulateTransaction=[simulated(80_000)], getSlot=[{"result": 1000}, {"result": 1000}, {"result": 1200}],
                getSignatureStatuses=[statuses(status(1001), status(1001, err="x"), status(1001, err="y"))]),
+    relay_case("expiry_passed_after_step_one", vault=(81, 2, 10 ** 9), expiry=1200, pipeline=False, burst=False,
+               getLatestBlockhash=hashes(2), simulateTransaction=[simulated(80_000)],
+               getSlot=[{"result": 1000}, {"result": 1000}, {"result": 1200}],
+               getSignatureStatuses=[statuses(status(1001))]),
     relay_case("never_confirms", vault=(81, 6, 10 ** 9), getLatestBlockhash=hashes(2),
                simulateTransaction=[simulated(80_000)], getSignatureStatuses=[statuses(None, None, None)]),
     relay_case("send_unknown", vault=(81, 6, 10 ** 9), getLatestBlockhash=hashes(2),
@@ -346,6 +350,11 @@ def main():
     names = os.environ.get("FLOW_CASES")
     cases = [run(stub, case) for case in CASES if not names or case["name"] in names.split(",")]
     stub.server.shutdown()
+    for case in cases:
+        if case["name"] == "expiry_passed_after_step_one":
+            assert [r["body"]["method"] for r in case["requests"]].count("sendTransaction") == 1
+            assert case["error"].startswith("This request can no longer land before its last slot 1200.")
+            assert "To take back its deposit: ./basalt reclaim" in case["error"]
     with open(OUT, "w") as f:
         json.dump(cases, f, separators=(",", ":"))
 

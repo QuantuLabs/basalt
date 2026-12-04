@@ -13,6 +13,7 @@
   "key.pem": "-----BEGIN PRIVATE KEY-----\nMFICAQAwCwYJYIZIAWUDBAMUBECuHqX5Jio2cjYQxjCi2C1AHm0Yv4EbrCHY4/xA\nBBH1WwbEEo0eLXZmYXuogtBE1K9sonufKOuv7hYeETYdqvom\n-----END PRIVATE KEY-----\n"
  },
  "genpkey": null,
+ "feekey": null,
  "signatures": [],
  "exchanges": [
   {
@@ -107,7 +108,11 @@
      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
     },
     {
-     "encoding": "jsonParsed",
+     "encoding": "base64",
+     "dataSlice": {
+      "offset": 0,
+      "length": 72
+     },
      "commitment": "confirmed"
     }
    ],
@@ -128,7 +133,11 @@
      "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
     },
     {
-     "encoding": "jsonParsed",
+     "encoding": "base64",
+     "dataSlice": {
+      "offset": 0,
+      "length": 72
+     },
      "commitment": "confirmed"
     }
    ],

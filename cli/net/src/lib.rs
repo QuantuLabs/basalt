@@ -41,6 +41,8 @@ pub const UPGRADEABLE_LOADER: &str = "BPFLoaderUpgradeab1e1111111111111111111111
 /// Genesis hash of mainnet-beta.
 pub const MAINNET_GENESIS: &str = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
 const PROGRAM: &str = "ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u";
+/// Program id on mainnet.
+pub const MAINNET_PROGRAM: &str = "BASALLukwuXwv7d2iNsg1DeC6wmooo5GuoUfLzuRdQrz";
 const DEVNET_ENDPOINT: &str = "https://api.devnet.solana.com";
 const MAINNET_ENDPOINT: &str = "https://api.mainnet-beta.solana.com";
 /// SHA-256 and length of the program bytes this client sends to on mainnet.
@@ -179,7 +181,7 @@ pub fn mainnet() -> Profile {
     Profile {
         name: "mainnet",
         domain: MAINNET_GENESIS.parse::<Pubkey>().unwrap().0,
-        program: PROGRAM.parse().unwrap(),
+        program: MAINNET_PROGRAM.parse().unwrap(),
         payer_env: "BASALT_MAINNET_FEE_PAYER",
         genesis: Some(MAINNET_GENESIS),
         endpoint: Some(MAINNET_ENDPOINT.into()),
@@ -499,7 +501,7 @@ mod tests {
         data.extend(program);
         data.extend([0; 300]);
         Recorded(vec![
-            loader_account(PROGRAM, &header),
+            loader_account(MAINNET_PROGRAM, &header),
             loader_account(&data_address.to_string(), &data),
         ])
     }

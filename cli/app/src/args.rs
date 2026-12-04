@@ -145,6 +145,8 @@ const SHARED: [Spec; 7] = [
     opt(&["--rpc"], "rpc", Kind::Text),
 ];
 
+const ALL: Spec = opt(&["--all"], "all", Kind::Flag);
+
 const SENDS: [Spec; 2] = [
     opt(&["--yes"], "yes", Kind::Flag),
     opt(&["--priority-fee"], "priority_fee", Kind::Number),
@@ -263,6 +265,10 @@ fn specs(command: &str) -> (Vec<&'static Spec>, Vec<Positional>) {
                 pos("recipient", "recipient", Kind::Address, true),
                 pos("LAMPORTS", "amount", Kind::Positive, true),
             ]
+        }
+        "assets" => {
+            options.push(&ALL);
+            vec![]
         }
         _ => vec![],
     };

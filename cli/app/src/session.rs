@@ -44,7 +44,14 @@ const ENDPOINT: &str = "  Endpoint URL (Enter for the public one) > ";
 pub struct Wallet {
     pub address: String,
     pub sol: u64,
+    /// Token accounts with a balance, ordered by mint.
     pub tokens: Vec<TokenEntry>,
+    /// Token accounts with a zero balance.
+    pub empty: Vec<TokenEntry>,
+    /// Token accounts seen when there were more than one listing holds.
+    pub over: Option<usize>,
+    /// Page of tokens shown on the main screen.
+    pub page: usize,
     pub deposit: u64,
     pub fee: Option<Fee>,
     /// The line shown when the fee key file is missing.
@@ -71,6 +78,8 @@ pub enum Choice {
     Refresh,
     More,
     Reclaim,
+    Next,
+    Previous,
     Quit,
     Unknown,
 }
@@ -83,6 +92,8 @@ pub fn choice(line: &str, deposit: bool) -> Choice {
         "3" => Choice::Refresh,
         "4" => Choice::More,
         "r" if deposit => Choice::Reclaim,
+        "n" => Choice::Next,
+        "p" => Choice::Previous,
         "q" | "quit" | "exit" => Choice::Quit,
         _ => Choice::Unknown,
     }
@@ -93,6 +104,47 @@ pub fn pick(line: &str, count: usize) -> Option<usize> {
     match line.trim().parse::<usize>() {
         Ok(n) if (1..=count).contains(&n) => Some(n - 1),
         _ => None,
+    }
+}
+
+/// Token lines per page.
+pub const PAGE: usize = 10;
+
+/// The index range shown on `page` of `count` items, with the page clamped to the last one.
+pub fn page_range(count: usize, page: usize) -> (usize, usize) {
+    let last = count.saturating_sub(1) / PAGE;
+    let start = page.min(last) * PAGE;
+    (start, (start + PAGE).min(count))
+}
+
+/// The page line and the next/previous entries for `page` of `count` items; empty for one page.
+fn pager(count: usize, page: usize, level: Level) -> String {
+    if count <= PAGE {
+        return String::new();
+    }
+    let (start, end) = page_range(count, page);
+    let mut out = format!("  Tokens {}–{end} of {count}\n", start + 1);
+    if end < count {
+        out += &entry("n", "Next tokens", level);
+    }
+    if start > 0 {
+        out += &entry("p", "Previous tokens", level);
+    }
+    out
+}
+
+/// The token whose mint starts with the typed text, among the given tokens.
+pub fn by_prefix(tokens: &[TokenEntry], text: &str) -> Result<usize, String> {
+    let text = text.trim();
+    let found: Vec<usize> = (0..tokens.len())
+        .filter(|&at| !text.is_empty() && tokens[at].mint.to_string().starts_with(text))
+        .collect();
+    match found[..] {
+        [at] => Ok(at),
+        [] => Err(NOT_CHOICE.into()),
+        _ => Err(format!(
+            "  Several tokens start with {text}. Type more characters."
+        )),
     }
 }
 
@@ -326,12 +378,12 @@ fn one_unit(token: &TokenEntry) -> bool {
     token.decimals == 0 && token.amount == 1
 }
 
-fn sendable(wallet: &Wallet) -> Vec<&TokenEntry> {
+fn sendable(wallet: &Wallet) -> Vec<TokenEntry> {
     let held = wallet
         .tokens
         .iter()
         .filter(|t| t.associated && t.amount > 0);
-    held.collect()
+    held.cloned().collect()
 }
 
 fn sol(lamports: u64) -> String {
@@ -376,14 +428,15 @@ pub fn first_text(folder: &str) -> String {
 }
 
 /// The send choices: SOL, then each token, in the main screen's columns.
-pub fn send_list(wallet: &Wallet, level: Level) -> String {
+pub fn send_list(wallet: &Wallet, tokens: &[TokenEntry], page: usize, level: Level) -> String {
     let label = |text: &str| paint(&format!("{text:<10}"), "2", level);
     let mut out = entry("1", &format!("{}{}", label("SOL"), sol(wallet.sol)), level);
-    for (at, t) in sendable(wallet).iter().enumerate() {
+    let (start, end) = page_range(tokens.len(), page);
+    for (at, t) in tokens[start..end].iter().enumerate() {
         let line = format!("{}{:<14}{}", label("Token"), units(t), short(&t.mint));
-        out += &entry(&(at + 2).to_string(), &line, level);
+        out += &entry(&(start + at + 2).to_string(), &line, level);
     }
-    out
+    out + &pager(tokens.len(), page, level)
 }
 
 /// The title line of every screen.
@@ -411,9 +464,19 @@ pub fn screen(wallet: &Wallet, right: &str, styled: Level, first: bool) -> Strin
     }
     out += &format!("  {}{}\n", label("Wallet"), wallet.address);
     out += &format!("  {}{}\n", label("SOL"), sol(wallet.sol));
-    for token in &wallet.tokens {
+    let (start, end) = page_range(wallet.tokens.len(), wallet.page);
+    for token in &wallet.tokens[start..end] {
         let amount = format!("{:<14}", crate::commands::token_units(token));
         out += &format!("  {}{amount}{}\n", label("Token"), short(&token.mint));
+    }
+    if wallet.tokens.len() > PAGE {
+        out += &format!("  Tokens {}–{end} of {}\n", start + 1, wallet.tokens.len());
+    }
+    if !wallet.empty.is_empty() {
+        out += &format!(
+            "  {} empty token accounts   {MORE} → {CLOSE_TOKEN}\n",
+            wallet.empty.len()
+        );
     }
     if let Some(fee) = &wallet.fee {
         out += &format!("\n  {}{}\n", label("Fee key"), fee.address);
@@ -433,6 +496,11 @@ pub fn screen(wallet: &Wallet, right: &str, styled: Level, first: bool) -> Strin
             FUND_LOCAL
         };
         hints += &format!("  {fund}\n");
+    }
+    if let Some(count) = wallet.over {
+        for part in crate::fit(&basalt_assets::over_limit_text(count)).lines() {
+            hints += &format!("  {part}\n");
+        }
     }
     if let Some(notice) = &wallet.notice {
         for part in crate::fit(notice).lines() {
@@ -456,6 +524,12 @@ pub fn screen(wallet: &Wallet, right: &str, styled: Level, first: bool) -> Strin
         ("4", "More"),
     ] {
         out += &entry(k, label, styled);
+    }
+    if end < wallet.tokens.len() {
+        out += &entry("n", "Next tokens", styled);
+    }
+    if start > 0 {
+        out += &entry("p", "Previous tokens", styled);
     }
     if wallet.deposit > 0 {
         let amount = crate::commands::grouped(wallet.deposit);
@@ -746,7 +820,7 @@ impl Session {
         }
     }
 
-    fn wallet(&self) -> Result<Wallet, Fail> {
+    fn wallet(&self, page: usize) -> Result<Wallet, Fail> {
         let (key_path, fee_path) = self.paths("assets")?;
         let profile = self.profile()?;
         let (_, key, address) = crate::commands::wallet_key(&key_path, &profile)?;
@@ -771,6 +845,10 @@ impl Session {
         } else {
             None
         };
+        let mut listing = basalt_assets::list_tokens(&rpc, &vault.address)?;
+        let (start, end) = page_range(listing.tokens.len(), page);
+        let page = start / PAGE;
+        basalt_assets::describe(&rpc, &mut listing.tokens[start..end])?;
         let no_fee = fee
             .is_none()
             .then(|| crate::commands::no_fee_line(&fee_path));
@@ -781,21 +859,22 @@ impl Session {
             notice,
             address: address.to_string(),
             sol: balance["spendable_lamports"].as_u64().unwrap_or(0),
-            tokens: basalt_assets::list_tokens(&rpc, &vault.address)?,
+            tokens: listing.tokens,
+            empty: listing.empty,
+            over: listing.over,
+            page,
             deposit: crate::guide::deposit(&rpc, &program, &vault, &fee_path)?,
         })
     }
 
     fn send(&mut self, wallet: &Wallet) -> Option<()> {
         self.title(SEND_TITLE);
-        let tokens = sendable(wallet);
+        let mut tokens = sendable(wallet);
         let token = if tokens.is_empty() {
             None
         } else {
-            println!("{}", send_list(wallet, self.styled));
-            let count = tokens.len() + 1;
-            let at = self.ask(WHAT, NOT_CHOICE, |l| pick(l, count))?;
-            (at > 0).then(|| tokens[at - 1])
+            let at = self.choose_token(wallet, &mut tokens)?;
+            (at > 0).then(|| &tokens[at - 1])
         };
         let amount = match token {
             Some(t) if one_unit(t) => "1".to_string(),
@@ -810,6 +889,49 @@ impl Session {
         let to = self.ask(TO, NOT_ADDRESS, |l| valid_address(l).then(|| l.to_string()))?;
         self.act(&send_words(token, &amount, &to), wallet);
         Some(())
+    }
+
+    /// Mint facts for one page of tokens, read from the network.
+    fn describe(&self, tokens: &mut [TokenEntry]) -> Result<(), Fail> {
+        let profile = self.profile()?;
+        let (rpc, _) = basalt_net::open(&profile)?;
+        Ok(basalt_assets::describe(&rpc, tokens)?)
+    }
+
+    /// The Send list, paged: 1 for SOL, a token number, or a mint prefix; gives 0 for SOL.
+    fn choose_token(&mut self, wallet: &Wallet, tokens: &mut [TokenEntry]) -> Option<usize> {
+        let mut page = 0;
+        for _ in 0..3 + 2 * tokens.len().div_ceil(PAGE) {
+            let (start, end) = page_range(tokens.len(), page);
+            if let Err(fail) = self.describe(&mut tokens[start..end]) {
+                self.fail(&fail);
+                return None;
+            }
+            println!("{}", send_list(wallet, tokens, page, self.styled));
+            let line = self
+                .read(&WHAT.replace('>', &key(">", self.styled)))
+                .filter(|l| !l.is_empty())?;
+            match line.trim().to_lowercase().as_str() {
+                "n" if end < tokens.len() => page += 1,
+                "p" if start > 0 => page -= 1,
+                _ => match pick(&line, tokens.len() + 1) {
+                    Some(at) if at == 0 || (start..end).contains(&(at - 1)) => return Some(at),
+                    Some(at) => {
+                        self.describe(std::slice::from_mut(&mut tokens[at - 1]))
+                            .ok()?;
+                        return Some(at);
+                    }
+                    None => match by_prefix(tokens, &line) {
+                        Ok(at) => {
+                            self.describe(std::slice::from_mut(&mut tokens[at])).ok()?;
+                            return Some(at + 1);
+                        }
+                        Err(text) => println!("{text}"),
+                    },
+                },
+            }
+        }
+        None
     }
 
     fn receive(&self, wallet: &Wallet) {
@@ -827,11 +949,7 @@ impl Session {
     }
 
     fn more(&mut self, wallet: &Wallet) -> Option<()> {
-        let empty: Vec<&TokenEntry> = wallet
-            .tokens
-            .iter()
-            .filter(|t| t.associated && t.amount == 0)
-            .collect();
+        let empty: Vec<&TokenEntry> = wallet.empty.iter().filter(|t| t.associated).collect();
         self.title(MORE);
         let profile = self.profile().ok().filter(|p| p.name != "local");
         let entries = more_entries(!empty.is_empty(), profile.as_ref());
@@ -851,14 +969,24 @@ impl Session {
             }
             Some(CLOSE_TOKEN) => {
                 self.title(CLOSE_TITLE);
-                for (at, t) in empty.iter().enumerate() {
-                    print!(
-                        "{}",
-                        entry(&(at + 1).to_string(), &t.mint.to_string(), self.styled)
-                    );
-                }
-                println!();
-                let at = self.ask(PICK, NOT_CHOICE, |l| pick(l, empty.len()))?;
+                let mut page = 0;
+                let at = loop {
+                    let (start, end) = page_range(empty.len(), page);
+                    for (at, t) in empty[start..end].iter().enumerate() {
+                        let number = (start + at + 1).to_string();
+                        print!("{}", entry(&number, &t.mint.to_string(), self.styled));
+                    }
+                    println!("{}", pager(empty.len(), page, self.styled));
+                    let line = self.read(&PICK.replace('>', &key(">", self.styled)))?;
+                    match line.trim().to_lowercase().as_str() {
+                        "n" if end < empty.len() => page += 1,
+                        "p" if start > 0 => page -= 1,
+                        _ => match pick(&line, empty.len()) {
+                            Some(at) => break at,
+                            None => println!("{NOT_CHOICE}"),
+                        },
+                    }
+                };
                 self.act(
                     &words(&["close-token", &empty[at].mint.to_string()]),
                     wallet,
@@ -912,7 +1040,7 @@ impl Session {
         loop {
             match self.first_start().and_then(|go| {
                 if go {
-                    self.wallet().map(Some)
+                    self.wallet(0).map(Some)
                 } else {
                     Ok(None)
                 }
@@ -946,6 +1074,7 @@ pub fn run(options: Vec<String>) -> i32 {
         return 0;
     };
     let mut banner = first;
+    let mut page = 0;
     while !session.ended {
         print!(
             "\n{}\n",
@@ -962,6 +1091,8 @@ pub fn run(options: Vec<String>) -> i32 {
         match choice(&line, wallet.deposit > 0) {
             Choice::Quit => break,
             Choice::Refresh | Choice::Unknown => {}
+            Choice::Next => page = wallet.page + 1,
+            Choice::Previous => page = wallet.page.saturating_sub(1),
             Choice::Send => {
                 session.send(&wallet);
                 if !std::mem::take(&mut session.changed) {
@@ -984,8 +1115,11 @@ pub fn run(options: Vec<String>) -> i32 {
                 }
             }
         }
-        match session.wallet() {
-            Ok(fresh) => wallet = fresh,
+        match session.wallet(page) {
+            Ok(fresh) => {
+                page = fresh.page;
+                wallet = fresh;
+            }
             Err(fail) => {
                 session.fail(&fail);
                 wallet.stale = true;
@@ -1003,7 +1137,7 @@ mod tests {
     const A: &str = "US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx";
     const M: &str = "So11111111111111111111111111111111111111112";
 
-    fn token(mint: &str, amount: u64, decimals: u8, ui: &str) -> TokenEntry {
+    fn token(mint: &str, amount: u64, decimals: u8, scaled: bool) -> TokenEntry {
         let key = |t: &str| Pubkey(basalt_wire::recipient_address(t).unwrap());
         TokenEntry {
             address: key(A),
@@ -1012,7 +1146,7 @@ mod tests {
             associated: true,
             amount,
             decimals,
-            ui_amount: ui.into(),
+            scaled,
         }
     }
 
@@ -1021,6 +1155,9 @@ mod tests {
             address: A.into(),
             sol,
             tokens,
+            empty: vec![],
+            over: None,
+            page: 0,
             deposit,
             fee: None,
             no_fee: None,
@@ -1060,8 +1197,39 @@ mod tests {
     }
 
     #[test]
+    fn pages_and_prefixes() {
+        assert_eq!(page_range(0, 0), (0, 0));
+        assert_eq!(page_range(10, 1), (0, 10));
+        assert_eq!(page_range(25, 1), (10, 20));
+        assert_eq!(page_range(25, 2), (20, 25));
+        assert_eq!(page_range(25, 9), (20, 25));
+        let tokens: Vec<TokenEntry> = (0..25).map(|_| token(M, 1, 0, false)).collect();
+        let mut w = wallet(0, tokens, 0);
+        w.page = 1;
+        let text = screen(&w, "local", Level::None, false);
+        assert!(text.contains("  Tokens 11–20 of 25\n"));
+        assert!(text.contains("  n  Next tokens\n  p  Previous tokens\n"));
+        w.page = 2;
+        assert!(!screen(&w, "local", Level::None, false).contains("Next tokens"));
+        w.empty = vec![token(A, 0, 0, false); 4];
+        assert!(screen(&w, "local", Level::None, false)
+            .contains("  4 empty token accounts   More → Close an empty token account\n"));
+        let list = vec![token(M, 1, 0, false), token(A, 1, 0, false)];
+        assert_eq!(by_prefix(&list, "US51"), Ok(1));
+        assert_eq!(by_prefix(&list, M), Ok(0));
+        let twice = vec![token(M, 1, 0, false), token(M, 2, 0, false)];
+        assert_eq!(
+            by_prefix(&twice, "So1"),
+            Err("  Several tokens start with So1. Type more characters.".into())
+        );
+        assert_eq!(by_prefix(&list, "zz"), Err(NOT_CHOICE.into()));
+        assert_eq!(choice("n", false), Choice::Next);
+        assert_eq!(choice("p", false), Choice::Previous);
+    }
+
+    #[test]
     fn filled_screen_with_deposit() {
-        let tokens = vec![token(M, 20_000_000, 6, "20"), token(A, 1, 0, "1")];
+        let tokens = vec![token(M, 20_000_000, 6, false), token(A, 1, 0, false)];
         let text = screen(
             &wallet(1_250_000_000, tokens, 1_538_160),
             "local",
@@ -1122,7 +1290,7 @@ mod tests {
 
     #[test]
     fn stale_screen_and_computed_amounts() {
-        let mut w = wallet(0, vec![token(M, 100, 2, "99"), token(A, 1, 0, "1")], 0);
+        let mut w = wallet(0, vec![token(M, 100, 2, true), token(A, 1, 0, false)], 0);
         w.stale = true;
         let text = screen(&w, "local", Level::None, false);
         assert!(text.contains(&format!("{RULE}\n{STALE}\n  Wallet    ")));
@@ -1259,12 +1427,12 @@ mod tests {
             built(send_words(None, "0.5", A)),
             parsed(&["send", "0.5", "SOL", A, "--local", "--key", "k.pem"])
         );
-        let usdc = token(M, 20_000_000, 6, "20");
+        let usdc = token(M, 20_000_000, 6, false);
         assert_eq!(
             built(send_words(Some(&usdc), "3", A)),
             parsed(&["send", "3", M, A, "--local", "--key", "k.pem"])
         );
-        let nft = token(M, 1, 0, "1");
+        let nft = token(M, 1, 0, false);
         assert_eq!(
             built(send_words(Some(&nft), "1", A)),
             parsed(&["send", "1", M, A, "--local", "--key", "k.pem"])
@@ -1336,9 +1504,9 @@ mod tests {
         let text = first_text("~/.basalt");
         assert_eq!(text, "  No wallet on this computer yet.\n  Basalt creates a wallet key and a fee key in ~/.basalt.\n  Nothing is sent to the network.\n");
         assert!(text.lines().all(|l| l.chars().count() <= 78));
-        let w = wallet(1_945_125, vec![token(M, 1, 0, "1")], 0);
+        let w = wallet(1_945_125, vec![token(M, 1, 0, false)], 0);
         assert_eq!(
-            send_list(&w, Level::None),
+            send_list(&w, &w.tokens, 0, Level::None),
             "  1  SOL       0.001945125\n  2  Token     1             So11…112\n"
         );
     }

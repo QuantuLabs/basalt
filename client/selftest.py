@@ -53,7 +53,7 @@ if __name__ == "__main__":
     assert wallet.send_amount("2.50", 2, False) == 250
     assert wallet.display_amount(250, 2) == "2.5"
     token = {"amount": 100, "decimals": 2}
-    assert [wallet.token_units({**token, "ui_amount": ui}) for ui in ("2", "1", "1.00")] == ["1 (unscaled)", "1", "1"]
+    assert [wallet.token_units({**token, "scaled": scaled}) for scaled in (True, False)] == ["1 (unscaled)", "1"]
     default = os.path.expanduser("~/.basalt/fees.json")
     given = argparse.Namespace(local=False, fees=default)
     assert wallet.command_text(given, "reclaim", key=False) == f"./basalt reclaim --fees {default}"

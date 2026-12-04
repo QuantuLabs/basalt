@@ -29,7 +29,7 @@
   {
    "method": "getAccountInfo",
    "params": [
-    "ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u",
+    "BASALLukwuXwv7d2iNsg1DeC6wmooo5GuoUfLzuRdQrz",
     {
      "commitment": "confirmed",
      "encoding": "base64"

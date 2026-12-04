@@ -1,5 +1,6 @@
 """Validated SPL token and Metaplex Core transfer instructions."""
 
+import base64
 import re
 import struct
 
@@ -173,8 +174,12 @@ def prepare_token(rpc, read_account, vault, sponsor, mint, recipient, amount, de
 
 
 def _held_elsewhere(rpc, vault, mint):
-    for token in list_tokens(rpc, vault):
-        if token['mint'] == str(mint) and not token['associated']:
+    for entry in _entries(rpc('getTokenAccountsByOwner', [str(vault), {'mint': str(mint)}, SLICE])):
+        token = _parse_entry(entry, TOKEN, vault) or _parse_entry(entry, TOKEN_2022, vault)
+        if token is None:
+            raise ValueError('invalid token account listing')
+        program = Pubkey.from_string(token['token_program'])
+        if token['mint'] == str(mint) and token['address'] != str(associated_address(vault, mint, program)):
             raise ValueError(f"This token is held in a token account that this command does not send from: {token['address']}.")
     raise ValueError('No token account holds this token at that address. Check the mint with ./basalt assets.')
 
@@ -263,39 +268,92 @@ def prepare_core(rpc, read_account, vault, sponsor, asset, recipient, collection
     ])
 
 
+LISTING_LIMIT = 20_000
+SLICE = {'encoding': 'base64', 'dataSlice': {'offset': 0, 'length': 72}, 'commitment': 'confirmed'}
+
+
+def over_limit_text(count):
+    return (f"This wallet has more token accounts than Basalt can list ({count}+). "
+            "Send by mint address: basalt send AMOUNT MINT RECIPIENT.")
+
+
+def _entries(response):
+    if not isinstance(response, dict) or not isinstance(response.get('value'), list):
+        raise ValueError('invalid token account listing response')
+    return response['value']
+
+
+def _parse_entry(entry, program, vault):
+    try:
+        address = str(Pubkey.from_string(entry['pubkey']))
+        account = entry['account']
+        encoded, encoding = account['data']
+        raw = base64.b64decode(encoded, validate=True)
+        if (encoding != 'base64' or account['owner'] != str(program) or account['executable'] is not False
+                or len(raw) != 72 or raw[32:64] != bytes(vault)):
+            return None
+    except (KeyError, TypeError, ValueError):
+        return None
+    return dict(address=address, token_program=str(program), mint=str(Pubkey.from_bytes(raw[:32])),
+                associated=False, amount=int.from_bytes(raw[64:72], 'little'), decimals=0, scaled=False)
+
+
 def list_tokens(rpc, vault):
-    result = []
+    """Gives (tokens with a balance, empty accounts, count past the limit or None), ordered by mint."""
+    found = []
     seen = set()
+    count = 0
     for program in (TOKEN, TOKEN_2022):
-        response = rpc('getTokenAccountsByOwner', [str(vault), {'programId': str(program)},
-                       {'encoding': 'jsonParsed', 'commitment': 'confirmed'}])
-        if not isinstance(response, dict) or not isinstance(response.get('value'), list):
-            raise ValueError('invalid token account listing response')
-        for entry in response['value']:
+        entries = _entries(rpc('getTokenAccountsByOwner', [str(vault), {'programId': str(program)}, SLICE]))
+        count += len(entries)
+        if len(entries) > LISTING_LIMIT:
+            return [], [], count
+        for entry in entries:
+            token = _parse_entry(entry, program, vault)
+            if token is None or token['address'] in seen:
+                raise ValueError('invalid token account listing')
+            seen.add(token['address'])
+            token['associated'] = token['address'] == str(associated_address(vault, Pubkey.from_string(token['mint']), program))
+            found.append(token)
+    found.sort(key=lambda token: (bytes(Pubkey.from_string(token['mint'])), bytes(Pubkey.from_string(token['address']))))
+    return [t for t in found if t['amount']], [t for t in found if not t['amount']], None
+
+
+def _mint_kinds(raw):
+    kinds, pos = [], 166
+    while len(raw) > 82 and pos + 4 <= len(raw):
+        kind, size = struct.unpack_from('<HH', raw, pos)
+        if kind == 0:
+            break
+        kinds.append(kind)
+        pos += 4 + size
+    return kinds
+
+
+def describe(rpc, tokens):
+    """Reads the mints of these tokens, at most 100 per call, and fills decimals and scaling."""
+    mints = sorted({token['mint'] for token in tokens}, key=lambda mint: bytes(Pubkey.from_string(mint)))
+    facts = {}
+    for at in range(0, len(mints), 100):
+        group = mints[at:at + 100]
+        reply = rpc('getMultipleAccounts', [group, {'encoding': 'base64', 'commitment': 'confirmed'}])
+        values = reply.get('value') if isinstance(reply, dict) else None
+        if not isinstance(values, list) or len(values) != len(group):
+            raise ValueError('invalid mint accounts response')
+        for mint, value in zip(group, values):
             try:
-                address = str(Pubkey.from_string(entry['pubkey']))
-                account = entry['account']
-                data = account['data']
-                parsed = data['parsed']
-                info = parsed['info']
-                mint = str(Pubkey.from_string(info['mint']))
-                balance = info['tokenAmount']
-                amount = balance['amount']
-                decimals = balance['decimals']
-                ui = balance.get('uiAmountString')
-                if (account['owner'] != str(program) or account['executable'] is not False
-                        or data['program'] != ('spl-token' if program == TOKEN else 'spl-token-2022')
-                        or parsed['type'] != 'account' or info['owner'] != str(vault)
-                        or info['state'] not in ('initialized', 'frozen')
-                        or not isinstance(amount, str) or not amount.isascii() or not amount.isdecimal()
-                        or not 0 <= int(amount) < 2**64
-                        or not isinstance(ui, str) or len(ui) > 1024 or not re.fullmatch(r'[0-9]+(\.[0-9]+)?', ui)
-                        or type(decimals) is not int or not 0 <= decimals <= 255 or address in seen):
-                    raise ValueError('invalid parsed token account fields')
+                encoded, encoding = value['data']
+                if encoding != 'base64' or value['executable'] is not False:
+                    raise ValueError
+                owner = Pubkey.from_string(value['owner'])
+                raw = base64.b64decode(encoded, validate=True)
             except (KeyError, TypeError, ValueError) as exc:
-                raise ValueError('invalid parsed token account listing') from exc
-            seen.add(address)
-            associated = address == str(associated_address(vault, Pubkey.from_string(mint), program))
-            result.append(dict(address=address, token_program=str(program), mint=mint, associated=associated,
-                               amount=int(amount), decimals=decimals, ui_amount=ui))
-    return result
+                raise ValueError('mint missing or unreadable') from exc
+            if len(raw) < 82 or raw[45] != 1:
+                raise ValueError('invalid or uninitialized mint')
+            kinds = _mint_kinds(raw)
+            facts[mint] = (str(owner), raw[44], 10 in kinds or 25 in kinds)
+    for token in tokens:
+        owner, token['decimals'], token['scaled'] = facts[token['mint']]
+        if owner != token['token_program']:
+            raise ValueError('mint owned by another token program')

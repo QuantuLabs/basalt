@@ -30,8 +30,9 @@ DEVNET = Profile(
     'https://api.devnet.solana.com',
 )
 MAINNET_GENESIS = '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d'
+MAINNET_PROGRAM = bytes(Pubkey.from_string('BASALLukwuXwv7d2iNsg1DeC6wmooo5GuoUfLzuRdQrz'))
 MAINNET = Profile(
-    'mainnet', bytes(Pubkey.from_string(MAINNET_GENESIS)), PROGRAM,
+    'mainnet', bytes(Pubkey.from_string(MAINNET_GENESIS)), MAINNET_PROGRAM,
     'BASALT_MAINNET_FEE_PAYER', MAINNET_GENESIS,
     'https://api.mainnet-beta.solana.com',
 )

@@ -110,7 +110,11 @@
      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
     },
     {
-     "encoding": "jsonParsed",
+     "encoding": "base64",
+     "dataSlice": {
+      "offset": 0,
+      "length": 72
+     },
      "commitment": "confirmed"
     }
    ],
@@ -131,7 +135,11 @@
      "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
     },
     {
-     "encoding": "jsonParsed",
+     "encoding": "base64",
+     "dataSlice": {
+      "offset": 0,
+      "length": 72
+     },
      "commitment": "confirmed"
     }
    ],
