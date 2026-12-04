@@ -344,7 +344,7 @@ pub fn report(result: Result<Value, Fail>, verbose: bool) -> i32 {
         Err(fail) => {
             show_error(&fail);
             if verbose {
-                eprintln!("Details {}", fail.detail.replace("./basalt", "basalt"));
+                eprintln!("Details {}", fail.detail);
             }
             2
         }
@@ -399,9 +399,15 @@ pub fn read_settings(path: &Path) -> Result<std::collections::BTreeMap<String, S
     let mut settings = std::collections::BTreeMap::new();
     for (at, line) in text.lines().enumerate() {
         let Some((name, value)) = line.split_once('=') else {
-            continue;
+            let mut name = line.split(|c: char| c.is_whitespace() || c == ':');
+            match name.find(|word| !word.is_empty()) {
+                Some(name @ ("network" | "rpc.mainnet" | "rpc.devnet")) => {
+                    return unreadable(&format!("is malformed on line {}: {name}.", at + 1))
+                }
+                _ => continue,
+            }
         };
-        let value = value.trim();
+        let (name, value) = (name.trim(), value.trim());
         let valid = match name {
             "network" => matches!(value, "mainnet" | "devnet"),
             "rpc.mainnet" | "rpc.devnet" => basalt_net::endpoint_parts(value).is_ok(),
@@ -497,7 +503,7 @@ pub fn profile(args: &Args) -> Result<Profile, Fail> {
 
 /// Prints a failure as `Error. <text>`.
 pub fn show_error(fail: &Fail) {
-    eprintln!("Error. {}", fail.text.replace("./basalt", "basalt"));
+    eprintln!("Error. {}", fail.text);
 }
 
 #[cfg(test)]
@@ -528,6 +534,8 @@ mod tests {
         for (text, line) in [
             ("network=moon\n", 1),
             ("network=devnet\nrpc.devnet=ftp://x\n", 2),
+            ("# basalt\nnetwork devnet\n", 2),
+            ("network: devnet\n", 1),
         ] {
             std::fs::write(&path, text).unwrap();
             let fail = read_settings(&path).unwrap_err();
@@ -544,6 +552,9 @@ mod tests {
         args.values
             .insert("key", args::Value::Text(path.display().to_string()));
         assert!(profile(&args).is_err());
+        std::fs::write(&path, "# basalt\n network = devnet \n").unwrap();
+        let read = read_settings(&path).unwrap();
+        assert_eq!(read.get("network").map(String::as_str), Some("devnet"));
         std::fs::remove_file(&path).unwrap();
         let staging = folder.join(".settings.tmp");
         std::fs::write(&staging, "x").unwrap();

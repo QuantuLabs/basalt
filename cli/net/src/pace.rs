@@ -58,7 +58,7 @@ fn counted(times: &VecDeque<f64>, boundary: f64, at: f64) -> f64 {
 
 impl Window {
     fn drop_old(&mut self, now: f64) {
-        let recent = |time: f64| time > now - 2.0 * WINDOW && time <= now + 2.0 * WINDOW;
+        let recent = |time: f64| time > now - 2.0 * WINDOW && time <= now + 1.0;
         self.times.values_mut().for_each(|times| {
             times.retain(|time| recent(*time));
         });
@@ -435,6 +435,20 @@ mod tests {
         }
         assert!(window.wait("getSignatureStatuses", 90.0, true) > 0.0);
         assert_eq!(window.wait("getBalance", 90.0, true), 0.0);
+    }
+
+    #[test]
+    fn samples_after_now_do_not_delay_the_next_request() {
+        let mut window = Window::default();
+        window.record("getAccountInfo", 105.0);
+        window.learn(
+            "getAccountInfo",
+            None,
+            Some(true),
+            Some(TOTAL as i64),
+            105.0,
+        );
+        assert_eq!(window.wait("getAccountInfo", 100.0, true), 0.0);
     }
 
     #[test]

@@ -547,6 +547,16 @@ impl Rpc {
 
     /// Calls a JSON-RPC method within `timeout` seconds, pausing quietly on HTTP 429.
     pub fn call(&self, method: &str, params: Value, timeout: f64) -> Result<Value, Fault> {
+        self.call_with(method, params, timeout, true)
+    }
+
+    fn call_with(
+        &self,
+        method: &str,
+        params: Value,
+        timeout: f64,
+        reuse: bool,
+    ) -> Result<Value, Fault> {
         if let Some(genesis) = self.profile.genesis {
             if self.kept("getGenesisHash", json!([]), timeout)? != json!(genesis) {
                 forget();
@@ -559,7 +569,7 @@ impl Rpc {
         let limited = self.paced().is_some_and(|(endpoint, public)| {
             public || !pace::with(&endpoint, |window| window.unreported())
         });
-        if !limited {
+        if !limited || !reuse {
             return self.call_once(method, params, timeout);
         }
         if !BRIEF_METHODS.contains(&method) {
@@ -684,11 +694,88 @@ impl Reader for Rpc {
     fn rpc(&self, method: &str, params: Value) -> Result<Value, Error> {
         Ok(self.send(method, params)?)
     }
+
+    fn fresh(&self, method: &str, params: Value) -> Result<Value, Error> {
+        let timeout = RPC_TIMEOUT + BUSY_WAIT * BUSY_WAITS as f64;
+        Ok(self.call_with(method, params, timeout, false)?)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deployment_reads_always_reach_a_paced_endpoint() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let mut program = vec![2, 0, 0, 0];
+        program.extend(crate::program_data(&crate::mainnet()).unwrap().0);
+        let data = |bytes: &[u8]| {
+            use base64::{engine::general_purpose::STANDARD, Engine};
+            json!([STANDARD.encode(bytes), "base64"])
+        };
+        let replies = [
+            json!(crate::MAINNET_GENESIS),
+            json!({"value": {"owner": crate::UPGRADEABLE_LOADER, "executable": true, "data": data(&program)}}),
+            json!({"value": {"owner": crate::UPGRADEABLE_LOADER, "executable": false, "data": data(&[[3, 0, 0, 0].as_slice(), &[1; 42]].concat())}}),
+        ];
+        let server = std::thread::spawn(move || {
+            let mut methods = vec![];
+            while let Ok((sock, _)) = listener.accept() {
+                let mut reader = BufReader::new(sock);
+                let mut length = 0;
+                loop {
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                        return methods;
+                    }
+                    if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = value.trim().parse().unwrap();
+                    }
+                    if line == "\r\n" {
+                        break;
+                    }
+                }
+                let mut body = vec![0; length];
+                reader.read_exact(&mut body).unwrap();
+                let request: Value = serde_json::from_slice(&body).unwrap();
+                let method = request["method"].as_str().unwrap().to_string();
+                let result = match method.as_str() {
+                    "getGenesisHash" => &replies[0],
+                    _ if request["params"][0] == json!(crate::mainnet().program.to_string()) => {
+                        &replies[1]
+                    }
+                    _ => &replies[2],
+                };
+                let body = json!({"jsonrpc": "2.0", "id": 1, "result": result}).to_string();
+                let reply = format!(
+                    "HTTP/1.1 200 OK\r\nx-ratelimit-tier: paid\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                reader.get_mut().write_all(reply.as_bytes()).unwrap();
+                methods.push(method);
+                if methods.len() == 5 {
+                    return methods;
+                }
+            }
+            methods
+        });
+        let profile = crate::mainnet()
+            .with_endpoint(&format!("http://127.0.0.1:{port}"))
+            .unwrap();
+        let rpc = Rpc::new(profile.clone());
+        for _ in 0..2 {
+            let refused = crate::program_check(&rpc, &profile).unwrap_err();
+            assert_eq!(refused, Error::Refused(crate::MAINNET_OTHER.into()));
+        }
+        let _ = TcpStream::connect(("127.0.0.1", port));
+        assert!(rpc
+            .paced()
+            .is_some_and(|(endpoint, _)| pace::with(&endpoint, |w| !w.unreported())));
+        let methods = server.join().unwrap();
+        assert_eq!(methods.iter().filter(|m| *m == "getAccountInfo").count(), 4);
+    }
 
     #[test]
     fn out_of_range_rate_headers_are_dropped() {

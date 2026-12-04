@@ -1543,6 +1543,20 @@ mod tests {
     }
 
     #[test]
+    fn a_fee_path_beside_the_launcher_name_stays_intact() {
+        let line = command_text(
+            &Args::default(),
+            "reclaim",
+            Some("../basalt keys/fees.json"),
+            false,
+        );
+        assert_eq!(
+            line,
+            "basalt --network mainnet reclaim --fees '../basalt keys/fees.json'"
+        );
+    }
+
+    #[test]
     fn fee_path_kept_when_chosen() {
         let default = crate::expand("~/.basalt/fees.json").display().to_string();
         let mut args = Args::default();
