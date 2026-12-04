@@ -298,7 +298,12 @@ def command_text(args, verb, fees=None, key=True):
         parts.extend(("--fees", fees))
     elif getattr(args, "fees", None) or os.environ.get("BASALT_FEES"):
         parts.extend(("--fees", getattr(args, "fees", None) or os.environ["BASALT_FEES"]))
-    return shlex.join(parts) + (" with the same --rpc" if getattr(args, "rpc", None) is not None else "")
+    return shlex.join(parts)
+
+
+def rpc_note(args):
+    """The sentence that follows a printed command when a custom endpoint is in use."""
+    return " Use the same --rpc." if getattr(args, "rpc", None) is not None else ""
 
 
 def network_given(args):
@@ -381,6 +386,8 @@ def new(args, profile, key_path, fee_path):
     else:
         print("Fund the wallet and fee addresses, then run")
     print(command_text(args, "assets"))
+    if rpc_note(args):
+        print(rpc_note(args).strip())
     return {"wallet": str(address), "fee_address": str(payer.pubkey()), **budget}
 
 
@@ -623,6 +630,8 @@ def install_plan(args, rpc, program, wallet, payer, sign):
     for item in details["payments"]:
         print(f"{command_text(args, 'claim', key=False)} {item['recipient']} {item['amount']} "
               f"--request {item['nonce']} --next {item['next']} --wallet {wallet.address}")
+    if details["payments"] and rpc_note(args):
+        print(rpc_note(args).strip())
     return {**result, **details}
 
 
@@ -761,6 +770,7 @@ def run(args, profile, key_path, fee_path):
     from localnet import _open, _vault_state, connect, fee_budget, read_account, read_fee_key, receipt_address, reclaim, stored_vault
     import localnet
     localnet.RECLAIM = command_text(args, "reclaim", fee_path)
+    localnet.RECLAIM_NOTE = "." + rpc_note(args) if rpc_note(args) else ""
     from assets import describe, list_tokens, over_limit_text
 
     network_label = {"local": "Local network for test SOL.", "devnet": "Devnet for test SOL."}.get(profile.name, "Mainnet.")

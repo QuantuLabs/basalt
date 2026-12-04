@@ -365,6 +365,7 @@ fn flows_match_the_python_client() {
             state.script = case["script"].as_object().unwrap().clone();
             state.log.clear();
         }
+        basalt_net::forget();
         let (result, events) = run(case, &f);
         let log = state.lock().unwrap().log.clone();
         let hang = name == "never_confirms";

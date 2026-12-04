@@ -107,12 +107,6 @@
    }
   },
   {
-   "method": "getGenesisHash",
-   "params": [],
-   "status": 200,
-   "result": "4uhcVJyU9pJkvQyS88uRDiswHXSCkY3zQawwpjk2NsNY"
-  },
-  {
    "method": "getAccountInfo",
    "params": [
     "7VDNjuhymdWkPh1isgKCw36ESFCKf6uieAyzbVJWiyxs",

@@ -42,8 +42,18 @@ HEAD_LEN = 2928
 LAYER_LEN = 704
 MAX_CU = 1_400_000
 POLL_INTERVAL = 0.1
-REMOTE_POLL_INTERVAL = 0.3
+REMOTE_POLL_INTERVAL = 0.5
 BUSY_PAUSES = (0.5, 1.0, 2.0, 4.0)
+BUSY_WAIT = 10.0
+BUSY_WAITS = 2
+
+
+def _seconds(text):
+    try:
+        value = float(text)
+    except (TypeError, ValueError):
+        return None
+    return value if 0 <= value < float("inf") else None
 RESEND_INTERVAL = 1.2
 
 
@@ -86,7 +96,7 @@ def _cut(connection, held):
             pass
 
 
-def _exchange(profile: Profile, request: str, limit: int, deadline: float, sent: list) -> tuple[int, bytes]:
+def _exchange(profile: Profile, request: str, limit: int, deadline: float, sent: list) -> tuple[int, bytes, float | None]:
     """One POST on the kept connection, cut off at the deadline. A connection that fails is replaced once."""
     for last in (False, True):
         timeout = min(RPC_TIMEOUT, deadline - time.monotonic())
@@ -108,11 +118,12 @@ def _exchange(profile: Profile, request: str, limit: int, deadline: float, sent:
             held.append(connection.sock)
             with connection.getresponse() as response:
                 status, body = response.status, response.read(limit + 1)
+                retry = _seconds(response.getheader("Retry-After"))
             if time.monotonic() >= deadline:
                 raise TimeoutError("timed out")
             if len(body) > limit:
                 raise http.client.HTTPException(f"response exceeds {limit} bytes")
-            return status, body
+            return status, body, retry
         except (OSError, http.client.HTTPException):
             connection.close()
             del _CONNECTIONS[profile]
@@ -122,17 +133,29 @@ def _exchange(profile: Profile, request: str, limit: int, deadline: float, sent:
             cut.cancel()
 
 
-_CHECKED = set()
+_KEPT = {}
+KEPT_METHODS = ("getGenesisHash", "getMinimumBalanceForRentExemption")
 
 
-def _rpc(profile: Profile, method: str, params: list[Any], timeout: float = RPC_TIMEOUT + sum(BUSY_PAUSES)) -> Any:
-    if profile.genesis and profile not in _CHECKED:
-        found = _rpc_once(profile, "getGenesisHash", [], timeout)
-        if found != profile.genesis:
-            raise ValueError(not_this_network(profile))
-        _CHECKED.add(profile)
-        if method == "getGenesisHash":
-            return found
+def forget():
+    """Drops the answers kept for this process, so the next call reads them again."""
+    _KEPT.clear()
+
+
+def _kept(profile, method, params, timeout):
+    key = (profile, method, json.dumps(params))
+    if key not in _KEPT:
+        _KEPT[key] = _rpc_once(profile, method, params, timeout)
+    return _KEPT[key]
+
+
+def _rpc(profile: Profile, method: str, params: list[Any],
+         timeout: float = RPC_TIMEOUT + sum(BUSY_PAUSES) + BUSY_WAIT * BUSY_WAITS) -> Any:
+    if profile.genesis and _kept(profile, "getGenesisHash", [], timeout) != profile.genesis:
+        forget()
+        raise ValueError(not_this_network(profile))
+    if method in KEPT_METHODS:
+        return _kept(profile, method, params, timeout)
     return _rpc_once(profile, method, params, timeout)
 
 
@@ -141,9 +164,11 @@ def _rpc_once(profile: Profile, method: str, params: list[Any], timeout: float) 
     limit = 8 * 1024 * 1024 if method == "getTokenAccountsByOwner" else 65536
     deadline = time.monotonic() + timeout
     sent = []
-    for pause in (*BUSY_PAUSES, None):
+    for pause in (*BUSY_PAUSES, *[None] * BUSY_WAITS, False):
         try:
-            status, body = _exchange(profile, request, limit, deadline, sent)
+            status, body, retry = _exchange(profile, request, limit, deadline, sent)
+            if pause is None:
+                pause = BUSY_WAIT if retry is None else min(retry, BUSY_WAIT)
             if status == 200:
                 reply = json.loads(body)
                 if (not isinstance(reply, dict) or reply.get("jsonrpc") != "2.0"
@@ -152,7 +177,7 @@ def _rpc_once(profile: Profile, method: str, params: list[Any], timeout: float) 
                 if reply.get("error") is not None:
                     raise RPCError(method, reply["error"], len(sent))
                 return reply["result"]
-            if status != 429 or pause is None or time.monotonic() + pause > deadline:
+            if status != 429 or pause is False or time.monotonic() + pause > deadline:
                 raise ValueError(f"HTTP {status}")
         except RPCError:
             raise
@@ -609,6 +634,7 @@ def _steps_one_two(rpc, first, second, payer, price, progress, receipt, expiry, 
 
 BURST = True
 RECLAIM = "./basalt reclaim"
+RECLAIM_NOTE = ""
 BURST_LIMITS = (450_000, 700_000)
 
 
@@ -715,7 +741,7 @@ def relay(rpc, program, wallet, payer, build, sign, approve, progress, *, price=
             raise
         recover = (f"This request cannot complete after slot {expires}." if expires is not None
                    else "No expiry slot was chosen for this request yet.")
-        recover += f" To take back its deposit: {RECLAIM} {wallet.address} {wallet.nonce}"
+        recover += f" To take back its deposit: {RECLAIM} {wallet.address} {wallet.nonce}{RECLAIM_NOTE}"
         if paid:
             recover += f" Earlier attempts paid a fee: {' '.join(paid)}."
         text = str(error.args[0]) if isinstance(error, ValueError) and error.args else ""

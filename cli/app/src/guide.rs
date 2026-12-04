@@ -31,8 +31,9 @@ pub fn start(options: Vec<String>) -> i32 {
         return show_wallet(&options);
     }
     println!("{}\n", crate::fit(&intro(&default_key())));
+    let note = crate::commands::rpc_note(&new);
     let new = crate::commands::command_text(&new, "new", None, true);
-    println!("Run {new} to create your wallet.");
+    println!("Run {new} to create your wallet.{note}");
     0
 }
 
@@ -83,7 +84,10 @@ fn resume(options: &[String]) -> Result<Option<String>, crate::Fail> {
     let lamports = deposit(&rpc, &program, &wallet, &fee_path)?;
     if lamports > 0 {
         let reclaim = crate::commands::command_text(&args, "reclaim", None, true);
-        println!("{}\n", crate::fit(&waiting_line(lamports, &reclaim)));
+        println!(
+            "{}\n",
+            crate::fit(&(waiting_line(lamports, &reclaim) + crate::commands::rpc_note(&args)))
+        );
     }
     Ok(None)
 }
@@ -125,8 +129,10 @@ fn address_like(text: &str) -> bool {
     text == "fees" || basalt_wire::recipient_address(text).is_ok()
 }
 
-const VALUED: [&str; 6] = [
+const VALUED: [&str; 8] = [
     "--key",
+    "--network",
+    "--rpc",
     "--fees",
     "--token",
     "--asset",
@@ -234,6 +240,36 @@ mod tests {
 
     fn ok(items: &[&str]) -> (Vec<String>, bool) {
         reorder_send(v(items)).unwrap()
+    }
+
+    #[test]
+    fn network_and_endpoint_values_stay_with_their_options() {
+        let u = "https://rpc.example";
+        let out = |tail: &[&'static str]| -> Vec<&'static str> {
+            [&["send", A, "0.001"][..], tail].concat()
+        };
+        for (lead, tail) in [
+            (vec!["--network", "devnet"], vec!["--network", "devnet"]),
+            (vec!["--rpc", u], vec!["--rpc", u]),
+            (
+                vec!["--network", "devnet", "--rpc", u],
+                vec!["--network", "devnet", "--rpc", u],
+            ),
+        ] {
+            for words in [vec!["0.001", "SOL", A], vec![A, "0.001", "SOL"]] {
+                let mut before = lead.clone();
+                before.push("send");
+                before.extend(&words);
+                before.push("--yes");
+                let mut expected = out(&tail);
+                expected.push("--yes");
+                assert_eq!(ok(&before), (v(&expected), true));
+                let mut after = vec!["send"];
+                after.extend(&words);
+                after.extend(&lead);
+                assert_eq!(ok(&after), (v(&out(&tail)), true));
+            }
+        }
     }
 
     #[test]

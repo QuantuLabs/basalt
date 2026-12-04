@@ -277,6 +277,7 @@ def run(stub, case):
     stub.script = json.loads(json.dumps(case["script"]))
     stub.log = []
     localnet._SENT.clear()
+    localnet.forget()
     for connection in localnet._CONNECTIONS.values():
         connection.close()
     localnet._CONNECTIONS.clear()

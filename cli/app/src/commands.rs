@@ -67,14 +67,18 @@ pub fn command_text(args: &Args, verb: &str, fees: Option<&str>, key: bool) -> S
     if let Some(path) = fees.map(str::to_string).or(chosen) {
         parts.extend(["--fees".into(), path]);
     }
-    let text = parts
+    parts
         .iter()
         .map(|part| quote(part))
         .collect::<Vec<_>>()
-        .join(" ");
+        .join(" ")
+}
+
+/// The sentence that follows a printed command when a custom endpoint is in use.
+pub fn rpc_note(args: &Args) -> &'static str {
     match args.text("rpc") {
-        Some(_) => format!("{text} with the same --rpc"),
-        None => text,
+        Some(_) => " Use the same --rpc.",
+        None => "",
     }
 }
 
@@ -175,6 +179,9 @@ pub fn new(args: &Args, profile: &Profile, key_path: &Path, fee_path: &Path) -> 
         println!("Fund the wallet and fee addresses, then run");
     }
     println!("{}", command_text(args, "assets", None, true));
+    if !rpc_note(args).is_empty() {
+        println!("{}", rpc_note(args).trim_start());
+    }
     let mut out = Map::new();
     out.insert("wallet".into(), json!(address.to_string()));
     out.insert("fee_address".into(), json!(fee_pubkey(&payer).to_string()));
@@ -209,15 +216,36 @@ pub fn confirm(args: &Args) -> Result<(), Error> {
 /// The text Python prints for an interrupted prompt or send.
 pub const STOPPED: &str = "Stopped. Check the last send before trying again.";
 
-static RECLAIM: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+static RECLAIM: std::sync::OnceLock<(String, &'static str)> = std::sync::OnceLock::new();
+
+/// `text` with its reclaim command replaced by `line`, followed by `note`.
+fn with_reclaim(text: &str, line: &str, note: &str) -> String {
+    let marker = format!("To take back its deposit: {} ", basalt_net::RECLAIM);
+    let Some(at) = text.find(&marker) else {
+        return text.to_string();
+    };
+    let rest = &text[at + marker.len()..];
+    let end = rest
+        .match_indices(' ')
+        .nth(1)
+        .map_or(rest.len(), |(i, _)| i);
+    let note = if note.is_empty() {
+        String::new()
+    } else {
+        format!(".{note}")
+    };
+    format!(
+        "{}To take back its deposit: {line} {}{note}{}",
+        &text[..at],
+        &rest[..end],
+        &rest[end..]
+    )
+}
 
 /// A relay failure with the reclaim command of this command line.
 fn relayed(error: Error) -> Fail {
     let fixed = |text: &str| match RECLAIM.get() {
-        Some(line) => text.replace(
-            &format!("To take back its deposit: {} ", basalt_net::RECLAIM),
-            &format!("To take back its deposit: {line} "),
-        ),
+        Some((line, note)) => with_reclaim(text, line, note),
         None => text.to_string(),
     };
     let error = match error {
@@ -794,6 +822,9 @@ pub fn install_plan(
             wallet.address
         );
     }
+    if !plan.payments.is_empty() && !rpc_note(args).is_empty() {
+        println!("{}", rpc_note(args).trim_start());
+    }
     result.extend(details);
     Ok(Value::Object(result))
 }
@@ -1056,11 +1087,9 @@ pub fn run(args: &Args, profile: &Profile, key_path: Option<PathBuf>, fee_path: 
     if matches!(command, "new" | "address") {
         eprintln!("{network_label}\n");
     }
-    let _ = RECLAIM.set(command_text(
-        args,
-        "reclaim",
-        Some(&fee_path.display().to_string()),
-        true,
+    let _ = RECLAIM.set((
+        command_text(args, "reclaim", Some(&fee_path.display().to_string()), true),
+        rpc_note(args),
     ));
     let key_path = key_path.unwrap_or_default();
     if command == "new" {
@@ -1413,6 +1442,41 @@ mod tests {
             "\nPayments can run through slot 401500, 1,500 slots from now. Submit them earlier."
         );
         assert!(plan_window(10, 20).contains(", 0 slots from now."));
+    }
+
+    #[test]
+    fn endpoint_note_follows_the_command() {
+        let mut args = Args::default();
+        args.values
+            .insert("network", crate::args::Value::Text("devnet".into()));
+        args.values.insert(
+            "rpc",
+            crate::args::Value::Text("https://rpc.example".into()),
+        );
+        assert_eq!(
+            command_text(&args, "claim", None, false),
+            "basalt --network devnet claim"
+        );
+        assert_eq!(rpc_note(&args), " Use the same --rpc.");
+        assert_eq!(rpc_note(&Args::default()), "");
+        let line = "basalt --network devnet reclaim --fees f.json";
+        let note = " Use the same --rpc.";
+        assert_eq!(
+            with_reclaim(
+                "Slot 9. To take back its deposit: basalt reclaim A 3",
+                line,
+                note
+            ),
+            format!("Slot 9. To take back its deposit: {line} A 3. Use the same --rpc.")
+        );
+        assert_eq!(
+            with_reclaim("To take back its deposit: basalt reclaim A 3 Earlier attempts paid a fee: s.", line, note),
+            format!("To take back its deposit: {line} A 3. Use the same --rpc. Earlier attempts paid a fee: s.")
+        );
+        assert_eq!(
+            with_reclaim("To take back its deposit: basalt reclaim A 3", line, ""),
+            format!("To take back its deposit: {line} A 3")
+        );
     }
 
     #[test]

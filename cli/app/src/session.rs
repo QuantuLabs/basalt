@@ -751,6 +751,7 @@ impl Session {
         }
         kept.extend(words(add));
         self.options = kept;
+        basalt_net::forget();
     }
 
     /// Saves one setting beside the keys; says why when it cannot.
@@ -1060,7 +1061,24 @@ impl Session {
 }
 
 /// Runs the session until Quit or the end of input; returns the exit code.
+static BUSY_SHOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The line shown once while a busy endpoint is waited for.
+pub fn busy_line(level: Level) -> String {
+    format!(
+        "  {}",
+        paint("The network is busy. Still trying…", "2", level)
+    )
+}
+
+fn busy_notice() {
+    if !BUSY_SHOWN.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        println!("{}", busy_line(styled()));
+    }
+}
+
 pub fn run(options: Vec<String>) -> i32 {
+    basalt_net::on_long_wait(busy_notice);
     let mut session = Session {
         options,
         styled: styled(),
@@ -1076,6 +1094,7 @@ pub fn run(options: Vec<String>) -> i32 {
     let mut banner = first;
     let mut page = 0;
     while !session.ended {
+        BUSY_SHOWN.store(false, std::sync::atomic::Ordering::Relaxed);
         print!(
             "\n{}\n",
             screen(
@@ -1175,6 +1194,16 @@ mod tests {
             mark(&mut args);
         }
         args
+    }
+
+    #[test]
+    fn send_with_network_from_options() {
+        const R: &str = "US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx";
+        let options = words(&["--network", "devnet", "--rpc", "https://rpc.example"]);
+        let args = command(&send_words(None, "0.001", R), &options).unwrap();
+        assert_eq!(args.text("network"), Some("devnet"));
+        assert_eq!(args.text("rpc"), Some("https://rpc.example"));
+        assert_eq!(args.text("recipient"), Some(R));
     }
 
     #[test]

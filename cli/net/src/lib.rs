@@ -4,7 +4,7 @@ mod chain;
 mod transport;
 
 pub use chain::*;
-pub use transport::Rpc;
+pub use transport::{forget, on_long_wait, Rpc, BUSY_WAIT, BUSY_WAITS};
 
 use basalt_base::{Error, Pubkey, Reader};
 use core::fmt;
@@ -21,7 +21,7 @@ pub const MAX_CU: u64 = 1_400_000;
 /// Seconds between status polls on a local validator.
 pub const POLL_INTERVAL: f64 = 0.1;
 /// Seconds between status polls on a remote cluster.
-pub const REMOTE_POLL_INTERVAL: f64 = 0.3;
+pub const REMOTE_POLL_INTERVAL: f64 = 0.5;
 /// Pauses, in seconds, after each HTTP 429 answer.
 pub const BUSY_PAUSES: [f64; 4] = [0.5, 1.0, 2.0, 4.0];
 /// Seconds between resends of an unseen transaction.

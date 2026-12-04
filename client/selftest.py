@@ -87,4 +87,22 @@ if __name__ == "__main__":
             assert str(error).startswith(text), error
             continue
         raise AssertionError("accepted an invalid call")
+    import localnet
+
+    def busy(refusals, retry):
+        answers = [(429, b"", retry)] * refusals + [(200, b'{"jsonrpc": "2.0", "id": 1, "result": 7}', None)]
+        slept = []
+        with patch.object(localnet, "_exchange", side_effect=answers), patch.object(localnet.time, "sleep", slept.append):
+            try:
+                return localnet._rpc_once(localnet.LOCAL, "getSlot", [], 60), slept
+            except ValueError as error:
+                return str(error), slept
+
+    assert busy(5, 2.0) == (7, [0.5, 1.0, 2.0, 4.0, 2.0])
+    assert busy(6, 30.0) == (7, [0.5, 1.0, 2.0, 4.0, 10.0, 10.0])
+    assert busy(6, None) == (7, [0.5, 1.0, 2.0, 4.0, 10.0, 10.0])
+    assert busy(7, 1.0) == ("Solana RPC getSlot: HTTP 429", [0.5, 1.0, 2.0, 4.0, 1.0, 1.0])
+    endpoint = argparse.Namespace(local=False, network="devnet", rpc="https://rpc.example")
+    assert wallet.command_text(endpoint, "claim", key=False) == "./basalt --network devnet claim"
+    assert wallet.rpc_note(endpoint) == " Use the same --rpc."
     print("Basalt client self-test passed")
