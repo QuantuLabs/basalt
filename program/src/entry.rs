@@ -6,7 +6,8 @@ use pinocchio::error::ProgramError;
 
 pub(crate) type ResultOf<T> = Result<T, ProgramError>;
 pub(crate) type Done = ResultOf<()>;
-pub(crate) const MAX_ACCOUNTS: usize = 3 + MAX_CPI_ACCOUNTS;
+const MAX_FURTHER_ACCOUNTS: usize = 60;
+pub(crate) const MAX_ACCOUNTS: usize = 4 + MAX_FURTHER_ACCOUNTS;
 const SEED: &[u8] = b"quantu-keep-v1";
 const INVALID_SIGNATURE: u32 = 1;
 
@@ -30,6 +31,7 @@ pub(crate) trait Runtime<'a> {
     fn program_id(&self) -> &[u8; 32];
     fn address<'v>(&self, account: &'v Self::Account) -> &'v [u8; 32];
     fn writable(&self, account: &Self::Account) -> bool;
+    fn executable(&self, account: &Self::Account) -> bool;
     fn owned(&self, account: &Self::Account) -> bool;
     fn data_len(&self, account: &Self::Account) -> usize;
     fn lamports(&self, account: &Self::Account) -> u64;
@@ -44,6 +46,7 @@ pub(crate) trait Runtime<'a> {
     fn release_mut(&mut self, guard: Self::WriteGuard);
     fn clock(&self) -> ResultOf<u64>;
     fn rent(&self) -> ResultOf<Self::Rent>;
+    fn per_byte(&self, rent: &Self::Rent) -> u64;
     fn minimum(&self, rent: &Self::Rent, length: usize) -> ResultOf<u64>;
     fn derive(&self, seeds: &[&[u8]]) -> Option<[u8; 32]>;
     fn hash(&self, parts: &[&[u8]]) -> [u8; 32];
@@ -243,7 +246,7 @@ fn signed<'a, H: Runtime<'a>>(
 }
 
 fn payee<'a, H: Runtime<'a>>(h: &H, vault: &H::Account, recipient: &H::Account) -> Done {
-    if !h.writable(vault) || !h.writable(recipient) {
+    if !h.writable(vault) || !h.writable(recipient) || h.executable(recipient) {
         return Err(ProgramError::InvalidArgument);
     }
     Ok(())
@@ -258,7 +261,9 @@ fn sponsor_signs<'a, H: Runtime<'a>>(h: &H, sponsor: &H::Account) -> Done {
 
 fn rent_floor<'a, H: Runtime<'a>>(h: &H, length: usize) -> u64 {
     h.rent()
-        .and_then(|rent| h.minimum(&rent, length))
+        .ok()
+        .filter(|rent| (128 + length as u64).checked_mul(h.per_byte(rent)).is_some())
+        .and_then(|rent| h.minimum(&rent, length).ok())
         .unwrap_or(0)
 }
 
@@ -473,7 +478,7 @@ fn initialize<'a, H: Runtime<'a>>(
     if !h.signer(payer) {
         return Err(ProgramError::MissingRequiredSignature);
     }
-    if !h.writable(payer) || !h.writable(vault) || h.writable(system) {
+    if !h.writable(payer) || !h.writable(vault) {
         return Err(ProgramError::InvalidArgument);
     }
     if h.address(system) != h.system_id() {
@@ -607,12 +612,12 @@ pub(super) fn fault(fault: Fault) -> ProgramError {
     }
 }
 
-/// Accept only the receipt derived from this signing sponsor and seed.
+/// Accept a writable account of this program at the address derived from this signing sponsor and seed.
 fn sponsored<'a, H: Runtime<'a>>(
     h: &mut H,
     sponsor: &'a H::Account,
     receipt: &'a H::Account,
-    seed: &[u8; 16],
+    seed: &[u8],
 ) -> Done {
     if !h.signer(sponsor) {
         return Err(ProgramError::MissingRequiredSignature);
@@ -682,8 +687,10 @@ fn close<'a, H: Runtime<'a>>(
     receipt: &'a H::Account,
     fields: &[u8],
 ) -> Done {
-    let seed = array::<16>(fields)?;
-    sponsored(h, sponsor, receipt, seed)?;
+    if fields.len() > 32 {
+        return Err(ProgramError::InvalidInstructionData);
+    }
+    sponsored(h, sponsor, receipt, fields)?;
     if !h.writable(sponsor) {
         return Err(ProgramError::InvalidArgument);
     }
@@ -716,6 +723,9 @@ mod tests {
         fn rent(&self) -> ResultOf<u64> {
             self.0.clone()
         }
+        fn per_byte(&self, rent: &u64) -> u64 {
+            *rent
+        }
         fn minimum(&self, _: &u64, _: usize) -> ResultOf<u64> {
             self.1.clone()
         }
@@ -726,6 +736,9 @@ mod tests {
             unimplemented!()
         }
         fn writable(&self, _: &()) -> bool {
+            unimplemented!()
+        }
+        fn executable(&self, _: &()) -> bool {
             unimplemented!()
         }
         fn owned(&self, _: &()) -> bool {
@@ -825,5 +838,10 @@ mod tests {
             rent_floor(&Host(Ok(1), Ok(1_461_600)), VAULT_LEN),
             1_461_600
         );
+        for length in [VAULT_LEN, PLAN_VAULT_LEN] {
+            let largest = u64::MAX / (128 + length as u64);
+            assert_eq!(rent_floor(&Host(Ok(largest), Ok(7)), length), 7);
+            assert_eq!(rent_floor(&Host(Ok(largest + 1), Ok(7)), length), 0);
+        }
     }
 }

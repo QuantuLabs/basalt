@@ -125,13 +125,14 @@ fn refusals(demo: &mut Demo, key: &SlhKey, other: &SlhKey) -> Result<()> {
         if op >= 5 {
             data[..15].copy_from_slice(&r.seed.as_bytes()[..15]);
         }
-        demo.reject_ix(&format!("B_{name}_data_short"), ix(op, &[&data], accounts.clone()), InvalidInstructionData, &t)?;
+        let refused = if op == 7 { InvalidSeeds } else { InvalidInstructionData };
+        demo.reject_ix(&format!("B_{name}_data_short"), ix(op, &[&data], accounts.clone()), refused.clone(), &t)?;
         if long {
             data.extend([0, 0]);
             if op == 7 {
                 data[..16].copy_from_slice(r.seed.as_bytes());
             }
-            demo.reject_ix(&format!("B_{name}_data_long"), ix(op, &[&data], accounts), InvalidInstructionData, &t)?;
+            demo.reject_ix(&format!("B_{name}_data_long"), ix(op, &[&data], accounts), refused, &t)?;
         }
     }
     Ok(())

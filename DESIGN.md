@@ -35,8 +35,8 @@ only through the sponsor that signs the instruction.
 ## Instructions
 
 The first data byte selects the instruction. Account counts are exact, except
-for the two forms of `withdraw` and the 0 to 60 call accounts of `execute`, and
-an account appears once in the list.
+for the two forms of `withdraw` and the further accounts of `execute`, and an
+account appears once in the list.
 
 | Op | Name | Accounts | Data |
 | --- | --- | --- | --- |
@@ -44,10 +44,10 @@ an account appears once in the list.
 | 1 | `withdraw` | vault (writable), recipient (writable), receipt, sponsor (signer); or vault (writable), recipient (writable, signer), receipt, the recipient being the sponsor | amount, nonce, expiry |
 | 2 | `authorize` | vault (writable), receipt, sponsor (signer) | nonce, expiry, head |
 | 3 | `claim` | vault (writable), recipient (writable) | amount, nonce, next |
-| 4 | `execute` | vault (writable), receipt, target program, sponsor (signer), 0 to 60 call accounts | nonce, expiry, count, one byte per call account, call data |
-| 5 | `begin` | sponsor (signer), receipt (writable) | seed, key, signature head (2,928 bytes), context length, context, message |
-| 6 | `advance` | sponsor (signer), receipt (writable) | seed, one or more whole layers (704 bytes each) |
-| 7 | `close` | sponsor (signer, writable), receipt (writable) | seed |
+| 4 | `execute` | vault (writable), receipt, target program, sponsor (signer), 0 to 60 further accounts | nonce, expiry, count (0 to 61), one byte per call entry, call data |
+| 5 | `begin` | sponsor (signer), receipt (writable) | seed (16 bytes), key, signature head (2,928 bytes), context length, context, message |
+| 6 | `advance` | sponsor (signer), receipt (writable) | seed (16 bytes), one or more whole layers (704 bytes each) |
+| 7 | `close` | sponsor (signer, writable), receipt (writable) | seed (0 to 32 bytes) |
 
 `initialize` needs no signature from the wallet key, only a payer: the state it
 writes is fixed by the domain and the key, and the bump it stores is the
@@ -67,7 +67,7 @@ decoding a complete wallet request. `scope` is domain ∥ program id ∥ vault a
 | Withdraw | `Basalt/withdraw/3` ∥ scope ∥ sponsor ∥ recipient ∥ amount ∥ nonce ∥ expiry |
 | Plan | `Basalt/plan/3` ∥ scope ∥ sponsor ∥ nonce ∥ expiry ∥ head |
 | Plan link | `Basalt/pay/2` ∥ scope ∥ recipient ∥ amount ∥ nonce ∥ expiry ∥ next |
-| Execute | `Basalt/execute/3` ∥ scope ∥ sponsor ∥ nonce ∥ expiry ∥ target ∥ count ∥ (address ∥ flags) per call account ∥ call data |
+| Execute | `Basalt/execute/3` ∥ scope ∥ sponsor ∥ nonce ∥ expiry ∥ target ∥ count ∥ (address ∥ flags) per call entry ∥ call data |
 
 The nonce must equal the vault's nonce. The expiry is a slot, nonzero, valid
 through that slot inclusive. A signed success advances the nonce by one in the
@@ -80,7 +80,8 @@ cover its top-up fails there with the System program's own custom error 1.
 
 The recipient receives exactly the signed amount. The vault keeps at least the
 rent minimum of its size and never an empty balance. A withdrawal clears any
-payment plan.
+payment plan. `withdraw` and `claim` refuse a recipient account that is a
+program (`InvalidArgument`): lamports paid to it could not come back.
 
 ## Execute
 
@@ -101,11 +102,13 @@ reopens it from the fee address if its owner closed it in between. For a Core
 asset the signed call names the fee address as the payer the Core program
 asks for.
 
-Each call-account byte holds an index into the instruction's account list in
+The count byte is 0 to 61, one per call entry. The list holds at most 60
+further accounts, 59 in a transaction of 64 addresses unless the program
+account is one of them. Each call entry holds an index into the instruction's account list in
 bits 0 to 5, indexes 0 to 63 (0 is the vault, 1 the receipt, 2 the target, 3
 the sponsor, 4 onward the further accounts), the writable flag in bit 6 and the signer flag in bit 7. The flags
-hashed after each address are writable + 2 × signer. Two bytes that name the
-same account are identical. Outer accounts of `execute` that no call byte
+hashed after each address are writable + 2 × signer. Two entries that name the
+same account are identical. Outer accounts of `execute` that no call entry
 names are ignored. The target is not Basalt; the runtime refuses a call to an
 account that is not a program.
 
@@ -116,8 +119,10 @@ instruction.
 The signature authorizes that one call at the state it executes in. What the
 target does with accounts it owns follows the target's rules: a token
 delegate, a freeze authority or a Core plugin keeps the powers its program
-gives it. Every signer of the transaction that a call byte flags as signer is
-passed as signer to the call.
+gives it. Every signer of the transaction that a call entry flags as signer is
+passed as signer to the call. An entry that names position 3 with the signer
+bit passes the fee key's signature to the call: a fee key that presents calls
+for others decodes them first.
 
 ## Ordered payments
 
@@ -135,7 +140,9 @@ that rent minimum. A zero head cancels. A new `authorize` at the current nonce
 replaces the plan. Every payment of a plan can be claimed from the slot the
 plan is installed, any number of them in one transaction, and each claim spends
 the request number, so a cancellation or replacement can arrive after the
-claims and is then refused. Claims stop at the signed expiry.
+claims and is then refused. Claims stop at the signed expiry. A plan stands
+still behind a payment its recipient's account cannot receive until that
+address holds enough.
 A withdrawal or an `execute` also clears the plan, and the client says so
 before it asks. A claim needs the vault address and a fee key, not the wallet
 key.
@@ -167,16 +174,19 @@ The client makes a direct withdrawal in three transactions signed by the
 sponsor alone: create the receipt and `begin`; `advance`; then `advance`,
 `withdraw` and `close`. Any other split into whole layers is valid.
 Only the sponsor whose address derives the receipt can start it, advance it or
-close it, and closing returns all its lamports to that sponsor. `close` takes
-any account Basalt owns at that address, except one of 81 or 121 bytes that
-starts with the wallet magic.
+close it, and closing returns all its lamports to that sponsor. An account that
+is not at the derived address is refused with `InvalidSeeds`. `close` takes the
+seed the account was created with, 0 to 32 bytes, and any account Basalt owns
+at that address, except one of 81 or 121 bytes that starts with the wallet
+magic.
 
 `withdraw`, `authorize` and `execute` accept a receipt owned by Basalt, at
 stage 8, for the vault's key, whose binding is that of the current request
 under the wallet context. A wallet signature names the fee key that must sign
 the transaction that acts on it: these three instructions refuse a sponsor
 account that is not a signer and compute the message with its address. A
-receipt proves the signature, and any fee key may prove it. A receipt proves that the key signed one context and
+receipt proves the signature, and any fee key may prove it. A sponsor that is a
+program-derived address is presented by its program. A receipt proves that the key signed one context and
 message. It grants nothing else. The 93 bytes carry that meaning only in an
 account owned by Basalt, whose instructions are their only writers.
 
@@ -205,13 +215,21 @@ authority can upgrade the program on both networks.
 
 The program bytes rely on these for as long as they run: the slot, read as the
 first 8 bytes of the Clock sysvar; the rent minimum, read from the Rent sysvar,
-and when that read or the minimum fails the floor is 0 and the runtime's own
-rent rule decides what an account must keep; the syscalls `sol_get_sysvar`,
+with a floor of 0 when the read fails or the minimum is refused or would
+overflow, the runtime's own rent rule then deciding what an account must keep; the syscalls `sol_get_sysvar`,
 `sol_sha256`, `sol_create_program_address`, `sol_try_find_program_address`,
 `sol_invoke_signed_c`, `sol_memcpy_`, `sol_memset_` and `sol_panic_`; SBPF v3
-under the upgradeable loader; a transaction format that carries 3,025 bytes of
-instruction data in one piece (the `begin` of a wallet signature); and the
-System program's `Transfer`, `Allocate` and `Assign` to open a wallet.
+under the upgradeable loader; 3,025 bytes of instruction data in one piece for
+the `begin` of a wallet signature, through the transaction format or through a
+calling program; and the System program's `Transfer`, `Allocate` and `Assign`
+to open a wallet.
+
+From the loader's input, the program uses the header byte of each account as a
+borrow counter, the header's resize field, 40 of the 10,240 spare bytes after
+a vault's data for its extension from 81 to 121 bytes, and writes the
+length at `close`. It relies on the runtime rule that an account changes owner
+only with zeroed data: an account owned by Basalt holds only bytes Basalt
+wrote.
 
 ## Verification scope
 

@@ -175,6 +175,22 @@ fn tokens(demo: &mut Demo, key: &SlhKey, core: bool) -> Result<()> {
             equal(&a.data[1..33], new_owner.as_ref())?;
             Ok(Value::Null)
         })?;
+        let second = Keypair::new();
+        let create = Instruction {
+            program_id: CORE,
+            accounts: vec![
+                AccountMeta::new(second.pubkey(), true), ro(CORE), ro(CORE), AccountMeta::new(payer, true),
+                ro(v), ro(CORE), ro(system::ID), ro(CORE),
+            ],
+            data: [&[0u8, 0][..], &4u32.to_le_bytes(), b"Next", &0u32.to_le_bytes(), &[0]].concat(),
+        };
+        demo.accept("E_core_second_asset", Tx::v1(&[create]).cosigned(&[&second]), |_, _| Ok(Value::Null))?;
+        let call = Call { target: CORE, metas: vec![4 | W, 2, W | S, 2, 5, 2, 2], data: vec![14, 0], extra: vec![rw(second.pubkey()), ro(new_owner)] };
+        ctx.run(demo, "E_core_transfer_v1_vault_payer", &call, |demo| {
+            let a = demo.svm.get_account(&second.pubkey()).ok_or("asset missing")?;
+            equal(&a.data[1..33], new_owner.as_ref())?;
+            Ok(Value::Null)
+        })?;
         demo.note("E_receive_before_initialize_then_send", true, "tokens and Core asset sent to the vault address before initialize were sent out by execute");
     } else {
         demo.skip("E_core_transfer_v1", "SKIPPED: fixture missing");
@@ -488,10 +504,57 @@ fn entry_rules(demo: &mut Demo, key: &SlhKey) -> Result<()> {
     }
 
     let rx = Receipt::new(payer, "basalt-recpt-N80");
-    key.wallet(&rx, &wallet.withdrawal_digest(payer, MEMO, AMOUNT, 4, EXPIRY))?.verify(demo, "N_d8_verify")?;
-    let before = demo.balance(MEMO);
-    demo.accept("N_d8_withdraw_to_executable_recipient_accepted", Tx::v1(&[wallet.withdraw(rx.address, payer, MEMO, AMOUNT, 4, EXPIRY)]), |demo, _| {
+    key.wallet(&rx, &wallet.withdrawal_digest(payer, MEMO, AMOUNT, 4, EXPIRY))?.verify(demo, "N_d10_verify")?;
+    demo.reject_ix("N_d10_withdraw_to_program_account_refused", wallet.withdraw(rx.address, payer, MEMO, AMOUNT, 4, EXPIRY), InvalidArgument, &[wallet.address, MEMO, rx.address])?;
+    key.wallet(&rx, &wallet.withdrawal_digest(payer, sa, AMOUNT, 4, EXPIRY))?.verify(demo, "N_d10_ordinary_verify")?;
+    let before = demo.balance(sa);
+    demo.accept("N_d10_withdraw_to_ordinary_recipient_accepted", Tx::v1(&[wallet.withdraw(rx.address, payer, sa, AMOUNT, 4, EXPIRY)]), |demo, _| {
         wallet.check(demo, DEPOSIT - 4 * AMOUNT, 5, None)?;
-        equal(demo.balance(MEMO), before + AMOUNT).map(|_| Value::Null)
+        equal(demo.balance(sa), before + AMOUNT).map(|_| Value::Null)
+    })?;
+    let planned = sol::vault(demo, "N10", 0x81, key)?;
+    let nonce = planned.nonce(demo)?;
+    let (head, claims) = plan::chain(&planned, &[(MEMO, AMOUNT)], nonce + 1, EXPIRY);
+    plan::authorize(demo, "N_d10_plan", key, planned, nonce, EXPIRY, head)?;
+    demo.reject_ix("N_d10_claim_to_program_account_refused", claims[0].clone(), InvalidArgument, &[planned.address, MEMO])?;
+
+    for len in [0usize, 1, 15, 17, 32] {
+        let seed: String = "basalt-seed-N12-abcdefghijklmnopqrst".chars().take(len).collect();
+        let address = Address::create_with_seed(&payer, &seed, &BASALT).map_err(|e| format!("{e:?}"))?;
+        demo.send(&format!("N_d12_create_seed_{len}"), &[create_account_with_seed(&payer, &address, &payer, &seed, demo.rent(RECEIPT_LEN), RECEIPT_LEN as u64, &BASALT)])?;
+        let accounts = || vec![AccountMeta::new(payer, true), rw(address)];
+        if len == 15 || len == 17 {
+            let begin = ix(5, &[seed.as_bytes(), &[0; 32], &[0; basalt_slh::HEAD_LEN], &[0], &[1; 4]], vec![AccountMeta::new_readonly(payer, true), rw(address)]);
+            demo.reject_ix(&format!("N_d12_begin_seed_{len}_refused"), begin, InvalidSeeds, &[address])?;
+            let advance = ix(6, &[seed.as_bytes(), &[0; 4]], vec![AccountMeta::new_readonly(payer, true), rw(address)]);
+            demo.reject_ix(&format!("N_d12_advance_seed_{len}_refused"), advance, InvalidSeeds, &[address])?;
+        }
+        let (before, rent) = (demo.balance(payer), demo.rent(RECEIPT_LEN));
+        demo.accept(&format!("N_d12_close_seed_{len}_accepted"), Tx::v1(&[ix(7, &[seed.as_bytes()], accounts())]), move |demo, meta| {
+            equal(demo.svm.get_account(&address).map(|a| a.lamports).unwrap_or(0), 0)?;
+            equal(demo.balance(payer) + meta.fee, before + rent).map(|_| Value::Null)
+        })?;
+    }
+    let r33 = Receipt::new(payer, "basalt-recpt-N12");
+    demo.send("N_d12_create_seed_16", &[r33.create(demo)])?;
+    let seed33 = [r33.seed.as_bytes(), &[b'x'; 17]].concat();
+    demo.reject_ix("N_d12_close_seed_33_refused", ix(7, &[&seed33], vec![AccountMeta::new(payer, true), rw(r33.address)]), InvalidInstructionData, &[r33.address])?;
+    let (before, rent) = (demo.balance(payer), demo.rent(RECEIPT_LEN));
+    demo.accept("N_d12_close_seed_16_accepted", Tx::v1(&[r33.close()]), move |demo, meta| {
+        equal(demo.svm.get_account(&r33.address).map(|a| a.lamports).unwrap_or(0), 0)?;
+        equal(demo.balance(payer) + meta.fee, before + rent).map(|_| Value::Null)
+    })?;
+
+    let dest = Keypair::new().pubkey();
+    let spend = Call { target: system::ID, metas: vec![3 | W | S, 4 | W], data: [&2u32.to_le_bytes()[..], &AMOUNT.to_le_bytes()].concat(), extra: vec![rw(dest)] };
+    let rs = Receipt::new(payer, "basalt-recpt-N13");
+    let nonce = wallet.nonce(demo)?;
+    let call = spend.ix(&wallet, &rs, nonce, EXPIRY);
+    key.wallet(&rs, &wallet.execute_digest(&call))?.verify(demo, "N_sponsor_spent_verify")?;
+    let (before, lamports) = (demo.balance(payer), demo.balance(wallet.address));
+    demo.accept("N_signed_call_spends_the_sponsor_accepted", Tx::v1(&[call]), move |demo, meta| {
+        equal((demo.balance(dest), demo.balance(wallet.address)), (AMOUNT, lamports))?;
+        equal(demo.balance(payer) + meta.fee + AMOUNT, before)?;
+        equal(wallet.nonce(demo)?, nonce + 1).map(|_| Value::Null)
     })
 }

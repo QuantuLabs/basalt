@@ -59,6 +59,9 @@ impl<'a> Runtime<'a> for Solana<'_> {
     fn writable(&self, a: &AccountView) -> bool {
         a.is_writable()
     }
+    fn executable(&self, a: &AccountView) -> bool {
+        a.executable()
+    }
     fn owned(&self, a: &AccountView) -> bool {
         a.owned_by(self.0)
     }
@@ -98,6 +101,9 @@ impl<'a> Runtime<'a> for Solana<'_> {
     }
     fn rent(&self) -> ResultOf<Rent> {
         Rent::get()
+    }
+    fn per_byte(&self, rent: &Rent) -> u64 {
+        unsafe { *(rent as *const Rent as *const u64) }
     }
     fn minimum(&self, rent: &Rent, length: usize) -> ResultOf<u64> {
         rent.try_minimum_balance(length)
