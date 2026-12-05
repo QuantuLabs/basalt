@@ -174,12 +174,12 @@ signed for one network is not valid on the other. The build is reproducible:
 
 | Action, local validator | Compute units | Transactions | Fees |
 | --- | ---: | ---: | ---: |
-| First SOL send, opens the wallet | 327,736 | 3 | 15,000 lamports |
-| Later SOL send | 363,781 | 3 | 15,000 lamports |
-| SPL token to an existing account | 353,742 | 3 | 15,000 lamports |
-| Token-2022 token | 371,273 | 3 | 15,000 lamports |
-| Metaplex Core asset | 360,406 | 3 | 15,000 lamports |
-| Payment of a plan signed earlier | 2,540 | 1 | 5,000 lamports |
+| First SOL send, opens the wallet | 347,553 | 3 | 15,000 lamports |
+| Later SOL send | 334,160 | 3 | 15,000 lamports |
+| SPL token to an existing account | 351,525 | 3 | 15,000 lamports |
+| Token-2022 token | 348,537 | 3 | 15,000 lamports |
+| Metaplex Core asset | 358,140 | 3 | 15,000 lamports |
+| Payment of a plan signed earlier | 2,547 | 1 | 5,000 lamports |
 
 Compute units vary with the signature: 334,273 to 357,095 for the SOL sends
 measured on devnet. A send confirms in 1.7 s on devnet through the public RPC

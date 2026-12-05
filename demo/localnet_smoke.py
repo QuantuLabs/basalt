@@ -356,7 +356,8 @@ def smoke(state, elf, fixture, prefund_key):
                     and account(receipt, CONFIRMED) is None, "reclaim failed to clear the original receipt")
         retried = action(f"{label}_retry", key, "send", payee, "0.002", "--yes")["result"]
         require(retried["receipt"] == str(receipt)
-                and retried["cost"]["receipt_top_up"] == rent["receipt"]
+                and retried["cost"]["receipt_top_up"] == (rent["receipt"] if reclaim_first else 0)
+                and retried["cost"].get("receipt_held", 0) == (0 if reclaim_first else rent["receipt"])
                 and account(receipt, CONFIRMED) is None, "retry did not reuse and close the receipt")
         final_state(address, payee, DEPOSIT - PAYMENT, PAYMENT, 1)
         return {"wallet": str(address), "recipient": str(payee), "receipt": str(receipt)}

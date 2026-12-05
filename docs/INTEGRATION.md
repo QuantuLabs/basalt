@@ -31,9 +31,9 @@ The [LiteSVM test](../examples/session/tests/session.rs) sends three V1 transact
 
 | Transaction | Instructions in order | Bytes | CU | Fee (lamports) |
 | --- | --- | ---: | ---: | ---: |
-| 1 | Create receipt, `begin` | 3,389 | 35,415 | 5,000 |
-| 2 | `advance` five layers | 3,753 | 229,468 | 5,000 |
-| 3 | `advance` two layers, `open`, `close` | 1,849 | 85,040 | 5,000 |
+| 1 | Create receipt, `begin` | 3,389 | 35,352 | 5,000 |
+| 2 | `advance` five layers | 3,753 | 236,168 | 5,000 |
+| 3 | `advance` two layers, `open`, `close` | 1,849 | 94,754 | 5,000 |
 
 Transaction 1 deposits 1,122,680 lamports for the receipt at the test rate of 5,080 lamports per byte. Transaction 3 returns the full deposit. At 6,960 lamports per byte, the deposit and refund are both 1,538,160 lamports, including the 128-byte account overhead. The 89-byte session holds a separate 1,102,360 lamports at the test rate. Simulate each transaction to choose its compute-unit limit.
 

@@ -119,7 +119,8 @@ still open, a file `pending-WALLET` beside the wallet key holds the wallet,
 the network, the request number and its last slot; the next send of that
 wallet waits on it the same way before it signs. Ctrl-C during a send prints
 `Stopped. Check the last send before trying again.` with the `reclaim`
-command for its deposit. `reclaim WALLET REQUEST` with the same fee key takes
+command for its deposit and the signatures of earlier attempts that paid a
+fee. An account read after a confirmation comes from that slot or later. `reclaim WALLET REQUEST` with the same fee key takes
 a deposit back, also for an earlier request. A later send that finds the
 receipt of an earlier attempt closes it first and uses its deposit.
 
@@ -149,16 +150,16 @@ for a starting balance of 2,444,040 lamports. The wallet keeps a
 1,454,640-lamport reserve, which a prior SOL deposit can cover and which
 shows in its total.
 
-The first SOL send used 3,491, 3,753 and 1,761 bytes and totaled 327,736 CU.
-The command returned at confirmation after 0.392 seconds, key signing
-included. Finalization was observed at 9.383 seconds. The 48-account execute
+The first SOL send used 3,491, 3,753 and 1,761 bytes and totaled 347,553 CU.
+The command returned at confirmation after 0.735 seconds, key signing
+included. Finalization was observed at 8.754 seconds. The 48-account execute
 sample used 3,470 bytes for the last step.
 
 | Scheduling, slots of about 240 ms | Finalized sends | Median (s) | Min (s) | Max (s) |
 | --- | ---: | ---: | ---: | ---: |
-| Wait for each confirmation | 10 | 1.156 | 1.033 | 1.331 |
-| Allow step 2 from processed state | 10 | 1.167 | 1.048 | 1.607 |
-| Three steps back to back (default) | 10 | 0.506 | 0.498 | 0.721 |
+| Wait for each confirmation | 10 | 1.055 | 0.978 | 1.287 |
+| Allow step 2 from processed state | 10 | 1.011 | 0.968 | 1.260 |
+| Three steps back to back (default) | 10 | 0.526 | 0.449 | 0.661 |
 
 Each time is the whole command, from start to confirmation.
 
