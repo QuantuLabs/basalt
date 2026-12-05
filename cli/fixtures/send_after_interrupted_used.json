@@ -394,7 +394,7 @@
    ]
   }
  ],
- "stdout": "Local network for test SOL.\n\nSend 0.25 SOL (250,000,000 lamports) to US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx.\n\nNetwork fees 20,000 lamports.\nUp to 5,000 more only if a step has to be sent again.\nAn earlier attempt of this request is closed first.\nIts deposit of 1,538,160 lamports is already held and serves this send.\nAll return when finished.\n\nClosing the earlier attempt of this request\n",
+ "stdout": "Local network for test SOL.\n\nSend 0.25 SOL (250,000,000 lamports) to US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx.\n\nNetwork fees 20,000 lamports.\nPaid from the fee address J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf.\nUp to 5,000 more only if a step has to be sent again.\nAn earlier attempt of this request is closed first: its deposit of 1,538,160 lamports returns to the fee address, which then pays this send's deposit of 1,538,160.\nThat deposit returns when finished.\n\nClosing the earlier attempt of this request\n",
  "stderr": "Error. Request 5 of this wallet was used by an earlier attempt or another transaction. Check balances with ./basalt assets before sending again. To take back its deposit: ./basalt --local reclaim --key key.pem --fees fees.json 41MkY92DWnoAskgEg4mWiwpV1oAJAam9TsP8faZiXDar 5\n",
  "exit_code": 2
 }

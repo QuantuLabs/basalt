@@ -525,12 +525,12 @@ def more(label):
 
 
 def fee_top_up():
-    """More → Add SOL to the fee key: the wallet pays the fee key, which pays only the network fees."""
+    """More → Refill the fee key from the wallet: the wallet pays the fee key, which pays only the network fees."""
     start_mark()
     J.tty.type("3")
     J.tty.main()
     wallet, fee = spendable(J.wallet), lamports(J.fee)
-    more("Add SOL to the fee key")
+    more("Refill the fee key from the wallet")
     J.tty.expect(r"Amount +\(up to [0-9.]+\) > ")
     J.tty.type(SEND)
     seen = J.tty.expect(r"Send now\? \[y/N\] ")

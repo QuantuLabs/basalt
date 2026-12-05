@@ -123,6 +123,7 @@ class World:
             mint, program, data = token["mint"]
             self.accounts.setdefault(str(mint), (program, data, rent(len(data))))
         self.busy = dict(busy or {})
+        self.begun = bytes(65)
         self.refuse = refuse_simulation
 
     def context(self, value):
@@ -182,10 +183,20 @@ class World:
 
     def simulateTransaction(self, wire, options):
         err = {"InstructionError": [0, {"Custom": 17}]} if self.refuse else None
-        return self.context({"err": err, "logs": [], "accounts": None, "unitsConsumed": 23_456,
+        accounts = None
+        if "accounts" in options:
+            accounts = [{"data": [base64.b64encode(self.begun + bytes(28)).decode(), "base64"], "owner": str(PROGRAM),
+                         "lamports": rent(93), "executable": False}]
+        return self.context({"err": err, "logs": [], "accounts": accounts, "unitsConsumed": 23_456,
                              "returnData": None, "innerInstructions": None, "replacementBlockhash": None})
 
     def sendTransaction(self, wire, options):
+        for instruction in decode_transaction(wire)["instructions"]:
+            data = base64.b64decode(instruction["data"])
+            if instruction["program"] == str(PROGRAM) and data[:1] == b"\x05":
+                key, rest = data[17:49], data[49 + 2928:]
+                context, digest = rest[1:1 + rest[0]], rest[1 + rest[0]:]
+                self.begun = b"\x06" + key + hashlib.sha256(b"\x00" + rest[:1] + context + digest).digest()
         for address, owner, data, lamports in self.after_send:
             self.accounts[str(address)] = (owner, data, lamports)
         self.after_send = []

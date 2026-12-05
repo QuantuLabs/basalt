@@ -282,7 +282,8 @@ while kill -0 "$PID" 2>/dev/null && ! grep -q '^2/3' "$WORK/interrupted.out"; do
 kill -9 "$PID" 2>/dev/null || true
 wait "$PID" 2>/dev/null || true
 grep -q '^2/3' "$WORK/interrupted.out" || fail "the send finished before it could be stopped"
-[ -f "$HOME/.basalt/pending-$VAULT" ] || fail "no pending send file after the stop"
+# The stop came before the last step left, so no pending send file is written.
+[ ! -e "$HOME/.basalt/pending-$VAULT" ] || fail "a pending send file after a stop before the last step"
 echo - > "$WORK/label"
 # A step sent just before the stop can still land: wait until the fee address history stops changing.
 history > "$WORK/settled.txt"

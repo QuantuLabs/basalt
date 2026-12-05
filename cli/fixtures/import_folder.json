@@ -6,7 +6,7 @@
   "backup"
  ],
  "files": {
-  "backup/key.pem": "-----BEGIN PRIVATE KEY-----\nMFICAQAwCwYJYIZIAWUDBAMUBEDjgiMcYXNqHMeMS/f5iAT24hFu1pXORByqlAAC\n8QqmHBroEkVuMLOpRp7hEGiFzKTKxWn775uZOj44prxQNuB+\n-----END PRIVATE KEY-----\n",
+  "backup/key.pem": "-----BEGIN PRIVATE KEY-----\nMFICAQAwCwYJYIZIAWUDBAMUBECuHqX5Jio2cjYQxjCi2C1AHm0Yv4EbrCHY4/xA\nBBH1WwbEEo0eLXZmYXuogtBE1K9sonufKOuv7hYeETYdqvom\n-----END PRIVATE KEY-----\n",
   "backup/fees.json": "[9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,253,23,36,56,90,160,199,91,100,251,120,205,96,47,161,217,145,253,235,247,107,19,197,142,215,2,234,200,53,233,246,24]"
  },
  "genpkey": null,
@@ -15,7 +15,7 @@
  "reference": "basalt",
  "exchanges": [],
  "transactions": [],
- "stdout": "Wallet key  ~/.basalt/key.pem    imported\nFee key     ~/.basalt/fees.json  imported\n\nWallet address HZ6oP37ff15nGnyoDMtoUxGjcE7dMJ59NA2N25EoZRJk\nFee address J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf pays for your sends.\n",
+ "stdout": "Wallet key  ~/.basalt/key.pem    imported\nFee key     ~/.basalt/fees.json  imported\n\nWallet address 41MkY92DWnoAskgEg4mWiwpV1oAJAam9TsP8faZiXDar\nFee address J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf pays for your sends.\n",
  "stderr": "",
  "exit_code": 0
 }

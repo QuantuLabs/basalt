@@ -4,7 +4,7 @@
   "--local"
  ],
  "files": {
-  ".basalt/key.pem": "-----BEGIN PRIVATE KEY-----\nMFICAQAwCwYJYIZIAWUDBAMUBEDjgiMcYXNqHMeMS/f5iAT24hFu1pXORByqlAAC\n8QqmHBroEkVuMLOpRp7hEGiFzKTKxWn775uZOj44prxQNuB+\n-----END PRIVATE KEY-----\n",
+  ".basalt/key.pem": "-----BEGIN PRIVATE KEY-----\nMFICAQAwCwYJYIZIAWUDBAMUBECuHqX5Jio2cjYQxjCi2C1AHm0Yv4EbrCHY4/xA\nBBH1WwbEEo0eLXZmYXuogtBE1K9sonufKOuv7hYeETYdqvom\n-----END PRIVATE KEY-----\n",
   ".basalt/fees.json": "[9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,253,23,36,56,90,160,199,91,100,251,120,205,96,47,161,217,145,253,235,247,107,19,197,142,215,2,234,200,53,233,246,24]"
  },
  "genpkey": null,
@@ -54,7 +54,7 @@
   {
    "method": "getAccountInfo",
    "params": [
-    "HZ6oP37ff15nGnyoDMtoUxGjcE7dMJ59NA2N25EoZRJk",
+    "41MkY92DWnoAskgEg4mWiwpV1oAJAam9TsP8faZiXDar",
     {
      "commitment": "confirmed",
      "encoding": "base64"
@@ -68,7 +68,7 @@
     },
     "value": {
      "data": [
-      "UUtFRVBWMDFCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQhroEkVuMLOpRp7hEGiFzKTKxWn775uZOj44prxQNuB+AwAAAAAAAAD9",
+      "UUtFRVBWMDFCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQgbEEo0eLXZmYXuogtBE1K9sonufKOuv7hYeETYdqvomAwAAAAAAAAD/",
       "base64"
      ],
      "executable": false,
@@ -168,7 +168,7 @@
   {
    "method": "getTokenAccountsByOwner",
    "params": [
-    "HZ6oP37ff15nGnyoDMtoUxGjcE7dMJ59NA2N25EoZRJk",
+    "41MkY92DWnoAskgEg4mWiwpV1oAJAam9TsP8faZiXDar",
     {
      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
     },
@@ -193,7 +193,7 @@
   {
    "method": "getTokenAccountsByOwner",
    "params": [
-    "HZ6oP37ff15nGnyoDMtoUxGjcE7dMJ59NA2N25EoZRJk",
+    "41MkY92DWnoAskgEg4mWiwpV1oAJAam9TsP8faZiXDar",
     {
      "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
     },
@@ -218,7 +218,7 @@
   {
    "method": "getAccountInfo",
    "params": [
-    "Aea1HcPKr7Xo6gTHgKHAuNqa6MJf2XaR4tS4kfSzt1xk",
+    "8d8nKAPy2m8nSYopC43UNzAGVN5RARzMJaHLXWNofkSC",
     {
      "commitment": "confirmed",
      "encoding": "base64"
@@ -268,7 +268,7 @@
   {
    "method": "getAccountInfo",
    "params": [
-    "HZ6oP37ff15nGnyoDMtoUxGjcE7dMJ59NA2N25EoZRJk",
+    "41MkY92DWnoAskgEg4mWiwpV1oAJAam9TsP8faZiXDar",
     {
      "commitment": "confirmed",
      "encoding": "base64"
@@ -282,7 +282,7 @@
     },
     "value": {
      "data": [
-      "UUtFRVBWMDFCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQhroEkVuMLOpRp7hEGiFzKTKxWn775uZOj44prxQNuB+AwAAAAAAAAD9",
+      "UUtFRVBWMDFCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQgbEEo0eLXZmYXuogtBE1K9sonufKOuv7hYeETYdqvomAwAAAAAAAAD/",
       "base64"
      ],
      "executable": false,
@@ -349,7 +349,7 @@
   {
    "method": "getTokenAccountsByOwner",
    "params": [
-    "HZ6oP37ff15nGnyoDMtoUxGjcE7dMJ59NA2N25EoZRJk",
+    "41MkY92DWnoAskgEg4mWiwpV1oAJAam9TsP8faZiXDar",
     {
      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
     },
@@ -374,7 +374,7 @@
   {
    "method": "getTokenAccountsByOwner",
    "params": [
-    "HZ6oP37ff15nGnyoDMtoUxGjcE7dMJ59NA2N25EoZRJk",
+    "41MkY92DWnoAskgEg4mWiwpV1oAJAam9TsP8faZiXDar",
     {
      "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
     },
@@ -399,7 +399,7 @@
   {
    "method": "getAccountInfo",
    "params": [
-    "Aea1HcPKr7Xo6gTHgKHAuNqa6MJf2XaR4tS4kfSzt1xk",
+    "8d8nKAPy2m8nSYopC43UNzAGVN5RARzMJaHLXWNofkSC",
     {
      "commitment": "confirmed",
      "encoding": "base64"
@@ -416,7 +416,7 @@
   }
  ],
  "transactions": [],
- "stdout": "\n       \u2584\u2584\u2584\u2584\u2584\u2584\u2584\u2584\u2584\u2584\n     \u2584\u2592\u2592\u2592\u2592\u2591\u2591\u2591\u2593\u2593\u2593\u2593\u2593\u2593\u2593\u2584\n     \u2592\u2592\u2592\u2592 \u2592\u2593\u2591\u2591\u2591\u2593\u2588\u2588\u2593\u2593\u2588\u2588\u2584      B A S A L T\n    \u2592\u2592\u2592\u2593\u2592\u2593\u2593\u2593\u2593\u2588\u2591\u2591\u2591\u2588\u2588\u2588\u2588\u2588\u2588      post-quantum wallet\n   \u2593\u2592\u2592\u2593 \u2593\u2593 \u2593\u2588\u2588\u2593\u2593\u2591\u2591\u2591\u2588\u2588\u2588\u2580\n   \u2580\u2593\u2593\u2593\u2593\u2593\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2580\u2580\u2580                                      local\n  \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n  Wallet    HZ6oP37ff15nGnyoDMtoUxGjcE7dMJ59NA2N25EoZRJk\n  SOL       1.99854536\n\n  Fee key   J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf\n  SOL       0.05          pays the network fees of your sends\n\n  1  Send\n  2  Receive\n  3  Refresh\n  4  More\n  q  Quit\n\n  > \n  More\n\n  1  Add SOL to the fee key\n  2  Payment plans\n  3  Back up your keys\n  4  Import keys from a backup\n  5  Priority fee: none\n  6  Command-line help\n\n  Enter  Back\n  > \n  Import keys from a backup\n\n  Both keys are in place: ~/.basalt/key.pem and ~/.basalt/fees.json.\n  A file is never replaced: move the current ones out of ~/.basalt first.\n\n  Press Enter to continue\n  Basalt                                                   local\n  \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n  Wallet    HZ6oP37ff15nGnyoDMtoUxGjcE7dMJ59NA2N25EoZRJk\n  SOL       1.99854536\n\n  Fee key   J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf\n  SOL       0.05          pays the network fees of your sends\n\n  1  Send\n  2  Receive\n  3  Refresh\n  4  More\n  q  Quit\n\n  > ",
+ "stdout": "\n       \u2584\u2584\u2584\u2584\u2584\u2584\u2584\u2584\u2584\u2584\n     \u2584\u2592\u2592\u2592\u2592\u2591\u2591\u2591\u2593\u2593\u2593\u2593\u2593\u2593\u2593\u2584\n     \u2592\u2592\u2592\u2592 \u2592\u2593\u2591\u2591\u2591\u2593\u2588\u2588\u2593\u2593\u2588\u2588\u2584      B A S A L T\n    \u2592\u2592\u2592\u2593\u2592\u2593\u2593\u2593\u2593\u2588\u2591\u2591\u2591\u2588\u2588\u2588\u2588\u2588\u2588      post-quantum wallet\n   \u2593\u2592\u2592\u2593 \u2593\u2593 \u2593\u2588\u2588\u2593\u2593\u2591\u2591\u2591\u2588\u2588\u2588\u2580\n   \u2580\u2593\u2593\u2593\u2593\u2593\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2580\u2580\u2580                                      local\n  \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n  Wallet    41MkY92DWnoAskgEg4mWiwpV1oAJAam9TsP8faZiXDar\n  SOL       1.99854536\n\n  Fee key   J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf\n  SOL       0.05          pays the network fees of your sends\n\n  1  Send\n  2  Receive\n  3  Refresh\n  4  More\n  q  Quit\n\n  > \n  More\n\n  1  Refill the fee key from the wallet\n  2  Payment plans\n  3  Back up your keys\n  4  Import keys from a backup\n  5  Priority fee: none\n  6  Command-line help\n\n  Enter  Back\n  > \n  Import keys from a backup\n\n  Both keys are in place: ~/.basalt/key.pem and ~/.basalt/fees.json.\n  A file is never replaced: move the current ones out of ~/.basalt first.\n\n  Press Enter to continue\n  Basalt                                                   local\n  \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n  Wallet    41MkY92DWnoAskgEg4mWiwpV1oAJAam9TsP8faZiXDar\n  SOL       1.99854536\n\n  Fee key   J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf\n  SOL       0.05          pays the network fees of your sends\n\n  1  Send\n  2  Receive\n  3  Refresh\n  4  More\n  q  Quit\n\n  > ",
  "stderr": "",
  "exit_code": 0
 }

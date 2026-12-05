@@ -227,7 +227,7 @@
   }
  ],
  "transactions": [],
- "stdout": "Local network for test SOL.\n\nWallet SOL 0 SOL (0 lamports) total, 0 SOL (0 lamports) spendable.\nFee address J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf has 0.05 SOL (50,000,000 lamports).\n\nKeep 2,444,040 lamports at the fee address for one send (15,000 in fees, 1,538,160 returned after the send, 890,880 kept in the address).\nIts 50,000,000 lamports cover 3,171 sends.\n",
+ "stdout": "Local network for test SOL.\n\nWallet SOL 0 SOL (0 lamports) total, 0 SOL (0 lamports) spendable.\nFee address J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf has 0.05 SOL (50,000,000 lamports).\n\nKeep 2,444,040 lamports at the fee address for one send (15,000 in fees, 1,538,160 returned after the send, 890,880 kept in the address).\nIts 50,000,000 lamports cover 3,171 such sends without a priority fee.\n",
  "stderr": "",
  "exit_code": 0
 }
