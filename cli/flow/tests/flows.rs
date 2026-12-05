@@ -366,9 +366,38 @@ fn flows_match_the_python_client() {
             state.log.clear();
         }
         basalt_net::forget();
-        let (result, events) = run(case, &f);
+        let folder = case["pending"].as_object().map(|pending| {
+            let folder =
+                std::env::temp_dir().join(format!("basalt-flow-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&folder);
+            std::fs::create_dir_all(&folder).unwrap();
+            let path = folder.join(format!("pending-{}", f.vault));
+            std::fs::write(
+                &path,
+                format!(
+                    "wallet={}\nnetwork=local\nrequest={}\nlast_slot={}\n",
+                    f.vault, pending["request"], pending["last_slot"]
+                ),
+            )
+            .unwrap();
+            #[cfg(unix)]
+            std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o600))
+                .unwrap();
+            pending::pending_in(&folder, "local");
+            folder
+        });
+        let (mut result, events) = run(case, &f);
+        if let Some(folder) = folder {
+            let left: Vec<String> = std::fs::read_dir(&folder)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+                .collect();
+            result["pending_left"] = json!(left);
+            std::fs::remove_dir_all(&folder).unwrap();
+            pending::pending_off();
+        }
         let log = state.lock().unwrap().log.clone();
-        let hang = name == "never_confirms";
+        let hang = matches!(name, "never_confirms" | "never_confirms_used");
         let (got, want) = (
             normalize(&log, hang),
             normalize(case["requests"].as_array().unwrap(), hang),
@@ -382,13 +411,16 @@ fn flows_match_the_python_client() {
             case["events"].as_array().unwrap().clone(),
             "{name}: events"
         );
-        let expected = match case.get("ok") {
+        let mut expected = match case.get("ok") {
             Some(ok) => json!({"ok": ok}),
             None => json!({
                 "error": case["error"].as_str().unwrap().replace("./basalt", "basalt"),
                 "refused": case["refused"]
             }),
         };
+        if let Some(left) = case.get("pending_left") {
+            expected["pending_left"] = left.clone();
+        }
         assert_eq!(result, expected, "{name}: result");
         checked += 1;
     }

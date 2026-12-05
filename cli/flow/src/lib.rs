@@ -1,5 +1,8 @@
 //! The send pipeline of the Basalt client: wallet state, fee budget, the three steps, burst, relay and reclaim.
 
+pub mod pending;
+pub mod stop;
+
 use basalt_base::{Error, Instruction, Pubkey, Reader};
 use basalt_keys::fee_signature;
 use basalt_net::{
@@ -16,6 +19,8 @@ use ed25519_dalek::SigningKey;
 use serde_json::{json, Map, Value};
 
 const U64_LIMIT: u128 = 1 << 64;
+/// The text Python prints for an interrupted prompt or send.
+pub const STOPPED: &str = "Stopped. Check the last send before trying again.";
 const SYSVAR: &str = "Sysvar1111111111111111111111111111111111111";
 
 /// Builds the final instructions and the signed request for a receipt address and an expiry slot.
@@ -237,10 +242,10 @@ pub fn reclaim(
 ) -> Result<Value, Error> {
     let sponsor = signer(payer);
     let (seed, address) = receipt_address(&payer.to_bytes(), &sponsor, vault, nonce, program);
-    let (owned, rent) = receipt_state(rpc, &address, program)?;
-    if !owned {
-        return Ok(json!({"receipt": address.to_string(), "refunded_lamports": 0}));
-    }
+    let rent = match read_account(rpc, &address)? {
+        Some(account) if account.owner == *program && account.lamports > 0 => account.lamports,
+        _ => return Ok(json!({"receipt": address.to_string(), "refunded_lamports": 0})),
+    };
     let mut quote = fee_quote(rpc, &sponsor, 1, price)?;
     for (name, value) in [
         ("receipt_refund", rent),
@@ -482,6 +487,108 @@ pub fn relay(
     )
 }
 
+/// Seconds the client keeps watching after an unknown outcome.
+pub const WATCH_SECONDS: f64 = 90.0;
+/// Seconds between two reads while watching.
+pub const WATCH_INTERVAL: f64 = 2.0;
+
+fn used(nonce: u64) -> String {
+    format!(
+        "Request {nonce} of this wallet was used by an earlier attempt or another transaction. Check balances with basalt assets before sending again."
+    )
+}
+
+fn reclaim_line(wallet: &Vault) -> String {
+    format!(
+        " To take back its deposit: {RECLAIM} {} {}",
+        wallet.address, wallet.nonce
+    )
+}
+
+/// The text for a request number that moved, with the reclaim command while its temporary account remains.
+fn used_here(rpc: &Rpc, program: &Pubkey, payer: &SigningKey, wallet: &Vault) -> Error {
+    let mut text = used(wallet.nonce);
+    let (_, address) = receipt_address(
+        &payer.to_bytes(),
+        &signer(payer),
+        &wallet.address,
+        wallet.nonce,
+        program,
+    );
+    if matches!(receipt_state(rpc, &address, program), Ok((true, _))) {
+        text += &reclaim_line(wallet);
+    }
+    Error::Refused(text)
+}
+
+fn nonce_now(rpc: &Rpc, program: &Pubkey, wallet: &Vault) -> Result<u64, Error> {
+    Ok(vault_state(rpc, program, &wallet.domain, &wallet.key, &wallet.address)?.nonce)
+}
+
+/// After an unknown outcome: `Some(true)` once the request number moves, `Some(false)` once its last slot has passed.
+fn watch(rpc: &Rpc, program: &Pubkey, wallet: &Vault, expires: u64) -> Option<bool> {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs_f64(WATCH_SECONDS);
+    loop {
+        let read = (|| -> Result<Option<bool>, Error> {
+            let late = current_slot(rpc)? > expires;
+            if nonce_now(rpc, program, wallet)? != wallet.nonce {
+                return Ok(Some(true));
+            }
+            Ok(late.then_some(false))
+        })();
+        if let Ok(Some(outcome)) = read {
+            return Some(outcome);
+        }
+        if std::time::Instant::now() >= deadline {
+            return None;
+        }
+        std::thread::sleep(std::time::Duration::from_secs_f64(WATCH_INTERVAL));
+    }
+}
+
+/// Waits while an earlier send of this wallet can still land: until its last slot or until its request is used.
+fn wait_pending(
+    rpc: &Rpc,
+    program: &Pubkey,
+    wallet: &Vault,
+    progress: &mut Progress,
+) -> Result<(), Error> {
+    let Some((path, network)) = pending::place(&wallet.address) else {
+        return Ok(());
+    };
+    let Some(found) = pending::read(&path)? else {
+        return Ok(());
+    };
+    if (found.wallet.as_str(), found.network.as_str())
+        != (wallet.address.to_string().as_str(), network.as_str())
+    {
+        return Ok(());
+    }
+    let mut nonce = wallet.nonce;
+    if nonce == found.request && current_slot(rpc)? <= found.last_slot {
+        progress(&format!(
+            "Waiting until slot {} or until request {} of this wallet is used: an earlier send of it can still land.",
+            found.last_slot, found.request
+        ));
+        while watch(rpc, program, wallet, found.last_slot).is_none() {}
+        nonce = nonce_now(rpc, program, wallet)?;
+    }
+    std::fs::remove_file(&path)
+        .map_err(|error| invalid(format!("Could not remove {}: {error}", path.display())))?;
+    if nonce > found.request {
+        return Err(Error::Refused(used(found.request)));
+    }
+    Ok(())
+}
+
+/// Where one attempt of a send stands when it stops.
+struct Attempt {
+    expires: Option<u64>,
+    deposit: bool,
+    signed: bool,
+    owned: bool,
+}
+
 /// `relay` with the timing switches given.
 #[allow(clippy::too_many_arguments)]
 pub fn relay_timed(
@@ -502,218 +609,363 @@ pub fn relay_timed(
     if wallet.nonce == u64::MAX {
         return Err(invalid("This wallet cannot make any more requests."));
     }
-    let mut expires = expiry;
-    let mut paid = Vec::new();
-    let mut deposit = false;
-    let mut body = || -> Result<Value, Fault> {
-        let sponsor = signer(payer);
-        let (seed, address) = receipt_address(
-            &payer.to_bytes(),
-            &sponsor,
-            &wallet.address,
-            wallet.nonce,
-            program,
-        );
-        let (owned, existing) = receipt_state(rpc, &address, program)?;
-        deposit = owned;
-        let rent = minimum_balance(rpc, RECEIPT_LEN)?;
-        let existing = if owned { 0 } else { existing };
-        let top_up = rent.saturating_sub(existing);
-        let vault_rent = if wallet.size > 0 {
-            0
-        } else {
-            minimum_balance(rpc, 81)?
-        };
-        let vault_top_up = vault_rent.saturating_sub(wallet.balance);
-        let mut first = Vec::new();
-        if wallet.size == 0 {
-            first.push(initialize(
+    stop::on_stop(STOPPED);
+    let result = (|| {
+        wait_pending(rpc, program, wallet, progress)?;
+        let place = pending::place(&wallet.address).map(|(path, _)| path);
+        let mut paid = Vec::new();
+        let mut retry = false;
+        loop {
+            let mut state = Attempt {
+                expires: expiry,
+                deposit: false,
+                signed: false,
+                owned: false,
+            };
+            let fault = match attempt(
+                rpc,
                 program,
-                &sponsor,
-                &wallet.address,
-                &wallet.domain,
-                &wallet.key,
+                wallet,
+                payer,
+                build,
+                sign,
+                approve,
+                progress,
+                price,
+                expiry,
+                new_account_rent,
+                pipeline,
+                burst_on,
+                &mut paid,
+                place.as_deref(),
+                &mut state,
+            ) {
+                Ok(result) => return Ok(result),
+                Err(fault) => fault,
+            };
+            if !state.deposit {
+                return Err(fault.into());
+            }
+            let error: Error = fault.into();
+            let text = error.to_string();
+            if !retry
+                && !state.owned
+                && matches!(error, Error::Refused(_))
+                && (text.starts_with("The network refused step 1")
+                    || text.starts_with("Step 1 failed"))
+                && earlier_holds(rpc, program, payer, wallet)
+            {
+                retry = true;
+                progress("An earlier attempt of this request holds its temporary account");
+                continue;
+            }
+            return Err(failure(
+                rpc,
+                program,
+                wallet,
+                payer,
+                &paid,
+                place.as_deref(),
+                &state,
+                error,
             ));
         }
-        first.extend(receipt_setup(
-            program,
-            &sponsor,
-            &address,
-            &seed,
-            false,
-            existing > 0,
-            top_up,
-        ));
-        let count = if owned { 4 } else { 3 };
-        let quote = fee_quote(rpc, &sponsor, count, price)?;
-        let (fees, priority_max, reserve) = (
-            number(&quote, "fees"),
-            number(&quote, "priority_max"),
-            number(&quote, "fee_reserve"),
-        );
-        let burst_now = burst_on && price == 0 && !owned;
-        let retry_fees = if burst_now {
-            2 * (fees / 3)
-        } else if pipeline {
-            (fees + priority_max) / count as u128
-        } else {
-            0
-        };
-        let mut cost = quote.clone();
-        for (name, value) in [
-            ("receipt_refund", rent.max(existing) as u128),
-            ("receipt_top_up", top_up as u128),
-            ("vault_rent", vault_rent as u128),
-            ("vault_top_up", vault_top_up as u128),
-            ("new_account_rent", new_account_rent as u128),
-            ("retry_fees", retry_fees),
-        ] {
-            cost.insert(name.into(), json!(value));
-        }
-        let ceiling = priority(MAX_CU, price) as u64;
-        let (last, _) = build(&address, expiry.filter(|slot| *slot != 0).unwrap_or(1))?;
-        for instructions in packets(
-            program,
-            &sponsor,
-            &address,
-            &seed,
-            &wallet.key,
-            &first,
-            &[0; SIGNATURE_BYTES],
-            &[0; 32],
-            &last,
-        )? {
-            compile(&sponsor, &instructions, &[0; 32], Some(MAX_CU), ceiling)?;
-        }
-        let last_slot = || -> Result<u64, Error> {
-            let slot = current_slot(rpc)?;
-            let last = match expiry {
-                Some(last) => last,
-                None => slot
-                    .checked_add(EXPIRY_SLOTS)
-                    .ok_or_else(|| invalid("Could not read the network clock. Try again."))?,
-            };
-            if last <= slot {
-                return Err(invalid(format!(
-                    "This request can no longer land before its last slot {last}. Choose a later expiry and run the command again."
-                )));
-            }
-            Ok(last)
-        };
-        if expiry.is_some() {
-            last_slot()?;
-        }
-        approve(&cost)?;
-        if owned {
-            progress("Closing the earlier attempt of this request");
-            let closed = submit(
-                rpc,
-                "closing the earlier attempt",
-                &[close(program, &sponsor, &address, &seed)],
-                payer,
-                price,
-            );
-            let now = vault_state(rpc, program, &wallet.domain, &wallet.key, &wallet.address)?;
-            if now.nonce != wallet.nonce {
-                deposit = false;
-                return Err(Error::Refused(format!(
-                    "Request {} of this wallet was used by an earlier attempt or another transaction. Check balances with basalt assets before sending again.",
-                    wallet.nonce
-                ))
-                .into());
-            }
-            closed?;
-            deposit = false;
-        }
-        let slot = last_slot()?;
-        expires = Some(slot);
-        let (last, request) = build(&address, slot)?;
-        let (digest, proof) = sign(&request)?;
-        let [first, second, third] = packets(
-            program,
-            &sponsor,
-            &address,
-            &seed,
-            &wallet.key,
-            &first,
-            &proof,
-            &digest,
-            &last,
-        )?;
-        let receipt = (address, expected_receipt(&wallet.key, &digest));
-        let retry_cost =
-            reserve + 2 * (fees + priority_max) / count as u128 + new_account_rent as u128;
-        deposit = true;
-        let [one, two, signature] = if burst_now {
-            burst(
-                rpc,
-                &first,
-                &second,
-                &third,
-                payer,
-                progress,
-                &receipt,
-                slot,
-                reserve + new_account_rent as u128,
-                fees / 3,
-                &mut paid,
-            )?
-        } else {
-            let (one, two) = steps_one_two(
-                rpc,
-                &first,
-                &second,
-                payer,
-                price,
-                progress,
-                &receipt,
-                slot,
-                retry_cost,
-                &mut paid,
-                (fees + priority_max) / count as u128,
-                pipeline,
-            )?;
-            check_expiry(rpc, slot)?;
-            progress("3/3 Completing the send");
-            let signature = submit(rpc, "step 3", &third, payer, price)?;
-            [one, two, signature]
-        };
-        Ok(
-            json!({"signature": signature, "transactions": [one, two, signature], "failed_transactions": paid,
-                  "receipt": address.to_string(), "nonce": wallet.nonce + 1, "expiry_slot": slot, "cost": cost}),
-        )
-    };
-    let fault = match body() {
-        Ok(result) => return Ok(result),
-        Err(fault) => fault,
-    };
-    if !deposit {
-        return Err(fault.into());
-    }
-    let mut recover = match expires {
+    })();
+    stop::clear();
+    result
+}
+
+/// True when the request number is unchanged and the temporary account of this request is the program's.
+fn earlier_holds(rpc: &Rpc, program: &Pubkey, payer: &SigningKey, wallet: &Vault) -> bool {
+    let (_, address) = receipt_address(
+        &payer.to_bytes(),
+        &signer(payer),
+        &wallet.address,
+        wallet.nonce,
+        program,
+    );
+    nonce_now(rpc, program, wallet).is_ok_and(|nonce| nonce == wallet.nonce)
+        && matches!(receipt_state(rpc, &address, program), Ok((true, _)))
+}
+
+/// The text with which a send that took a deposit stops.
+#[allow(clippy::too_many_arguments)]
+fn failure(
+    rpc: &Rpc,
+    program: &Pubkey,
+    wallet: &Vault,
+    payer: &SigningKey,
+    paid: &[String],
+    place: Option<&std::path::Path>,
+    state: &Attempt,
+    error: Error,
+) -> Error {
+    let mut recover = match state.expires {
         Some(slot) => format!("This request cannot complete after slot {slot}."),
         None => "No expiry slot was chosen for this request yet.".into(),
     };
-    recover += &format!(
-        " To take back its deposit: {RECLAIM} {} {}",
-        wallet.address, wallet.nonce
-    );
+    recover += &reclaim_line(wallet);
     if !paid.is_empty() {
         recover += &format!(" Earlier attempts paid a fee: {}.", paid.join(" "));
     }
-    let error: Error = fault.into();
-    let text = error.to_string();
-    if text.is_empty() || text.starts_with("Solana RPC") {
-        return Err(invalid(format!(
-            "Could not read the network response. {recover}"
-        )));
+    let mut text = error.to_string();
+    let unknown =
+        text.is_empty() || text.starts_with("Outcome unknown") || text.starts_with("Solana RPC");
+    let mut outcome = None;
+    if state.signed {
+        outcome = if unknown {
+            watch(rpc, program, wallet, state.expires.unwrap_or(0))
+        } else {
+            nonce_now(rpc, program, wallet)
+                .ok()
+                .and_then(|nonce| (nonce != wallet.nonce).then_some(true))
+        };
+    }
+    if outcome.is_some() || !unknown || !state.signed {
+        if let Some(path) = place {
+            let _ = pending::drop(path);
+        }
+    }
+    match outcome {
+        Some(true) => return used_here(rpc, program, payer, wallet),
+        Some(false) => {
+            text = format!(
+                "Not sent: slot {} has passed and request {} of this wallet was not used, so this request can no longer act.",
+                state.expires.unwrap_or(0),
+                wallet.nonce
+            );
+            recover = recover[recover.find("To take back").unwrap_or(0)..].to_string();
+        }
+        None if text.is_empty() || text.starts_with("Solana RPC") => {
+            return invalid(format!("Could not read the network response. {recover}"));
+        }
+        None => {}
     }
     let text = format!("{text} {recover}");
-    Err(match error {
+    match error {
         Error::Refused(_) => Error::Refused(text),
         Error::Rpc(_) => Error::Rpc(text),
         Error::Invalid(_) => Error::Invalid(text),
-    })
+    }
+}
+
+/// One attempt of a send: approval, the close of an earlier attempt, the signature, the three steps.
+#[allow(clippy::too_many_arguments)]
+fn attempt(
+    rpc: &Rpc,
+    program: &Pubkey,
+    wallet: &Vault,
+    payer: &SigningKey,
+    build: &mut BuildAction,
+    sign: &mut Sign,
+    approve: &mut Approve,
+    progress: &mut Progress,
+    price: u64,
+    expiry: Option<u64>,
+    new_account_rent: u64,
+    pipeline: bool,
+    burst_on: bool,
+    paid: &mut Vec<String>,
+    place: Option<&std::path::Path>,
+    state: &mut Attempt,
+) -> Result<Value, Fault> {
+    let sponsor = signer(payer);
+    let (seed, address) = receipt_address(
+        &payer.to_bytes(),
+        &sponsor,
+        &wallet.address,
+        wallet.nonce,
+        program,
+    );
+    let (owned, existing) = receipt_state(rpc, &address, program)?;
+    state.deposit = owned;
+    state.owned = owned;
+    let rent = minimum_balance(rpc, RECEIPT_LEN)?;
+    let top_up = rent.saturating_sub(existing);
+    let vault_rent = if wallet.size > 0 {
+        0
+    } else {
+        minimum_balance(rpc, 81)?
+    };
+    let vault_top_up = vault_rent.saturating_sub(wallet.balance);
+    let mut first = Vec::new();
+    if wallet.size == 0 {
+        first.push(initialize(
+            program,
+            &sponsor,
+            &wallet.address,
+            &wallet.domain,
+            &wallet.key,
+        ));
+    }
+    first.extend(receipt_setup(
+        program,
+        &sponsor,
+        &address,
+        &seed,
+        !owned && existing > 0,
+        if owned { rent } else { top_up },
+    ));
+    let count = if owned { 4 } else { 3 };
+    let quote = fee_quote(rpc, &sponsor, count, price)?;
+    let (fees, priority_max, reserve) = (
+        number(&quote, "fees"),
+        number(&quote, "priority_max"),
+        number(&quote, "fee_reserve"),
+    );
+    let burst_now = burst_on && price == 0 && !owned;
+    let retry_fees = if burst_now {
+        2 * (fees / 3)
+    } else if pipeline {
+        (fees + priority_max) / count as u128
+    } else {
+        0
+    };
+    let mut cost = quote.clone();
+    for (name, value) in [
+        ("receipt_refund", rent.max(existing) as u128),
+        ("receipt_top_up", top_up as u128),
+        ("receipt_held", if owned { existing as u128 } else { 0 }),
+        ("vault_rent", vault_rent as u128),
+        ("vault_top_up", vault_top_up as u128),
+        ("new_account_rent", new_account_rent as u128),
+        ("retry_fees", retry_fees),
+    ] {
+        cost.insert(name.into(), json!(value));
+    }
+    let ceiling = priority(MAX_CU, price) as u64;
+    let (last, _) = build(&address, expiry.filter(|slot| *slot != 0).unwrap_or(1))?;
+    for instructions in packets(
+        program,
+        &sponsor,
+        &address,
+        &seed,
+        &wallet.key,
+        &first,
+        &[0; SIGNATURE_BYTES],
+        &[0; 32],
+        &last,
+    )? {
+        compile(&sponsor, &instructions, &[0; 32], Some(MAX_CU), ceiling)?;
+    }
+    let last_slot = || -> Result<u64, Error> {
+        let slot = current_slot(rpc)?;
+        let last = match expiry {
+            Some(last) => last,
+            None => slot
+                .checked_add(EXPIRY_SLOTS)
+                .ok_or_else(|| invalid("Could not read the network clock. Try again."))?,
+        };
+        if last <= slot {
+            return Err(invalid(format!(
+                "This request can no longer land before its last slot {last}. Choose a later expiry and run the command again."
+            )));
+        }
+        Ok(last)
+    };
+    if expiry.is_some() {
+        last_slot()?;
+    }
+    approve(&cost)?;
+    let mut closed = None;
+    if owned {
+        stop::on_stop(&format!(
+            "{STOPPED} No expiry slot was chosen for this request yet.{}",
+            reclaim_line(wallet)
+        ));
+        progress("Closing the earlier attempt of this request");
+        closed = Some(submit(
+            rpc,
+            "closing the earlier attempt",
+            &[close(program, &sponsor, &address, &seed)],
+            payer,
+            price,
+        ));
+    }
+    if nonce_now(rpc, program, wallet)? != wallet.nonce {
+        state.deposit = false;
+        return Err(used_here(rpc, program, payer, wallet).into());
+    }
+    let closed = closed.transpose()?;
+    state.deposit = false;
+    let slot = last_slot()?;
+    state.expires = Some(slot);
+    let (last, request) = build(&address, slot)?;
+    let (digest, proof) = sign(&request)?;
+    let [first, second, third] = packets(
+        program,
+        &sponsor,
+        &address,
+        &seed,
+        &wallet.key,
+        &first,
+        &proof,
+        &digest,
+        &last,
+    )?;
+    let receipt = (address, expected_receipt(&wallet.key, &digest));
+    let retry_cost = reserve + 2 * (fees + priority_max) / count as u128 + new_account_rent as u128;
+    state.deposit = true;
+    stop::on_stop(&format!(
+        "{STOPPED} This request cannot complete after slot {slot}.{}",
+        reclaim_line(wallet)
+    ));
+    if let Some(path) = place {
+        pending::write(
+            path,
+            &pending::Pending {
+                wallet: wallet.address.to_string(),
+                network: pending::place(&wallet.address)
+                    .map(|(_, network)| network)
+                    .unwrap_or_default(),
+                request: wallet.nonce,
+                last_slot: slot,
+            },
+        )?;
+    }
+    state.signed = true;
+    let [one, two, signature] = if burst_now {
+        burst(
+            rpc,
+            &first,
+            &second,
+            &third,
+            payer,
+            progress,
+            &receipt,
+            slot,
+            reserve + new_account_rent as u128,
+            fees / 3,
+            paid,
+        )?
+    } else {
+        let (one, two) = steps_one_two(
+            rpc,
+            &first,
+            &second,
+            payer,
+            price,
+            progress,
+            &receipt,
+            slot,
+            retry_cost,
+            paid,
+            (fees + priority_max) / count as u128,
+            pipeline,
+        )?;
+        check_expiry(rpc, slot)?;
+        progress("3/3 Completing the send");
+        let signature = submit(rpc, "step 3", &third, payer, price)?;
+        [one, two, signature]
+    };
+    if let Some(path) = place {
+        pending::drop(path)?;
+    }
+    let transactions: Vec<&String> = closed.iter().chain([&one, &two, &signature]).collect();
+    Ok(
+        json!({"signature": signature, "transactions": transactions, "failed_transactions": paid,
+              "receipt": address.to_string(), "nonce": wallet.nonce + 1, "expiry_slot": slot, "cost": cost}),
+    )
 }
 
 /// The wallet balance and the part above its rent-exempt minimum.
@@ -735,7 +987,12 @@ pub fn payee_cost<R: Reader + ?Sized>(
     if [*vault, SYSTEM, *program].contains(recipient) {
         return Err(invalid("Choose a different recipient address."));
     }
-    let account = read_account(rpc, recipient)?;
+    let account = read_account(rpc, recipient).map_err(|error| match error {
+        Error::Invalid(text) if text.ends_with(basalt_net::PROGRAM_ACCOUNT) => invalid(
+            "This address is a program account: the network marks it executable. Only that program's authority could move SOL sent there. Choose another recipient.",
+        ),
+        error => error,
+    })?;
     if account
         .as_ref()
         .is_some_and(|account| account.owner.to_string() == SYSVAR)

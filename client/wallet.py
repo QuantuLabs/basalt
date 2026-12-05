@@ -135,6 +135,15 @@ def shown(value):
     return safe[:61] + "..." if len(safe) > 64 else safe
 
 
+def base58(data):
+    alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+    number, text = int.from_bytes(data, "big"), ""
+    while number:
+        number, digit = divmod(number, 58)
+        text = alphabet[digit] + text
+    return "1" * (len(data) - len(data.lstrip(b"\0"))) + text
+
+
 def recipient_address(value):
     if re.fullmatch(r"[a-fA-F0-9]{64}", value):
         return bytes.fromhex(value)
@@ -457,12 +466,20 @@ def new(args, profile, key_path, fee_path):
     return {"wallet": str(address), "fee_address": str(payer.pubkey()), **budget}
 
 
+PROGRAM_RECIPIENT = "This address is a program account: the network marks it executable. Only that program's authority could move SOL sent there. Choose another recipient."
+
+
 def payee_cost(rpc, vault, program, recipient, amount):
-    from localnet import SYSTEM, _minimum_balance, read_account
+    from localnet import PROGRAM_ACCOUNT, SYSTEM, _minimum_balance, read_account
 
     if recipient in (vault, SYSTEM, program):
         raise ValueError("Choose a different recipient address.")
-    account = read_account(rpc, recipient)
+    try:
+        account = read_account(rpc, recipient)
+    except ValueError as error:
+        if str(error).endswith(PROGRAM_ACCOUNT):
+            raise ValueError(PROGRAM_RECIPIENT) from None
+        raise
     if account is not None and account[0] == "Sysvar1111111111111111111111111111111111111":
         raise ValueError("This address cannot receive SOL. Choose another recipient.")
     if account is None:
@@ -484,7 +501,11 @@ def approve(args, description, cost):
     if cost["priority_max"]:
         print(fit(f"Up to {cost['priority_max']:,} additional lamports for faster processing. "
                   "Each step is priced after checking its work."))
-    if cost["receipt_refund"]:
+    if cost.get("receipt_held"):
+        more = f", with {cost['receipt_top_up']:,} more from the fee address now" if cost["receipt_top_up"] else ""
+        print(fit(f"An earlier attempt of this request is closed first. Its deposit of {cost['receipt_held']:,} "
+                  f"lamports is already held and serves this send{more}. All return when finished."))
+    elif cost["receipt_refund"]:
         print(fit(f"The temporary account holds {cost['receipt_refund']:,} lamports, "
                   f"with {cost['receipt_top_up']:,} from the fee address now. All return when finished."))
     if cost["vault_rent"]:
@@ -779,14 +800,20 @@ def offline(args, pem, key, profile):
         raise ValueError("Set --expires to the request's expiry slot.")
     if args.sponsor is None:
         raise ValueError("Set --sponsor to the fee address that will send the request.")
+    if args.sponsor in (bytes(32), address, program):
+        raise ValueError("The sponsor is the fee address that will send the request. Check --sponsor.")
     scope = domain + program + address + key
     extra = {}
+    fields = {"sponsor": base58(args.sponsor)}
     if args.command == "plan":
         request, extra = payment_plan(scope, args.sponsor, args.request, args.expires, args.pay or [])
     else:
         request = withdraw_message(scope, args.sponsor, args.recipient, args.amount, args.request, args.expires)
+        fields.update(recipient=base58(args.recipient), amount=args.amount)
+    fields.update(request=args.request, last_slot=args.expires)
     digest, signature = sign_request(pem, key, request)
-    print(json.dumps({"public_key": key.hex(), "digest": digest.hex(), "signature": signature.hex(), **extra}))
+    print(json.dumps({"public_key": key.hex(), "digest": digest.hex(), "signature": signature.hex(), **fields,
+                      **extra}))
 
 
 def command_parser():
@@ -860,6 +887,9 @@ def run(args, profile, key_path, fee_path):
     import localnet
     localnet.RECLAIM = command_text(args, "reclaim", fee_path)
     localnet.RECLAIM_NOTE = "." + rpc_note(args) if rpc_note(args) else ""
+    if key_path is not None:
+        localnet.PENDING_DIR = os.path.dirname(os.path.abspath(key_path))
+        localnet.PENDING_NETWORK = profile.name
     from assets import describe, list_tokens, over_limit_text
 
     network_label = {"local": "Local network for test SOL.", "devnet": "Devnet for test SOL."}.get(profile.name, "Mainnet.")

@@ -4,7 +4,9 @@ import base64
 import hashlib
 import json
 import os
+import shutil
 import struct
+import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -159,14 +161,15 @@ BASE = {"getMinimumBalanceForRentExemption": [{"rent": True}], "getFeeForMessage
 
 
 def relay_case(name, vault=None, receipt=None, price=0, expiry=None, new_account_rent=0, pipeline=True, burst=True,
-               **answers):
+               pending=None, **answers):
     nonce = 0 if vault is None else vault[1]
     script = {**{k: list(v) for k, v in BASE.items()},
-              "getAccountInfo": [NONE if vault is None else vault_account(*vault), receipt or NONE]}
+              "getAccountInfo": [NONE if vault is None else vault_account(*vault), receipt or NONE,
+                                 NONE if vault is None else vault_account(*vault)]}
     script.update(answers)
     return {"name": name, "kind": "relay", "vault": vault, "price": price, "expiry": expiry,
             "new_account_rent": new_account_rent, "pipeline": pipeline, "burst": burst, "nonce": nonce,
-            "script": script}
+            "pending": pending, "script": script}
 
 
 OK3 = statuses(status(1001), status(1001), status(1002))
@@ -231,10 +234,43 @@ CASES = [
                getSlot=[{"result": 1000}, {"result": 1000}, {"result": 1200}],
                getSignatureStatuses=[statuses(status(1001))]),
     relay_case("never_confirms", vault=(81, 6, 10 ** 9), getLatestBlockhash=hashes(2),
-               simulateTransaction=[simulated(80_000)], getSignatureStatuses=[statuses(None, None, None)]),
+               simulateTransaction=[simulated(80_000)], getSignatureStatuses=[statuses(None, None, None)],
+               getSlot=[{"result": SLOT}, {"result": SLOT + 151}]),
+    relay_case("never_confirms_used", vault=(81, 6, 10 ** 9), getLatestBlockhash=hashes(2),
+               simulateTransaction=[simulated(80_000)], getSignatureStatuses=[statuses(None, None, None)],
+               getAccountInfo=[vault_account(81, 6, 10 ** 9), NONE, vault_account(81, 6, 10 ** 9),
+                               vault_account(81, 7, 10 ** 9), receipt_owned((128 + 93) * 6960, 6)]),
     relay_case("send_unknown", vault=(81, 6, 10 ** 9), getLatestBlockhash=hashes(2),
                simulateTransaction=[simulated(80_000)],
-               sendTransaction=[{"error": {"code": -32005, "message": "Node is unhealthy"}}]),
+               sendTransaction=[{"error": {"code": -32005, "message": "Node is unhealthy"}}],
+               getSlot=[{"result": SLOT}, {"result": SLOT + 151}]),
+    relay_case("step1_failed_used", vault=(81, 5, 10 ** 9), getLatestBlockhash=hashes(2),
+               simulateTransaction=[simulated(80_000)],
+               getAccountInfo=[vault_account(81, 5, 10 ** 9), NONE, vault_account(81, 5, 10 ** 9),
+                               vault_account(81, 6, 10 ** 9), NONE],
+               getSignatureStatuses=[statuses(status(1001, err={"InstructionError": [1, {"Custom": 1}]}),
+                                              status(1001, err="x"), status(1001, err="y"))]),
+    relay_case("step1_refused_earlier", vault=(81, 5, 10 ** 9),
+               getAccountInfo=[vault_account(81, 5, 10 ** 9), NONE, vault_account(81, 5, 10 ** 9),
+                               vault_account(81, 5, 10 ** 9), receipt_owned((128 + 93) * 6960, 5),
+                               receipt_owned((128 + 93) * 6960, 5), vault_account(81, 5, 10 ** 9)],
+               getLatestBlockhash=hashes(6),
+               simulateTransaction=[{"result": {"context": {"slot": SLOT}, "value": {
+                   "err": {"InstructionError": [0, {"Custom": 0}]}, "logs": [], "unitsConsumed": 0}}},
+                   simulated(3_000), simulated(80_000), simulated(400_000, EXP(5, 1150)), simulated(600_000)],
+               getSignatureStatuses=[statuses(status(1000)), statuses(status(1001, "processed")),
+                                     statuses(status(1001), status(1002)), statuses(status(1003))]),
+    relay_case("moved_after_approval", vault=(81, 4, 10 ** 9),
+               getAccountInfo=[vault_account(81, 4, 10 ** 9), NONE, vault_account(81, 5, 10 ** 9), NONE],
+               getLatestBlockhash=hashes(1)),
+    relay_case("pending_used", vault=(81, 4, 10 ** 9), pending={"request": 4, "last_slot": 1150},
+               getAccountInfo=[vault_account(81, 4, 10 ** 9), vault_account(81, 5, 10 ** 9)]),
+    relay_case("pending_expired", vault=(81, 4, 10 ** 9), pending={"request": 4, "last_slot": 1150},
+               getAccountInfo=[vault_account(81, 4, 10 ** 9), vault_account(81, 4, 10 ** 9),
+                               vault_account(81, 4, 10 ** 9), NONE, vault_account(81, 4, 10 ** 9)],
+               getSlot=[{"result": SLOT}, {"result": SLOT + 151}], getLatestBlockhash=hashes(2),
+               simulateTransaction=[simulated(90_000)], getSignatureStatuses=[OK3]),
+    relay_case("pending_earlier_landed", vault=(81, 5, 10 ** 9), pending={"request": 4, "last_slot": 1150}),
     relay_case("send_refused_unseen", vault=(81, 6, 10 ** 9), getLatestBlockhash=hashes(2),
                simulateTransaction=[simulated(80_000)],
                sendTransaction=[{"error": {"code": -32002, "message": "Transaction simulation failed",
@@ -293,6 +329,13 @@ def run(stub, case):
     rpc = localnet.connect(network.LOCAL)
     events = []
     out = {}
+    folder = tempfile.mkdtemp() if case.get("pending") else None
+    localnet.PENDING_DIR, localnet.PENDING_NETWORK = folder, "local"
+    if folder:
+        with open(os.path.join(folder, f"pending-{VAULT}"), "w") as file:
+            file.write(f"wallet={VAULT}\nnetwork=local\nrequest={case['pending']['request']}\n"
+                       f"last_slot={case['pending']['last_slot']}\n")
+        os.chmod(os.path.join(folder, f"pending-{VAULT}"), 0o600)
     try:
         if case["kind"] == "relay":
             localnet.PIPELINE, localnet.BURST = case["pipeline"], case["burst"]
@@ -347,8 +390,12 @@ def run(stub, case):
         result = {"ok": out}
     except ValueError as error:
         result = {"error": str(error), "refused": isinstance(error, localnet.Refused)}
+    if folder:
+        result["pending_left"] = os.listdir(folder)
+        shutil.rmtree(folder)
+    localnet.PENDING_DIR = None
     log = stub.log
-    if case["name"] == "never_confirms":
+    if case["name"] in ("never_confirms", "never_confirms_used"):
         start = next(i for i, entry in enumerate(log) if entry["body"]["method"] == "getSignatureStatuses")
         tail = {entry["sha256"]: entry for entry in log[start:]}
         log = log[:start] + [tail[key] for key in sorted(tail)]

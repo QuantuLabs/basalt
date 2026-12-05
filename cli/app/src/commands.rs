@@ -261,8 +261,7 @@ fn discard_typed_ahead() -> Result<(), Error> {
     Ok(())
 }
 
-/// The text Python prints for an interrupted prompt or send.
-pub const STOPPED: &str = "Stopped. Check the last send before trying again.";
+pub use flow::STOPPED;
 
 static RECLAIM: std::sync::Mutex<Option<(String, &'static str)>> = std::sync::Mutex::new(None);
 
@@ -290,12 +289,17 @@ fn with_reclaim(text: &str, line: &str, note: &str) -> String {
     )
 }
 
-/// A relay failure with the reclaim command of this command line.
-fn relayed(error: Error) -> Fail {
-    let fixed = |text: &str| match &*RECLAIM.lock().unwrap_or_else(|e| e.into_inner()) {
+/// `text` with the reclaim command of this command line.
+fn reclaim_shaped(text: &str) -> String {
+    match &*RECLAIM.lock().unwrap_or_else(|e| e.into_inner()) {
         Some((line, note)) => with_reclaim(text, line, note),
         None => text.to_string(),
-    };
+    }
+}
+
+/// A relay failure with the reclaim command of this command line.
+fn relayed(error: Error) -> Fail {
+    let fixed = reclaim_shaped;
     let error = match error {
         Error::Refused(text) => Error::Refused(fixed(&text)),
         Error::Rpc(text) => Error::Rpc(fixed(&text)),
@@ -331,7 +335,23 @@ pub fn approve(args: &Args, description: &str, cost: &Map<String, Value>) -> Res
             ))
         );
     }
-    if n(cost, "receipt_refund") > 0 {
+    if n(cost, "receipt_held") > 0 {
+        let more = if n(cost, "receipt_top_up") > 0 {
+            format!(
+                ", with {} more from the fee address now",
+                grouped(n(cost, "receipt_top_up"))
+            )
+        } else {
+            String::new()
+        };
+        println!(
+            "{}",
+            crate::fit(&format!(
+                "An earlier attempt of this request is closed first. Its deposit of {} lamports is already held and serves this send{more}. All return when finished.",
+                grouped(n(cost, "receipt_held"))
+            ))
+        );
+    } else if n(cost, "receipt_refund") > 0 {
         println!(
             "{}",
             crate::fit(&format!(
@@ -407,7 +427,9 @@ pub fn review_rows(
     let (refund, top_up) = (amount("receipt_refund"), amount("receipt_top_up"));
     if refund > 0 {
         let mut text = format!("{} SOL, returned when the send is finished", sol(refund));
-        if top_up < refund {
+        if amount("receipt_held") > 0 {
+            text += "; already held by an earlier attempt, which is closed first";
+        } else if top_up < refund {
             text += &format!("; {} SOL of it from the fee key now", sol(top_up));
         }
         out.push(("Deposit", text));
@@ -1219,33 +1241,39 @@ pub fn offline(args: &Args, key: &[u8; 32], profile: &Profile, sign: &mut flow::
     let Some(sponsor) = args.bytes("sponsor") else {
         return refuse("Set --sponsor to the fee address that will send the request.");
     };
+    if sponsor == [0; 32] || sponsor == address || sponsor == program {
+        return refuse(
+            "The sponsor is the fee address that will send the request. Check --sponsor.",
+        );
+    }
     let mut scope = [0u8; 128];
     for (i, part) in [domain, program, address, *key].iter().enumerate() {
         scope[32 * i..32 * i + 32].copy_from_slice(part);
     }
     let nonce = args.number("request").unwrap_or(0);
+    let mut fields = Map::new();
+    fields.insert("sponsor".into(), json!(Pubkey(sponsor).to_string()));
     let (request, extra) = if args.command == "plan" {
         let (request, plan) = payment_plan(&scope, &sponsor, nonce, expires, &args.payments())?;
         (request, plan_json(&plan))
     } else {
         let recipient = args.bytes("recipient").unwrap();
+        let amount = args.number("amount").unwrap();
+        fields.insert("recipient".into(), json!(Pubkey(recipient).to_string()));
+        fields.insert("amount".into(), json!(amount));
         (
-            withdraw_message(
-                &scope,
-                &sponsor,
-                &recipient,
-                args.number("amount").unwrap(),
-                nonce,
-                expires,
-            ),
+            withdraw_message(&scope, &sponsor, &recipient, amount, nonce, expires),
             Map::new(),
         )
     };
+    fields.insert("request".into(), json!(nonce));
+    fields.insert("last_slot".into(), json!(expires));
     let (digest, signature) = sign(&request)?;
     let mut out = Map::new();
     out.insert("public_key".into(), json!(hex(key)));
     out.insert("digest".into(), json!(hex(&digest)));
     out.insert("signature".into(), json!(hex(&signature)));
+    out.extend(fields);
     out.extend(extra);
     println!("{}", basalt_net::py_json(&Value::Object(out)));
     Ok(Value::Null)
@@ -1330,6 +1358,10 @@ pub fn run(args: &Args, profile: &Profile, key_path: Option<PathBuf>, fee_path: 
         command_text(args, "reclaim", Some(&fee_path.display().to_string()), true),
         rpc_note(args),
     ));
+    flow::stop::shape_with(reclaim_shaped);
+    if let Some(folder) = key_path.as_deref().and_then(Path::parent) {
+        flow::pending::pending_in(folder, profile.name);
+    }
     let key_path = key_path.unwrap_or_default();
     if command == "import" {
         let paths: Vec<PathBuf> = ["path", "path2"]

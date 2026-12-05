@@ -28,13 +28,12 @@ if __name__ == "__main__":
     seed, address = receipt_address(payer, vault, 7, program)
     assert seed == hashlib.sha256(bytes(range(32)) + head + nonce).hexdigest()[:16]
     expected = hashlib.sha256(bytes(payer.pubkey()) + seed.encode("ascii") + recipient).digest()
-    create, = _receipt_setup(program, payer.pubkey(), address, seed, False, 0, 100)
+    create, = _receipt_setup(program, payer.pubkey(), address, seed, 0, 100)
     assert bytes(decode_create_account_with_seed(create)["to_pubkey"]) == expected
     assert decode_create_account_with_seed(create)["space"] == RECEIPT_LEN == 93
-    top_up, allocate, assign = _receipt_setup(program, payer.pubkey(), address, seed, False, 1, 99)
+    top_up, allocate, assign = _receipt_setup(program, payer.pubkey(), address, seed, 1, 99)
     assert decode_transfer(top_up)["lamports"] == 99 and decode_allocate_with_seed(allocate)["space"] == 93
     assert decode_assign_with_seed(assign)["owner"] == program
-    assert _receipt_setup(program, payer.pubkey(), address, seed, True, 100, 0) == []
 
     domain, key = wallet.DEMO_DOMAIN, b"k" * 32
     derived = bytes(wallet.vault_address(key, domain, bytes(program)))
@@ -180,4 +179,21 @@ if __name__ == "__main__":
             assert "did not produce a valid signature" in text(lambda: wallet.create_key(made))
         assert not os.path.lexists(made)
         assert len(wallet.create_key(made)) == 32
+        import localnet
+        pending = os.path.join(folder, "pending-W")
+        assert localnet.read_pending(pending) is None
+        localnet._write_pending(pending, "W", 7, 1150)
+        assert os.stat(pending).st_mode & 0o777 == 0o600
+        assert localnet.read_pending(pending) == {"wallet": "W", "network": "", "request": "7", "last_slot": "1150"}
+        localnet._drop_pending(pending)
+        assert not os.path.lexists(pending)
+        with open(pending, "w") as file:
+            file.write("not a pending send\n")
+        refused = f"{pending} is not a pending send file, so it is left as it is."
+        assert text(lambda: localnet._write_pending(pending, "W", 7, 1150)) == refused
+        assert text(lambda: localnet._drop_pending(pending)) == refused
+        os.unlink(pending)
+        os.symlink(fees, pending)
+        assert text(lambda: localnet.read_pending(pending)) == refused
+        os.unlink(pending)
     print("Basalt client self-test passed")
