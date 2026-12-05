@@ -20,6 +20,7 @@
   "key.pem": "-----BEGIN PRIVATE KEY-----\nMFICAQAwCwYJYIZIAWUDBAMUBECuHqX5Jio2cjYQxjCi2C1AHm0Yv4EbrCHY4/xA\nBBH1WwbEEo0eLXZmYXuogtBE1K9sonufKOuv7hYeETYdqvom\n-----END PRIVATE KEY-----\n"
  },
  "genpkey": null,
+ "feekey": null,
  "signatures": [],
  "exchanges": [
   {
@@ -395,7 +396,7 @@
    ]
   }
  ],
- "stdout": "Local network for test SOL.\n\nPay 0.001 SOL (1,000,000 lamports) to US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx.\n\nNetwork fees 5,000 lamports.\n\nConfirmed pHZPLXbMKuE6vjnvwfvaF9ew2h8hkjJEnYEULdzqNDQfWTJcKZsD8UXy1X9K8YLbCHRT67xP6diQztm1FKcyPnK\n\nWallet SOL 2 SOL (2,000,000,000 lamports) total,\n1.99826696 SOL (1,998,266,960 lamports) spendable.\nFee address J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf has 0.05 SOL (50,000,000 lamports).\n\n",
+ "stdout": "Local network for test SOL.\n\nPay 0.001 SOL (1,000,000 lamports) to US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx.\nThe payment comes from wallet 41MkY92DWnoAskgEg4mWiwpV1oAJAam9TsP8faZiXDar.\nThe fee key J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf pays the fees.\n\nNetwork fees 5,000 lamports.\n\nConfirmed pHZPLXbMKuE6vjnvwfvaF9ew2h8hkjJEnYEULdzqNDQfWTJcKZsD8UXy1X9K8YLbCHRT67xP6diQztm1FKcyPnK\n\nWallet SOL 2 SOL (2,000,000,000 lamports) total,\n1.99826696 SOL (1,998,266,960 lamports) spendable.\nFee address J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf has 0.05 SOL (50,000,000 lamports).\n\n",
  "stderr": "",
  "exit_code": 0
 }

@@ -1,6 +1,6 @@
 //! Wallet key file, SLH-DSA-SHA2-128s request signing and the fee key.
 
-use basalt_base::{Error, Pubkey};
+use basalt_base::{shown_path, Error, Pubkey};
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use ed25519_dalek::{Signer as _, SigningKey};
@@ -129,6 +129,23 @@ pub fn read_key(path: &Path) -> Result<Zeroizing<Vec<u8>>, Error> {
     Ok(data)
 }
 
+/// Bytes of a backup copy of a key file, whatever its owner and permissions; refuses links and anything but a regular file.
+pub fn read_backup(path: &Path) -> Result<Zeroizing<Vec<u8>>, Error> {
+    let mut file = open_file(path).map_err(os)?;
+    if !file.metadata().map_err(os)?.is_file() {
+        return Err(invalid("key must be a regular file"));
+    }
+    let mut data = Zeroizing::new(Vec::new());
+    Read::by_ref(&mut file)
+        .take(KEY_FILE_BYTES as u64 + 1)
+        .read_to_end(&mut data)
+        .map_err(os)?;
+    if data.len() > KEY_FILE_BYTES {
+        return Err(invalid(NOT_A_KEY));
+    }
+    Ok(data)
+}
+
 /// Refuse a key file not owned by the caller or readable or writable by others.
 #[cfg(unix)]
 fn owned_private(path: &Path, info: &fs::Metadata) -> Result<(), Error> {
@@ -136,13 +153,13 @@ fn owned_private(path: &Path, info: &fs::Metadata) -> Result<(), Error> {
     if info.uid() != unsafe { getuid() } {
         return Err(invalid(format!(
             "The key file {} belongs to another user. Use a key file you own.",
-            path.display()
+            shown_path(path)
         )));
     }
     if info.mode() & 0o077 != 0 {
         return Err(invalid(format!(
             "The key file {0} must be closed to other users. Fix it with: chmod 600 {0}",
-            path.display()
+            shown_path(path)
         )));
     }
     Ok(())
@@ -153,21 +170,8 @@ fn owned_private(_: &Path, _: &fs::Metadata) -> Result<(), Error> {
     Ok(())
 }
 
-#[cfg(unix)]
 fn open_file(path: &Path) -> std::io::Result<File> {
-    #[cfg(target_os = "linux")]
-    let flags = 0o400000 | 0o4000;
-    #[cfg(not(target_os = "linux"))]
-    let flags = 0x0100 | 0x0004;
-    OpenOptions::new().read(true).custom_flags(flags).open(path)
-}
-
-#[cfg(windows)]
-fn open_file(path: &Path) -> std::io::Result<File> {
-    if fs::symlink_metadata(path)?.file_type().is_symlink() {
-        return Err(std::io::Error::other("key must be a regular file"));
-    }
-    OpenOptions::new().read(true).open(path)
+    basalt_base::open_plain(path)
 }
 
 #[cfg(unix)]
@@ -188,7 +192,7 @@ pub fn save_key(path: &Path, data: &[u8]) -> Result<(), Error> {
     if fs::symlink_metadata(path).is_ok() {
         return Err(invalid(format!(
             "A file already exists at {}. Choose a new path.",
-            path.display()
+            shown_path(path)
         )));
     }
     let directory = match path.parent() {
@@ -198,7 +202,18 @@ pub fn save_key(path: &Path, data: &[u8]) -> Result<(), Error> {
     let temporary = loop {
         let name = directory.join(format!(".tmp{:016x}", u64::from_le_bytes(*random()?)));
         match private_file(OpenOptions::new().write(true).create_new(true)).open(&name) {
-            Ok(file) => break (name, file),
+            Ok(file) => {
+                #[cfg(windows)]
+                if !restrict(&name, false) {
+                    drop(file);
+                    fs::remove_file(&name).ok();
+                    return Err(invalid(format!(
+                        "Could not restrict {} to your account, so no key was written.",
+                        shown_path(path)
+                    )));
+                }
+                break (name, file);
+            }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(os(e)),
         }
@@ -218,20 +233,65 @@ pub fn save_key(path: &Path, data: &[u8]) -> Result<(), Error> {
         (Err(e), Ok(())) => Err(os(e)),
         (Err(e), Err(r)) => Err(invalid(format!(
             "{e}. The temporary file {} could not be removed ({r}); delete it.",
-            name.display()
+            shown_path(&name)
         ))),
         (Ok(()), Err(r)) => Err(invalid(format!(
             "The key was written to {}, but the temporary file {} could not be removed ({r}); delete it.",
-            path.display(),
-            name.display()
+            shown_path(path),
+            shown_path(&name)
         ))),
         (Ok(()), Ok(())) => synced.map_err(|e| {
             invalid(format!(
                 "The key was written to {}, but its folder could not be saved to disk ({e}). Keep this key; do not create another.",
-                path.display()
+                shown_path(path)
             ))
         }),
     }
+}
+
+/// Gives the current user alone full access to a file or, with `folder`, to a folder and what it will hold.
+#[cfg(windows)]
+pub fn restrict(path: &Path, folder: bool) -> bool {
+    use std::process::{Command, Stdio};
+    let Some(user) = Command::new("whoami")
+        .stderr(Stdio::null())
+        .output()
+        .ok()
+        .filter(|out| out.status.success())
+        .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
+        .filter(|user| !user.is_empty())
+    else {
+        return false;
+    };
+    let grant = if folder {
+        format!("{user}:(OI)(CI)F")
+    } else {
+        format!("{user}:F")
+    };
+    Command::new("icacls")
+        .arg(path)
+        .args(["/inheritance:r", "/grant:r", &grant])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+/// Refuses a folder for keys that is a link, not a folder, or open to changes by other users.
+pub fn key_folder(path: &Path) -> Result<(), Error> {
+    let info = fs::symlink_metadata(path).map_err(os)?;
+    #[cfg(unix)]
+    // SAFETY: getuid has no preconditions.
+    let owned = info.uid() == unsafe { getuid() } && info.mode() & 0o022 == 0;
+    #[cfg(windows)]
+    let owned = true;
+    if !info.is_dir() || !owned {
+        return Err(invalid(format!(
+            "{0} must be a folder you own that other users cannot change. Fix it with: chmod go-w {0}",
+            shown_path(path)
+        )));
+    }
+    Ok(())
 }
 
 #[cfg(unix)]
@@ -249,12 +309,16 @@ pub fn create_key(path: &Path) -> Result<[u8; 32], Error> {
     if fs::symlink_metadata(path).is_ok() {
         return Err(invalid(format!(
             "A file already exists at {}. Choose another path with --key.",
-            path.display()
+            shown_path(path)
         )));
     }
     let (_, secret) = KG::keygen_from_seed::<16>(&*random()?, &*random()?, &*random()?);
     let pem = private_pem(&Zeroizing::new(secret.into_bytes()));
     let key = public_key(&pem)?;
+    let trial = private_key(&pem)?
+        .try_sign(&[0; 32], WALLET_CONTEXT.as_bytes(), true)
+        .map_err(|_| invalid(format!("Could not sign with the {SCHEME} wallet key.")))?;
+    check_signature(&key, &[0; 32], &trial)?;
     save_key(path, &pem)?;
     Ok(key)
 }
@@ -371,11 +435,21 @@ pub fn private_directory(path: &Path, create: bool) -> Result<(), Error> {
         #[cfg(windows)]
         let created = fs::create_dir(path);
         match created {
-            Ok(()) => sync_directory(match path.parent() {
-                Some(parent) if !parent.as_os_str().is_empty() => parent,
-                _ => Path::new("."),
-            })
-            .map_err(os)?,
+            Ok(()) => {
+                #[cfg(windows)]
+                if !restrict(path, true) {
+                    fs::remove_dir(path).ok();
+                    return Err(invalid(format!(
+                        "Could not restrict the folder {} to your account, so it was not kept.",
+                        shown_path(path)
+                    )));
+                }
+                sync_directory(match path.parent() {
+                    Some(parent) if !parent.as_os_str().is_empty() => parent,
+                    _ => Path::new("."),
+                })
+                .map_err(os)?
+            }
             Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return Err(os(e)),
             Err(_) => {}
         }
@@ -393,7 +467,7 @@ pub fn private_directory(path: &Path, create: bool) -> Result<(), Error> {
     if !info.is_dir() || !private {
         return Err(invalid(format!(
             "{} must be a private directory you own with mode 0700.",
-            path.display()
+            shown_path(path)
         )));
     }
     Ok(())
@@ -409,7 +483,7 @@ pub fn read_fee_key(path: &Path) -> Result<SigningKey, Error> {
     let refused = || {
         invalid(format!(
             "Could not open the fee key at {}. Check --fees or run basalt new.",
-            path.display()
+            shown_path(path)
         ))
     };
     let mut file = open_file(path).map_err(|_| refused())?;
@@ -426,10 +500,14 @@ pub fn read_fee_key(path: &Path) -> Result<SigningKey, Error> {
     if data.chars().count() > 4096 {
         return Err(refused());
     }
-    let bytes = Zeroizing::new(serde_json::from_str::<Vec<u8>>(&data).map_err(|_| refused())?);
-    let bytes: Zeroizing<[u8; 64]> =
-        Zeroizing::new(bytes.as_slice().try_into().map_err(|_| refused())?);
-    SigningKey::from_keypair_bytes(&bytes).map_err(|_| refused())
+    fee_key_from_json(&data).ok_or_else(refused)
+}
+
+/// Fee key from the text of a Solana JSON keypair file.
+pub fn fee_key_from_json(text: &str) -> Option<SigningKey> {
+    let bytes = Zeroizing::new(serde_json::from_str::<Vec<u8>>(text).ok()?);
+    let bytes: Zeroizing<[u8; 64]> = Zeroizing::new(bytes.as_slice().try_into().ok()?);
+    SigningKey::from_keypair_bytes(&bytes).ok()
 }
 
 /// New random fee key.

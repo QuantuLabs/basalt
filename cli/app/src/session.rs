@@ -5,12 +5,11 @@ use crate::commands::CHANGED;
 use crate::guide::{mark, reorder_send};
 use crate::{execute, key_paths, report, show_error, Fail};
 use basalt_assets::TokenEntry;
-use std::io::{BufRead, IsTerminal, Write};
+use std::io::{IsTerminal, Write};
 
 const RULE: &str = "──────────────────────────────────────────────────────────────";
 const CONTINUE: &str = "  Press Enter to continue";
 const CLOSE: &str = "  Press Enter to close";
-const CREATE: &str = "  Create it now? [Y/n] ";
 const NOTHING: &str = "  Nothing was created.";
 const UNREAD: &str = "  The network could not be read. Choose 3 to try again.";
 const ENV_RPC: &str = "  BASALT_RPC is set: it chooses the endpoint again at the next start.";
@@ -22,9 +21,11 @@ const SAFE: &str = "Copy both files to a safe place now. Nobody can restore them
 const FUND_DEVNET: &str = "Send test SOL to the wallet address to start.";
 const FUND_LOCAL: &str = "Send SOL to the wallet address to start.";
 const FEE_USE: &str = "pays the network fees of your sends";
-const WHAT: &str = "  What?    > ";
+const ASSET: &str = "  Asset    > ";
+const ASSET_HINT: &str = "  Type a number, or paste a token mint or a Core asset address.";
 const TO: &str = "  To       > ";
 const CANCELLED: &str = "Cancelled. Nothing was sent.";
+const NO_TOKEN: &str = "This wallet holds no token with this mint either.";
 const OPEN: &str = "Open the folder with both files";
 const NOT_OPENED: &str = "  Could not open the folder. It is here:";
 const PICK: &str = "  > ";
@@ -35,10 +36,19 @@ const MORE_MINT: &str =
     "  No row has this number. To choose by mint, type more characters of the mint.";
 const MORE: &str = "More";
 const CLOSE_TOKEN: &str = "Close an empty token account";
+const TOP_UP: &str = "Add SOL to the fee key";
 const HELP: &str = "Command-line help";
 const BACK: &str = "  Enter  Back";
-const PLANS: &str = "Payment plans stay on the command line: basalt plan -h";
+const PLANS: &str = "Payment plans";
+const NOT_CLAIM: &str = "  This is not a claim command printed by basalt plan.";
+const PRIORITY: &str = "  Extra price per unit of work in microlamports (Enter for none) > ";
+/// The most payments the screen asks for in one plan.
+pub const PLAN_PAYMENTS: usize = 10;
 const BACKUP_TITLE: &str = "Back up your keys";
+const IMPORT_TITLE: &str = "Import keys from a backup";
+const CREATE_NEW: &str = "Create a new wallet";
+const FROM: &str = "  Folder or key file > ";
+const FEE_FROM: &str = "  Fee key file (Enter to create a new one) > ";
 const CLOSE_TITLE: &str = "Close an empty token account";
 const SEND_TITLE: &str = "Send";
 const RECEIVE_TITLE: &str = "Receive";
@@ -100,8 +110,8 @@ impl Wallet {
     }
 }
 
-/// The Receive text: the address and the network it was read on.
-pub fn receive_text(wallet: &Wallet) -> String {
+/// The Receive text: the address and the network it was read on, and the fee key line when `fee_checked`.
+pub fn receive_text(wallet: &Wallet, fee_checked: bool) -> String {
     if wallet.unread {
         return format!("{UNREAD}\n");
     }
@@ -114,10 +124,29 @@ pub fn receive_text(wallet: &Wallet) -> String {
         "  {}\n\n  Send SOL, tokens and NFTs to this address on {network}.\n",
         wallet.address
     );
-    if let Some(fee) = &wallet.fee {
+    if let Some(fee) = wallet.fee.as_ref().filter(|_| fee_checked) {
         out += &format!("  Network fees are paid by your fee key: {}\n", fee.address);
     }
     out
+}
+
+/// The Receive text once the keys in place are read: no address unless the wallet key gives it, no fee line unless the fee key does.
+pub fn receive_checked(
+    wallet: &Wallet,
+    now: Result<String, Fail>,
+    fee_now: Option<String>,
+) -> Result<String, Fail> {
+    if wallet.unread {
+        return Ok(receive_text(wallet, false));
+    }
+    if now? != wallet.address {
+        return Ok(format!("  {CHANGED}\n"));
+    }
+    let fee_checked = wallet
+        .fee
+        .as_ref()
+        .is_some_and(|fee| fee_now.as_deref() == Some(fee.address.as_str()));
+    Ok(receive_text(wallet, fee_checked))
 }
 
 /// What the screen shows of the fee key.
@@ -165,6 +194,11 @@ pub fn pick(line: &str, count: usize) -> Option<usize> {
     }
 }
 
+/// The 0-based index of a row number shown in `start..end`.
+pub fn pick_shown(line: &str, (start, end): (usize, usize)) -> Option<usize> {
+    pick(line, end).filter(|at| *at >= start)
+}
+
 /// Token lines per page.
 pub const PAGE: usize = 10;
 
@@ -210,16 +244,32 @@ pub fn by_prefix(tokens: &[TokenEntry], text: &str) -> Result<usize, String> {
     }
 }
 
-/// The Send list entry typed: a shown row number (0 for SOL), else a mint prefix with a non-digit or a full mint.
+/// What the Send list answer names.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Asset {
+    Sol,
+    /// The index of a held token.
+    Token(usize),
+    /// A full address that is not the mint of a held token.
+    Core(String),
+}
+
+/// The Send list entry typed: a shown row number, a mint prefix with a non-digit, a full mint, else a Core asset address.
 pub fn token_choice(
     tokens: &[TokenEntry],
     line: &str,
     shown: (usize, usize),
-) -> Result<usize, String> {
+) -> Result<Asset, String> {
     match pick(line, tokens.len() + 1) {
-        Some(at) if at == 0 || (shown.0..shown.1).contains(&(at - 1)) => Ok(at),
+        Some(0) => Ok(Asset::Sol),
+        Some(at) if (shown.0..shown.1).contains(&(at - 1)) => Ok(Asset::Token(at - 1)),
         _ if line.trim().bytes().all(|b| b.is_ascii_digit()) => Err(MORE_MINT.into()),
-        _ => by_prefix(tokens, line).map(|at| at + 1),
+        _ => match by_prefix(tokens, line) {
+            Err(text) if text == NOT_CHOICE && valid_address(line) => {
+                Ok(Asset::Core(line.trim().to_string()))
+            }
+            found => found.map(Asset::Token),
+        },
     }
 }
 
@@ -253,7 +303,8 @@ pub fn options(argv: &[String]) -> Option<Vec<String>> {
     Some(argv.to_vec())
 }
 
-fn test_session() -> bool {
+/// Whether a debug build runs a recorded session.
+pub fn test_session() -> bool {
     #[cfg(debug_assertions)]
     if std::env::var_os("BASALT_TEST_SESSION").is_some() {
         return true;
@@ -302,7 +353,7 @@ pub fn level(allowed: bool, colours: bool) -> Level {
     }
 }
 
-fn paint(text: &str, code: &str, level: Level) -> String {
+pub fn paint(text: &str, code: &str, level: Level) -> String {
     if level > Level::None && !code.is_empty() {
         format!("\x1b[{code}m{text}\x1b[0m")
     } else {
@@ -486,8 +537,10 @@ pub fn tilde(path: &std::path::Path) -> String {
         .filter(|_| cfg!(unix))
         .map(std::path::PathBuf::from);
     match home.as_deref().and_then(|h| path.strip_prefix(h).ok()) {
-        Some(rest) if !rest.as_os_str().is_empty() => format!("~/{}", rest.display()),
-        _ => path.display().to_string(),
+        Some(rest) if !rest.as_os_str().is_empty() => {
+            format!("~/{}", basalt_base::shown_path(rest))
+        }
+        _ => basalt_base::shown_path(path),
     }
 }
 
@@ -515,6 +568,26 @@ pub fn keys_block(key: &str, fees: &str, styled: Level) -> String {
 /// The first-start text above the question.
 pub fn first_text(folder: &str) -> String {
     format!("  {NO_WALLET}\n  Basalt creates a wallet key and a fee key in {folder}.\n  Nothing is sent to the network.\n")
+}
+
+/// The first-start choices under the first-start text.
+pub fn first_choices(level: Level) -> String {
+    format!(
+        "\n{}{}\n  Enter  {CREATE_NEW}\n  q      Quit\n",
+        entry("1", CREATE_NEW, level),
+        entry("2", "Import a wallet from a backup", level)
+    )
+}
+
+/// The More → Import text when both key files are in place.
+pub fn both_present(key: &std::path::Path, fees: &std::path::Path) -> String {
+    let folder = key.parent().unwrap_or(key);
+    format!(
+        "  Both keys are in place: {} and {}.\n  A file is never replaced: move the current ones out of {} first.\n",
+        tilde(key),
+        tilde(fees),
+        tilde(folder)
+    )
 }
 
 /// The send choices: SOL, then each token, in the main screen's columns.
@@ -653,7 +726,7 @@ pub fn command(words: &[String], options: &[String]) -> Result<Args, String> {
     let (argv, guided) = reorder_send(argv)?;
     match parse(&argv) {
         Parsed::Run(mut args) => {
-            if guided {
+            if guided || words.first().is_some_and(|w| w == "send") {
                 mark(&mut args);
             }
             Ok(args)
@@ -663,8 +736,228 @@ pub fn command(words: &[String], options: &[String]) -> Result<Args, String> {
     }
 }
 
-fn more_entries(close: bool, network: Option<&basalt_net::Profile>) -> Vec<String> {
-    let first = close.then_some(CLOSE_TOKEN.to_string());
+/// The Network screen: both networks, the one in use marked.
+pub fn network_text(current: &str, level: Level) -> String {
+    let row = |k: &str, name: &str, note: &str, this: bool| {
+        let note = match (this, note) {
+            (false, note) => note.to_string(),
+            (true, "") => "current".to_string(),
+            (true, note) => format!("current · {note}"),
+        };
+        entry(k, &format!("{name:<12}{}", paint(&note, "2", level)), level)
+    };
+    row("1", "Mainnet", "", current == "mainnet")
+        + &row("2", "Devnet", "test SOL only", current == "devnet")
+        + &format!("\n{BACK}\n")
+}
+
+/// The network chosen on the Network screen when it differs from the current one.
+pub fn network_choice(line: &str, current: &str) -> Option<&'static str> {
+    let chosen = match line.trim() {
+        "1" => "mainnet",
+        "2" => "devnet",
+        _ => return None,
+    };
+    (chosen != current).then_some(chosen)
+}
+
+/// The words of a Core asset send.
+pub fn asset_words(asset: &str, to: &str) -> Vec<String> {
+    words(&["send", to, "--asset", asset])
+}
+
+/// Whole lamports for a typed SOL amount; refuses more than 9 decimals.
+pub fn lamports(text: &str) -> Result<u64, String> {
+    let text = text.trim();
+    if !valid_amount(text) {
+        return Err(NOT_AMOUNT.into());
+    }
+    basalt_wire::send_amount(text, 9, false).map_err(|e| match e {
+        basalt_base::Error::Refused(t) if t.contains("decimal places") => {
+            "  SOL has at most 9 decimal places.".into()
+        }
+        e => format!("  {e}"),
+    })
+}
+
+/// The words of a plan of these payments.
+pub fn plan_words(payments: &[(String, u64)]) -> Vec<String> {
+    let mut out = words(&["plan"]);
+    for (to, amount) in payments {
+        out.extend(["--pay".to_string(), format!("{to}:{amount}")]);
+    }
+    out
+}
+
+/// A line split into words as a POSIX shell would: quotes and backslashes; none when a quote is open.
+pub fn shell_words(line: &str) -> Option<Vec<String>> {
+    let mut out = Vec::new();
+    let mut word: Option<String> = None;
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            ' ' | '\t' | '\n' => out.extend(word.take()),
+            '\'' => {
+                let w = word.get_or_insert_with(String::new);
+                loop {
+                    match chars.next()? {
+                        '\'' => break,
+                        c => w.push(c),
+                    }
+                }
+            }
+            '"' => {
+                let w = word.get_or_insert_with(String::new);
+                loop {
+                    match chars.next()? {
+                        '"' => break,
+                        '\\' => match chars.next()? {
+                            c @ ('"' | '\\' | '$' | '`') => w.push(c),
+                            c => {
+                                w.push('\\');
+                                w.push(c);
+                            }
+                        },
+                        c => w.push(c),
+                    }
+                }
+            }
+            '\\' => {
+                let next = chars.next()?;
+                word.get_or_insert_with(String::new).push(next);
+            }
+            c => word.get_or_insert_with(String::new).push(c),
+        }
+    }
+    out.extend(word);
+    Some(out)
+}
+
+/// The network a set of words names: `--local`, `--devnet` or `--network NAME`.
+fn named_network(words: &[String]) -> Option<String> {
+    let mut at = 0;
+    let mut found = None;
+    while let Some(word) = words.get(at) {
+        match word.as_str() {
+            "--local" => found = Some("local".to_string()),
+            "--devnet" => found = Some("devnet".to_string()),
+            "--network" => {
+                found = words.get(at + 1).cloned();
+                at += 1;
+            }
+            w if w.starts_with("--network=") => found = Some(w["--network=".len()..].to_string()),
+            _ => {}
+        }
+        at += 1;
+    }
+    found
+}
+
+fn has(words: &[String], name: &str) -> bool {
+    words
+        .iter()
+        .any(|w| w == name || w.starts_with(&format!("{name}=")))
+}
+
+/// The claim words for a pasted `basalt claim …` line on the session's network, run with the session's endpoint and key files.
+pub fn claim_words(line: &str, network: &str, options: &[String]) -> Result<Vec<String>, String> {
+    if line.chars().count() > crate::LINE_LIMIT {
+        return Err(NOT_CLAIM.into());
+    }
+    let parts = shell_words(line).ok_or(NOT_CLAIM)?;
+    if !matches!(
+        parts.first().map(String::as_str),
+        Some("basalt" | "./basalt")
+    ) {
+        return Err(NOT_CLAIM.into());
+    }
+    let rest = &parts[1..];
+    let mut at = 0;
+    while let Some(word) = rest.get(at).filter(|w| w.starts_with('-')) {
+        let valued = ["--network", "--rpc", "--key", "--fees"].contains(&word.as_str());
+        at += 1 + usize::from(valued);
+    }
+    if rest.get(at).map(String::as_str) != Some("claim") {
+        return Err(NOT_CLAIM.into());
+    }
+    let rest: Vec<String> = rest[..at].iter().chain(&rest[at + 1..]).cloned().collect();
+    if let Some(named) = named_network(&rest) {
+        if named != network {
+            return Err(format!(
+                "  This claim is for {} and the wallet screen is on {network}.",
+                basalt_wire::shown(&named)
+            ));
+        }
+    }
+    let mut data = words(&["claim"]);
+    let mut at = 0;
+    while let Some(word) = rest.get(at) {
+        at += 1;
+        let name = word.split('=').next().unwrap_or(word);
+        let joined = word.contains('=');
+        match name {
+            "--request" | "--next" | "--wallet" => {
+                data.push(word.clone());
+                if !joined {
+                    data.push(rest.get(at).ok_or(NOT_CLAIM)?.clone());
+                    at += 1;
+                }
+            }
+            "--network" | "--rpc" | "--key" | "--fees" | "--priority-fee" => {
+                at += usize::from(!joined)
+            }
+            "--local" | "--devnet" | "--verbose" | "--yes" => {}
+            _ if word.starts_with('-') => return Err(NOT_CLAIM.into()),
+            _ => data.push(word.clone()),
+        }
+    }
+    Ok(data.into_iter().chain(options.iter().cloned()).collect())
+}
+
+/// The `--wallet` of claim words when it is not the wallet shown.
+pub fn other_wallet(items: &[String], shown: &str) -> Option<String> {
+    let at = items
+        .iter()
+        .position(|w| w == "--wallet" || w.starts_with("--wallet="))?;
+    let named = match items[at].split_once('=') {
+        Some((_, value)) => value.to_string(),
+        None => items.get(at + 1)?.clone(),
+    };
+    (named != shown).then(|| basalt_wire::shown(&named))
+}
+
+/// These words with the session's priority fee when they send and do not name one.
+pub fn with_priority(items: &[String], priority: Option<u64>) -> Vec<String> {
+    let mut out = items.to_vec();
+    let sends = matches!(
+        items.first().map(String::as_str),
+        Some("send" | "plan" | "claim")
+    );
+    if let Some(price) = priority.filter(|_| sends && !has(items, "--priority-fee")) {
+        out.extend(["--priority-fee".to_string(), price.to_string()]);
+    }
+    out
+}
+
+/// The Priority fee entry label.
+pub fn priority_label(priority: Option<u64>) -> String {
+    format!(
+        "Priority fee: {}",
+        priority.map_or("none".to_string(), |p| p.to_string())
+    )
+}
+
+fn more_entries(
+    fee: bool,
+    close: bool,
+    network: Option<&basalt_net::Profile>,
+    priority: Option<u64>,
+) -> Vec<String> {
+    let first = fee
+        .then_some(TOP_UP.to_string())
+        .into_iter()
+        .chain(close.then_some(CLOSE_TOKEN.to_string()))
+        .chain([PLANS.to_string()]);
     let switches = network.map(|p| {
         let rpc = p.custom_host().unwrap_or("public".into());
         [
@@ -675,7 +968,12 @@ fn more_entries(close: bool, network: Option<&basalt_net::Profile>) -> Vec<Strin
     first
         .into_iter()
         .chain(switches.into_iter().flatten())
-        .chain([BACKUP_TITLE.to_string(), HELP.to_string()])
+        .chain([
+            BACKUP_TITLE.to_string(),
+            IMPORT_TITLE.to_string(),
+            priority_label(priority),
+            HELP.to_string(),
+        ])
         .collect()
 }
 
@@ -685,6 +983,8 @@ fn words(items: &[&str]) -> Vec<String> {
 
 struct Session {
     options: Vec<String>,
+    /// The priority fee of this session's sends, plans and claims.
+    priority: Option<u64>,
     styled: Level,
     ended: bool,
     changed: bool,
@@ -715,12 +1015,12 @@ impl Session {
     fn read(&mut self, prompt: &str) -> Option<String> {
         print!("{prompt}");
         std::io::stdout().flush().ok();
-        let mut line = String::new();
-        if self.ended || std::io::stdin().lock().read_line(&mut line).unwrap_or(0) == 0 {
+        let line = (!self.ended).then(crate::answer).flatten();
+        let Some(line) = line else {
             self.ended = true;
             println!();
             return None;
-        }
+        };
         crate::line_read();
         Some(line.trim().to_string())
     }
@@ -785,7 +1085,14 @@ impl Session {
 
     /// Runs an action on the wallet and fee key shown; a different loaded key refreshes the screen.
     fn act(&mut self, items: &[String], wallet: &Wallet) {
-        match command(items, &self.options) {
+        let options = self.options.clone();
+        self.act_with(items, &options, wallet);
+    }
+
+    /// Runs these words with these options and the session's priority fee.
+    fn act_with(&mut self, items: &[String], options: &[String], wallet: &Wallet) {
+        let items = with_priority(items, self.priority);
+        match command(&items, options) {
             Ok(mut args) => {
                 println!();
                 let fee = wallet.fee.as_ref().map(|f| f.address.clone());
@@ -794,11 +1101,15 @@ impl Session {
                 crate::indent(true);
                 let result = execute(args);
                 self.changed = matches!(&result, Err(f) if f.text == CHANGED);
+                let no_asset = matches!(&result, Err(f) if f.text.contains(" is not a Metaplex Core asset on "));
                 match result {
                     Err(f) if f.text == "Cancelled." => println!("{CANCELLED}"),
                     result => {
                         report(result, verbose);
                     }
+                }
+                if no_asset {
+                    println!("{NO_TOKEN}");
                 }
                 crate::indent(false);
             }
@@ -858,6 +1169,7 @@ impl Session {
         let saved = self.args().map(|args| {
             let path = crate::settings_checked(&args).map_err(|f| f.text)?;
             let mut settings = crate::read_settings(&path).map_err(|f| f.text)?;
+            crate::settings_replaceable(&path).map_err(|f| f.text)?;
             match value {
                 Some(value) => settings.insert(name.into(), value.into()),
                 None => settings.remove(name),
@@ -889,16 +1201,20 @@ impl Session {
         }
     }
 
-    /// Switches between mainnet and devnet and saves the choice.
+    /// Lists both networks; saves and switches to the other one when it is chosen.
     fn switch_network(&mut self) {
         let Ok(profile) = self.profile() else { return };
-        let other = if profile.name == "mainnet" {
-            "devnet"
-        } else {
-            "mainnet"
+        self.title("Network");
+        print!("{}", network_text(profile.name, self.styled));
+        let Some(line) = self.read(&self.prompt("")) else {
+            return;
+        };
+        let Some(other) = network_choice(&line, profile.name) else {
+            return;
         };
         if self.save("network", Some(other)) {
             self.choose(&["--network", other]);
+            println!("  Now on {other}. Each network has its own wallet address.");
         }
     }
 
@@ -992,14 +1308,18 @@ impl Session {
             return Some(());
         }
         let mut tokens = sendable(wallet);
-        let token = if tokens.is_empty() {
-            None
-        } else {
-            let at = self.choose_token(wallet, &mut tokens)?;
-            (at > 0).then(|| &tokens[at - 1])
+        let token = match self.choose_token(wallet, &mut tokens)? {
+            Asset::Sol => None,
+            Asset::Token(at) => Some(&tokens[at]),
+            Asset::Core(asset) => {
+                println!("  Core asset {asset}");
+                let to = self.ask(TO, NOT_ADDRESS, |l| valid_address(l).then(|| l.to_string()))?;
+                self.act(&asset_words(&asset, &to), wallet);
+                return Some(());
+            }
         };
         if let Some(t) = token {
-            println!("  Mint     {}", t.mint);
+            println!("  Token    {}", t.mint);
         }
         let amount = match token {
             Some(t) if one_unit(t) => "1".to_string(),
@@ -1023,8 +1343,8 @@ impl Session {
         Ok(basalt_assets::describe(&rpc, tokens)?)
     }
 
-    /// The Send list, paged: 1 for SOL, a token number, or a mint prefix; gives 0 for SOL.
-    fn choose_token(&mut self, wallet: &Wallet, tokens: &mut [TokenEntry]) -> Option<usize> {
+    /// The Send list, paged: 1 for SOL, a token number, a mint prefix or a Core asset address.
+    fn choose_token(&mut self, wallet: &Wallet, tokens: &mut [TokenEntry]) -> Option<Asset> {
         let mut page = 0;
         for _ in 0..3 + 2 * tokens.len().div_ceil(PAGE) {
             let (start, end) = page_range(tokens.len(), page);
@@ -1033,19 +1353,19 @@ impl Session {
                 return None;
             }
             println!("{}", send_list(wallet, tokens, page, self.styled));
+            println!("{ASSET_HINT}");
             let line = self
-                .read(&WHAT.replace('>', &key(">", self.styled)))
+                .read(&ASSET.replace('>', &key(">", self.styled)))
                 .filter(|l| !l.is_empty())?;
             match line.trim().to_lowercase().as_str() {
                 "n" if end < tokens.len() => page += 1,
                 "p" if start > 0 => page -= 1,
                 _ => match token_choice(tokens, &line, (start, end)) {
-                    Ok(0) => return Some(0),
-                    Ok(at) => {
-                        self.describe(std::slice::from_mut(&mut tokens[at - 1]))
-                            .ok()?;
-                        return Some(at);
+                    Ok(Asset::Token(at)) => {
+                        self.describe(std::slice::from_mut(&mut tokens[at])).ok()?;
+                        return Some(Asset::Token(at));
                     }
+                    Ok(asset) => return Some(asset),
                     Err(text) => println!("{text}"),
                 },
             }
@@ -1055,20 +1375,61 @@ impl Session {
 
     fn receive(&self, wallet: &Wallet) {
         self.title(RECEIVE_TITLE);
-        print!("{}", receive_text(wallet));
+        let (now, fee_now) = match self.paths("assets") {
+            Err(fail) => (Err(fail), None),
+            Ok((key, fees)) => (
+                crate::commands::wallet_key(&key, &wallet.profile).map(|(_, _, a)| a.to_string()),
+                basalt_keys::read_fee_key(&fees)
+                    .ok()
+                    .map(|payer| crate::commands::fee_pubkey(&payer).to_string()),
+            ),
+        };
+        match receive_checked(wallet, now, fee_now) {
+            Ok(text) => print!("{text}"),
+            Err(fail) => self.fail(&fail),
+        }
     }
 
     fn more(&mut self, wallet: &Wallet) -> Option<()> {
         let empty: Vec<&TokenEntry> = wallet.empty.iter().filter(|t| t.associated).collect();
         self.title(MORE);
         let profile = self.profile().ok().filter(|p| p.name != "local");
-        let entries = more_entries(!empty.is_empty(), profile.as_ref());
+        let entries = more_entries(
+            wallet.fee.is_some(),
+            !empty.is_empty(),
+            profile.as_ref(),
+            self.priority,
+        );
         for (at, label) in entries.iter().enumerate() {
             print!("{}", entry(&(at + 1).to_string(), label, self.styled));
         }
         println!("\n{BACK}");
         let line = self.read(&self.prompt(""))?;
         match pick(&line, entries.len()).map(|at| entries[at].as_str()) {
+            Some(TOP_UP) => {
+                self.title(TOP_UP);
+                let prompt = format!("  Amount   (up to {}) > ", sol(wallet.sol));
+                let amount = self.ask(&prompt, NOT_AMOUNT, |l| {
+                    valid_amount(l).then(|| l.to_string())
+                })?;
+                self.act(&words(&["send", "fees", &amount]), wallet);
+            }
+            Some(PLANS) => return self.plans(wallet),
+            Some(label) if label.starts_with("Priority fee: ") => {
+                self.title("Priority fee");
+                let line = self.read(&PRIORITY.replace('>', &key(">", self.styled)))?;
+                if line.is_empty() {
+                    self.priority = None;
+                    return None;
+                }
+                match basalt_wire::uint64(&line) {
+                    Ok(price) => {
+                        self.priority = (price > 0).then_some(price);
+                        return None;
+                    }
+                    Err(e) => println!("  {e}"),
+                }
+            }
             Some(label) if label.starts_with("Network: ") => {
                 self.switch_network();
                 return None;
@@ -1091,7 +1452,7 @@ impl Session {
                     match line.trim().to_lowercase().as_str() {
                         "n" if end < empty.len() => page += 1,
                         "p" if start > 0 => page -= 1,
-                        _ => match pick(&line, empty.len()) {
+                        _ => match pick_shown(&line, (start, end)) {
                             Some(at) => break at,
                             None => println!("{NOT_CHOICE}"),
                         },
@@ -1112,10 +1473,167 @@ impl Session {
                     Err(fail) => self.fail(&fail),
                 }
             }
-            Some(_) => println!("{}  {PLANS}", crate::args::help(None)),
+            Some(IMPORT_TITLE) => {
+                self.title(IMPORT_TITLE);
+                match self.paths("assets") {
+                    Ok((key, fees)) if std::fs::symlink_metadata(&fees).is_ok() => {
+                        print!("{}", both_present(&key, &fees));
+                    }
+                    Ok(_) => {
+                        let line = self.read(&FROM.replace('>', &key(">", self.styled)))?;
+                        if !line.is_empty() {
+                            self.import(&line);
+                        }
+                    }
+                    Err(fail) => self.fail(&fail),
+                }
+            }
+            Some(_) => print!("{}", crate::args::help(None)),
             None => return None,
         }
         Some(())
+    }
+
+    /// The Payment plans screen: install, pay the next payment, cancel.
+    fn plans(&mut self, wallet: &Wallet) -> Option<()> {
+        self.title(PLANS);
+        for (k, label) in [
+            ("1", "Install a plan"),
+            ("2", "Pay the next payment of a plan"),
+            ("3", "Cancel the plan"),
+        ] {
+            print!("{}", entry(k, label, self.styled));
+        }
+        println!("\n{BACK}");
+        match self.read(&self.prompt(""))?.as_str() {
+            "1" => {
+                let payments = self.payments()?;
+                self.act(&plan_words(&payments), wallet);
+            }
+            "2" => {
+                let prompt = "  Paste the claim command > ".replace('>', &key(">", self.styled));
+                let line = self.read(&prompt).filter(|l| !l.is_empty())?;
+                let network = self.profile().map(|p| p.name).unwrap_or_default();
+                match claim_words(&line, network, &self.options) {
+                    Ok(items) => {
+                        if let Some(other) = other_wallet(&items, &wallet.address) {
+                            println!("  This payment comes from another wallet: {other}.");
+                        }
+                        self.act_with(&items, &[], wallet)
+                    }
+                    Err(text) => println!("{text}"),
+                }
+            }
+            "3" => self.act(&words(&["plan", "--cancel"]), wallet),
+            _ => return None,
+        }
+        Some(())
+    }
+
+    /// Asks the payments of a plan one by one; Enter after the first ends the list.
+    fn payments(&mut self) -> Option<Vec<(String, u64)>> {
+        let mut out: Vec<(String, u64)> = Vec::new();
+        let mut tries = 0;
+        while out.len() < PLAN_PAYMENTS && tries < 3 {
+            let prompt = format!("  Pay {} to  > ", out.len() + 1);
+            let to = self.read(&prompt.replace('>', &key(">", self.styled)))?;
+            if to.is_empty() {
+                break;
+            }
+            if !valid_address(&to) {
+                println!("{NOT_ADDRESS}");
+                tries += 1;
+                continue;
+            }
+            let amount = (0..3).find_map(|_| {
+                let line = self.read(&"  Amount    > ".replace('>', &key(">", self.styled)))?;
+                match lamports(&line) {
+                    Ok(value) => Some(Some(value)),
+                    Err(_) if line.is_empty() => Some(None),
+                    Err(text) => {
+                        println!("{text}");
+                        None
+                    }
+                }
+            })??;
+            out.push((to, amount));
+            tries = 0;
+        }
+        (tries < 3 && !out.is_empty()).then_some(out)
+    }
+
+    /// Runs `import PATH` on a typed or dragged path; whether it succeeded.
+    fn import(&mut self, line: &str) -> bool {
+        let path = match crate::import::clean_path(line, cfg!(windows)) {
+            Ok(path) => path,
+            Err(fail) => {
+                self.fail(&fail);
+                return false;
+            }
+        };
+        match command(
+            &words(&["import", &path.display().to_string()]),
+            &self.options,
+        ) {
+            Ok(args) => {
+                println!();
+                let verbose = args.flag("verbose");
+                crate::indent(true);
+                let result = execute(args);
+                let done = result.is_ok();
+                report(result, verbose);
+                crate::indent(false);
+                done
+            }
+            Err(text) => {
+                crate::indent(true);
+                eprint!("{text}");
+                crate::indent(false);
+                false
+            }
+        }
+    }
+
+    /// First start, choice 2: imports the keys; whether the wallet key is now in place.
+    fn import_first(&mut self) -> Result<bool, Fail> {
+        let Some(line) = self.read(&FROM.replace('>', &key(">", self.styled))) else {
+            return Ok(false);
+        };
+        if line.is_empty() || !self.import(&line) {
+            return Ok(false);
+        }
+        let (wallet_key, fees) = self.paths("assets")?;
+        if std::fs::symlink_metadata(&wallet_key).is_err() {
+            return Ok(false);
+        }
+        let fee_in_place = || basalt_keys::read_fee_key(&fees);
+        for _ in 0..3 {
+            if fee_in_place().is_ok() {
+                break;
+            }
+            println!();
+            let Some(line) = self.read(&FEE_FROM.replace('>', &key(">", self.styled))) else {
+                return Ok(false);
+            };
+            if line.is_empty() {
+                let payer = crate::commands::fresh_fee_key()?;
+                basalt_keys::save_key(&fees, basalt_keys::fee_key_json(&payer).as_bytes())?;
+                break;
+            }
+            self.import(&line);
+        }
+        if let Err(e) = fee_in_place() {
+            if std::fs::symlink_metadata(&fees).is_ok() {
+                println!();
+                self.fail(&Fail::from(e));
+            } else {
+                println!("\n{}", crate::import::missing_fee(&fees));
+            }
+            return Ok(false);
+        }
+        println!();
+        self.backup(&wallet_key, &fees);
+        Ok(true)
     }
 
     fn first_start(&mut self) -> Result<bool, Fail> {
@@ -1125,15 +1643,30 @@ impl Session {
         }
         print!("{}", banner(&self.label(), self.styled));
         let folder = tilde(key.parent().unwrap_or(&key));
-        print!("{}", first_text(&folder));
-        let answer = self
-            .read(CREATE)
-            .unwrap_or_else(|| "n".into())
-            .to_lowercase();
-        if !matches!(answer.as_str(), "" | "y" | "yes") {
-            println!("{NOTHING}");
-            self.pause(CLOSE);
-            return Ok(false);
+        loop {
+            print!("{}{}", first_text(&folder), first_choices(self.styled));
+            let answer = self
+                .read(&self.prompt(""))
+                .unwrap_or_else(|| "q".into())
+                .to_lowercase();
+            match answer.as_str() {
+                "" | "1" | "y" | "yes" => break,
+                "q" | "n" | "no" => {
+                    println!("{NOTHING}");
+                    self.pause(CLOSE);
+                    return Ok(false);
+                }
+                "2" => {
+                    if self.import_first()? {
+                        return Ok(!self.ended);
+                    }
+                    if self.ended {
+                        return Ok(false);
+                    }
+                }
+                _ => println!("{NOT_CHOICE}"),
+            }
+            println!();
         }
         let (key, fees) = self.paths("new")?;
         if std::fs::symlink_metadata(&fees).is_err() {
@@ -1193,6 +1726,7 @@ pub fn run(options: Vec<String>) -> i32 {
         styled: styled(),
         ended: false,
         changed: false,
+        priority: None,
     };
     let first = session
         .paths("assets")
@@ -1309,6 +1843,26 @@ mod tests {
     }
 
     #[test]
+    fn receive_shows_only_what_the_keys_in_place_give() {
+        let mut shown = wallet(5, vec![], 0);
+        shown.fee = Some(Fee {
+            address: M.into(),
+            sol: 1,
+            missing: 0,
+        });
+        let unreadable = Fail {
+            text: "No wallet key.".into(),
+            detail: String::new(),
+        };
+        let e = receive_checked(&shown, Err(unreadable), Some(M.into())).unwrap_err();
+        assert_eq!(e.text, "No wallet key.");
+        let text = receive_checked(&shown, Ok(A.into()), None).unwrap();
+        assert!(text.contains(A) && !text.contains(M), "{text}");
+        let text = receive_checked(&shown, Ok(A.into()), Some(M.into())).unwrap();
+        assert!(text.contains(A) && text.contains(M), "{text}");
+    }
+
+    #[test]
     fn switched_network_hides_addresses_until_read() {
         let mut shown = wallet(5, vec![], 0);
         shown.fee = Some(Fee {
@@ -1316,13 +1870,13 @@ mod tests {
             sol: 1,
             missing: 0,
         });
-        assert!(receive_text(&shown).contains("on devnet (test SOL only)"));
+        assert!(receive_text(&shown, true).contains("on devnet (test SOL only)"));
         shown.after_failure(Ok(basalt_net::devnet()));
-        assert!(shown.stale && !shown.unread && receive_text(&shown).contains(A));
+        assert!(shown.stale && !shown.unread && receive_text(&shown, true).contains(A));
         shown.after_failure(Ok(basalt_net::mainnet()));
         assert!(shown.unread && shown.profile == basalt_net::mainnet());
-        let text =
-            receive_text(&shown) + &screen(&shown, &network(&shown.profile), Level::None, false);
+        let text = receive_text(&shown, true)
+            + &screen(&shown, &network(&shown.profile), Level::None, false);
         assert!(!text.contains(A) && !text.contains(M), "{text}");
         assert!(text.contains(UNREAD) && !text.contains("Receive"), "{text}");
         shown.after_failure(Ok(basalt_net::mainnet()));
@@ -1356,6 +1910,14 @@ mod tests {
         )));
         assert!(!text.contains("  r  "));
         assert!(text.ends_with("  4  More\n  q  Quit\n"));
+    }
+
+    #[test]
+    fn a_row_number_off_the_page_is_refused() {
+        assert_eq!(pick_shown("11", (0, 10)), None);
+        assert_eq!(pick_shown("10", (0, 10)), Some(9));
+        assert_eq!(pick_shown("3", (10, 11)), None);
+        assert_eq!(pick_shown("11", (10, 11)), Some(10));
     }
 
     #[test]
@@ -1401,9 +1963,21 @@ mod tests {
             token(M, 1, 0, false),
             token(A, 1, 0, false),
         ];
-        assert_eq!(token_choice(&rows, "4", (0, 3)), Ok(3));
+        assert_eq!(token_choice(&rows, "4", (0, 3)), Ok(Asset::Token(2)));
+        assert_eq!(token_choice(&rows, "1", (0, 3)), Ok(Asset::Sol));
         assert_eq!(token_choice(&rows, "5", (0, 3)), Err(MORE_MINT.into()));
-        assert_eq!(token_choice(&rows, "4z", (0, 3)), Ok(1));
+        assert_eq!(token_choice(&rows, "4z", (0, 3)), Ok(Asset::Token(0)));
+        assert_eq!(token_choice(&rows, M, (0, 3)), Ok(Asset::Token(1)));
+        let core = "2Z8oHviEbrqDD5kg2sW8h8kYceqdVTnrrPL6Lk2nBfRG";
+        assert_eq!(
+            token_choice(&rows, &format!(" {core} "), (0, 3)),
+            Ok(Asset::Core(core.into()))
+        );
+        assert_eq!(
+            token_choice(&[], core, (0, 0)),
+            Ok(Asset::Core(core.into()))
+        );
+        assert_eq!(token_choice(&rows, "2Z8o", (0, 3)), Err(NOT_CHOICE.into()));
         assert_eq!(choice("n", false), Choice::Next);
         assert_eq!(choice("p", false), Choice::Previous);
     }
@@ -1442,6 +2016,7 @@ mod tests {
             styled: Level::None,
             ended: false,
             changed: false,
+            priority: None,
         };
         let (_, _, address) = crate::commands::wallet_key(&a, &basalt_net::local()).unwrap();
         let mut shown = wallet(0, vec![], 0);
@@ -1542,20 +2117,45 @@ mod tests {
             Level::None,
         );
         assert!(long.starts_with("  Wallet key   /Users/someone/.basalt/key.pem\n               needed to spend\n  Fee key      /Users/someone/.basalt/fees.json\n               pays network"));
+        let none = "Priority fee: none";
+        #[cfg(unix)]
+        {
+            let home = std::path::PathBuf::from(std::env::var_os("HOME").unwrap());
+            let (k, f) = (home.join(".basalt/key.pem"), home.join(".basalt/fees.json"));
+            assert_eq!(both_present(&k, &f), "  Both keys are in place: ~/.basalt/key.pem and ~/.basalt/fees.json.\n  A file is never replaced: move the current ones out of ~/.basalt first.\n");
+        }
         assert_eq!(
-            more_entries(true, None),
-            vec![CLOSE_TOKEN, BACKUP_TITLE, HELP]
+            more_entries(false, true, None, None),
+            vec![CLOSE_TOKEN, PLANS, BACKUP_TITLE, IMPORT_TITLE, none, HELP]
         );
-        assert_eq!(more_entries(false, None), vec![BACKUP_TITLE, HELP]);
+        assert_eq!(
+            more_entries(false, false, None, Some(5)),
+            vec![PLANS, BACKUP_TITLE, IMPORT_TITLE, "Priority fee: 5", HELP]
+        );
+        assert_eq!(
+            more_entries(true, true, None, None),
+            vec![
+                TOP_UP,
+                CLOSE_TOKEN,
+                PLANS,
+                BACKUP_TITLE,
+                IMPORT_TITLE,
+                none,
+                HELP
+            ]
+        );
         let custom = basalt_net::mainnet()
             .with_endpoint("https://rpc.example.com/?api-key=k")
             .unwrap();
         assert_eq!(
-            more_entries(false, Some(&custom)),
+            more_entries(false, false, Some(&custom), None),
             vec![
+                PLANS,
                 "Network: mainnet",
                 "RPC endpoint: rpc.example.com",
                 BACKUP_TITLE,
+                IMPORT_TITLE,
+                "Priority fee: none",
                 HELP
             ]
         );
@@ -1627,6 +2227,14 @@ mod tests {
             parsed(&["close-token", M, "--local", "--key", "k.pem"])
         );
         assert!(built(send_words(None, "0.5", A)).flag("guided"));
+        let core = "2Z8oHviEbrqDD5kg2sW8h8kYceqdVTnrrPL6Lk2nBfRG";
+        let asset = built(asset_words(core, A));
+        assert!(asset.flag("guided") && asset.text("amount").is_none());
+        assert_eq!(asset.text("recipient"), Some(A));
+        assert!(asset.bytes("asset").is_some() && asset.bytes("collection").is_none());
+        let fees = built(words(&["send", "fees", "0.01"]));
+        assert!(fees.flag("guided") && fees.text("recipient") == Some("fees"));
+        assert_eq!(fees.text("amount"), Some("0.01"));
         assert!(!built(send_words(None, "0.5", A)).flag("yes"));
     }
 
@@ -1684,11 +2292,240 @@ mod tests {
     fn first_start_and_send_list() {
         let text = first_text("~/.basalt");
         assert_eq!(text, "  No wallet on this computer yet.\n  Basalt creates a wallet key and a fee key in ~/.basalt.\n  Nothing is sent to the network.\n");
+        assert_eq!(first_choices(Level::None), "\n  1  Create a new wallet\n  2  Import a wallet from a backup\n\n  Enter  Create a new wallet\n  q      Quit\n");
         assert!(text.lines().all(|l| l.chars().count() <= 78));
         let w = wallet(1_945_125, vec![token(M, 1, 0, false)], 0);
         assert_eq!(
             send_list(&w, &w.tokens, 0, Level::None),
             "  1  SOL       0.001945125\n  2  Token     1             So11…112\n"
         );
+    }
+
+    #[test]
+    fn network_screen() {
+        assert_eq!(
+            network_text("mainnet", Level::None),
+            format!("  1  Mainnet     current\n  2  Devnet      test SOL only\n\n{BACK}\n")
+        );
+        assert_eq!(
+            network_text("devnet", Level::None),
+            format!("  1  Mainnet     \n  2  Devnet      current · test SOL only\n\n{BACK}\n")
+        );
+        assert!(network_text("mainnet", Level::Basic).contains("\x1b[2mcurrent\x1b[0m"));
+        assert_eq!(network_choice("2", "mainnet"), Some("devnet"));
+        assert_eq!(network_choice(" 1 ", "devnet"), Some("mainnet"));
+        for (line, current) in [
+            ("1", "mainnet"),
+            ("2", "devnet"),
+            ("", "mainnet"),
+            ("3", "devnet"),
+        ] {
+            assert_eq!(network_choice(line, current), None);
+        }
+    }
+
+    #[test]
+    fn review_rows_follow_the_cost() {
+        use serde_json::json;
+        let map = |v: serde_json::Value| v.as_object().unwrap().clone();
+        let own = vec![
+            ("Send", format!("10 of token {M}")),
+            ("To", A.to_string()),
+            ("Receives", "9.9 (the token charges 0.1)".to_string()),
+            (
+                "Account",
+                "0.0015748 SOL for the recipient's new token account".to_string(),
+            ),
+        ];
+        let cost = map(
+            json!({"fees": 15000, "receipt_refund": 1122680, "receipt_top_up": 1122680,
+            "fee_balance": 4500000}),
+        );
+        let rows = crate::commands::review_rows(&own, &cost, "");
+        let labels: Vec<&str> = rows.iter().map(|r| r.0).collect();
+        assert_eq!(
+            labels,
+            ["Send", "To", "Receives", "Fees", "Deposit", "Account", "Paid by"]
+        );
+        let text = crate::commands::review_text("mainnet", &rows, Level::None);
+        assert_eq!(
+            text,
+            format!("Review{}mainnet\n\nSend       10 of token {M}\nTo         {A}\nReceives   9.9 (the token charges 0.1)\nFees       0.000015 SOL\nDeposit    0.00112268 SOL, returned when the send is finished\nAccount    0.0015748 SOL for the recipient's new token account\nPaid by    the fee key, which holds 0.0045 SOL\n", " ".repeat(49))
+        );
+        let cost = map(
+            json!({"fees": 15000, "retry_fees": 10000, "priority_max": 2000,
+            "receipt_refund": 1000, "receipt_top_up": 400, "vault_rent": 900, "vault_top_up": 900,
+            "fee_balance": 1}),
+        );
+        let rows = crate::commands::review_rows(&own[..2], &cost, "");
+        let text = crate::commands::review_text("devnet · test SOL only", &rows, Level::None);
+        assert!(
+            text.contains("Fees       0.000015 SOL, up to 0.00001 more if a step is sent again\n"),
+            "{text}"
+        );
+        assert!(text.contains("Priority   up to 0.000002 SOL"));
+        assert!(text.contains("Deposit    0.000001 SOL, returned when the send is finished; 0.0000004 SOL of\n           it from the fee key now\n"), "{text}");
+        assert!(text.contains("Wallet     0.0000009 SOL stays in the wallet, opened by this send;"));
+        assert!(!text.contains("Receives") && !text.contains("lamports"));
+        assert!(text.lines().all(|l| l.chars().count() <= 78), "{text}");
+    }
+
+    #[test]
+    fn fee_key_entry_follows_the_fee_key() {
+        assert!(!more_entries(false, false, None, None).contains(&TOP_UP.to_string()));
+        assert_eq!(more_entries(true, false, None, None)[0], TOP_UP);
+    }
+
+    #[test]
+    fn plan_words_from_typed_payments() {
+        assert_eq!(lamports("0.001"), Ok(1_000_000));
+        assert_eq!(lamports("2"), Ok(2_000_000_000));
+        assert_eq!(
+            lamports("0.0000000011"),
+            Err("  SOL has at most 9 decimal places.".into())
+        );
+        assert_eq!(lamports("0"), Err(NOT_AMOUNT.into()));
+        assert_eq!(lamports("abc"), Err(NOT_AMOUNT.into()));
+        let typed = vec![(A.to_string(), 1_000_000), (M.to_string(), 2_500_000)];
+        let items = plan_words(&typed);
+        assert_eq!(
+            items,
+            words(&[
+                "plan",
+                "--pay",
+                &format!("{A}:1000000"),
+                "--pay",
+                &format!("{M}:2500000")
+            ])
+        );
+        let args = command(&items, &words(&["--local"])).unwrap();
+        assert_eq!(args.payments().len(), 2);
+        assert!(!args.flag("guided"));
+        assert!(command(&words(&["plan", "--cancel"]), &[])
+            .unwrap()
+            .flag("cancel"));
+    }
+
+    #[test]
+    fn pasted_claim_lines() {
+        let next = "8970cf18d92aff7fc3e55cc14c0aa5b9874da3bc263437e3830541ff9247baf9";
+        let tail = format!("{A} 1000000 --request 4 --next {next} --wallet {M}");
+        let opts = words(&["--network", "devnet", "--rpc", "https://rpc.example"]);
+        let want = |extra: &[&str]| {
+            let mut w = words(&["claim"]);
+            w.extend(words(extra));
+            w.extend(shell_words(&tail).unwrap());
+            w
+        };
+        let line = format!("basalt --network devnet claim {tail}");
+        let mut expected = want(&[]);
+        expected.extend(opts.clone());
+        assert_eq!(claim_words(&line, "devnet", &opts), Ok(expected.clone()));
+        assert_eq!(
+            claim_words(
+                &format!("./basalt --network devnet claim {tail}"),
+                "devnet",
+                &opts
+            ),
+            Ok(expected)
+        );
+        let fees = format!("basalt --network devnet claim --fees '/a b/fees.json' {tail}");
+        let mut expected = want(&[]);
+        expected.extend(opts.clone());
+        assert_eq!(claim_words(&fees, "devnet", &opts), Ok(expected));
+        let mine = words(&["--fees", "mine.json"]);
+        let got = claim_words(&fees, "devnet", &mine).unwrap();
+        assert!(
+            got.contains(&"mine.json".to_string()) && !got.contains(&"/a b/fees.json".to_string())
+        );
+        let pushed = format!("basalt claim --yes --priority-fee 9 --rpc=https://x.example {tail}");
+        let mut expected = want(&[]);
+        expected.extend(opts.clone());
+        assert_eq!(claim_words(&pushed, "devnet", &opts), Ok(expected));
+        assert_eq!(
+            claim_words(&format!("basalt claim --other {tail}"), "devnet", &opts),
+            Err(NOT_CLAIM.into())
+        );
+        let local = format!("basalt --local claim {tail}");
+        assert_eq!(
+            claim_words(&local, "devnet", &opts),
+            Err("  This claim is for local and the wallet screen is on devnet.".into())
+        );
+        assert_eq!(
+            claim_words(
+                &format!("basalt --network mainnet claim {tail}"),
+                "devnet",
+                &opts
+            ),
+            Err("  This claim is for mainnet and the wallet screen is on devnet.".into())
+        );
+        assert_eq!(
+            claim_words(
+                &format!("basalt --network 'x\u{1b}[2J' claim {tail}"),
+                "devnet",
+                &opts
+            ),
+            Err("  This claim is for x?[2J and the wallet screen is on devnet.".into())
+        );
+        let items = claim_words(&format!("basalt claim {tail}"), "devnet", &opts).unwrap();
+        assert_eq!(other_wallet(&items, M), None);
+        assert_eq!(other_wallet(&items, A), Some(M.to_string()));
+        let long = format!("basalt --network devnet claim {tail} {}", "a".repeat(4096));
+        assert_eq!(claim_words(&long, "devnet", &opts), Err(NOT_CLAIM.into()));
+        let parsed = command(
+            &claim_words(&local, "local", &words(&["--local"])).unwrap(),
+            &[],
+        )
+        .unwrap();
+        assert_eq!(parsed.number("request"), Some(4));
+        assert_eq!(parsed.text("recipient"), None);
+        assert!(parsed.bytes("recipient").is_some() && parsed.flag("local"));
+        for bad in [
+            format!("basalt send {tail}"),
+            format!("basalt-x claim {tail}"),
+            format!("claim {tail}"),
+            "basalt --network devnet claim 'open".to_string(),
+            String::new(),
+        ] {
+            assert_eq!(
+                claim_words(&bad, "devnet", &opts),
+                Err(NOT_CLAIM.into()),
+                "{bad}"
+            );
+        }
+        assert_eq!(
+            shell_words(r#"a "b c" d\ e 'f"g'"#),
+            Some(words(&["a", "b c", "d e", "f\"g"]))
+        );
+    }
+
+    #[test]
+    fn priority_carried_into_sends_plans_and_claims() {
+        for verb in ["send", "plan", "claim"] {
+            let got = with_priority(&words(&[verb, "x"]), Some(7));
+            assert_eq!(got, words(&[verb, "x", "--priority-fee", "7"]));
+            assert_eq!(
+                with_priority(&words(&[verb, "x"]), None),
+                words(&[verb, "x"])
+            );
+        }
+        assert_eq!(
+            with_priority(&words(&["reclaim"]), Some(7)),
+            words(&["reclaim"])
+        );
+        assert_eq!(
+            with_priority(&words(&["close-token", M]), Some(7)),
+            words(&["close-token", M])
+        );
+        let given = words(&["claim", "--priority-fee", "1"]);
+        assert_eq!(with_priority(&given, Some(7)), given);
+        let args = command(
+            &with_priority(&send_words(None, "0.5", A), Some(9)),
+            &words(&["--local"]),
+        )
+        .unwrap();
+        assert_eq!(args.number("priority_fee"), Some(9));
+        assert_eq!(priority_label(None), "Priority fee: none");
+        assert_eq!(priority_label(Some(250)), "Priority fee: 250");
     }
 }

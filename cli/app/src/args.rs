@@ -214,6 +214,7 @@ pub fn help(command: Option<&str>) -> &'static str {
         Some("close-token") => include_str!("help/close-token.txt"),
         Some("sign") => include_str!("help/sign.txt"),
         Some("plan") => include_str!("help/plan.txt"),
+        Some("import") => include_str!("help/import.txt"),
         Some(_) => include_str!("help/claim.txt"),
     }
 }
@@ -266,6 +267,10 @@ fn specs(command: &str) -> (Vec<&'static Spec>, Vec<Positional>) {
                 pos("LAMPORTS", "amount", Kind::Positive, true),
             ]
         }
+        "import" => vec![
+            pos("PATH", "path", Kind::Text, true),
+            pos("PATH", "path2", Kind::Text, false),
+        ],
         "assets" => {
             options.push(&ALL);
             vec![]
@@ -339,11 +344,16 @@ pub fn parse(argv: &[String]) -> Parsed {
         if token == "--" {
             continue;
         }
-        match COMMANDS.iter().find(|name| *name == token) {
+        match COMMANDS
+            .iter()
+            .chain(&["import"])
+            .find(|name| *name == token)
+        {
             Some(name) => break *name,
             None => {
                 return top.fail(format!(
-                    "argument command: invalid choice: '{token}' (choose from {})",
+                    "argument command: invalid choice: '{}' (choose from {})",
+                    basalt_wire::shown(token),
                     COMMANDS.join(", ")
                 ))
             }
@@ -411,7 +421,10 @@ pub fn parse(argv: &[String]) -> Parsed {
         return level.fail("one of the arguments --pay --cancel is required".into());
     }
     if !extras.is_empty() {
-        return top.fail(format!("unrecognized arguments: {}", extras.join(" ")));
+        return top.fail(format!(
+            "unrecognized arguments: {}",
+            basalt_wire::shown(&extras.join(" "))
+        ));
     }
     Parsed::Run(args)
 }

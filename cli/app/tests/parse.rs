@@ -23,6 +23,16 @@ fn run(argv: &[String]) -> (String, String, i32) {
     )
 }
 
+const CLAIM_ROW: &str = "    claim               send the next payment in an installed plan\n";
+
+/// The Python help with the Rust-only `import` row.
+fn with_import(text: &str) -> String {
+    text.replace(
+        CLAIM_ROW,
+        &format!("{CLAIM_ROW}    import              bring back a wallet key and a fee key from a backup\n"),
+    )
+}
+
 #[test]
 fn help_texts_match_the_python_client() {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/vectors/help");
@@ -37,12 +47,18 @@ fn help_texts_match_the_python_client() {
         };
         assert_eq!(
             run(&argv),
-            (std::fs::read_to_string(&path).unwrap(), String::new(), 0),
+            (
+                with_import(&std::fs::read_to_string(&path).unwrap()),
+                String::new(),
+                0
+            ),
             "{argv:?}"
         );
         count += 1;
     }
     assert_eq!(count, 11);
+    let (out, _, code) = run(&["import".into(), "-h".into()]);
+    assert!(out.starts_with("usage: basalt import ") && code == 0);
 }
 
 #[test]
@@ -54,7 +70,7 @@ fn argument_errors_match_the_python_client() {
         }
         assert_eq!(
             run(&case.argv),
-            (case.stdout, case.stderr, case.exit_code),
+            (with_import(&case.stdout), case.stderr, case.exit_code),
             "{:?}",
             case.argv
         );

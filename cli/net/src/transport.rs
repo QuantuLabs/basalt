@@ -403,31 +403,40 @@ fn brief() -> &'static Brief {
     BRIEF_ANSWERS.get_or_init(Default::default)
 }
 
-/// The slot of the latest confirmation this process saw on each endpoint.
+/// The slot of the latest confirmation this process saw on each endpoint and genesis hash.
 fn floors() -> &'static std::sync::Mutex<HashMap<String, u64>> {
     static FLOORS: OnceLock<std::sync::Mutex<HashMap<String, u64>>> = OnceLock::new();
     FLOORS.get_or_init(Default::default)
 }
 
 /// A node behind the latest confirmation is asked again this many times.
-const BEHIND_READS: usize = 3;
+const BEHIND_READS: usize = 5;
 const BEHIND_PAUSE: Duration = Duration::from_millis(400);
 
-/// Repeats `read` while its answer comes from a slot before `floor`; the last answer stands.
+/// Repeats `read` while its answer comes from a slot before `floor`, or names no slot once a floor is set;
+/// after the repeats, a `strict` read is refused and any other read's last answer stands.
 fn settled(
     floor: u64,
+    strict: bool,
     pause: Duration,
     mut read: impl FnMut() -> Result<Value, Fault>,
 ) -> Result<Value, Fault> {
     let mut left = BEHIND_READS;
     loop {
         let found = read()?;
-        let behind = found
-            .get("context")
-            .and_then(|context| context.get("slot"))
-            .and_then(Value::as_u64)
-            .is_some_and(|slot| slot < floor);
-        if !behind || left == 0 {
+        let behind = floor > 0
+            && found
+                .get("context")
+                .and_then(|context| context.get("slot"))
+                .and_then(Value::as_u64)
+                .is_none_or(|slot| slot < floor);
+        if !behind {
+            return Ok(found);
+        }
+        if left == 0 && strict {
+            return Err(Error::Rpc(crate::BEHIND.into()).into());
+        }
+        if left == 0 {
             return Ok(found);
         }
         left -= 1;
@@ -446,16 +455,29 @@ fn kept() -> &'static Kept {
 pub fn forget() {
     brief().lock().unwrap().clear();
     kept().lock().unwrap().clear();
+    floors().lock().unwrap().clear();
 }
 
 impl Rpc {
-    /// Records a confirmation seen in `slot`: later reads on this endpoint are not served from an earlier slot.
+    /// Records a confirmation seen in `slot`: later reads on this endpoint and chain are not served from an earlier slot.
     pub(crate) fn confirmed_in(&self, slot: u64) {
-        if let Some((endpoint, _)) = self.paced() {
+        if let Some(chain) = self.chain() {
             let mut floors = floors().lock().unwrap();
-            let floor = floors.entry(endpoint).or_insert(0);
+            let floor = floors.entry(chain).or_insert(0);
             *floor = (*floor).max(slot);
         }
+    }
+
+    /// The endpoint and the genesis hash already read from it, when both are known.
+    fn chain(&self) -> Option<String> {
+        let (endpoint, _) = self.paced()?;
+        let key = (
+            format!("{:?}", self.target().ok()),
+            "getGenesisHash".to_string(),
+            py_json(&json!([])),
+        );
+        let genesis = kept().lock().unwrap().get(&key)?.as_str()?.to_string();
+        Some(format!("{endpoint} {genesis}"))
     }
 
     /// A client for this profile; nothing is sent until the first call.
@@ -616,16 +638,12 @@ impl Rpc {
             }
             return self.call_once(method, params, timeout);
         }
-        let floor = self.paced().map_or(0, |(endpoint, _)| {
-            floors()
-                .lock()
-                .unwrap()
-                .get(&endpoint)
-                .copied()
-                .unwrap_or(0)
+        let floor = self.chain().map_or(0, |chain| {
+            floors().lock().unwrap().get(&chain).copied().unwrap_or(0)
         });
         let current = || {
-            settled(floor, BEHIND_PAUSE, || {
+            let strict = !matches!(method, "getLatestBlockhash" | "getFeeForMessage");
+            settled(floor, strict, BEHIND_PAUSE, || {
                 self.call_once(method, params.clone(), timeout)
             })
         };
@@ -760,23 +778,54 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_floor_belongs_to_one_endpoint_and_genesis() {
+        let rpc = Rpc::new(
+            crate::local()
+                .with_endpoint("http://127.0.0.1:1/floor")
+                .unwrap(),
+        );
+        rpc.confirmed_in(50);
+        let key = (
+            format!("{:?}", rpc.target().ok()),
+            "getGenesisHash".to_string(),
+            py_json(&json!([])),
+        );
+        let set = |genesis: &str| kept().lock().unwrap().insert(key.clone(), json!(genesis));
+        set("A");
+        assert_eq!(rpc.chain(), Some("127.0.0.1-1 A".into()));
+        rpc.confirmed_in(50);
+        let floor = |rpc: &Rpc| floors().lock().unwrap().get(&rpc.chain()?).copied();
+        assert_eq!(floor(&rpc), Some(50));
+        set("B");
+        assert_eq!(floor(&rpc), None);
+        kept().lock().unwrap().remove(&key);
+        assert_eq!(rpc.chain(), None);
+    }
+
+    #[test]
     fn a_read_from_before_the_confirmation_is_asked_again() {
         let at = |slot: u64| json!({"context": {"slot": slot}, "value": slot});
         let mut slots = vec![20, 20, 21].into_iter();
-        let found = settled(21, Duration::ZERO, || Ok(at(slots.next().unwrap()))).unwrap();
+        let found = settled(21, true, Duration::ZERO, || Ok(at(slots.next().unwrap()))).unwrap();
         assert_eq!((found["value"].as_u64(), slots.next()), (Some(21), None));
         let mut reads = 0;
-        let found = settled(21, Duration::ZERO, || {
+        let behind = settled(21, true, Duration::ZERO, || {
             reads += 1;
             Ok(at(20))
-        })
-        .unwrap();
-        assert_eq!(
-            (found["value"].as_u64(), reads),
-            (Some(20), BEHIND_READS + 1)
-        );
+        });
+        assert!(matches!(behind, Err(Fault::Other(Error::Rpc(ref text))) if text == crate::BEHIND));
+        assert_eq!(reads, BEHIND_READS + 1);
         let mut reads = 0;
-        settled(21, Duration::ZERO, || {
+        assert!(settled(21, true, Duration::ZERO, || {
+            reads += 1;
+            Ok(json!({"value": 1}))
+        })
+        .is_err());
+        assert_eq!(reads, BEHIND_READS + 1);
+        let last = settled(21, false, Duration::ZERO, || Ok(at(20))).unwrap();
+        assert_eq!(last["value"].as_u64(), Some(20));
+        let mut reads = 0;
+        settled(0, true, Duration::ZERO, || {
             reads += 1;
             Ok(json!({"value": 1}))
         })

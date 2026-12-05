@@ -26,8 +26,10 @@ the independently checked TSV for diagnosis. Every output path is published
 once. Generated keys and signatures use fresh OpenSSL randomness, so the
 coverage is reproducible and TSV bytes vary across runs.
 
-The TSV fields are `label`, `expect`, `pk_hex`, `msg_hex`, and `sig_hex`.
-There is no header. The empty message is an empty field. The 257-byte message
+The TSV fields are `label`, `expect`, `pk_hex`, `context_hex`, `msg_hex`, and
+`sig_hex`.
+There is no header. `slh/tests/parity.rs` reads an earlier five-field corpus,
+without the context field. The empty message is an empty field. The 257-byte message
 row has an authentic OpenSSL signature and expects rejection by the program's
 message-length limit. Wrong context and same-size SHAKE-128s signatures are
 first verified under their original parameters, then checked for rejection
@@ -38,7 +40,7 @@ under SHA2-128s with an empty context.
 | File | SHA-256 |
 | --- | --- |
 | [Pinned prompt.json](https://raw.githubusercontent.com/usnistgov/ACVP-Server/203f667c26e10a1be89dfe8da7a54498fde2d848/gen-val/json-files/SLH-DSA-sigVer-FIPS205/prompt.json) | `6465232621dbfeeb1badbc45d9e89b5f01bc825dcd2642706b0df77d5500f258` |
-| [Pinned expectedResults.json](https://raw.githubusercontent.com/usnistgov/ACVP-Server/203f667c26e10a1be89dfe8da7a54498fde2d848/gen-val/json-files/SLH-DSA-sigVer-FIPS205/expectedResults.json) | `824dffe920c4e20c8270f89ff8601d2bd8654fc8ca0f1ffccad609c0c54092` |
+| [Pinned expectedResults.json](https://raw.githubusercontent.com/usnistgov/ACVP-Server/203f667c26e10a1be89dfe8da7a54498fde2d848/gen-val/json-files/SLH-DSA-sigVer-FIPS205/expectedResults.json) | `824dffe920c4e20c8270f89ff8601d2bd8654fc8ca0f0f1ffccad609c0c54092` |
 
 Group 19 case 258 is an official rejection with a 32-byte public key, a one-byte
 message, empty context, and a 7,855-byte signature. No canonical 7,856-byte

@@ -16,6 +16,7 @@ import tempfile
 SCHEME = "SLH-DSA-SHA2-128s"
 SIGNATURE_BYTES = 7856
 WALLET_CONTEXT = "Basalt/wallet/2"
+NOT_A_KEY = "This is not a Basalt wallet key file. Expected the unencrypted PEM file written by basalt new."
 HOMEBREW_OPENSSL = "/opt/homebrew/opt/openssl@3/bin/openssl"
 # DER SubjectPublicKeyInfo header for id-slh-dsa-sha2-128s and a 32-byte key.
 PUBLIC_KEY_HEADER = bytes.fromhex("3030300b0609608648016503040314032100")
@@ -39,6 +40,10 @@ def openssl(*args, data=b"", pass_fds=()):
 
 
 def public_key(pem):
+    try:
+        openssl("pkey", "-passin", "pass:", "-check", "-noout", data=pem)
+    except ValueError:
+        raise ValueError(NOT_A_KEY) from None
     der = openssl("pkey", "-passin", "pass:", "-pubout", "-outform", "DER", data=pem)
     if len(der) != len(PUBLIC_KEY_HEADER) + 32 or not der.startswith(PUBLIC_KEY_HEADER):
         raise ValueError(f"expected a {SCHEME} key")
@@ -51,9 +56,21 @@ def public_key(pem):
 def read_key(path):
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, "rb") as file:
-        if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
+        info = os.fstat(file.fileno())
+        if not stat.S_ISREG(info.st_mode):
             raise ValueError("key must be a regular file")
-        return file.read()
+        owned_private(path, info)
+        data = file.read(4097)
+        if len(data) > 4096:
+            raise ValueError(NOT_A_KEY)
+        return data
+
+
+def owned_private(path, info):
+    if info.st_uid != os.getuid():
+        raise ValueError(f"The key file {path} belongs to another user. Use a key file you own.")
+    if info.st_mode & 0o077:
+        raise ValueError(f"The key file {path} must be closed to other users. Fix it with: chmod 600 {path}")
 
 
 def save_key(path, data):
@@ -75,6 +92,7 @@ def create_key(path):
         raise ValueError(f"A file already exists at {path}. Choose another path with --key.")
     pem = openssl("genpkey", "-algorithm", SCHEME)
     key = public_key(pem)
+    check_signature(key, bytes(32), sign_digest(pem, bytes(32)))
     save_key(path, pem)
     return key
 
@@ -257,21 +275,41 @@ def request_digest(key, message):
 
 def sign_request(pem, key, message):
     digest = request_digest(key, message)
-    # Reuse the same PEM bytes for signing. The digest travels over a separate pipe.
-    read_fd, write_fd = os.pipe()
-    try:
-        with os.fdopen(write_fd, "wb") as message:
-            message.write(digest)
+    signature = sign_digest(pem, digest)
+    check_signature(key, digest, signature)
+    return digest, signature
+
+
+def sign_digest(pem, digest):
+    """Signs a digest under the wallet context."""
+    # The PEM travels on standard input; the digest is a regular file, whose size OpenSSL reads.
+    with tempfile.TemporaryDirectory() as folder:
+        name = os.path.join(folder, "digest")
+        with open(name, "wb") as file:
+            file.write(digest)
         signature = openssl(
             "pkeyutl", "-sign", "-rawin", "-inkey", "/dev/stdin", "-passin", "pass:",
-            "-pkeyopt", f"context-string:{WALLET_CONTEXT}",
-            "-in", f"/dev/fd/{read_fd}", data=pem, pass_fds=(read_fd,),
+            "-pkeyopt", f"context-string:{WALLET_CONTEXT}", "-in", name, data=pem,
         )
-    finally:
-        os.close(read_fd)
     if len(signature) != SIGNATURE_BYTES:
         raise ValueError(f"expected a {SIGNATURE_BYTES}-byte signature")
-    return digest, signature
+    return signature
+
+
+def check_signature(key, digest, signature):
+    """Refuses a signature the wallet key's public half does not verify."""
+    with tempfile.TemporaryDirectory() as folder:
+        names = [os.path.join(folder, name) for name in ("key", "digest", "signature")]
+        for name, data in zip(names, (PUBLIC_KEY_HEADER + key, digest, signature)):
+            with open(name, "wb") as file:
+                file.write(data)
+        try:
+            openssl(
+                "pkeyutl", "-verify", "-rawin", "-pubin", "-keyform", "DER", "-inkey", names[0],
+                "-pkeyopt", f"context-string:{WALLET_CONTEXT}", "-in", names[1], "-sigfile", names[2],
+            )
+        except ValueError:
+            raise ValueError("The wallet key did not produce a valid signature. Nothing was sent.") from None
 
 
 def _private_directory(path, create):
@@ -581,6 +619,9 @@ def send(args, rpc, program, wallet, payer, sign):
             extra_rent = max(0, rent - (account[2] if account else 0))
             description += (f"\nThe recipient needs a token account. It keeps {rent:,} lamports, "
                             f"with {extra_rent:,} from the fee address.")
+            if extra_rent < rent:
+                description += (f"\nIf that address is emptied before the send lands, "
+                                f"the fee address pays all {rent:,} lamports.")
         else:
             description += (f"\nIf the recipient closes that token account before the send lands, "
                             f"reopening it takes {_minimum_balance(rpc, space):,} lamports from the fee address.")
@@ -636,6 +677,8 @@ def install_plan(args, rpc, program, wallet, payer, sign):
                         f"{max(0, expires - slot):,} slots from now. Submit them earlier.")
         for item in details["payments"]:
             description += f"\nPay {describe_sol(item['amount'])} to {item['recipient']}."
+        if any(wallet.head):
+            description += "\nThis replaces the current plan: its remaining payments can no longer be claimed."
         if wallet.size < 121:
             extra = _minimum_balance(rpc, 121) - _minimum_balance(rpc, 81)
             description += f"\nKeep {extra:,} more lamports at the wallet address to store the plan."
@@ -680,6 +723,7 @@ def claim(args, rpc, program, wallet, payer):
     description = f"Pay {describe_sol(args.amount)} to {recipient}."
     if rent:
         description += f"\nThe recipient's new SOL address keeps {rent:,} lamports from this payment."
+    description += f"\nThe payment comes from wallet {wallet.address}.\nThe fee key {payer.pubkey()} pays the fees."
     cost = _fee_quote(rpc, payer.pubkey(), 1, args.priority_fee)
     approve(args, description, {**cost, "receipt_refund": 0, "receipt_top_up": 0, "vault_rent": 0,
                                "vault_top_up": 0, "new_account_rent": 0})
@@ -700,7 +744,7 @@ def close_token(args, rpc, program, wallet, payer, sign):
     call, address, rent, native = on_network(lambda: prepare_close(rpc, read_account, wallet.address, mint),
                                              args)
     dry_run(rpc, payer.pubkey(), [call])
-    description = f"Close {'' if native else 'empty '}token account {address} and return {rent:,} lamports to {wallet.address}."
+    description = f"Close {'' if native else 'empty '}token account {address} of token {mint} and return {rent:,} lamports to {wallet.address}."
     if any(wallet.head):
         description += "\nThis also cancels the remaining payments of the current plan."
     build = execute_builder(wallet, program, payer.pubkey(), call)

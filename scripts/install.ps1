@@ -41,6 +41,13 @@ try {
     if (-not $want) { throw "basalt install: $file is not listed in SHA256SUMS" }
     $got = (Get-FileHash (Join-Path $tmp $file) -Algorithm SHA256).Hash.ToLower()
     if ($got -ne $want) { throw "basalt install: checksum mismatch for $file (expected $want, got $got); nothing installed" }
+    $checks = 'SHA-256 against SHA256SUMS'
+    if (-not $env:BASALT_DOWNLOAD_URL -and (Get-Command gh -CommandType Application -ErrorAction SilentlyContinue)) {
+        & gh attestation verify (Join-Path $tmp $file) --repo $repo *> $null
+        if ($LASTEXITCODE -ne 0) { throw "basalt install: the GitHub build attestation of $file did not verify (gh must be signed in: gh auth login); nothing installed" }
+        $checks += ', GitHub build attestation'
+    }
+    Write-Host "Checked: $checks"
 
     if ((Test-Path -LiteralPath $dest) -and -not (Test-Path -LiteralPath $dest -PathType Leaf)) {
         throw "basalt install: $dest exists and is not a file; nothing installed"

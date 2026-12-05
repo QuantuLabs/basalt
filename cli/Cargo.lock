@@ -35,6 +35,7 @@ version = "1.0.0"
 dependencies = [
  "bs58",
  "curve25519-dalek",
+ "libc",
  "serde_json",
  "sha2",
 ]
