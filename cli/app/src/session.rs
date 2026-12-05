@@ -10,7 +10,6 @@ use std::io::{BufRead, IsTerminal, Write};
 const RULE: &str = "──────────────────────────────────────────────────────────────";
 const CONTINUE: &str = "  Press Enter to continue";
 const CLOSE: &str = "  Press Enter to close";
-const CREATE: &str = "  Create it now? [Y/n] ";
 const NOTHING: &str = "  Nothing was created.";
 const UNREAD: &str = "  The network could not be read. Choose 3 to try again.";
 const ENV_RPC: &str = "  BASALT_RPC is set: it chooses the endpoint again at the next start.";
@@ -45,6 +44,10 @@ const PRIORITY: &str = "  Extra price per unit of work in microlamports (Enter f
 /// The most payments the screen asks for in one plan.
 pub const PLAN_PAYMENTS: usize = 10;
 const BACKUP_TITLE: &str = "Back up your keys";
+const IMPORT_TITLE: &str = "Import keys from a backup";
+const CREATE_NEW: &str = "Create a new wallet";
+const FROM: &str = "  Folder or key file > ";
+const FEE_FROM: &str = "  Fee key file (Enter to create a new one) > ";
 const CLOSE_TITLE: &str = "Close an empty token account";
 const SEND_TITLE: &str = "Send";
 const RECEIVE_TITLE: &str = "Receive";
@@ -539,6 +542,26 @@ pub fn first_text(folder: &str) -> String {
     format!("  {NO_WALLET}\n  Basalt creates a wallet key and a fee key in {folder}.\n  Nothing is sent to the network.\n")
 }
 
+/// The first-start choices under the first-start text.
+pub fn first_choices(level: Level) -> String {
+    format!(
+        "\n{}{}\n  Enter  {CREATE_NEW}\n  q      Quit\n",
+        entry("1", CREATE_NEW, level),
+        entry("2", "Import a wallet from a backup", level)
+    )
+}
+
+/// The More → Import text when both key files are in place.
+pub fn both_present(key: &std::path::Path, fees: &std::path::Path) -> String {
+    let folder = key.parent().unwrap_or(key);
+    format!(
+        "  Both keys are in place: {} and {}.\n  A file is never replaced: move the current ones out of {} first.\n",
+        tilde(key),
+        tilde(fees),
+        tilde(folder)
+    )
+}
+
 /// The send choices: SOL, then each token, in the main screen's columns.
 pub fn send_list(wallet: &Wallet, tokens: &[TokenEntry], page: usize, level: Level) -> String {
     let label = |text: &str| paint(&format!("{text:<10}"), "2", level);
@@ -911,6 +934,7 @@ fn more_entries(
         .chain(switches.into_iter().flatten())
         .chain([
             BACKUP_TITLE.to_string(),
+            IMPORT_TITLE.to_string(),
             priority_label(priority),
             HELP.to_string(),
         ])
@@ -1396,6 +1420,21 @@ impl Session {
                     Err(fail) => self.fail(&fail),
                 }
             }
+            Some(IMPORT_TITLE) => {
+                self.title(IMPORT_TITLE);
+                match self.paths("assets") {
+                    Ok((key, fees)) if std::fs::symlink_metadata(&fees).is_ok() => {
+                        print!("{}", both_present(&key, &fees));
+                    }
+                    Ok(_) => {
+                        let line = self.read(&FROM.replace('>', &key(">", self.styled)))?;
+                        if !line.is_empty() {
+                            self.import(&line);
+                        }
+                    }
+                    Err(fail) => self.fail(&fail),
+                }
+            }
             Some(_) => print!("{}", crate::args::help(None)),
             None => return None,
         }
@@ -1465,6 +1504,64 @@ impl Session {
         (tries < 3 && !out.is_empty()).then_some(out)
     }
 
+    /// Runs `import PATH` on a typed or dragged path; whether it succeeded.
+    fn import(&mut self, line: &str) -> bool {
+        let path = crate::import::clean_path(line, cfg!(windows));
+        match command(
+            &words(&["import", &path.display().to_string()]),
+            &self.options,
+        ) {
+            Ok(args) => {
+                println!();
+                let verbose = args.flag("verbose");
+                crate::indent(true);
+                let result = execute(args);
+                let done = result.is_ok();
+                report(result, verbose);
+                crate::indent(false);
+                done
+            }
+            Err(text) => {
+                crate::indent(true);
+                eprint!("{text}");
+                crate::indent(false);
+                false
+            }
+        }
+    }
+
+    /// First start, choice 2: imports the keys; whether the wallet key is now in place.
+    fn import_first(&mut self) -> Result<bool, Fail> {
+        let Some(line) = self.read(&FROM.replace('>', &key(">", self.styled))) else {
+            return Ok(false);
+        };
+        if line.is_empty() || !self.import(&line) {
+            return Ok(false);
+        }
+        let (wallet_key, fees) = self.paths("assets")?;
+        if std::fs::symlink_metadata(&wallet_key).is_err() {
+            return Ok(false);
+        }
+        for _ in 0..3 {
+            if std::fs::symlink_metadata(&fees).is_ok() {
+                break;
+            }
+            println!();
+            let Some(line) = self.read(&FEE_FROM.replace('>', &key(">", self.styled))) else {
+                return Ok(false);
+            };
+            if line.is_empty() {
+                let payer = crate::commands::fresh_fee_key()?;
+                basalt_keys::save_key(&fees, basalt_keys::fee_key_json(&payer).as_bytes())?;
+                break;
+            }
+            self.import(&line);
+        }
+        println!();
+        self.backup(&wallet_key, &fees);
+        Ok(true)
+    }
+
     fn first_start(&mut self) -> Result<bool, Fail> {
         let (key, _) = self.paths("assets")?;
         if std::fs::symlink_metadata(&key).is_ok() {
@@ -1472,15 +1569,30 @@ impl Session {
         }
         print!("{}", banner(&self.label(), self.styled));
         let folder = tilde(key.parent().unwrap_or(&key));
-        print!("{}", first_text(&folder));
-        let answer = self
-            .read(CREATE)
-            .unwrap_or_else(|| "n".into())
-            .to_lowercase();
-        if !matches!(answer.as_str(), "" | "y" | "yes") {
-            println!("{NOTHING}");
-            self.pause(CLOSE);
-            return Ok(false);
+        loop {
+            print!("{}{}", first_text(&folder), first_choices(self.styled));
+            let answer = self
+                .read(&self.prompt(""))
+                .unwrap_or_else(|| "q".into())
+                .to_lowercase();
+            match answer.as_str() {
+                "" | "1" | "y" | "yes" => break,
+                "q" | "n" | "no" => {
+                    println!("{NOTHING}");
+                    self.pause(CLOSE);
+                    return Ok(false);
+                }
+                "2" => {
+                    if self.import_first()? {
+                        return Ok(!self.ended);
+                    }
+                    if self.ended {
+                        return Ok(false);
+                    }
+                }
+                _ => println!("{NOT_CHOICE}"),
+            }
+            println!();
         }
         let (key, fees) = self.paths("new")?;
         if std::fs::symlink_metadata(&fees).is_err() {
@@ -1904,17 +2016,31 @@ mod tests {
         );
         assert!(long.starts_with("  Wallet key   /Users/someone/.basalt/key.pem\n               needed to spend\n  Fee key      /Users/someone/.basalt/fees.json\n               pays network"));
         let none = "Priority fee: none";
+        #[cfg(unix)]
+        {
+            let home = std::path::PathBuf::from(std::env::var_os("HOME").unwrap());
+            let (k, f) = (home.join(".basalt/key.pem"), home.join(".basalt/fees.json"));
+            assert_eq!(both_present(&k, &f), "  Both keys are in place: ~/.basalt/key.pem and ~/.basalt/fees.json.\n  A file is never replaced: move the current ones out of ~/.basalt first.\n");
+        }
         assert_eq!(
             more_entries(false, true, None, None),
-            vec![CLOSE_TOKEN, PLANS, BACKUP_TITLE, none, HELP]
+            vec![CLOSE_TOKEN, PLANS, BACKUP_TITLE, IMPORT_TITLE, none, HELP]
         );
         assert_eq!(
             more_entries(false, false, None, Some(5)),
-            vec![PLANS, BACKUP_TITLE, "Priority fee: 5", HELP]
+            vec![PLANS, BACKUP_TITLE, IMPORT_TITLE, "Priority fee: 5", HELP]
         );
         assert_eq!(
             more_entries(true, true, None, None),
-            vec![TOP_UP, CLOSE_TOKEN, PLANS, BACKUP_TITLE, none, HELP]
+            vec![
+                TOP_UP,
+                CLOSE_TOKEN,
+                PLANS,
+                BACKUP_TITLE,
+                IMPORT_TITLE,
+                none,
+                HELP
+            ]
         );
         let custom = basalt_net::mainnet()
             .with_endpoint("https://rpc.example.com/?api-key=k")
@@ -1926,6 +2052,7 @@ mod tests {
                 "Network: mainnet",
                 "RPC endpoint: rpc.example.com",
                 BACKUP_TITLE,
+                IMPORT_TITLE,
                 "Priority fee: none",
                 HELP
             ]
@@ -2063,6 +2190,7 @@ mod tests {
     fn first_start_and_send_list() {
         let text = first_text("~/.basalt");
         assert_eq!(text, "  No wallet on this computer yet.\n  Basalt creates a wallet key and a fee key in ~/.basalt.\n  Nothing is sent to the network.\n");
+        assert_eq!(first_choices(Level::None), "\n  1  Create a new wallet\n  2  Import a wallet from a backup\n\n  Enter  Create a new wallet\n  q      Quit\n");
         assert!(text.lines().all(|l| l.chars().count() <= 78));
         let w = wallet(1_945_125, vec![token(M, 1, 0, false)], 0);
         assert_eq!(

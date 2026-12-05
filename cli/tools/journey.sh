@@ -320,6 +320,17 @@ done
 EXPECTED=$((BEFORE - CHARGED - DEPOSIT + REFUND))
 echo "fee address: $BEFORE before the stopped send; computed $EXPECTED = $BEFORE - $CHARGED fees - $DEPOSIT deposit + $REFUND refund"
 
+# Back up, remove the keys, import them from the backup: same wallet address, same balances.
+ASSETS_BEFORE=$("$BASALT" "${NET[@]}" assets 2>&1)
+rm -rf "$WORK/backup" && cp -Rp "$HOME/.basalt" "$WORK/backup"
+rm -f "$HOME/.basalt/key.pem" "$HOME/.basalt/fees.json"
+step import 0 "$BASALT" "${NET[@]}" import "$WORK/backup"
+[ "$("$BASALT" "${NET[@]}" address)" = "$VAULT" ] || fail "another wallet address after the import"
+[ "$("$BASALT" "${NET[@]}" assets 2>&1)" = "$ASSETS_BEFORE" ] || fail "other balances after the import"
+step import-again 0 "$BASALT" "${NET[@]}" import "$WORK/backup"
+[ "$(grep -c 'already here' "$WORK/import-again.out")" = 2 ] || fail "the second import did not find both keys in place"
+rm -rf "$WORK/backup"
+
 # Final balances, read at finalized commitment.
 finalized() { chain call "$1" '["'"$2"'",{"commitment":"finalized"}]'; }
 # final KIND ADDRESS EXPECTED: waits up to 60 s for the finalized SOL or token balance.

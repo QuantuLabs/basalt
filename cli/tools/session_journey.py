@@ -432,9 +432,10 @@ def start_mark():
 
 def first_start():
     tty = J.open("first-start")
-    seen = tty.expect(r"Create it now\? \[Y/n\] ")
+    seen = tty.expect(r"  q      Quit\n  > ")
     check("B A S A L T" in seen and "post-quantum wallet" in seen, f"no stone banner:\n{seen}")
     check("No wallet on this computer yet." in seen, f"no first-start text:\n{seen}")
+    check(re.search(r"^  2  Import a wallet from a backup$", seen, re.M), f"no import choice:\n{seen}")
     tty.type("")
     seen = tty.expect(r"Enter  Continue\n  > ")
     folder = os.path.join(J.home, ".basalt")
@@ -884,6 +885,41 @@ def backup():
     check(recorded and recorded[-1].rstrip("/") == folder, f"opened {recorded}, expected {folder}")
 
 
+def restore():
+    start_mark()
+    J.tty.type("3")
+    before = J.tty.main()
+    folder = os.path.join(J.home, ".basalt")
+    saved = os.path.join(WORK, "my backup")
+    shutil.rmtree(saved, ignore_errors=True)
+    shutil.copytree(folder, saved)
+    try:
+        J.tty.type("q")
+        check(J.tty.finish() == 0, "q did not close the session")
+        shutil.rmtree(folder)
+        tty = J.open("restore-from-backup")
+        tty.expect(r"  q      Quit\n  > ")
+        tty.type("2")
+        tty.expect(r"Folder or key file > ")
+        tty.type(saved.replace(" ", "\\ "))
+        seen = tty.expect(r"Enter  Continue\n  > ")
+        check(re.search(r"Wallet key +~/\.basalt/key\.pem +imported", seen), f"wallet key not imported:\n{seen}")
+        check(re.search(r"Fee key +~/\.basalt/fees\.json +imported", seen), f"fee key not imported:\n{seen}")
+        check(f"Wallet address {J.wallet}" in seen and f"Fee address {J.fee}" in seen, f"addresses differ:\n{seen}")
+        tty.type("")
+        after = tty.main()
+        for label, nth in (("Wallet", 0), ("Fee key", 0), ("SOL", 0), ("SOL", 1)):
+            check(screen_value(after, label, nth) == screen_value(before, label, nth),
+                  f"{label} {nth} differs after the import:\n{after}")
+        check(os.path.exists(os.path.join(saved, "key.pem")), "the backup copy was changed")
+    finally:
+        if not os.path.exists(os.path.join(folder, "key.pem")):
+            shutil.rmtree(folder, ignore_errors=True)
+            shutil.copytree(saved, folder)
+        shutil.rmtree(saved, ignore_errors=True)
+    J.txs("restore-from-backup", 0)
+
+
 def quit_and_end():
     start_mark()
     J.tty.type("q")
@@ -1045,6 +1081,7 @@ J.step("stopped-send-and-return", stopped_and_return)
 J.step("keys-changed", keys_changed)
 J.step("stale-refresh", stale_refresh)
 J.step("backup", backup)
+J.step("restore-from-backup", restore)
 J.step("quit-and-end-of-input", quit_and_end)
 J.step("no-terminal", no_terminal, False)
 J.step("finalized", final, False)

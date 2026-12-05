@@ -374,6 +374,12 @@ BASALT_ONLY["session_claim"] = (["--local", *KEY_ARGS], SCENARIOS["claim"][1],
 BASALT_ONLY["session_tokens_25"] = (["--local", *KEY_ARGS], World([opened()], held(25)),
                                     {"key.pem": PEM, "fees.json": PAYER.to_json()}, "n\np\nq\n")
 
+BACKUP = {"backup/key.pem": PEM, "backup/fees.json": PAYER.to_json()}
+BASALT_ONLY["session_import"] = (["--local"], World([opened()]), BACKUP, "2\n'~/backup'\n\nq\n")
+BASALT_ONLY["session_import_both"] = (["--local"], World([opened()]),
+                                      {".basalt/key.pem": PEM, ".basalt/fees.json": PAYER.to_json()}, "4\n4\n\nq\n")
+BASALT_ONLY["import_folder"] = (["--local", "import", "backup"], World(), BACKUP)
+
 BORROWED = {"fee_key_created": "send_sol_later", "send_guided_spl": "send_spl_existing",
             "session_send_sol": "send_sol_later", "session_send_token": "send_token2022_fee",
             "session_core_asset": "send_core_asset", "session_fee_top_up": "send_fees",

@@ -18,6 +18,7 @@ macro_rules! eprint {
 mod args;
 mod commands;
 mod guide;
+mod import;
 mod session;
 
 use args::{parse, Args, Parsed};
@@ -156,7 +157,7 @@ pub fn key_paths(args: &Args, profile: &Profile) -> Result<(Option<PathBuf>, Pat
         .into_iter()
         .any(|path| absolute(path).parent() == Some(directory.as_path()))
     {
-        let create = matches!(args.command.as_str(), "new" | "keygen");
+        let create = matches!(args.command.as_str(), "new" | "keygen" | "import");
         if create {
             let reason = if directory.is_relative() {
                 Some("no home folder is set".to_string())

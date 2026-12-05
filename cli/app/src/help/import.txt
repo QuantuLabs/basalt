@@ -1,0 +1,21 @@
+usage: basalt import [-h] [--local] [--devnet] [--verbose] [--key PATH]
+                     [--fees PATH] [--network NAME] [--rpc URL]
+                     PATH [PATH]
+
+Bring back a wallet key and a fee key from a backup. Each PATH is a key file
+or a folder that holds key.pem and fees.json. A file already in place is never
+replaced.
+
+positional arguments:
+  PATH
+  PATH
+
+options:
+  -h, --help      show this help message and exit
+  --local
+  --devnet
+  --verbose
+  --key PATH
+  --fees PATH
+  --network NAME
+  --rpc URL

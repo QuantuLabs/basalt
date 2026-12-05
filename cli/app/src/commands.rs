@@ -1292,6 +1292,13 @@ pub fn run(args: &Args, profile: &Profile, key_path: Option<PathBuf>, fee_path: 
         rpc_note(args),
     ));
     let key_path = key_path.unwrap_or_default();
+    if command == "import" {
+        let paths: Vec<PathBuf> = ["path", "path2"]
+            .iter()
+            .filter_map(|dest| args.text(dest).map(crate::expand))
+            .collect();
+        return crate::import::import(&paths, &key_path, fee_path, profile);
+    }
     if command == "new" {
         return new(args, profile, &key_path, fee_path);
     }

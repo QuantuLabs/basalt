@@ -152,6 +152,8 @@ stays under it, so a busy moment shows as a short wait.
   deposit of an interrupted send. Back it up too.
 - In the wallet screen, **More → Back up your keys** shows both files and opens
   their folder.
+- **Restoring** is `basalt import FOLDER`, or **Import a wallet from a backup**
+  at first start. It copies the keys back and never replaces a file.
 
 ## Program
 

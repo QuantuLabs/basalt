@@ -17,6 +17,7 @@ positional arguments:
     sign                sign a specific SOL payment offline
     plan                install or cancel an ordered payment plan
     claim               send the next payment in an installed plan
+    import              bring back a wallet key and a fee key from a backup
 
 options:
   -h, --help            show this help message and exit
