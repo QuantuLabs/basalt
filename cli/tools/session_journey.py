@@ -468,9 +468,9 @@ def fund_and_refresh():
         J.funder = run("solana-keygen", "pubkey", PAYER).strip()
         J.funder_start, J.funder_before = lamports(J.funder), history(J.funder)
         journey_net.budget(NETWORK, J.funder, "session_journey.py")
-        # The wallet: its account, the SOL send and the stopped send. The fee key: what one send needs, the four
+        # The wallet: its account, the SOL send, the fee key top-up and the stopped send. The fee key: what one send needs, the four
         # recipient token accounts it opens, and the fees.
-        wallet = rent(121) + 2 * SENT
+        wallet = rent(121) + 3 * SENT
         fee = 3 * 5000 + rent(93) + rent(0) + 2 * rent(165) + rent(170) + rent(178) + 500_000
     J.fee_funded = fee
     sol("transfer", J.wallet, f"{wallet / 1e9:.9f}", "--allow-unfunded-recipient")
@@ -493,16 +493,55 @@ def receive():
     J.tty.main()
 
 
+def open_send(asset="1"):
+    """Send on the main screen, then the asset typed at the list; returns the text up to the amount prompt."""
+    J.tty.type("1")
+    J.tty.expect(r"Asset +> ")
+    J.tty.type(asset)
+    return J.tty.expect(r"Amount +\(up to [0-9.]+\) > ")
+
+
+def more(label):
+    """Opens More and types the number of the entry with this label."""
+    J.tty.type("4")
+    menu = J.tty.expect(r"  > ")
+    entry = re.search(rf"^  (\d+)  {re.escape(label)}$", menu, re.M)
+    check(entry is not None, f"no {label!r} entry:\n{menu}")
+    J.tty.type(entry.group(1))
+
+
+def fee_top_up():
+    """More → Add SOL to the fee key: the wallet pays the fee key, which pays only the network fees."""
+    start_mark()
+    J.tty.type("3")
+    J.tty.main()
+    wallet, fee = spendable(J.wallet), lamports(J.fee)
+    more("Add SOL to the fee key")
+    J.tty.expect(r"Amount +\(up to [0-9.]+\) > ")
+    J.tty.type(SEND)
+    seen = J.tty.expect(r"Send now\? \[y/N\] ")
+    check(re.search(rf"^  To +your fee key {J.fee}$", seen, re.M), f"the review does not name the fee key:\n{seen}")
+    J.tty.type("y")
+    J.tty.expect(r"Confirmed [1-9A-HJ-NP-Za-km-z]{64,88}")
+    J.tty.expect(r"Press Enter to continue")
+    J.tty.type("")
+    J.tty.main()
+    sigs = sorted(J.listed() - J.mark)
+    charged = sum(transaction(s)["meta"]["fee"] for s in sigs)
+    check(spendable(J.wallet) == wallet - SENT, f"wallet {spendable(J.wallet)}, expected {wallet - SENT}")
+    check(lamports(J.fee) == fee + SENT - charged, f"fee key {lamports(J.fee)}, expected {fee + SENT - charged}")
+    J.txs("fee-top-up", 3)
+
+
 def send_sol():
     start_mark()
     J.r1 = fresh("r1")
     before = units(screen_value(J.screen, "SOL"))
-    J.tty.type("1")
-    J.tty.expect(r"Amount +\(up to [0-9.]+\) > ")
+    open_send()
     J.tty.type(SEND)
     J.tty.expect(r"To +> ")
     J.tty.type(J.r1)
-    seen = J.tty.expect(r"Continue\? \[y/N\] ")
+    seen = J.tty.expect(r"Send now\? \[y/N\] ")
     check(SEND in seen and J.r1 in seen.split("To ")[-1], f"the question does not show amount and recipient:\n{seen}")
     J.tty.type("y")
     J.tty.expect(r"Confirmed [1-9A-HJ-NP-Za-km-z]{64,88}")
@@ -519,12 +558,11 @@ def send_sol():
 def declined():
     start_mark()
     for answer in ("n", ""):
-        J.tty.type("1")
-        J.tty.expect(r"Amount +\(up to [0-9.]+\) > ")
+        open_send()
         J.tty.type(SEND)
         J.tty.expect(r"To +> ")
         J.tty.type(J.r1)
-        J.tty.expect(r"Continue\? \[y/N\] ")
+        J.tty.expect(r"Send now\? \[y/N\] ")
         J.tty.type(answer)
         seen = J.tty.expect(r"Press Enter to continue")
         check(re.search(r"^  Cancelled\. Nothing was sent\.$", seen, re.M), f"answer {answer!r}: no cancel line:\n{seen}")
@@ -536,18 +574,16 @@ def declined():
 
 def bad_input():
     start_mark()
-    J.tty.type("1")
-    J.tty.expect(r"Amount +\(up to [0-9.]+\) > ")
+    open_send()
     J.tty.type("1000")
     J.tty.expect(r"To +> ")
     J.tty.type(J.r1)
     seen = J.tty.expect(r"Press Enter to continue")
-    check("Continue? [y/N]" not in seen and "Confirmed" not in seen, f"amount above the balance went on:\n{seen}")
+    check("Send now? [y/N]" not in seen and "Confirmed" not in seen, f"amount above the balance went on:\n{seen}")
     check(re.search(r"\b(enough|more than|only|add)\b", seen, re.I), f"no clear refusal for 1000 SOL:\n{seen}")
     J.tty.type("")
     J.tty.main()
-    J.tty.type("1")
-    J.tty.expect(r"Amount +\(up to [0-9.]+\) > ")
+    open_send()
     J.tty.type(SEND)
     J.tty.expect(r"To +> ")
     J.tty.type("not-an-address")
@@ -557,8 +593,7 @@ def bad_input():
     J.tty.expect(r"Press Enter to continue")
     J.tty.type("")
     J.tty.main()
-    J.tty.type("1")
-    J.tty.expect(r"Amount +\(up to [0-9.]+\) > ")
+    open_send()
     J.tty.type("abc")
     J.tty.expect(r"Type an amount such as 0\.5\.")
     J.tty.expect(r"Amount +\(up to [0-9.]+\) > ")
@@ -576,7 +611,7 @@ def send_token(name, mint, decimals, amount, held, program=None, fee_bps=None):
     J.tty.main()
     to = fresh(name)
     J.tty.type("1")
-    listing = J.tty.expect(r"What\? +> ")
+    listing = J.tty.expect(r"Asset +> ")
     short = f"{mint[:4]}…{mint[-3:]}"
     row = re.search(rf"^  (\d+)  Token +(\S+) +{re.escape(short)}$", listing, re.M)
     check(row is not None, f"{short} not in the list:\n{listing}")
@@ -590,11 +625,12 @@ def send_token(name, mint, decimals, amount, held, program=None, fee_bps=None):
         J.tty.type(amount)
         J.tty.expect(r"To +> ")
     J.tty.type(to)
-    seen = J.tty.expect(r"Continue\? \[y/N\] ")
+    seen = J.tty.expect(r"Send now\? \[y/N\] ")
     received = units(amount or "1", decimals)
     if fee_bps:
         received -= min(1000, -(-received * fee_bps // 10_000))
-        check(f"The recipient gets {received / 10 ** decimals:g}" in seen, f"fee not shown:\n{seen}")
+        check(re.search(rf"^  Receives +{received / 10 ** decimals:g} \(the token charges ", seen, re.M),
+              f"fee not shown:\n{seen}")
     J.tty.type("y")
     J.tty.expect(r"Confirmed [1-9A-HJ-NP-Za-km-z]{64,88}")
     J.tty.expect(r"Press Enter to continue")
@@ -628,14 +664,11 @@ def stopped_and_return():
         J.tty = Tty(os.path.join(WORK, "stopped-send-and-return.raw"), J.env)
     try:
         J.tty.main()
-        J.tty.type("1")
-        if "What?" in J.tty.expect(r"What\? +> |Amount +\(up to [0-9.]+\) > "):
-            J.tty.type("1")
-            J.tty.expect(r"Amount +\(up to [0-9.]+\) > ")
+        open_send()
         J.tty.type("0.001")
         J.tty.expect(r"To +> ")
         J.tty.type(J.funder if NETWORK != "local" else fresh("stopped"))
-        J.tty.expect(r"Continue\? \[y/N\] ")
+        J.tty.expect(r"Send now\? \[y/N\] ")
         J.tty.type("y")
         deadline = time.time() + WAIT
         while not ((relay.sent if NETWORK == "local" else relay.passed) and history(J.fee) - J.mark):
@@ -702,11 +735,7 @@ def close_token():
     source = associated(J.spl, J.wallet)
     rent = lamports(source)
     vault = lamports(J.wallet)
-    J.tty.type("4")
-    menu = J.tty.expect(r"  > ")
-    entry = re.search(r"^  (\d+)  Close an empty token account$", menu, re.M)
-    check(entry is not None, f"no close entry:\n{menu}")
-    J.tty.type(entry.group(1))
+    more("Close an empty token account")
     listing = J.tty.expect(r"  > ")
     row = re.search(rf"^  (\d+)  {J.spl}$", listing, re.M)
     check(row is not None, f"{J.spl} not offered:\n{listing}")
@@ -736,16 +765,13 @@ def keys_changed():
     try:
         with open(key, "wb") as out:
             out.write(open(os.path.join(other, ".basalt", "key.pem"), "rb").read())
-        J.tty.type("1")
-        if "What?" in J.tty.expect(r"What\? +> |Amount +\(up to [0-9.]+\) > "):
-            J.tty.type("1")
-            J.tty.expect(r"Amount +\(up to [0-9.]+\) > ")
+        open_send()
         J.tty.type(SEND)
         J.tty.expect(r"To +> ")
         J.tty.type(J.r1)
         seen = J.tty.expect(r"  q  Quit\n+  > ")
         check("The key files changed" in seen, f"no key-files-changed line:\n{seen}")
-        check("Continue? [y/N]" not in seen, "asked to send after the change")
+        check("Send now? [y/N]" not in seen, "asked to send after the change")
         screen = seen[seen.rfind("Basalt"):]
         check(screen_value(screen, "Wallet") == b, f"screen does not show wallet B {b}:\n{screen}")
         J.txs("keys-changed", 0)
@@ -814,7 +840,7 @@ def quit_and_end():
     tty = J.open("quit-and-end-of-input")
     tty.main()
     tty.type("1")
-    tty.expect(r"What\? +> |Amount +\(up to [0-9.]+\) > ")
+    tty.expect(r"Asset +> ")
     code = tty.close()
     check(code is not None, "the session did not stop after the terminal closed")
     J.tty = None
@@ -898,16 +924,12 @@ def send_back():
     """The last scenario: everything the wallet can spend goes back to the funder by an ordinary send."""
     J.tty.type("3")
     J.tty.main()
-    J.tty.type("1")
-    seen = J.tty.expect(r"What\? +> |Amount +\(up to [0-9.]+\) > ")
-    if "What?" in seen:
-        J.tty.type("1")
-        seen = J.tty.expect(r"Amount +\(up to [0-9.]+\) > ")
+    seen = open_send()
     most = re.search(r"up to ([0-9.]+)", seen).group(1)
     J.tty.type(most)
     J.tty.expect(r"To +> ")
     J.tty.type(J.funder)
-    J.tty.expect(r"Continue\? \[y/N\] ")
+    J.tty.expect(r"Send now\? \[y/N\] ")
     J.tty.type("y")
     J.tty.expect(r"Confirmed [1-9A-HJ-NP-Za-km-z]{64,88}")
     J.tty.expect(r"Press Enter to continue")
@@ -957,6 +979,7 @@ J.step("receive", receive)
 J.step("send-sol", send_sol)
 J.step("send-declined", declined)
 J.step("send-bad-input", bad_input)
+J.step("fee-top-up", fee_top_up)
 J.step("send-spl", lambda: tokens_setup() or send_token("send-spl", J.spl, 6, "100", "100"))
 J.step("send-token-2022", lambda: send_token("send-token-2022", J.t22, 2, "20", HELD22, TOKEN_2022))
 J.step("send-token-2022-fee",

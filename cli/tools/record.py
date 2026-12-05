@@ -334,6 +334,7 @@ SCENARIOS = {
     ]), True),
     "reclaim_no_fee_key": (["--local", "reclaim", "--key", "key.pem", "--fees", "missing.json", "--yes"],
                            World([opened(nonce=5)]), True),
+    "send_fees": ([*SEND[:2], "fees", "0.01", *SEND[2:]], World([opened()]), True),
     "send_after_interrupted": ([*SEND[:2], str(RECIPIENT), "0.25", *SEND[2:]], World([
         opened(nonce=5), recipient(), (RECEIPT, str(PROGRAM), b"\x03" + bytes(range(92)), rent(93)),
     ]), True),
@@ -354,13 +355,21 @@ BASALT_ONLY = {
 
 BASALT_ONLY["session_first_start"] = (["--local"], World(), {".basalt/fees.json": PAYER.to_json()}, "\n\nq\n")
 BASALT_ONLY["session_send_sol"] = (["--local", *KEY_ARGS], World([opened(), recipient()]),
-                                   {"key.pem": PEM, "fees.json": PAYER.to_json()}, f"1\n0.25\n{RECIPIENT}\ny\n\nq\n")
+                                   {"key.pem": PEM, "fees.json": PAYER.to_json()}, f"1\n1\n0.25\n{RECIPIENT}\ny\n\nq\n")
+BASALT_ONLY["session_send_token"] = (["--local", *KEY_ARGS], World([(a, *v) for a, v in SCENARIOS["send_token2022_fee"][1].accounts.items()], [
+    listed(ata(VAULT, MINT22, TOKEN_2022), MINT22, TOKEN_2022, 5_000, 2)]),
+    {"key.pem": PEM, "fees.json": PAYER.to_json()}, f"1\n2\n7\n{RECIPIENT}\ny\n\nq\n")
+BASALT_ONLY["session_core_asset"] = (["--local", *KEY_ARGS], SCENARIOS["send_core_asset"][1],
+                                     {"key.pem": PEM, "fees.json": PAYER.to_json()}, f"1\n{ASSET}\n{RECIPIENT}\ny\n\nq\n")
+BASALT_ONLY["session_fee_top_up"] = (["--local", *KEY_ARGS], World([opened()]),
+                                     {"key.pem": PEM, "fees.json": PAYER.to_json()}, "4\n1\n0.01\ny\n\nq\n")
 
 BASALT_ONLY["session_tokens_25"] = (["--local", *KEY_ARGS], World([opened()], held(25)),
                                     {"key.pem": PEM, "fees.json": PAYER.to_json()}, "n\np\nq\n")
 
 BORROWED = {"fee_key_created": "send_sol_later", "send_guided_spl": "send_spl_existing",
-            "session_send_sol": "send_sol_later"}
+            "session_send_sol": "send_sol_later", "session_send_token": "send_token2022_fee",
+            "session_core_asset": "send_core_asset", "session_fee_top_up": "send_fees"}
 
 
 def record(name):

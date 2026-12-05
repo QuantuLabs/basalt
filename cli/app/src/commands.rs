@@ -198,6 +198,11 @@ pub fn new(args: &Args, profile: &Profile, key_path: &Path, fee_path: &Path) -> 
 
 /// Asks once for approval, unless `--yes`.
 pub fn confirm(args: &Args) -> Result<(), Error> {
+    ask(args, "Continue? [y/N] ")
+}
+
+/// Asks this yes/no question once, unless `--yes`.
+pub fn ask(args: &Args, question: &str) -> Result<(), Error> {
     if args.flag("yes") {
         return Ok(());
     }
@@ -206,7 +211,7 @@ pub fn confirm(args: &Args) -> Result<(), Error> {
             "Add --yes to run this command without a prompt.".into(),
         ));
     }
-    print!("Continue? [y/N] ");
+    print!("{question}");
     std::io::stdout().flush().ok();
     let mut line = String::new();
     let read = std::io::stdin().lock().read_line(&mut line).unwrap_or(0);
@@ -311,7 +316,13 @@ pub fn approve(args: &Args, description: &str, cost: &Map<String, Value>) -> Res
         );
     }
     println!();
-    let required: u128 = [
+    flow::check_fee_funds(n(cost, "fee_balance") as u128, required(cost))?;
+    confirm(args)
+}
+
+/// Lamports the fee address must hold before a send starts.
+fn required(cost: &Map<String, Value>) -> u128 {
+    [
         "fees",
         "priority_max",
         "fee_reserve",
@@ -321,23 +332,124 @@ pub fn approve(args: &Args, description: &str, cost: &Map<String, Value>) -> Res
     ]
     .iter()
     .map(|name| n(cost, name) as u128)
-    .sum();
-    flow::check_fee_funds(n(cost, "fee_balance") as u128, required)?;
-    if args.flag("guided") {
-        let ceiling = required + n(cost, "retry_fees") as u128 + n(cost, "reopen_rent") as u128;
-        println!("{}\n", crate::fit(&total_line(cost, ceiling)));
-    }
-    confirm(args)
+    .sum()
 }
 
-/// The most a send can take from the fee address, retries and a reopened token account included, and what comes back.
-pub fn total_line(cost: &Map<String, Value>, ceiling: u128) -> String {
-    let held = n(cost, "receipt_top_up") as u128 + n(cost, "fee_reserve") as u128;
-    format!(
-        "Total cost: up to {} lamports from the fee address, {} of them returned or kept there after the send.",
-        flow::commas(ceiling),
-        flow::commas(held)
-    )
+fn sol(lamports: u128) -> String {
+    basalt_wire::display_amount(u64::try_from(lamports).unwrap_or(u64::MAX), 9)
+}
+
+/// The rows of a send review: the send's own rows around the cost rows; a row with no amount is left out.
+pub fn review_rows(
+    rows: &[(&'static str, String)],
+    cost: &Map<String, Value>,
+    paid: &str,
+) -> Vec<(&'static str, String)> {
+    let amount = |name: &str| n(cost, name) as u128;
+    let head = rows
+        .iter()
+        .take_while(|(label, _)| matches!(*label, "Send" | "To" | "Receives"))
+        .count();
+    let mut out = rows[..head].to_vec();
+    let mut fees = format!("{} SOL", sol(amount("fees")));
+    if amount("retry_fees") > 0 {
+        fees += &format!(
+            ", up to {} more if a step is sent again",
+            sol(amount("retry_fees"))
+        );
+    }
+    out.push(("Fees", fees));
+    if amount("priority_max") > 0 {
+        out.push((
+            "Priority",
+            format!(
+                "up to {} SOL for faster processing, each step priced after checking its work",
+                sol(amount("priority_max"))
+            ),
+        ));
+    }
+    let (refund, top_up) = (amount("receipt_refund"), amount("receipt_top_up"));
+    if refund > 0 {
+        let mut text = format!("{} SOL, returned when the send is finished", sol(refund));
+        if top_up < refund {
+            text += &format!("; {} SOL of it from the fee key now", sol(top_up));
+        }
+        out.push(("Deposit", text));
+    }
+    out.extend(rows[head..].iter().cloned());
+    if amount("vault_rent") > 0 {
+        let mut text = format!(
+            "{} SOL stays in the wallet, opened by this send",
+            sol(amount("vault_rent"))
+        );
+        if amount("vault_top_up") > 0 {
+            text += &format!(
+                "; {} SOL of it from the fee key",
+                sol(amount("vault_top_up"))
+            );
+        }
+        out.push(("Wallet", text));
+    }
+    out.push((
+        "Paid by",
+        format!(
+            "the fee key, which holds {} SOL{paid}",
+            sol(amount("fee_balance"))
+        ),
+    ));
+    out
+}
+
+/// The review text: the title with the network on the right, then one row per fact, wrapped at 78 columns like `crate::fit`.
+pub fn review_text(
+    network: &str,
+    rows: &[(&'static str, String)],
+    level: crate::session::Level,
+) -> String {
+    let gap = 62usize
+        .saturating_sub("Review".len() + network.chars().count())
+        .max(2);
+    let mut out = format!(
+        "{}{}{network}\n\n",
+        crate::session::paint("Review", "1", level),
+        " ".repeat(gap)
+    );
+    for (label, value) in rows {
+        let mut line = String::new();
+        let mut lines = Vec::new();
+        for word in value.split(' ') {
+            if !line.is_empty() && line.chars().count() + 1 + word.chars().count() > 67 {
+                lines.push(std::mem::take(&mut line));
+            }
+            if !line.is_empty() {
+                line.push(' ');
+            }
+            line += word;
+        }
+        lines.push(line);
+        for (at, part) in lines.iter().enumerate() {
+            let head = if at == 0 { *label } else { "" };
+            out += &format!(
+                "{}{part}\n",
+                crate::session::paint(&format!("{head:<11}"), "2", level)
+            );
+        }
+    }
+    out
+}
+
+/// Shows the review of a guided send, checks the fee address and asks to send.
+pub fn review(
+    args: &Args,
+    network: &str,
+    rows: &[(&'static str, String)],
+    paid: &str,
+    cost: &Map<String, Value>,
+) -> Result<(), Error> {
+    let rows = review_rows(rows, cost, paid);
+    println!("{}", review_text(network, &rows, crate::session::styled()));
+    flow::check_fee_funds(n(cost, "fee_balance") as u128, required(cost))?;
+    ask(args, "Send now? [y/N] ")
 }
 
 /// The rent a new token account takes from the fee address now, and the rest of its full rent the ceiling also counts.
@@ -574,6 +686,8 @@ pub fn send(
     }
     let raw = args.flag("raw");
     let mut description;
+    let mut rows: Vec<(&'static str, String)> = Vec::new();
+    let mut paid = "";
     let mut build: Box<flow::BuildAction> = if let Some(asset) = asset {
         if amount_text.is_some() || raw {
             return refuse("For a Core asset, give its address with --asset and omit the amount.");
@@ -591,6 +705,8 @@ pub fn send(
         flow::dry_run(rpc, &fee_address, std::slice::from_ref(&call))?;
         description =
             format!("Send one Core asset {asset} to {recipient}.\nThe fee address is the payer named to the Core program.");
+        rows.push(("Send", format!("Core asset {asset}")));
+        paid = " and is the Core payer";
         Box::new(execute_builder(wallet, program, fee_address, call, vec![]))
     } else if amount_text.is_none() {
         return refuse("Enter the amount to send.");
@@ -618,7 +734,17 @@ pub fn send(
             "Send {} of token {mint} to {recipient}.",
             describe_token(amount, decimals)
         );
+        let units = |raw: u64| basalt_wire::display_amount(raw, decimals);
+        rows.push(("Send", format!("{} of token {mint}", units(amount))));
         if prepared.fee > 0 {
+            rows.push((
+                "Receives",
+                format!(
+                    "{} (the token charges {})",
+                    units(amount - prepared.fee),
+                    units(prepared.fee)
+                ),
+            ));
             description += &format!(
                 "\nThe token charges {}. The recipient gets {}.",
                 describe_token(prepared.fee, decimals),
@@ -634,12 +760,27 @@ pub fn send(
                 grouped(rent),
                 grouped(extra_rent)
             );
+            let mut text = format!(
+                "{} SOL for the recipient's new token account",
+                sol(rent.into())
+            );
+            if extra_rent < rent {
+                text += &format!("; {} SOL of it from the fee key", sol(extra_rent.into()));
+            }
+            rows.push(("Account", text));
         } else {
             reopen_rent = minimum_balance(rpc, details.space)?;
             description += &format!(
                 "\nIf the recipient closes that token account before the send lands, reopening it takes {} lamports from the fee address.",
                 grouped(reopen_rent)
             );
+            rows.push((
+                "Reopen",
+                format!(
+                    "{} SOL from the fee key if the recipient closes its token account before the send lands",
+                    sol(reopen_rent.into())
+                ),
+            ));
         }
         token_addresses.push(("Wallet", prepared.transfer.accounts[0].pubkey, decimals));
         token_addresses.push(("Recipient", prepared.transfer.accounts[2].pubkey, decimals));
@@ -655,11 +796,20 @@ pub fn send(
         check_spendable(rpc, wallet, amount.into(), None)?;
         let rent = payee_cost(rpc, &wallet.address, program, &recipient, amount)?;
         description = format!("Send {} to {recipient}.", describe_sol(amount));
+        rows.push(("Send", format!("{} SOL", sol(amount.into()))));
         if rent > 0 {
             description += &format!(
                 "\nThe recipient's new SOL address keeps {} lamports from this payment.",
                 grouped(rent)
             );
+            rows.push((
+                "Receives",
+                format!(
+                    "{} SOL; {} SOL stays in the recipient's new address as rent",
+                    sol(amount.saturating_sub(rent).into()),
+                    sol(rent.into())
+                ),
+            ));
         }
         let scope: [u8; 128] = wallet.scope(program).try_into().unwrap();
         Box::new(move |receipt: &Pubkey, expiry| {
@@ -680,11 +830,26 @@ pub fn send(
     };
     if wallet.head != [0; 32] {
         description += "\nThis also cancels the remaining payments of the current plan.";
+        rows.push((
+            "Plan",
+            "this send cancels the remaining payments of the current plan".into(),
+        ));
     }
+    let to = if named == "fees" {
+        format!("your fee key {recipient}")
+    } else {
+        recipient.to_string()
+    };
+    rows.insert(1, ("To", to));
+    let network = crate::session::network(&rpc.profile);
     let mut approve_send = |cost: &Map<String, Value>| {
         let mut cost = cost.clone();
         cost.insert("reopen_rent".into(), json!(reopen_rent));
-        approve(args, &description, &cost)
+        if args.flag("guided") {
+            review(args, &network, &rows, paid, &cost)
+        } else {
+            approve(args, &description, &cost)
+        }
     };
     let price = args.number("priority_fee").unwrap_or(0);
     let mut result = object(
@@ -1693,18 +1858,6 @@ mod tests {
         assert_eq!(rent_split(2_039_280, 1_000_000), (1_039_280, 1_000_000));
         assert_eq!(rent_split(2_039_280, 5_000_000), (0, 2_039_280));
         assert_eq!(rent_split(2_039_280, 0), (2_039_280, 0));
-    }
-
-    #[test]
-    fn ceiling_counts_retries_and_reopened_account() {
-        let cost = json!({"receipt_top_up": 10, "fee_reserve": 5})
-            .as_object()
-            .unwrap()
-            .clone();
-        assert_eq!(
-            total_line(&cost, (u64::MAX as u128) * 2),
-            "Total cost: up to 36,893,488,147,419,103,230 lamports from the fee address, 15 of them returned or kept there after the send."
-        );
     }
 }
 

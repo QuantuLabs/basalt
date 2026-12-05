@@ -22,7 +22,8 @@ const SAFE: &str = "Copy both files to a safe place now. Nobody can restore them
 const FUND_DEVNET: &str = "Send test SOL to the wallet address to start.";
 const FUND_LOCAL: &str = "Send SOL to the wallet address to start.";
 const FEE_USE: &str = "pays the network fees of your sends";
-const WHAT: &str = "  What?    > ";
+const ASSET: &str = "  Asset    > ";
+const ASSET_HINT: &str = "  Type a number, or paste a token mint or a Core asset address.";
 const TO: &str = "  To       > ";
 const CANCELLED: &str = "Cancelled. Nothing was sent.";
 const OPEN: &str = "Open the folder with both files";
@@ -35,6 +36,7 @@ const MORE_MINT: &str =
     "  No row has this number. To choose by mint, type more characters of the mint.";
 const MORE: &str = "More";
 const CLOSE_TOKEN: &str = "Close an empty token account";
+const TOP_UP: &str = "Add SOL to the fee key";
 const HELP: &str = "Command-line help";
 const BACK: &str = "  Enter  Back";
 const PLANS: &str = "Payment plans stay on the command line: basalt plan -h";
@@ -210,16 +212,32 @@ pub fn by_prefix(tokens: &[TokenEntry], text: &str) -> Result<usize, String> {
     }
 }
 
-/// The Send list entry typed: a shown row number (0 for SOL), else a mint prefix with a non-digit or a full mint.
+/// What the Send list answer names.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Asset {
+    Sol,
+    /// The index of a held token.
+    Token(usize),
+    /// A full address that is not the mint of a held token.
+    Core(String),
+}
+
+/// The Send list entry typed: a shown row number, a mint prefix with a non-digit, a full mint, else a Core asset address.
 pub fn token_choice(
     tokens: &[TokenEntry],
     line: &str,
     shown: (usize, usize),
-) -> Result<usize, String> {
+) -> Result<Asset, String> {
     match pick(line, tokens.len() + 1) {
-        Some(at) if at == 0 || (shown.0..shown.1).contains(&(at - 1)) => Ok(at),
+        Some(0) => Ok(Asset::Sol),
+        Some(at) if (shown.0..shown.1).contains(&(at - 1)) => Ok(Asset::Token(at - 1)),
         _ if line.trim().bytes().all(|b| b.is_ascii_digit()) => Err(MORE_MINT.into()),
-        _ => by_prefix(tokens, line).map(|at| at + 1),
+        _ => match by_prefix(tokens, line) {
+            Err(text) if text == NOT_CHOICE && valid_address(line) => {
+                Ok(Asset::Core(line.trim().to_string()))
+            }
+            found => found.map(Asset::Token),
+        },
     }
 }
 
@@ -302,7 +320,7 @@ pub fn level(allowed: bool, colours: bool) -> Level {
     }
 }
 
-fn paint(text: &str, code: &str, level: Level) -> String {
+pub fn paint(text: &str, code: &str, level: Level) -> String {
     if level > Level::None && !code.is_empty() {
         format!("\x1b[{code}m{text}\x1b[0m")
     } else {
@@ -653,7 +671,7 @@ pub fn command(words: &[String], options: &[String]) -> Result<Args, String> {
     let (argv, guided) = reorder_send(argv)?;
     match parse(&argv) {
         Parsed::Run(mut args) => {
-            if guided {
+            if guided || words.first().is_some_and(|w| w == "send") {
                 mark(&mut args);
             }
             Ok(args)
@@ -663,8 +681,41 @@ pub fn command(words: &[String], options: &[String]) -> Result<Args, String> {
     }
 }
 
-fn more_entries(close: bool, network: Option<&basalt_net::Profile>) -> Vec<String> {
-    let first = close.then_some(CLOSE_TOKEN.to_string());
+/// The Network screen: both networks, the one in use marked.
+pub fn network_text(current: &str, level: Level) -> String {
+    let row = |k: &str, name: &str, note: &str, this: bool| {
+        let note = match (this, note) {
+            (false, note) => note.to_string(),
+            (true, "") => "current".to_string(),
+            (true, note) => format!("current · {note}"),
+        };
+        entry(k, &format!("{name:<12}{}", paint(&note, "2", level)), level)
+    };
+    row("1", "Mainnet", "", current == "mainnet")
+        + &row("2", "Devnet", "test SOL only", current == "devnet")
+        + &format!("\n{BACK}\n")
+}
+
+/// The network chosen on the Network screen when it differs from the current one.
+pub fn network_choice(line: &str, current: &str) -> Option<&'static str> {
+    let chosen = match line.trim() {
+        "1" => "mainnet",
+        "2" => "devnet",
+        _ => return None,
+    };
+    (chosen != current).then_some(chosen)
+}
+
+/// The words of a Core asset send.
+pub fn asset_words(asset: &str, to: &str) -> Vec<String> {
+    words(&["send", to, "--asset", asset])
+}
+
+fn more_entries(fee: bool, close: bool, network: Option<&basalt_net::Profile>) -> Vec<String> {
+    let first = fee
+        .then_some(TOP_UP.to_string())
+        .into_iter()
+        .chain(close.then_some(CLOSE_TOKEN.to_string()));
     let switches = network.map(|p| {
         let rpc = p.custom_host().unwrap_or("public".into());
         [
@@ -889,16 +940,20 @@ impl Session {
         }
     }
 
-    /// Switches between mainnet and devnet and saves the choice.
+    /// Lists both networks; saves and switches to the other one when it is chosen.
     fn switch_network(&mut self) {
         let Ok(profile) = self.profile() else { return };
-        let other = if profile.name == "mainnet" {
-            "devnet"
-        } else {
-            "mainnet"
+        self.title("Network");
+        print!("{}", network_text(profile.name, self.styled));
+        let Some(line) = self.read(&self.prompt("")) else {
+            return;
+        };
+        let Some(other) = network_choice(&line, profile.name) else {
+            return;
         };
         if self.save("network", Some(other)) {
             self.choose(&["--network", other]);
+            println!("  Now on {other}. Each network has its own wallet address.");
         }
     }
 
@@ -992,14 +1047,18 @@ impl Session {
             return Some(());
         }
         let mut tokens = sendable(wallet);
-        let token = if tokens.is_empty() {
-            None
-        } else {
-            let at = self.choose_token(wallet, &mut tokens)?;
-            (at > 0).then(|| &tokens[at - 1])
+        let token = match self.choose_token(wallet, &mut tokens)? {
+            Asset::Sol => None,
+            Asset::Token(at) => Some(&tokens[at]),
+            Asset::Core(asset) => {
+                println!("  Core asset {asset}");
+                let to = self.ask(TO, NOT_ADDRESS, |l| valid_address(l).then(|| l.to_string()))?;
+                self.act(&asset_words(&asset, &to), wallet);
+                return Some(());
+            }
         };
         if let Some(t) = token {
-            println!("  Mint     {}", t.mint);
+            println!("  Token    {}", t.mint);
         }
         let amount = match token {
             Some(t) if one_unit(t) => "1".to_string(),
@@ -1023,8 +1082,8 @@ impl Session {
         Ok(basalt_assets::describe(&rpc, tokens)?)
     }
 
-    /// The Send list, paged: 1 for SOL, a token number, or a mint prefix; gives 0 for SOL.
-    fn choose_token(&mut self, wallet: &Wallet, tokens: &mut [TokenEntry]) -> Option<usize> {
+    /// The Send list, paged: 1 for SOL, a token number, a mint prefix or a Core asset address.
+    fn choose_token(&mut self, wallet: &Wallet, tokens: &mut [TokenEntry]) -> Option<Asset> {
         let mut page = 0;
         for _ in 0..3 + 2 * tokens.len().div_ceil(PAGE) {
             let (start, end) = page_range(tokens.len(), page);
@@ -1033,19 +1092,19 @@ impl Session {
                 return None;
             }
             println!("{}", send_list(wallet, tokens, page, self.styled));
+            println!("{ASSET_HINT}");
             let line = self
-                .read(&WHAT.replace('>', &key(">", self.styled)))
+                .read(&ASSET.replace('>', &key(">", self.styled)))
                 .filter(|l| !l.is_empty())?;
             match line.trim().to_lowercase().as_str() {
                 "n" if end < tokens.len() => page += 1,
                 "p" if start > 0 => page -= 1,
                 _ => match token_choice(tokens, &line, (start, end)) {
-                    Ok(0) => return Some(0),
-                    Ok(at) => {
-                        self.describe(std::slice::from_mut(&mut tokens[at - 1]))
-                            .ok()?;
-                        return Some(at);
+                    Ok(Asset::Token(at)) => {
+                        self.describe(std::slice::from_mut(&mut tokens[at])).ok()?;
+                        return Some(Asset::Token(at));
                     }
+                    Ok(asset) => return Some(asset),
                     Err(text) => println!("{text}"),
                 },
             }
@@ -1062,13 +1121,21 @@ impl Session {
         let empty: Vec<&TokenEntry> = wallet.empty.iter().filter(|t| t.associated).collect();
         self.title(MORE);
         let profile = self.profile().ok().filter(|p| p.name != "local");
-        let entries = more_entries(!empty.is_empty(), profile.as_ref());
+        let entries = more_entries(wallet.fee.is_some(), !empty.is_empty(), profile.as_ref());
         for (at, label) in entries.iter().enumerate() {
             print!("{}", entry(&(at + 1).to_string(), label, self.styled));
         }
         println!("\n{BACK}");
         let line = self.read(&self.prompt(""))?;
         match pick(&line, entries.len()).map(|at| entries[at].as_str()) {
+            Some(TOP_UP) => {
+                self.title(TOP_UP);
+                let prompt = format!("  Amount   (up to {}) > ", sol(wallet.sol));
+                let amount = self.ask(&prompt, NOT_AMOUNT, |l| {
+                    valid_amount(l).then(|| l.to_string())
+                })?;
+                self.act(&words(&["send", "fees", &amount]), wallet);
+            }
             Some(label) if label.starts_with("Network: ") => {
                 self.switch_network();
                 return None;
@@ -1401,9 +1468,21 @@ mod tests {
             token(M, 1, 0, false),
             token(A, 1, 0, false),
         ];
-        assert_eq!(token_choice(&rows, "4", (0, 3)), Ok(3));
+        assert_eq!(token_choice(&rows, "4", (0, 3)), Ok(Asset::Token(2)));
+        assert_eq!(token_choice(&rows, "1", (0, 3)), Ok(Asset::Sol));
         assert_eq!(token_choice(&rows, "5", (0, 3)), Err(MORE_MINT.into()));
-        assert_eq!(token_choice(&rows, "4z", (0, 3)), Ok(1));
+        assert_eq!(token_choice(&rows, "4z", (0, 3)), Ok(Asset::Token(0)));
+        assert_eq!(token_choice(&rows, M, (0, 3)), Ok(Asset::Token(1)));
+        let core = "2Z8oHviEbrqDD5kg2sW8h8kYceqdVTnrrPL6Lk2nBfRG";
+        assert_eq!(
+            token_choice(&rows, &format!(" {core} "), (0, 3)),
+            Ok(Asset::Core(core.into()))
+        );
+        assert_eq!(
+            token_choice(&[], core, (0, 0)),
+            Ok(Asset::Core(core.into()))
+        );
+        assert_eq!(token_choice(&rows, "2Z8o", (0, 3)), Err(NOT_CHOICE.into()));
         assert_eq!(choice("n", false), Choice::Next);
         assert_eq!(choice("p", false), Choice::Previous);
     }
@@ -1543,15 +1622,19 @@ mod tests {
         );
         assert!(long.starts_with("  Wallet key   /Users/someone/.basalt/key.pem\n               needed to spend\n  Fee key      /Users/someone/.basalt/fees.json\n               pays network"));
         assert_eq!(
-            more_entries(true, None),
+            more_entries(false, true, None),
             vec![CLOSE_TOKEN, BACKUP_TITLE, HELP]
         );
-        assert_eq!(more_entries(false, None), vec![BACKUP_TITLE, HELP]);
+        assert_eq!(more_entries(false, false, None), vec![BACKUP_TITLE, HELP]);
+        assert_eq!(
+            more_entries(true, true, None),
+            vec![TOP_UP, CLOSE_TOKEN, BACKUP_TITLE, HELP]
+        );
         let custom = basalt_net::mainnet()
             .with_endpoint("https://rpc.example.com/?api-key=k")
             .unwrap();
         assert_eq!(
-            more_entries(false, Some(&custom)),
+            more_entries(false, false, Some(&custom)),
             vec![
                 "Network: mainnet",
                 "RPC endpoint: rpc.example.com",
@@ -1627,6 +1710,14 @@ mod tests {
             parsed(&["close-token", M, "--local", "--key", "k.pem"])
         );
         assert!(built(send_words(None, "0.5", A)).flag("guided"));
+        let core = "2Z8oHviEbrqDD5kg2sW8h8kYceqdVTnrrPL6Lk2nBfRG";
+        let asset = built(asset_words(core, A));
+        assert!(asset.flag("guided") && asset.text("amount").is_none());
+        assert_eq!(asset.text("recipient"), Some(A));
+        assert!(asset.bytes("asset").is_some() && asset.bytes("collection").is_none());
+        let fees = built(words(&["send", "fees", "0.01"]));
+        assert!(fees.flag("guided") && fees.text("recipient") == Some("fees"));
+        assert_eq!(fees.text("amount"), Some("0.01"));
         assert!(!built(send_words(None, "0.5", A)).flag("yes"));
     }
 
@@ -1690,5 +1781,80 @@ mod tests {
             send_list(&w, &w.tokens, 0, Level::None),
             "  1  SOL       0.001945125\n  2  Token     1             So11…112\n"
         );
+    }
+
+    #[test]
+    fn network_screen() {
+        assert_eq!(
+            network_text("mainnet", Level::None),
+            format!("  1  Mainnet     current\n  2  Devnet      test SOL only\n\n{BACK}\n")
+        );
+        assert_eq!(
+            network_text("devnet", Level::None),
+            format!("  1  Mainnet     \n  2  Devnet      current · test SOL only\n\n{BACK}\n")
+        );
+        assert!(network_text("mainnet", Level::Basic).contains("\x1b[2mcurrent\x1b[0m"));
+        assert_eq!(network_choice("2", "mainnet"), Some("devnet"));
+        assert_eq!(network_choice(" 1 ", "devnet"), Some("mainnet"));
+        for (line, current) in [
+            ("1", "mainnet"),
+            ("2", "devnet"),
+            ("", "mainnet"),
+            ("3", "devnet"),
+        ] {
+            assert_eq!(network_choice(line, current), None);
+        }
+    }
+
+    #[test]
+    fn review_rows_follow_the_cost() {
+        use serde_json::json;
+        let map = |v: serde_json::Value| v.as_object().unwrap().clone();
+        let own = vec![
+            ("Send", format!("10 of token {M}")),
+            ("To", A.to_string()),
+            ("Receives", "9.9 (the token charges 0.1)".to_string()),
+            (
+                "Account",
+                "0.0015748 SOL for the recipient's new token account".to_string(),
+            ),
+        ];
+        let cost = map(
+            json!({"fees": 15000, "receipt_refund": 1122680, "receipt_top_up": 1122680,
+            "fee_balance": 4500000}),
+        );
+        let rows = crate::commands::review_rows(&own, &cost, "");
+        let labels: Vec<&str> = rows.iter().map(|r| r.0).collect();
+        assert_eq!(
+            labels,
+            ["Send", "To", "Receives", "Fees", "Deposit", "Account", "Paid by"]
+        );
+        let text = crate::commands::review_text("mainnet", &rows, Level::None);
+        assert_eq!(
+            text,
+            format!("Review{}mainnet\n\nSend       10 of token {M}\nTo         {A}\nReceives   9.9 (the token charges 0.1)\nFees       0.000015 SOL\nDeposit    0.00112268 SOL, returned when the send is finished\nAccount    0.0015748 SOL for the recipient's new token account\nPaid by    the fee key, which holds 0.0045 SOL\n", " ".repeat(49))
+        );
+        let cost = map(
+            json!({"fees": 15000, "retry_fees": 10000, "priority_max": 2000,
+            "receipt_refund": 1000, "receipt_top_up": 400, "vault_rent": 900, "vault_top_up": 900,
+            "fee_balance": 1}),
+        );
+        let rows = crate::commands::review_rows(&own[..2], &cost, "");
+        let text = crate::commands::review_text("devnet · test SOL only", &rows, Level::None);
+        assert!(
+            text.contains("Fees       0.000015 SOL, up to 0.00001 more if a step is sent again\n"),
+            "{text}"
+        );
+        assert!(text.contains("Priority   up to 0.000002 SOL"));
+        assert!(text.contains("Deposit    0.000001 SOL, returned when the send is finished; 0.0000004 SOL of\n           it from the fee key now\n"), "{text}");
+        assert!(text.contains("Wallet     0.0000009 SOL stays in the wallet, opened by this send;"));
+        assert!(!text.contains("Receives") && !text.contains("lamports"));
+        assert!(text.lines().all(|l| l.chars().count() <= 78), "{text}");
+    }
+
+    #[test]
+    fn fee_key_entry_follows_the_fee_key() {
+        assert!(!more_entries(false, false, None).contains(&TOP_UP.to_string()));
+        assert_eq!(more_entries(true, false, None)[0], TOP_UP);
     }
 }

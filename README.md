@@ -99,7 +99,7 @@ start it creates the wallet key and a fee key in `~/.basalt`.
   Tokens go to the wallet's associated token account and Core assets name the
   wallet as owner. Some tools ask before sending tokens to a program address:
   with `spl-token transfer`, add `--allow-non-system-account-recipient`.
-- **Sending** shows the fees and the temporary deposit, then asks.
+- **Sending** asks for the asset, the amount and the recipient, shows a review, then asks.
 
 ### The command line
 
@@ -131,7 +131,7 @@ SLH-DSA-SHA2-128s.
 ### Network and RPC
 
 `basalt` runs on mainnet. `--network devnet` selects devnet and its test SOL.
-In the wallet screen, **More → Network** switches and remembers the choice.
+In the wallet screen, **More → Network** lists both and remembers the choice.
 
 Requests go to the public endpoint of the network, `api.mainnet.solana.com` or
 `api.devnet.solana.com`. `--rpc URL`, or `BASALT_RPC`, or **More → RPC
