@@ -151,4 +151,19 @@ if __name__ == "__main__":
          f"{mint} is not a Metaplex Core asset on mainnet."),
     ]:
         assert actual == expected, (actual, expected)
+    import tempfile
+    from localnet import read_fee_key
+    with tempfile.TemporaryDirectory() as folder:
+        fees, pem = os.path.join(folder, "fees.json"), os.path.join(folder, "key.pem")
+        with open(fees, "w") as file:
+            file.write(str(list(bytes(payer))).replace(" ", ""))
+        with open(pem, "wb") as file:
+            file.write(b"x" * 4097)
+        os.chmod(fees, 0o640)
+        assert text(lambda: read_fee_key(fees)) == (
+            f"The key file {fees} must be closed to other users. Fix it with: chmod 600 {fees}")
+        os.chmod(fees, 0o600)
+        assert read_fee_key(fees).pubkey() == payer.pubkey()
+        os.chmod(pem, 0o600)
+        assert text(lambda: wallet.read_key(pem)) == wallet.NOT_A_KEY
     print("Basalt client self-test passed")

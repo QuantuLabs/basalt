@@ -255,7 +255,7 @@ impl Window {
 /// anything else. The opened file itself is checked before it is read.
 fn read(path: &Path) -> Result<Option<Value>, ()> {
     use std::io::Read;
-    let mut file = match std::fs::File::open(path) {
+    let mut file = match basalt_base::open_plain(path) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         opened => opened.map_err(drop)?,
     };
@@ -450,6 +450,22 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_at_the_window_path_is_not_waited_on() {
+        let folder = std::env::temp_dir().join(format!("basalt-pace-pipe-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("window.json");
+        let made = std::process::Command::new("mkfifo")
+            .arg(&path)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let (window, writable) = load(&path, 100.0);
+        assert!(!writable && window == Window::default());
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]

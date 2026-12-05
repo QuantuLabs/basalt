@@ -370,3 +370,66 @@ fn key_files_open_to_others_are_refused() {
     );
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn old_staging_files_are_removed_by_the_next_write() {
+    let dir = scratch("stale");
+    let old = dir.join(".tmp0123456789abcdef");
+    let fresh = dir.join(".tmp00000000000000ff");
+    fs::write(&old, b"x").unwrap();
+    fs::write(&fresh, b"x").unwrap();
+    let past = std::time::SystemTime::now() - std::time::Duration::from_secs(120);
+    fs::File::options()
+        .write(true)
+        .open(&old)
+        .unwrap()
+        .set_modified(past)
+        .unwrap();
+    save_key(&dir.join("fees.json"), b"[]").unwrap();
+    assert!(!old.exists() && fresh.exists());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn key_folders_open_to_others_or_linked_are_refused() {
+    let dir = scratch("folder");
+    let folder = dir.join("keys");
+    fs::create_dir(&folder).unwrap();
+    set_mode(&folder, 0o755);
+    assert!(key_folder(&folder).is_ok());
+    set_mode(&folder, 0o777);
+    assert_eq!(
+        key_folder(&folder).unwrap_err().to_string(),
+        format!(
+            "{0} must be a folder you own that other users cannot change. Fix it with: chmod go-w {0}",
+            folder.display()
+        )
+    );
+    set_mode(&folder, 0o700);
+    let link = dir.join("link");
+    std::os::unix::fs::symlink(&folder, &link).unwrap();
+    assert!(key_folder(&link).is_err());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(windows)]
+#[test]
+fn new_keys_are_readable_by_their_owner_only() {
+    let dir = scratch("acl");
+    let wallet = dir.join("key.pem");
+    create_key(&wallet).unwrap();
+    let user = std::process::Command::new("whoami").output().unwrap();
+    let user = String::from_utf8_lossy(&user.stdout).trim().to_lowercase();
+    let listed = std::process::Command::new("icacls")
+        .arg(&wallet)
+        .output()
+        .unwrap();
+    let listed = String::from_utf8_lossy(&listed.stdout).to_lowercase();
+    assert!(listed.contains(&user), "{listed}");
+    assert!(
+        !listed.contains("builtin\\users") && !listed.contains("everyone"),
+        "{listed}"
+    );
+    fs::remove_dir_all(dir).unwrap();
+}

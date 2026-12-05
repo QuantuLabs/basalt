@@ -59,13 +59,18 @@ def read_key(path):
         info = os.fstat(file.fileno())
         if not stat.S_ISREG(info.st_mode):
             raise ValueError("key must be a regular file")
-        if info.st_uid != os.getuid():
-            raise ValueError(f"The key file {path} belongs to another user. Use a key file you own.")
-        if info.st_mode & 0o077:
-            raise ValueError(
-                f"The key file {path} must be closed to other users. Fix it with: chmod 600 {path}"
-            )
-        return file.read()
+        owned_private(path, info)
+        data = file.read(4097)
+        if len(data) > 4096:
+            raise ValueError(NOT_A_KEY)
+        return data
+
+
+def owned_private(path, info):
+    if info.st_uid != os.getuid():
+        raise ValueError(f"The key file {path} belongs to another user. Use a key file you own.")
+    if info.st_mode & 0o077:
+        raise ValueError(f"The key file {path} must be closed to other users. Fix it with: chmod 600 {path}")
 
 
 def save_key(path, data):
@@ -665,6 +670,8 @@ def install_plan(args, rpc, program, wallet, payer, sign):
                         f"{max(0, expires - slot):,} slots from now. Submit them earlier.")
         for item in details["payments"]:
             description += f"\nPay {describe_sol(item['amount'])} to {item['recipient']}."
+        if any(wallet.head):
+            description += "\nThis replaces the current plan: its remaining payments can no longer be claimed."
         if wallet.size < 121:
             extra = _minimum_balance(rpc, 121) - _minimum_balance(rpc, 81)
             description += f"\nKeep {extra:,} more lamports at the wallet address to store the plan."
@@ -709,6 +716,7 @@ def claim(args, rpc, program, wallet, payer):
     description = f"Pay {describe_sol(args.amount)} to {recipient}."
     if rent:
         description += f"\nThe recipient's new SOL address keeps {rent:,} lamports from this payment."
+    description += f"\nThe payment comes from wallet {wallet.address}.\nThe fee key {payer.pubkey()} pays the fees."
     cost = _fee_quote(rpc, payer.pubkey(), 1, args.priority_fee)
     approve(args, description, {**cost, "receipt_refund": 0, "receipt_top_up": 0, "vault_rent": 0,
                                "vault_top_up": 0, "new_account_rent": 0})
@@ -729,7 +737,7 @@ def close_token(args, rpc, program, wallet, payer, sign):
     call, address, rent, native = on_network(lambda: prepare_close(rpc, read_account, wallet.address, mint),
                                              args)
     dry_run(rpc, payer.pubkey(), [call])
-    description = f"Close {'' if native else 'empty '}token account {address} and return {rent:,} lamports to {wallet.address}."
+    description = f"Close {'' if native else 'empty '}token account {address} of token {mint} and return {rent:,} lamports to {wallet.address}."
     if any(wallet.head):
         description += "\nThis also cancels the remaining payments of the current plan."
     build = execute_builder(wallet, program, payer.pubkey(), call)

@@ -239,6 +239,38 @@ pub fn indent(on: bool) {
     FRESH.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// The longest answer a prompt accepts, in characters.
+pub const LINE_LIMIT: usize = 4096;
+
+/// One answer line, read through its newline; a longer line reads as a single invalid character; `None` at the end of input.
+pub fn read_answer(input: &mut impl std::io::BufRead) -> Option<String> {
+    let mut kept = Vec::new();
+    let mut long = false;
+    loop {
+        let buffer = input.fill_buf().ok()?;
+        if buffer.is_empty() {
+            if kept.is_empty() && !long {
+                return None;
+            }
+            break;
+        }
+        let end = buffer.iter().position(|b| *b == b'\n');
+        let take = end.map_or(buffer.len(), |at| at + 1);
+        let room = (4 * LINE_LIMIT + 1).saturating_sub(kept.len());
+        long |= take > room;
+        kept.extend_from_slice(&buffer[..take.min(room)]);
+        input.consume(take);
+        if end.is_some() {
+            break;
+        }
+    }
+    let line = String::from_utf8_lossy(&kept).into_owned();
+    if long || line.trim_end_matches(['\r', '\n']).chars().count() > LINE_LIMIT {
+        return Some("\u{FFFD}".into());
+    }
+    Some(line)
+}
+
 /// Marks the start of a new line after an answer typed on the terminal.
 pub fn line_read() {
     FRESH.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -422,7 +454,15 @@ pub fn settings_checked(args: &Args) -> Result<PathBuf, Fail> {
         std::env::var("BASALT_FEES").ok(),
     ])
     .unwrap_or("~/.basalt/fees.json".into());
-    settings_apart(args, [&chosen_key(args), &absolute(&expand(&fees))])?;
+    let network_fees = [basalt_net::devnet(), basalt_net::mainnet()]
+        .into_iter()
+        .filter_map(|profile| std::env::var(profile.payer_env).ok())
+        .map(|path| absolute(&expand(&path)));
+    let paths: Vec<PathBuf> = [chosen_key(args), absolute(&expand(&fees))]
+        .into_iter()
+        .chain(network_fees)
+        .collect();
+    settings_apart(args, &paths)?;
     Ok(settings_path(args))
 }
 
@@ -430,14 +470,36 @@ pub fn settings_checked(args: &Args) -> Result<PathBuf, Fail> {
 pub fn read_settings(path: &Path) -> Result<std::collections::BTreeMap<String, String>, Fail> {
     let unreadable =
         |reason: &str| refuse(format!("The settings file {} {reason}", path.display()));
-    let text = match std::fs::symlink_metadata(path) {
+    let mut file = match basalt_base::open_plain(path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Default::default()),
-        Ok(meta) if meta.is_file() && meta.len() < 65536 => match std::fs::read_to_string(path) {
-            Ok(text) => text,
-            Err(_) => return unreadable("cannot be read."),
-        },
-        _ => return unreadable("must be a plain file under 64 KiB."),
+        Ok(file) => file,
+        Err(_) => return unreadable("must be a plain file under 64 KiB."),
     };
+    let Ok(meta) = file.metadata() else {
+        return unreadable("cannot be read.");
+    };
+    if !meta.is_file() || meta.len() >= 65536 {
+        return unreadable("must be a plain file under 64 KiB.");
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        extern "C" {
+            fn getuid() -> u32;
+        }
+        // SAFETY: getuid has no preconditions.
+        if meta.uid() != unsafe { getuid() } || meta.mode() & 0o022 != 0 {
+            return unreadable(&format!(
+                "must be yours and closed to changes by other users. Fix it with: chmod 600 {}",
+                path.display()
+            ));
+        }
+    }
+    let mut text = String::new();
+    if std::io::Read::read_to_string(&mut std::io::Read::take(&mut file, 65536), &mut text).is_err()
+    {
+        return unreadable("cannot be read.");
+    }
     let mut settings = std::collections::BTreeMap::new();
     for (at, line) in text.lines().enumerate() {
         let Some((name, value)) = line.split_once('=') else {
@@ -552,6 +614,33 @@ pub fn show_error(fail: &Fail) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_network_fee_key_at_the_settings_path_is_refused() {
+        let folder = std::env::temp_dir().join(format!("basalt-netfees-{}", std::process::id()));
+        let mut args = Args::default();
+        let key = folder.join("key.pem").display().to_string();
+        args.values.insert("key", args::Value::Text(key));
+        let settings = folder.join("settings").display().to_string();
+        std::env::set_var("BASALT_MAINNET_FEE_PAYER", &settings);
+        let refused = settings_checked(&args);
+        std::env::remove_var("BASALT_MAINNET_FEE_PAYER");
+        assert_eq!(
+            refused.unwrap_err().text,
+            "Choose a key path other than the settings file beside the keys."
+        );
+    }
+
+    #[test]
+    fn an_overlong_answer_reads_as_one_invalid_line() {
+        let long = format!("{}\ny\n", "a".repeat(LINE_LIMIT + 1));
+        let mut input = std::io::Cursor::new(long.into_bytes());
+        assert_eq!(read_answer(&mut input).as_deref(), Some("\u{FFFD}"));
+        assert_eq!(read_answer(&mut input).as_deref(), Some("y\n"));
+        assert_eq!(read_answer(&mut input), None);
+        let mut short = std::io::Cursor::new(b"no newline".to_vec());
+        assert_eq!(read_answer(&mut short).as_deref(), Some("no newline"));
+    }
+
     #[cfg(unix)]
     #[test]
     fn unix_paths() {
@@ -597,6 +686,14 @@ mod tests {
         std::fs::write(&path, "# basalt\n network = devnet \n").unwrap();
         let read = read_settings(&path).unwrap();
         assert_eq!(read.get("network").map(String::as_str), Some("devnet"));
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o664)).unwrap();
+        assert_eq!(
+            read_settings(&path).unwrap_err().text,
+            format!(
+                "The settings file {0} must be yours and closed to changes by other users. Fix it with: chmod 600 {0}",
+                path.display()
+            )
+        );
         std::fs::remove_file(&path).unwrap();
         let staging = folder.join(".settings.tmp");
         std::fs::write(&staging, "x").unwrap();

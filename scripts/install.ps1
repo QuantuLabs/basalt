@@ -41,6 +41,7 @@ try {
     if (-not $want) { throw "basalt install: $file is not listed in SHA256SUMS" }
     $got = (Get-FileHash (Join-Path $tmp $file) -Algorithm SHA256).Hash.ToLower()
     if ($got -ne $want) { throw "basalt install: checksum mismatch for $file (expected $want, got $got); nothing installed" }
+    Write-Host 'Checked: SHA-256 against SHA256SUMS'
 
     if ((Test-Path -LiteralPath $dest) -and -not (Test-Path -LiteralPath $dest -PathType Leaf)) {
         throw "basalt install: $dest exists and is not a file; nothing installed"

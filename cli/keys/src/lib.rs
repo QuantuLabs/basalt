@@ -170,21 +170,8 @@ fn owned_private(_: &Path, _: &fs::Metadata) -> Result<(), Error> {
     Ok(())
 }
 
-#[cfg(unix)]
 fn open_file(path: &Path) -> std::io::Result<File> {
-    #[cfg(target_os = "linux")]
-    let flags = 0o400000 | 0o4000;
-    #[cfg(not(target_os = "linux"))]
-    let flags = 0x0100 | 0x0004;
-    OpenOptions::new().read(true).custom_flags(flags).open(path)
-}
-
-#[cfg(windows)]
-fn open_file(path: &Path) -> std::io::Result<File> {
-    if fs::symlink_metadata(path)?.file_type().is_symlink() {
-        return Err(std::io::Error::other("key must be a regular file"));
-    }
-    OpenOptions::new().read(true).open(path)
+    basalt_base::open_plain(path)
 }
 
 #[cfg(unix)]
@@ -212,10 +199,20 @@ pub fn save_key(path: &Path, data: &[u8]) -> Result<(), Error> {
         Some(parent) if !parent.as_os_str().is_empty() => parent,
         _ => Path::new("."),
     };
+    remove_stale(directory);
     let temporary = loop {
         let name = directory.join(format!(".tmp{:016x}", u64::from_le_bytes(*random()?)));
         match private_file(OpenOptions::new().write(true).create_new(true)).open(&name) {
-            Ok(file) => break (name, file),
+            Ok(file) => {
+                #[cfg(windows)]
+                if !restrict(&name, false) {
+                    eprintln!(
+                        "The key file {} keeps the access rights of its folder.",
+                        path.display()
+                    );
+                }
+                break (name, file);
+            }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(os(e)),
         }
@@ -249,6 +246,75 @@ pub fn save_key(path: &Path, data: &[u8]) -> Result<(), Error> {
             ))
         }),
     }
+}
+
+/// Removes staging files of an earlier key write in this folder, left for more than a minute.
+fn remove_stale(directory: &Path) {
+    let Ok(entries) = fs::read_dir(directory) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        let staged = name.len() == 20
+            && name.starts_with(".tmp")
+            && name[4..].bytes().all(|b| b.is_ascii_hexdigit());
+        let old = entry
+            .metadata()
+            .ok()
+            .filter(|info| info.is_file())
+            .and_then(|info| info.modified().ok())
+            .and_then(|time| time.elapsed().ok())
+            .is_some_and(|age| age.as_secs() > 60);
+        if staged && old {
+            fs::remove_file(entry.path()).ok();
+        }
+    }
+}
+
+/// Gives the current user alone full access to a file or, with `folder`, to a folder and what it will hold.
+#[cfg(windows)]
+pub fn restrict(path: &Path, folder: bool) -> bool {
+    use std::process::{Command, Stdio};
+    let Some(user) = Command::new("whoami")
+        .stderr(Stdio::null())
+        .output()
+        .ok()
+        .filter(|out| out.status.success())
+        .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
+        .filter(|user| !user.is_empty())
+    else {
+        return false;
+    };
+    let grant = if folder {
+        format!("{user}:(OI)(CI)F")
+    } else {
+        format!("{user}:F")
+    };
+    Command::new("icacls")
+        .arg(path)
+        .args(["/inheritance:r", "/grant:r", &grant])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+/// Refuses a folder for keys that is a link, not a folder, or open to changes by other users.
+pub fn key_folder(path: &Path) -> Result<(), Error> {
+    let info = fs::symlink_metadata(path).map_err(os)?;
+    #[cfg(unix)]
+    // SAFETY: getuid has no preconditions.
+    let owned = info.uid() == unsafe { getuid() } && info.mode() & 0o022 == 0;
+    #[cfg(windows)]
+    let owned = true;
+    if !info.is_dir() || !owned {
+        return Err(invalid(format!(
+            "{0} must be a folder you own that other users cannot change. Fix it with: chmod go-w {0}",
+            path.display()
+        )));
+    }
+    Ok(())
 }
 
 #[cfg(unix)]
@@ -392,11 +458,20 @@ pub fn private_directory(path: &Path, create: bool) -> Result<(), Error> {
         #[cfg(windows)]
         let created = fs::create_dir(path);
         match created {
-            Ok(()) => sync_directory(match path.parent() {
-                Some(parent) if !parent.as_os_str().is_empty() => parent,
-                _ => Path::new("."),
-            })
-            .map_err(os)?,
+            Ok(()) => {
+                #[cfg(windows)]
+                if !restrict(path, true) {
+                    eprintln!(
+                        "The folder {} keeps the access rights of its parent folder.",
+                        path.display()
+                    );
+                }
+                sync_directory(match path.parent() {
+                    Some(parent) if !parent.as_os_str().is_empty() => parent,
+                    _ => Path::new("."),
+                })
+                .map_err(os)?
+            }
             Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return Err(os(e)),
             Err(_) => {}
         }

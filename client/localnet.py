@@ -27,7 +27,7 @@ from solders.system_program import (
 )
 from solders.transaction import VersionedTransaction
 
-from keep import SIGNATURE_BYTES, VAULT_SEED, WALLET_CONTEXT
+from keep import SIGNATURE_BYTES, VAULT_SEED, WALLET_CONTEXT, owned_private
 from network import LOCAL, Profile, endpoint_parts, not_this_network, verify
 
 
@@ -214,17 +214,23 @@ def read_account(rpc, address: Pubkey) -> tuple[str, bytes, int] | None:
 
 
 def read_fee_key(path) -> Keypair:
+    refused = ValueError(f"Could not open the fee key at {path}. Check --fees or run ./basalt new.")
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-        with os.fdopen(fd, "r", encoding="utf-8") as file:
-            if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
-                raise ValueError("expected a regular file")
+        file = os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "r", encoding="utf-8")
+    except OSError:
+        raise refused from None
+    with file:
+        info = os.fstat(file.fileno())
+        if not stat.S_ISREG(info.st_mode):
+            raise refused
+        owned_private(path, info)
+        try:
             data = file.read(4097)
-        if len(data) > 4096:
-            raise ValueError("payer JSON exceeds 4 KiB")
-        return Keypair.from_json(data)
-    except (OSError, ValueError):
-        raise ValueError(f"Could not open the fee key at {path}. Check --fees or run ./basalt new.") from None
+            if len(data) > 4096:
+                raise ValueError("payer JSON exceeds 4 KiB")
+            return Keypair.from_json(data)
+        except (OSError, ValueError):
+            raise refused from None
 
 
 def _payer(env="PQS_LOCAL_FEE_PAYER") -> Keypair:

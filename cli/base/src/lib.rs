@@ -117,6 +117,29 @@ pub trait Reader {
     }
 }
 
+/// Opens a file for reading without following a final link and without waiting on a pipe.
+#[cfg(unix)]
+pub fn open_plain(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    #[cfg(target_os = "linux")]
+    let flags = 0o400000 | 0o4000;
+    #[cfg(not(target_os = "linux"))]
+    let flags = 0x0100 | 0x0004;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(flags)
+        .open(path)
+}
+
+/// Opens a file for reading, refusing a link or anything but a regular file at the path.
+#[cfg(windows)]
+pub fn open_plain(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+    if !std::fs::symlink_metadata(path)?.file_type().is_file() {
+        return Err(std::io::Error::other("expected a regular file"));
+    }
+    std::fs::File::open(path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

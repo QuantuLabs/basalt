@@ -352,7 +352,8 @@ pub fn parse(argv: &[String]) -> Parsed {
             Some(name) => break *name,
             None => {
                 return top.fail(format!(
-                    "argument command: invalid choice: '{token}' (choose from {})",
+                    "argument command: invalid choice: '{}' (choose from {})",
+                    basalt_wire::shown(token),
                     COMMANDS.join(", ")
                 ))
             }
@@ -420,7 +421,10 @@ pub fn parse(argv: &[String]) -> Parsed {
         return level.fail("one of the arguments --pay --cancel is required".into());
     }
     if !extras.is_empty() {
-        return top.fail(format!("unrecognized arguments: {}", extras.join(" ")));
+        return top.fail(format!(
+            "unrecognized arguments: {}",
+            basalt_wire::shown(&extras.join(" "))
+        ));
     }
     Parsed::Run(args)
 }

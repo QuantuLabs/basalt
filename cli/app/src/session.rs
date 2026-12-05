@@ -5,7 +5,7 @@ use crate::commands::CHANGED;
 use crate::guide::{mark, reorder_send};
 use crate::{execute, key_paths, report, show_error, Fail};
 use basalt_assets::TokenEntry;
-use std::io::{BufRead, IsTerminal, Write};
+use std::io::{IsTerminal, Write};
 
 const RULE: &str = "──────────────────────────────────────────────────────────────";
 const CONTINUE: &str = "  Press Enter to continue";
@@ -175,6 +175,11 @@ pub fn pick(line: &str, count: usize) -> Option<usize> {
     }
 }
 
+/// The 0-based index of a row number shown in `start..end`.
+pub fn pick_shown(line: &str, (start, end): (usize, usize)) -> Option<usize> {
+    pick(line, end).filter(|at| *at >= start)
+}
+
 /// Token lines per page.
 pub const PAGE: usize = 10;
 
@@ -279,7 +284,8 @@ pub fn options(argv: &[String]) -> Option<Vec<String>> {
     Some(argv.to_vec())
 }
 
-fn test_session() -> bool {
+/// Whether a debug build runs a recorded session.
+pub fn test_session() -> bool {
     #[cfg(debug_assertions)]
     if std::env::var_os("BASALT_TEST_SESSION").is_some() {
         return true;
@@ -834,6 +840,9 @@ fn has(words: &[String], name: &str) -> bool {
 
 /// The claim words for a pasted `basalt claim …` line on the session's network, run with the session's endpoint and key files.
 pub fn claim_words(line: &str, network: &str, options: &[String]) -> Result<Vec<String>, String> {
+    if line.chars().count() > crate::LINE_LIMIT {
+        return Err(NOT_CLAIM.into());
+    }
     let parts = shell_words(line).ok_or(NOT_CLAIM)?;
     if !matches!(
         parts.first().map(String::as_str),
@@ -854,7 +863,8 @@ pub fn claim_words(line: &str, network: &str, options: &[String]) -> Result<Vec<
     if let Some(named) = named_network(&rest) {
         if named != network {
             return Err(format!(
-                "  This claim is for {named} and the wallet screen is on {network}."
+                "  This claim is for {} and the wallet screen is on {network}.",
+                basalt_wire::shown(&named)
             ));
         }
     }
@@ -881,6 +891,18 @@ pub fn claim_words(line: &str, network: &str, options: &[String]) -> Result<Vec<
         }
     }
     Ok(data.into_iter().chain(options.iter().cloned()).collect())
+}
+
+/// The `--wallet` of claim words when it is not the wallet shown.
+pub fn other_wallet(items: &[String], shown: &str) -> Option<String> {
+    let at = items
+        .iter()
+        .position(|w| w == "--wallet" || w.starts_with("--wallet="))?;
+    let named = match items[at].split_once('=') {
+        Some((_, value)) => value.to_string(),
+        None => items.get(at + 1)?.clone(),
+    };
+    (named != shown).then(|| basalt_wire::shown(&named))
 }
 
 /// These words with the session's priority fee when they send and do not name one.
@@ -972,12 +994,14 @@ impl Session {
     fn read(&mut self, prompt: &str) -> Option<String> {
         print!("{prompt}");
         std::io::stdout().flush().ok();
-        let mut line = String::new();
-        if self.ended || std::io::stdin().lock().read_line(&mut line).unwrap_or(0) == 0 {
+        let line = (!self.ended)
+            .then(|| crate::read_answer(&mut std::io::stdin().lock()))
+            .flatten();
+        let Some(line) = line else {
             self.ended = true;
             println!();
             return None;
-        }
+        };
         crate::line_read();
         Some(line.trim().to_string())
     }
@@ -1396,7 +1420,7 @@ impl Session {
                     match line.trim().to_lowercase().as_str() {
                         "n" if end < empty.len() => page += 1,
                         "p" if start > 0 => page -= 1,
-                        _ => match pick(&line, empty.len()) {
+                        _ => match pick_shown(&line, (start, end)) {
                             Some(at) => break at,
                             None => println!("{NOT_CHOICE}"),
                         },
@@ -1459,7 +1483,12 @@ impl Session {
                 let line = self.read(&prompt).filter(|l| !l.is_empty())?;
                 let network = self.profile().map(|p| p.name).unwrap_or_default();
                 match claim_words(&line, network, &self.options) {
-                    Ok(items) => self.act_with(&items, &[], wallet),
+                    Ok(items) => {
+                        if let Some(other) = other_wallet(&items, &wallet.address) {
+                            println!("  This payment comes from another wallet: {other}.");
+                        }
+                        self.act_with(&items, &[], wallet)
+                    }
                     Err(text) => println!("{text}"),
                 }
             }
@@ -1553,6 +1582,10 @@ impl Session {
                 break;
             }
             self.import(&line);
+        }
+        if std::fs::symlink_metadata(&fees).is_err() {
+            println!("\n{}", crate::import::missing_fee(&fees));
+            return Ok(false);
         }
         println!();
         self.backup(&wallet_key, &fees);
@@ -1813,6 +1846,14 @@ mod tests {
         )));
         assert!(!text.contains("  r  "));
         assert!(text.ends_with("  4  More\n  q  Quit\n"));
+    }
+
+    #[test]
+    fn a_row_number_off_the_page_is_refused() {
+        assert_eq!(pick_shown("11", (0, 10)), None);
+        assert_eq!(pick_shown("10", (0, 10)), Some(9));
+        assert_eq!(pick_shown("3", (10, 11)), None);
+        assert_eq!(pick_shown("11", (10, 11)), Some(10));
     }
 
     #[test]
@@ -2354,6 +2395,19 @@ mod tests {
             ),
             Err("  This claim is for mainnet and the wallet screen is on devnet.".into())
         );
+        assert_eq!(
+            claim_words(
+                &format!("basalt --network 'x\u{1b}[2J' claim {tail}"),
+                "devnet",
+                &opts
+            ),
+            Err("  This claim is for x?[2J and the wallet screen is on devnet.".into())
+        );
+        let items = claim_words(&format!("basalt claim {tail}"), "devnet", &opts).unwrap();
+        assert_eq!(other_wallet(&items, M), None);
+        assert_eq!(other_wallet(&items, A), Some(M.to_string()));
+        let long = format!("basalt --network devnet claim {tail} {}", "a".repeat(4096));
+        assert_eq!(claim_words(&long, "devnet", &opts), Err(NOT_CLAIM.into()));
         let parsed = command(
             &claim_words(&local, "local", &words(&["--local"])).unwrap(),
             &[],

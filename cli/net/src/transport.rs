@@ -413,21 +413,30 @@ fn floors() -> &'static std::sync::Mutex<HashMap<String, u64>> {
 const BEHIND_READS: usize = 3;
 const BEHIND_PAUSE: Duration = Duration::from_millis(400);
 
-/// Repeats `read` while its answer comes from a slot before `floor`; the last answer stands.
+/// Repeats `read` while its answer comes from a slot before `floor`, or names no slot once a floor is set;
+/// after the repeats, a `strict` read is refused and any other read's last answer stands.
 fn settled(
     floor: u64,
+    strict: bool,
     pause: Duration,
     mut read: impl FnMut() -> Result<Value, Fault>,
 ) -> Result<Value, Fault> {
     let mut left = BEHIND_READS;
     loop {
         let found = read()?;
-        let behind = found
-            .get("context")
-            .and_then(|context| context.get("slot"))
-            .and_then(Value::as_u64)
-            .is_some_and(|slot| slot < floor);
-        if !behind || left == 0 {
+        let behind = floor > 0
+            && found
+                .get("context")
+                .and_then(|context| context.get("slot"))
+                .and_then(Value::as_u64)
+                .is_none_or(|slot| slot < floor);
+        if !behind {
+            return Ok(found);
+        }
+        if left == 0 && strict {
+            return Err(Error::Rpc(crate::BEHIND.into()).into());
+        }
+        if left == 0 {
             return Ok(found);
         }
         left -= 1;
@@ -625,7 +634,8 @@ impl Rpc {
                 .unwrap_or(0)
         });
         let current = || {
-            settled(floor, BEHIND_PAUSE, || {
+            let strict = !matches!(method, "getLatestBlockhash" | "getFeeForMessage");
+            settled(floor, strict, BEHIND_PAUSE, || {
                 self.call_once(method, params.clone(), timeout)
             })
         };
@@ -763,20 +773,26 @@ mod tests {
     fn a_read_from_before_the_confirmation_is_asked_again() {
         let at = |slot: u64| json!({"context": {"slot": slot}, "value": slot});
         let mut slots = vec![20, 20, 21].into_iter();
-        let found = settled(21, Duration::ZERO, || Ok(at(slots.next().unwrap()))).unwrap();
+        let found = settled(21, true, Duration::ZERO, || Ok(at(slots.next().unwrap()))).unwrap();
         assert_eq!((found["value"].as_u64(), slots.next()), (Some(21), None));
         let mut reads = 0;
-        let found = settled(21, Duration::ZERO, || {
+        let behind = settled(21, true, Duration::ZERO, || {
             reads += 1;
             Ok(at(20))
-        })
-        .unwrap();
-        assert_eq!(
-            (found["value"].as_u64(), reads),
-            (Some(20), BEHIND_READS + 1)
-        );
+        });
+        assert!(matches!(behind, Err(Fault::Other(Error::Rpc(ref text))) if text == crate::BEHIND));
+        assert_eq!(reads, BEHIND_READS + 1);
         let mut reads = 0;
-        settled(21, Duration::ZERO, || {
+        assert!(settled(21, true, Duration::ZERO, || {
+            reads += 1;
+            Ok(json!({"value": 1}))
+        })
+        .is_err());
+        assert_eq!(reads, BEHIND_READS + 1);
+        let last = settled(21, false, Duration::ZERO, || Ok(at(20))).unwrap();
+        assert_eq!(last["value"].as_u64(), Some(20));
+        let mut reads = 0;
+        settled(0, true, Duration::ZERO, || {
             reads += 1;
             Ok(json!({"value": 1}))
         })

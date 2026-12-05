@@ -11,7 +11,7 @@ use basalt_wire::{
 };
 use ed25519_dalek::SigningKey;
 use serde_json::{json, Map, Value};
-use std::io::{BufRead, IsTerminal, Write};
+use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
 type Out = Result<Value, Fail>;
@@ -211,18 +211,47 @@ pub fn ask(args: &Args, question: &str) -> Result<(), Error> {
             "Add --yes to run this command without a prompt.".into(),
         ));
     }
+    discard_typed_ahead();
     print!("{question}");
     std::io::stdout().flush().ok();
-    let mut line = String::new();
-    let read = std::io::stdin().lock().read_line(&mut line).unwrap_or(0);
+    let line = crate::read_answer(&mut std::io::stdin().lock());
     crate::line_read();
-    if read == 0 {
+    let Some(line) = line else {
         return Err(Error::Invalid(STOPPED.into()));
-    }
+    };
     if !matches!(line.trim().to_lowercase().as_str(), "y" | "yes") {
         return Err(Error::Refused("Cancelled.".into()));
     }
     Ok(())
+}
+
+/// Drops what was typed on the terminal before the question was shown.
+fn discard_typed_ahead() {
+    if crate::session::test_session() || !std::io::stdin().is_terminal() {
+        return;
+    }
+    #[cfg(unix)]
+    {
+        #[cfg(target_os = "linux")]
+        const TCIFLUSH: i32 = 0;
+        #[cfg(not(target_os = "linux"))]
+        const TCIFLUSH: i32 = 1;
+        extern "C" {
+            fn tcflush(fd: i32, action: i32) -> i32;
+        }
+        // SAFETY: tcflush on standard input has no memory preconditions.
+        unsafe { tcflush(0, TCIFLUSH) };
+    }
+    #[cfg(windows)]
+    {
+        const STD_INPUT_HANDLE: u32 = -10i32 as u32;
+        extern "system" {
+            fn GetStdHandle(which: u32) -> *mut std::ffi::c_void;
+            fn FlushConsoleInputBuffer(handle: *mut std::ffi::c_void) -> i32;
+        }
+        // SAFETY: both calls take a standard handle and no buffers.
+        unsafe { FlushConsoleInputBuffer(GetStdHandle(STD_INPUT_HANDLE)) };
+    }
 }
 
 /// The text Python prints for an interrupted prompt or send.
@@ -348,7 +377,7 @@ pub fn review_rows(
     let amount = |name: &str| n(cost, name) as u128;
     let head = rows
         .iter()
-        .take_while(|(label, _)| matches!(*label, "Send" | "To" | "Receives"))
+        .take_while(|(label, _)| matches!(*label, "Send" | "To" | "Receives" | "Rent"))
         .count();
     let mut out = rows[..head].to_vec();
     let mut fees = format!("{} SOL", sol(amount("fees")));
@@ -638,8 +667,10 @@ pub fn show_result(
         }
         Ok(())
     })();
-    if refreshed.is_err() {
-        println!("Balances could not be refreshed. Run basalt assets.");
+    match refreshed {
+        Err(fail) if fail.text == basalt_net::BEHIND => println!("{}", basalt_net::BEHIND),
+        Err(_) => println!("Balances could not be refreshed. Run basalt assets."),
+        Ok(()) => {}
     }
     println!();
 }
@@ -803,10 +834,9 @@ pub fn send(
                 grouped(rent)
             );
             rows.push((
-                "Receives",
+                "Rent",
                 format!(
-                    "{} SOL; {} SOL stays in the recipient's new address as rent",
-                    sol(amount.saturating_sub(rent).into()),
+                    "{} SOL of it stays in the recipient's new address as its minimum",
                     sol(rent.into())
                 ),
             ));
@@ -942,6 +972,9 @@ pub fn install_plan(
         for item in &plan.payments {
             description += &format!("\nPay {} to {}.", describe_sol(item.amount), item.recipient);
         }
+        if wallet.head != [0; 32] {
+            description += "\nThis replaces the current plan: its remaining payments can no longer be claimed.";
+        }
         if wallet.size < 121 {
             let extra = minimum_balance(rpc, 121)?
                 .checked_sub(minimum_balance(rpc, 81)?)
@@ -1055,6 +1088,11 @@ pub fn claim(args: &Args, rpc: &Rpc, program: &Pubkey, wallet: &Vault, payer: &S
             grouped(rent)
         );
     }
+    description += &format!(
+        "\nThe payment comes from wallet {}.\nThe fee key {} pays the fees.",
+        wallet.address,
+        fee_pubkey(payer)
+    );
     let price = args.number("priority_fee").unwrap_or(0);
     let cost = flow::fee_quote(rpc, &fee_pubkey(payer), 1, price)?;
     let mut shown = cost.clone();
@@ -1101,7 +1139,7 @@ pub fn close_token(
     let sponsor = fee_pubkey(payer);
     flow::dry_run(rpc, &sponsor, std::slice::from_ref(&close.instruction))?;
     let mut description = format!(
-        "Close {}token account {} and return {} lamports to {}.",
+        "Close {}token account {} of token {mint} and return {} lamports to {}.",
         if close.native { "" } else { "empty " },
         close.address,
         grouped(close.lamports),
@@ -1752,6 +1790,24 @@ mod tests {
                 quote(&default)
             )
         );
+    }
+
+    #[test]
+    fn rent_of_a_new_address_follows_the_amount_sent() {
+        let rows = [
+            ("Send", "0.001 SOL".to_string()),
+            ("To", "R".to_string()),
+            (
+                "Rent",
+                "0.00089088 SOL of it stays in the recipient's new address as its minimum"
+                    .to_string(),
+            ),
+        ];
+        let labels: Vec<&str> = review_rows(&rows, &Map::new(), "")
+            .iter()
+            .map(|(label, _)| *label)
+            .collect();
+        assert_eq!(labels, ["Send", "To", "Rent", "Fees", "Paid by"]);
     }
 
     #[test]

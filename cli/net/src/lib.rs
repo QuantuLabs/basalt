@@ -317,6 +317,9 @@ pub fn verify<R: Reader + ?Sized>(rpc: &R, profile: &Profile) -> Result<(), Erro
     Ok(())
 }
 
+/// The refusal of a read still older than the latest confirmation this process saw.
+pub const BEHIND: &str = "The endpoint has not caught up yet: run basalt assets in a moment.";
+
 /// A failure that keeps what the Python client's exception carried.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Fault {
