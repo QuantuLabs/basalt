@@ -1,3 +1,5 @@
+//! The send pipeline replayed against the Python client's recorded flows: requests, timing rules and texts; the wallet requests are synthetic bytes the program never runs.
+
 use basalt_base::{AccountMeta, Error, Instruction, Pubkey};
 use basalt_flow::*;
 use basalt_net::{local, Rpc};
@@ -45,11 +47,41 @@ fn shrink(value: &Value) -> Value {
 struct State {
     script: Map<String, Value>,
     log: Vec<Value>,
+    folder: Option<std::path::PathBuf>,
 }
 
-fn answer(script: &mut Map<String, Value>, request: &Value) -> (u16, Option<Value>) {
-    let method = request["method"].as_str().unwrap();
+fn write_pending(folder: &std::path::Path, vault: &str, fields: &Value) {
+    let path = folder.join(format!("pending-{vault}"));
+    std::fs::write(
+        &path,
+        format!(
+            "wallet={vault}\nnetwork=local\nrequest={}\nlast_slot={}\nlast_block_height={}\n",
+            fields["request"], fields["last_slot"], fields["last_block_height"]
+        ),
+    )
+    .unwrap();
+    #[cfg(unix)]
+    std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
+}
+
+#[cfg(unix)]
+fn set_mode(folder: &std::path::Path, mode: u32) {
+    std::fs::set_permissions(folder, std::os::unix::fs::PermissionsExt::from_mode(mode)).unwrap();
+}
+
+fn answer(
+    script: &mut Map<String, Value>,
+    request: &Value,
+    folder: Option<&std::path::Path>,
+) -> (u16, Option<Value>) {
+    let mut method = request["method"].as_str().unwrap();
     let params = &request["params"];
+    if method == "getSignatureStatuses"
+        && params.as_array().is_some_and(|list| list.len() > 1)
+        && script.contains_key("getSignatureStatuses+history")
+    {
+        method = "getSignatureStatuses+history";
+    }
     let queue = script
         .get_mut(method)
         .and_then(Value::as_array_mut)
@@ -61,6 +93,13 @@ fn answer(script: &mut Map<String, Value>, request: &Value) -> (u16, Option<Valu
     };
     if let Some(status) = entry.get("http") {
         return (status.as_u64().unwrap() as u16, None);
+    }
+    if entry.get("close_folder").is_some() {
+        #[cfg(unix)]
+        set_mode(folder.unwrap(), 0o500);
+    }
+    if let Some(fields) = entry.get("pending_file") {
+        write_pending(folder.unwrap(), &fixed().vault.to_string(), fields);
     }
     if entry.get("rent").is_some() {
         return (
@@ -108,7 +147,8 @@ fn serve(stream: TcpStream, state: Arc<Mutex<State>>) {
             state
                 .log
                 .push(json!({"sha256": hex(&Sha256::digest(&body)), "body": shrink(&request)}));
-            answer(&mut state.script, &request)
+            let folder = state.folder.clone();
+            answer(&mut state.script, &request, folder.as_deref())
         };
         let data = match reply {
             Some(Value::Object(mut map)) => {
@@ -371,33 +411,35 @@ fn flows_match_the_python_client() {
                 std::env::temp_dir().join(format!("basalt-flow-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&folder);
             std::fs::create_dir_all(&folder).unwrap();
-            let path = folder.join(format!("pending-{}", f.vault));
-            std::fs::write(
-                &path,
-                format!(
-                    "wallet={}\nnetwork=local\nrequest={}\nlast_slot={}\n",
-                    f.vault, pending["request"], pending["last_slot"]
-                ),
-            )
-            .unwrap();
+            if !pending.is_empty() {
+                write_pending(&folder, &f.vault.to_string(), &case["pending"]);
+            }
             #[cfg(unix)]
-            std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o600))
-                .unwrap();
+            if case["folder_closed"] == true {
+                set_mode(&folder, 0o500);
+            }
             pending::pending_in(&folder, "local");
             folder
         });
+        state.lock().unwrap().folder = folder.clone();
         let (mut result, events) = run(case, &f);
         if let Some(folder) = folder {
-            let left: Vec<String> = std::fs::read_dir(&folder)
+            #[cfg(unix)]
+            set_mode(&folder, 0o700);
+            if let Some(text) = result["error"].as_str() {
+                result["error"] = json!(text.replace(&folder.display().to_string(), "{FOLDER}"));
+            }
+            let mut left: Vec<String> = std::fs::read_dir(&folder)
                 .unwrap()
                 .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
                 .collect();
+            left.sort();
             result["pending_left"] = json!(left);
             std::fs::remove_dir_all(&folder).unwrap();
             pending::pending_off();
         }
         let log = state.lock().unwrap().log.clone();
-        let hang = matches!(name, "never_confirms" | "never_confirms_used");
+        let hang = case["hang"] == true;
         let (got, want) = (
             normalize(&log, hang),
             normalize(case["requests"].as_array().unwrap(), hang),

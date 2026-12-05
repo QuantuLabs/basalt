@@ -364,6 +364,12 @@ pub fn request_digest(key: &[u8; 32], message: &[u8]) -> Result<[u8; 32], Error>
             "The request does not match this wallet key and network.",
         ));
     }
+    let sponsor = message.get(tag.len() + 128..tag.len() + 160);
+    if sponsor.is_some_and(|sponsor| [&[0; 32][..], vault, program].contains(&sponsor)) {
+        return Err(invalid(
+            "The sponsor must be the fee address that will send the request.",
+        ));
+    }
     let (nonce, expiry);
     if tag == b"Basalt/withdraw/3" && fields.len() == 56 {
         let amount = u64_at(fields, 32);

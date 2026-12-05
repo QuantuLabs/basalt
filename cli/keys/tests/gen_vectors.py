@@ -35,9 +35,12 @@ def requests(key):
     scope = domain + program + vault + key
     sponsor = rand(32)
     good = [
-        wallet.withdraw_message(scope, sponsor, rand(32), rng.randrange(1, 1 << 64), rng.randrange(1 << 64 - 1), rng.randrange(1, 1 << 64)),
-        wallet.plan_message(scope, sponsor, rng.randrange(1 << 64 - 1), 1, rand(32)),
-        wallet.execute_message(scope, sponsor, 0, (1 << 64) - 1, rand(32), [(rand(32), 1, 1), (rand(32), 0, 0)], rand(5)),
+        wallet.withdraw_message(scope, sponsor, rand(32), rng.randrange(1, 1 << 64), rng.randrange((1 << 64) - 1),
+                                rng.randrange(1, 1 << 64)),
+        wallet.plan_message(scope, sponsor, rng.randrange((1 << 64) - 1), 1, rand(32)),
+        wallet.execute_message(scope, sponsor, rng.randrange((1 << 64) - 1), (1 << 64) - 1, rand(32),
+                               [(rand(32), 1, 1), (rand(32), 0, 0)], rand(5)),
+        wallet.withdraw_message(scope, sponsor, rand(32), 1, rng.randrange(1 << 63, (1 << 64) - 1), 2),
     ]
     other = rand(32)
     bad = [
@@ -64,6 +67,9 @@ def requests(key):
         wallet.execute_message(scope, sponsor, 1, 2, rand(32), [(other, 1, 0), (other, 1, 0)], b""),
         wallet.execute_message(scope, sponsor, 1, 2, rand(32), [(rand(32), 0, 0)], b"")[:-1] + b"\x04",
         wallet.execute_message(scope, sponsor, 1, 2, rand(32), [(rand(32), 0, 0)] * 61, b""),
+        wallet.withdraw_message(scope, bytes(32), rand(32), 1, 1, 2),
+        wallet.plan_message(scope, vault, 1, 2, rand(32)),
+        wallet.execute_message(scope, program, 1, 2, rand(32), [], b""),
     ]
     return good, bad
 

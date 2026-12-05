@@ -56,7 +56,7 @@ pub fn pay_message(
     out
 }
 
-/// Request to run one call; each account is (address, writable, signer). At most 255 accounts.
+/// Request to run one call; each account is (address, writable, signer). At most 255 accounts; signing refuses more than 61.
 pub fn execute_message(
     scope: &[u8],
     sponsor: &[u8; 32],
@@ -115,6 +115,11 @@ pub fn payment_plan(
     let mut head = [0u8; 32];
     let mut claims = Vec::new();
     for (index, (recipient, amount)) in payments.iter().enumerate().rev() {
+        if *amount == 0 {
+            return Err(Error::Refused(
+                "Each payment must be at least 1 lamport.".to_string(),
+            ));
+        }
         if recipient[..] == scope[32..64] || recipient[..] == scope[64..96] || *recipient == [0; 32]
         {
             return Err(Error::Refused(

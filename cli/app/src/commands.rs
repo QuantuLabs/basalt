@@ -104,7 +104,7 @@ pub fn print_fee_budget(budget: &Map<String, Value>) {
     println!(
         "{}",
         crate::fit(&format!(
-        "Keep {} lamports at the fee address for one send ({} in fees, {} returned after the send, {} kept in the address). Its {} lamports cover {} sends.",
+        "Keep {} lamports at the fee address for one send ({} in fees, {} returned after the send, {} kept in the address). Its {} lamports cover {} such sends without a priority fee.",
         grouped(n(budget, "minimum")),
         grouped(n(budget, "fees")),
         grouped(n(budget, "receipt_rent")),
@@ -320,6 +320,9 @@ pub fn approve(args: &Args, description: &str, cost: &Map<String, Value>) -> Res
     println!("{}", crate::fit(description));
     println!();
     println!("Network fees {} lamports.", grouped(n(cost, "fees")));
+    if let Some(address) = cost.get("fee_address").and_then(Value::as_str) {
+        println!("Paid from the fee address {address}.");
+    }
     if n(cost, "retry_fees") > 0 {
         println!(
             "Up to {} more only if a step has to be sent again.",
@@ -336,19 +339,12 @@ pub fn approve(args: &Args, description: &str, cost: &Map<String, Value>) -> Res
         );
     }
     if n(cost, "receipt_held") > 0 {
-        let more = if n(cost, "receipt_top_up") > 0 {
-            format!(
-                ", with {} more from the fee address now",
-                grouped(n(cost, "receipt_top_up"))
-            )
-        } else {
-            String::new()
-        };
         println!(
             "{}",
             crate::fit(&format!(
-                "An earlier attempt of this request is closed first. Its deposit of {} lamports is already held and serves this send{more}. All return when finished.",
-                grouped(n(cost, "receipt_held"))
+                "An earlier attempt of this request is closed first: its deposit of {} lamports returns to the fee address, which then pays this send's deposit of {}. That deposit returns when finished.",
+                grouped(n(cost, "receipt_held")),
+                grouped(n(cost, "receipt_refund"))
             ))
         );
     } else if n(cost, "receipt_refund") > 0 {
@@ -428,7 +424,10 @@ pub fn review_rows(
     if refund > 0 {
         let mut text = format!("{} SOL, returned when the send is finished", sol(refund));
         if amount("receipt_held") > 0 {
-            text += "; already held by an earlier attempt, which is closed first";
+            text += &format!(
+                "; paid after an earlier attempt is closed and its {} SOL returns to the fee key",
+                sol(amount("receipt_held"))
+            );
         } else if top_up < refund {
             text += &format!("; {} SOL of it from the fee key now", sol(top_up));
         }
@@ -451,7 +450,11 @@ pub fn review_rows(
     out.push((
         "Paid by",
         format!(
-            "the fee key, which holds {} SOL{paid}",
+            "the fee key{}, which holds {} SOL{paid}",
+            cost.get("fee_address")
+                .and_then(Value::as_str)
+                .map(|address| format!(" {address}"))
+                .unwrap_or_default(),
             sol(amount("fee_balance"))
         ),
     ));
@@ -1268,6 +1271,9 @@ pub fn offline(args: &Args, key: &[u8; 32], profile: &Profile, sign: &mut flow::
     };
     fields.insert("request".into(), json!(nonce));
     fields.insert("last_slot".into(), json!(expires));
+    fields.insert("wallet".into(), json!(Pubkey(address).to_string()));
+    fields.insert("program".into(), json!(Pubkey(program).to_string()));
+    fields.insert("domain".into(), json!(hex(&domain)));
     let (digest, signature) = sign(&request)?;
     let mut out = Map::new();
     out.insert("public_key".into(), json!(hex(key)));
@@ -1342,6 +1348,17 @@ pub fn run(args: &Args, profile: &Profile, key_path: Option<PathBuf>, fee_path: 
     };
     let command = args.command.as_str();
     let offline_plan = command == "plan" && args.number("request").is_some();
+    if command == "plan" && !offline_plan {
+        if args.bytes("sponsor").is_some() {
+            return refuse("Use --sponsor with --request to sign a plan offline.");
+        }
+        if ["domain", "program", "vault"]
+            .iter()
+            .any(|f| args.bytes(f).is_some())
+        {
+            return refuse("Use the selected network to install a plan.");
+        }
+    }
     if matches!(
         command,
         "send" | "reclaim" | "close-token" | "plan" | "claim"
@@ -1413,16 +1430,6 @@ pub fn run(args: &Args, profile: &Profile, key_path: Option<PathBuf>, fee_path: 
     if command == "sign" || (command == "plan" && args.number("request").is_some()) {
         let (pem, key, _) = owned.unwrap();
         return offline(args, &key, profile, &mut signer(pem, key));
-    }
-    if command == "plan" && args.bytes("sponsor").is_some() {
-        return refuse("Use --sponsor with --request to sign a plan offline.");
-    }
-    if command == "plan"
-        && ["domain", "program", "vault"]
-            .iter()
-            .any(|f| args.bytes(f).is_some())
-    {
-        return refuse("Use the selected network to install a plan.");
     }
     let (rpc, program) = basalt_net::open(profile)?;
     let payer = match command {
@@ -1681,7 +1688,7 @@ pub fn ensure_fee_key(rpc: &Rpc, fee_path: &Path) -> Result<SigningKey, Fail> {
     let budget = flow::fee_budget(rpc, &fee_pubkey(&payer))?;
     basalt_keys::save_key(fee_path, basalt_keys::fee_key_json(&payer).as_bytes())?;
     println!(
-        "Created the fee key at {}. Put at least {} lamports on its address {} to pay for one send.",
+        "Created the fee key at {}. Put at least {} lamports on its address {} to pay for one send without a priority fee.",
         fee_path.display(),
         grouped(n(&budget, "minimum")),
         fee_pubkey(&payer)
@@ -1735,6 +1742,7 @@ mod tests {
 
     #[test]
     fn endpoint_note_follows_the_command() {
+        std::env::remove_var("BASALT_RPC");
         let mut args = Args::default();
         args.values
             .insert("network", crate::args::Value::Text("devnet".into()));

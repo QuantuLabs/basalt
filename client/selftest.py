@@ -182,17 +182,34 @@ if __name__ == "__main__":
         import localnet
         pending = os.path.join(folder, "pending-W")
         assert localnet.read_pending(pending) is None
-        localnet._write_pending(pending, "W", 7, 1150)
+        localnet._write_pending(pending, "W", 7, 1150, 2000)
         assert os.stat(pending).st_mode & 0o777 == 0o600
-        assert localnet.read_pending(pending) == {"wallet": "W", "network": "", "request": "7", "last_slot": "1150"}
-        localnet._drop_pending(pending)
+        assert localnet.read_pending(pending) == {"wallet": "W", "network": "", "request": 7, "last_slot": 1150,
+                                                  "last_block_height": 2000}
+        localnet._drop_pending(pending, 7, 1151)
+        localnet._drop_pending(pending, 8)
+        assert os.path.lexists(pending)
+        localnet._drop_pending(pending, 7, 1150)
         assert not os.path.lexists(pending)
-        with open(pending, "w") as file:
-            file.write("not a pending send\n")
-        refused = f"{pending} is not a pending send file, so it is left as it is."
-        assert text(lambda: localnet._write_pending(pending, "W", 7, 1150)) == refused
-        assert text(lambda: localnet._drop_pending(pending)) == refused
+        refused = (f"{pending} is not a pending send file, so it is left as it is. "
+                   "If no send of this wallet is in flight, remove it and run the command again.")
+        line = "wallet=W\nnetwork=local\nrequest=1\nlast_slot=2\n"
+        for shape in ("", line, line + "last_block_height=9223372036854775809\n", line + "last_block_height=\u0661\n",
+                      line + "last_block_height=3\nextra=1\n", "x" * 5000, "not a pending send\n"):
+            with open(pending, "w") as file:
+                file.write(shape)
+            os.chmod(pending, 0o600)
+            assert text(lambda: localnet.read_pending(pending)) == refused, shape
+        assert text(lambda: localnet._write_pending(pending, "W", 7, 1150, 2000)) == refused
+        assert text(lambda: localnet._drop_pending(pending, 7)) == refused
         os.unlink(pending)
+        os.chmod(folder, 0o500)
+        try:
+            closed = text(lambda: localnet._pending_writable(pending))
+        finally:
+            os.chmod(folder, 0o700)
+        assert closed == (f"Could not write in the key folder {folder}: a send keeps its pending file there. "
+                          "Make the folder writable and run the command again.") or os.getuid() == 0
         os.symlink(fees, pending)
         assert text(lambda: localnet.read_pending(pending)) == refused
         os.unlink(pending)

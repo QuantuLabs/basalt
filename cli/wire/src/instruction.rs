@@ -150,15 +150,23 @@ pub fn receipt_setup(
     out
 }
 
-/// Close the receipt and return its rent to the sponsor.
-pub fn close(program: &Pubkey, sponsor: &Pubkey, receipt: &Pubkey, seed: &str) -> Instruction {
-    let mut data = vec![7];
-    data.extend_from_slice(seed.as_bytes());
-    Instruction {
+/// Close an account the sponsor derived with these seed bytes (0 to 32) and return its lamports to the sponsor.
+pub fn close(
+    program: &Pubkey,
+    sponsor: &Pubkey,
+    receipt: &Pubkey,
+    seed: &[u8],
+) -> Result<Instruction, Error> {
+    if seed.len() > 32 {
+        return Err(Error::Invalid(
+            "A close seed holds at most 32 bytes.".into(),
+        ));
+    }
+    Ok(Instruction {
         program_id: *program,
         accounts: vec![meta(*sponsor, true, true), meta(*receipt, false, true)],
-        data,
-    }
+        data: [&[7], seed].concat(),
+    })
 }
 
 /// Create the wallet account.
@@ -410,6 +418,6 @@ pub fn packets(
     one.push(begin);
     let mut three = vec![step(6, &[&proof[split..]])];
     three.extend_from_slice(last);
-    three.push(close(program, payer, receipt, seed));
+    three.push(close(program, payer, receipt, seed.as_bytes())?);
     Ok([one, vec![step(6, &[&proof[HEAD_LEN..split]])], three])
 }

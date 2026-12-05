@@ -4,6 +4,10 @@ usage: basalt plan [-h] [--local] [--devnet] [--verbose] [--key PATH]
                    [--expires SLOT] [--sponsor ADDRESS]
                    (--pay RECIPIENT:LAMPORTS | --cancel)
 
+Without --request, installs or cancels the plan from this wallet on the
+network. With --request, --expires and --sponsor, signs the plan offline and
+prints it for that fee address to send.
+
 options:
   -h, --help            show this help message and exit
   --local
@@ -18,6 +22,7 @@ options:
                         extra price per unit of work
   --request NUMBER, --nonce NUMBER
   --expires SLOT, --expiry-slot SLOT
-  --sponsor ADDRESS     the fee address that will send the request
+  --sponsor ADDRESS     the fee address that signs the transaction carrying
+                        the request
   --pay RECIPIENT:LAMPORTS
   --cancel

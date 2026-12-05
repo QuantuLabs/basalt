@@ -37,12 +37,24 @@ pub fn read_account<R: Reader + ?Sized>(
     rpc: &R,
     address: &Pubkey,
 ) -> Result<Option<Account>, Error> {
-    let read = || -> Result<Option<Account>, Error> {
+    Ok(read_account_at(rpc, address)?.0)
+}
+
+/// Reads an account and the slot the answer describes; `None` if it does not exist.
+pub fn read_account_at<R: Reader + ?Sized>(
+    rpc: &R,
+    address: &Pubkey,
+) -> Result<(Option<Account>, Option<u64>), Error> {
+    let read = || -> Result<(Option<Account>, Option<u64>), Error> {
         let options = json!({"commitment": "confirmed", "encoding": "base64"});
         let reply = rpc.rpc("getAccountInfo", json!([address.to_string(), options]))?;
+        let slot = reply
+            .get("context")
+            .and_then(|context| context.get("slot"))
+            .and_then(Value::as_u64);
         let account = at(&reply, "value")?;
         if account.is_null() {
-            return Ok(None);
+            return Ok((None, slot));
         }
         let data = at(account, "data")?;
         let [encoded, encoding] = match data.as_array().map(Vec::as_slice) {
@@ -69,11 +81,14 @@ pub fn read_account<R: Reader + ?Sized>(
         let data = STANDARD
             .decode(encoded.as_str().unwrap_or_default())
             .map_err(|error| Error::Invalid(error.to_string()))?;
-        Ok(Some(Account {
-            owner,
-            data,
-            lamports,
-        }))
+        Ok((
+            Some(Account {
+                owner,
+                data,
+                lamports,
+            }),
+            slot,
+        ))
     };
     read().map_err(|error| Error::Invalid(format!("could not read account {address}: {error}")))
 }
@@ -88,6 +103,35 @@ pub fn blockhash<R: Reader + ?Sized>(rpc: &R, commitment: &str) -> Result<[u8; 3
         .and_then(|text| text.parse::<Pubkey>().ok())
         .map(|hash| hash.0)
         .ok_or_else(|| invalid("Could not read the latest block. Try again."))
+}
+
+/// The latest blockhash at a commitment and the last block height at which it is valid.
+pub fn latest_block<R: Reader + ?Sized>(
+    rpc: &R,
+    commitment: &str,
+) -> Result<([u8; 32], u64), Error> {
+    let latest = rpc.rpc("getLatestBlockhash", json!([{"commitment": commitment}]))?;
+    let value = latest.get("value");
+    value
+        .and_then(|value| value.get("blockhash"))
+        .and_then(Value::as_str)
+        .and_then(|text| text.parse::<Pubkey>().ok())
+        .zip(
+            value
+                .and_then(|value| value.get("lastValidBlockHeight"))
+                .and_then(Value::as_u64),
+        )
+        .map(|(hash, height)| (hash.0, height))
+        .ok_or_else(|| invalid("Could not read the latest block. Try again."))
+}
+
+/// The confirmed slot and block height, read together.
+pub fn slot_and_height<R: Reader + ?Sized>(rpc: &R) -> Result<(u64, u64), Error> {
+    let info = rpc.rpc("getEpochInfo", json!([commitment()]))?;
+    let field = |name| info.get(name).and_then(Value::as_u64);
+    field("absoluteSlot")
+        .zip(field("blockHeight"))
+        .ok_or_else(|| invalid("Could not read the network clock. Try again."))
 }
 
 /// A node that has not seen the blockhash yet answers a null fee; the read is repeated this many times.

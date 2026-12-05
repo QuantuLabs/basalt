@@ -14,6 +14,7 @@ options:
   --rpc URL
   --request NUMBER, --nonce NUMBER
   --expires SLOT, --expiry-slot SLOT
-  --sponsor ADDRESS     the fee address that will send the request
+  --sponsor ADDRESS     the fee address that signs the transaction carrying
+                        the request
   --recipient RECIPIENT
   --amount LAMPORTS

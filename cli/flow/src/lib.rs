@@ -6,9 +6,9 @@ pub mod stop;
 use basalt_base::{Error, Instruction, Pubkey, Reader};
 use basalt_keys::fee_signature;
 use basalt_net::{
-    blockhash, check_expiry, confirmed, current_slot, fee_balance, minimum_balance, read_account,
-    receipt_race, send_step, settled, wait, Build, Fault, Rpc, Step, BURST, EXPIRY_SLOTS, PIPELINE,
-    RECLAIM,
+    check_expiry, confirmed, current_slot, fee_balance, latest_block, minimum_balance,
+    read_account, read_account_at, receipt_race, send_step, settled, slot_and_height, wait, Build,
+    Fault, Rpc, Step, BEHIND, BURST, EXPIRY_SLOTS, PIPELINE, RECLAIM,
 };
 use basalt_wire::{
     close, compile, expected_receipt, initialize, packets, priority, receipt_address,
@@ -136,13 +136,26 @@ pub fn vault_state<R: Reader + ?Sized>(
     if key.iter().all(|byte| *byte == 0) {
         return Err(invalid("expected a nonzero 32-byte PQ public key"));
     }
-    let (expected, bump) = Pubkey::find_program_address(&[VAULT_SEED, domain, key], program)
+    let (expected, _) = Pubkey::find_program_address(&[VAULT_SEED, domain, key], program)
         .ok_or_else(|| invalid("These seeds give no vault address."))?;
     if *vault != expected {
         return Err(invalid(
             "vault address does not match the deployment domain and PQ public key",
         ));
     }
+    vault_from(read_account(rpc, vault)?, program, domain, key, vault)
+}
+
+/// The wallet described by an account read at its address.
+fn vault_from(
+    account: Option<basalt_base::Account>,
+    program: &Pubkey,
+    domain: &[u8; 32],
+    key: &[u8; 32],
+    vault: &Pubkey,
+) -> Result<Vault, Error> {
+    let (_, bump) = Pubkey::find_program_address(&[VAULT_SEED, domain, key], program)
+        .ok_or_else(|| invalid("These seeds give no vault address."))?;
     let empty = |balance| Vault {
         address: *vault,
         domain: *domain,
@@ -153,7 +166,7 @@ pub fn vault_state<R: Reader + ?Sized>(
         head: [0; 32],
         expiry: 0,
     };
-    let Some(account) = read_account(rpc, vault)? else {
+    let Some(account) = account else {
         return Ok(empty(0));
     };
     let state = &account.data;
@@ -243,7 +256,13 @@ pub fn reclaim(
     let sponsor = signer(payer);
     let (seed, address) = receipt_address(&payer.to_bytes(), &sponsor, vault, nonce, program);
     let rent = match read_account(rpc, &address)? {
-        Some(account) if account.owner == *program && account.lamports > 0 => account.lamports,
+        Some(account)
+            if account.owner == *program
+                && account.lamports > 0
+                && !account.data.starts_with(b"QKEEPV01") =>
+        {
+            account.lamports
+        }
         _ => return Ok(json!({"receipt": address.to_string(), "refunded_lamports": 0})),
     };
     let mut quote = fee_quote(rpc, &sponsor, 1, price)?;
@@ -257,8 +276,11 @@ pub fn reclaim(
         quote.insert(name.into(), json!(value));
     }
     approve(&quote)?;
-    let instructions = [close(program, &sponsor, &address, &seed)];
+    let instructions = [close(program, &sponsor, &address, seed.as_bytes())?];
     let signature = submit(rpc, "reclaim rent", &instructions, payer, price)?;
+    if let Some((path, _)) = pending::place(vault) {
+        let _ = pending::drop(&path, nonce, None);
+    }
     let refunded = settled(rpc, &signature, &sponsor, true);
     Ok(
         json!({"receipt": address.to_string(), "refunded_lamports": refunded.unwrap_or(rent),
@@ -282,7 +304,8 @@ pub fn fee_quote<R: Reader + ?Sized>(
     }
     let balance = fee_balance(rpc, payer)?;
     let reserve = minimum_balance(rpc, 0)?;
-    let json = json!({"fees": base as u64, "priority_max": maximum as u64, "fee_balance": balance, "fee_reserve": reserve});
+    let json = json!({"fees": base as u64, "priority_max": maximum as u64, "fee_address": payer.to_string(),
+                      "fee_balance": balance, "fee_reserve": reserve});
     Ok(json.as_object().unwrap().clone())
 }
 
@@ -397,6 +420,9 @@ pub fn steps_one_two(
     }
 }
 
+/// Reads the blockhash the next transactions use and records it in the pending send file.
+pub type Mark<'a> = dyn FnMut(&Rpc) -> Result<[u8; 32], Error> + 'a;
+
 /// Sends the three steps back to back; they usually run in order, and a step that ran too early is sent again.
 #[allow(clippy::too_many_arguments)]
 pub fn burst(
@@ -411,9 +437,10 @@ pub fn burst(
     reserve: u128,
     fee: u128,
     paid: &mut Vec<String>,
+    mark: &mut Mark,
 ) -> Result<[String; 3], Fault> {
     progress("Sending");
-    let hash = Some(blockhash(rpc, "confirmed")?);
+    let hash = Some(mark(rpc)?);
     let at = |limit: Option<u32>| Step {
         blockhash: hash,
         limit: limit.map(u64::from),
@@ -446,16 +473,23 @@ pub fn burst(
         "Sending step {which} again, {} lamports more in fees",
         commas(more)
     ));
+    let hash = Some(mark(rpc)?);
     if !failures[1].is_null() {
         let options = Step {
             receipt: Some(receipt.clone()),
+            blockhash: hash,
             ..Step::default()
         };
         two = step(rpc, "step 2", payer, second, 0, options)?;
         confirmed(rpc, &two, "step 2")?;
         check_expiry(rpc, expiry)?;
     }
-    let three = submit(rpc, "step 3", third, payer, 0)?;
+    let options = Step {
+        blockhash: hash,
+        ..Step::default()
+    };
+    let three = step(rpc, "step 3", payer, third, 0, options)?;
+    confirmed(rpc, &three, "step 3")?;
     Ok([one, two, three])
 }
 
@@ -495,6 +529,12 @@ pub fn relay(
 pub const WATCH_SECONDS: f64 = 90.0;
 /// Seconds between two reads while watching.
 pub const WATCH_INTERVAL: f64 = 2.0;
+/// Failed reads in a row after which a watch stops.
+pub const WATCH_FAILS: u32 = 10;
+/// A pending send file whose last slot is further ahead of the network than this is not one.
+pub const SLOTS_AHEAD: u64 = 100_000_000;
+/// A pending send file whose last block height is further ahead of the network than this is not one.
+pub const HEIGHTS_AHEAD: u64 = 1_000;
 
 fn used(nonce: u64) -> String {
     format!(
@@ -529,28 +569,51 @@ fn nonce_now(rpc: &Rpc, program: &Pubkey, wallet: &Vault) -> Result<u64, Error> 
     Ok(vault_state(rpc, program, &wallet.domain, &wallet.key, &wallet.address)?.nonce)
 }
 
-/// After an unknown outcome: `Some(true)` once the request number moves, `Some(false)` once its last slot has passed.
-fn watch(rpc: &Rpc, program: &Pubkey, wallet: &Vault, expires: u64) -> Option<bool> {
+/// The confirmed slot, the block height and the wallet's request number, from a wallet read not older than that slot.
+fn observe(rpc: &Rpc, program: &Pubkey, wallet: &Vault) -> Result<(u64, u64, u64), Error> {
+    let (slot, height) = slot_and_height(rpc)?;
+    let (account, at) = read_account_at(rpc, &wallet.address)?;
+    if at.is_none_or(|at| at < slot) {
+        return Err(Error::Rpc(BEHIND.into()));
+    }
+    let vault = vault_from(
+        account,
+        program,
+        &wallet.domain,
+        &wallet.key,
+        &wallet.address,
+    )?;
+    Ok((slot, height, vault.nonce))
+}
+
+/// What a watch after an unknown outcome saw.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Seen {
+    Used,
+    SlotPassed,
+    HeightPassed,
+}
+
+/// After an unknown outcome: the request number moved, its last slot passed, or the last block height of its blockhash passed.
+fn watch(rpc: &Rpc, program: &Pubkey, wallet: &Vault, expires: u64, height: u64) -> Option<Seen> {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs_f64(WATCH_SECONDS);
+    let mut fails = 0;
     loop {
-        let read = (|| -> Result<Option<bool>, Error> {
-            let late = current_slot(rpc)? > expires;
-            if nonce_now(rpc, program, wallet)? != wallet.nonce {
-                return Ok(Some(true));
-            }
-            Ok(late.then_some(false))
-        })();
-        if let Ok(Some(outcome)) = read {
-            return Some(outcome);
+        match observe(rpc, program, wallet) {
+            Ok((_, _, nonce)) if nonce != wallet.nonce => return Some(Seen::Used),
+            Ok((slot, _, _)) if slot > expires => return Some(Seen::SlotPassed),
+            Ok((_, now, _)) if now > height => return Some(Seen::HeightPassed),
+            Ok(_) => fails = 0,
+            Err(_) => fails += 1,
         }
-        if std::time::Instant::now() >= deadline {
+        if std::time::Instant::now() >= deadline || fails >= WATCH_FAILS {
             return None;
         }
         std::thread::sleep(std::time::Duration::from_secs_f64(WATCH_INTERVAL));
     }
 }
 
-/// Waits while an earlier send of this wallet can still land: until its last slot or until its request is used.
+/// Waits while an earlier send of this wallet can still land: until its last slot or the last block height of its blockhash passes, or until its request is used.
 fn wait_pending(
     rpc: &Rpc,
     program: &Pubkey,
@@ -568,29 +631,74 @@ fn wait_pending(
     {
         return Ok(());
     }
-    let mut nonce = wallet.nonce;
-    if nonce == found.request && current_slot(rpc)? <= found.last_slot {
-        progress(&format!(
-            "Waiting until slot {} or until request {} of this wallet is used: an earlier send of it can still land.",
-            found.last_slot, found.request
-        ));
-        while watch(rpc, program, wallet, found.last_slot).is_none() {}
-        nonce = nonce_now(rpc, program, wallet)?;
+    let (mut fails, mut told) = (0, false);
+    loop {
+        match observe(rpc, program, wallet) {
+            Ok((slot, height, nonce)) => {
+                if found.last_slot > slot.saturating_add(SLOTS_AHEAD)
+                    || found.last_block_height > height.saturating_add(HEIGHTS_AHEAD)
+                {
+                    return Err(pending::not_pending(&path));
+                }
+                if nonce < found.request {
+                    return Err(Error::Rpc(BEHIND.into()));
+                }
+                let over = nonce > found.request
+                    || slot > found.last_slot
+                    || height > found.last_block_height;
+                if over {
+                    pending::drop(&path, found.request, Some(found.last_slot))?;
+                    if nonce > found.request {
+                        return Err(Error::Refused(used(found.request)));
+                    }
+                    return Ok(());
+                }
+                fails = 0;
+                if !told {
+                    progress(&format!(
+                        "An earlier send of request {} of this wallet can still land until block height {}. Waiting.",
+                        found.request, found.last_block_height
+                    ));
+                    told = true;
+                }
+            }
+            Err(_) => fails += 1,
+        }
+        if fails >= WATCH_FAILS {
+            return Err(Error::Rpc(format!(
+                "The endpoint does not answer, so nothing was signed and the pending send of request {} is kept: run the command again in a moment.",
+                found.request
+            )));
+        }
+        std::thread::sleep(std::time::Duration::from_secs_f64(WATCH_INTERVAL));
     }
-    std::fs::remove_file(&path)
-        .map_err(|error| invalid(format!("Could not remove {}: {error}", path.display())))?;
-    if nonce > found.request {
-        return Err(Error::Refused(used(found.request)));
-    }
-    Ok(())
 }
 
 /// Where one attempt of a send stands when it stops.
+#[derive(Default)]
 struct Attempt {
     expires: Option<u64>,
     deposit: bool,
     signed: bool,
     owned: bool,
+    height: Option<u64>,
+    sent: Vec<String>,
+    done: Option<(Option<String>, Pubkey, Map<String, Value>)>,
+}
+
+/// The result of a send whose three steps are confirmed.
+fn sent_result(
+    closed: &Option<String>,
+    steps: &[String],
+    paid: &[String],
+    receipt: &Pubkey,
+    nonce: u64,
+    slot: u64,
+    cost: &Map<String, Value>,
+) -> Value {
+    let transactions: Vec<&String> = closed.iter().chain(steps).collect();
+    json!({"signature": steps[2], "transactions": transactions, "failed_transactions": paid,
+          "receipt": receipt.to_string(), "nonce": nonce + 1, "expiry_slot": slot, "cost": cost})
 }
 
 /// `relay` with the timing switches given.
@@ -622,9 +730,7 @@ pub fn relay_timed(
         loop {
             let mut state = Attempt {
                 expires: expiry,
-                deposit: false,
-                signed: false,
-                owned: false,
+                ..Attempt::default()
             };
             let fault = match attempt(
                 rpc,
@@ -663,16 +769,17 @@ pub fn relay_timed(
                 progress("An earlier attempt of this request holds its temporary account");
                 continue;
             }
-            return Err(failure(
+            return failure(
                 rpc,
                 program,
                 wallet,
                 payer,
+                progress,
                 &paid,
                 place.as_deref(),
                 &state,
                 error,
-            ));
+            );
         }
     })();
     stop::clear();
@@ -692,18 +799,51 @@ fn earlier_holds(rpc: &Rpc, program: &Pubkey, payer: &SigningKey, wallet: &Vault
         && matches!(receipt_state(rpc, &address, program), Ok((true, _)))
 }
 
-/// The text with which a send that took a deposit stops.
+/// The signatures an attempt sent, then those an unknown outcome names.
+fn sent_signatures(sent: &[String], text: &str) -> Vec<String> {
+    let mut all = sent.to_vec();
+    let named = text
+        .split_once("Check ")
+        .and_then(|(_, rest)| rest.split_once(" before retrying"))
+        .map_or("", |(named, _)| named);
+    for signature in named.split(" and ").filter(|s| !s.is_empty()) {
+        if !all.iter().any(|known| known == signature) {
+            all.push(signature.to_string());
+        }
+    }
+    all
+}
+
+/// True when the network's history holds the transaction confirmed without error.
+fn landed(rpc: &Rpc, signature: &str) -> bool {
+    rpc.rpc(
+        "getSignatureStatuses",
+        json!([[signature], {"searchTransactionHistory": true}]),
+    )
+    .ok()
+    .and_then(|reply| reply.get("value")?.get(0).cloned())
+    .is_some_and(|status| {
+        status.get("err").is_some_and(Value::is_null)
+            && matches!(
+                status.get("confirmationStatus").and_then(Value::as_str),
+                Some("confirmed" | "finalized")
+            )
+    })
+}
+
+/// The text with which a send that took a deposit stops, or its result when the watch shows it completed.
 #[allow(clippy::too_many_arguments)]
 fn failure(
     rpc: &Rpc,
     program: &Pubkey,
     wallet: &Vault,
     payer: &SigningKey,
+    progress: &mut Progress,
     paid: &[String],
     place: Option<&std::path::Path>,
     state: &Attempt,
     error: Error,
-) -> Error {
+) -> Result<Value, Error> {
     let mut recover = match state.expires {
         Some(slot) => format!("This request cannot complete after slot {slot}."),
         None => "No expiry slot was chosen for this request yet.".into(),
@@ -715,42 +855,73 @@ fn failure(
     let mut text = error.to_string();
     let unknown =
         text.is_empty() || text.starts_with("Outcome unknown") || text.starts_with("Solana RPC");
+    let slot = state.expires.unwrap_or(0);
     let mut outcome = None;
     if state.signed {
         outcome = if unknown {
-            watch(rpc, program, wallet, state.expires.unwrap_or(0))
+            progress(&format!("No answer yet. Watching until slot {slot}."));
+            watch(rpc, program, wallet, slot, state.height.unwrap_or(u64::MAX))
         } else {
             nonce_now(rpc, program, wallet)
                 .ok()
-                .and_then(|nonce| (nonce != wallet.nonce).then_some(true))
+                .and_then(|nonce| (nonce != wallet.nonce).then_some(Seen::Used))
         };
     }
     if outcome.is_some() || !unknown || !state.signed {
-        if let Some(path) = place {
-            let _ = pending::drop(path);
+        if let (Some(path), Some(slot)) = (place, state.expires) {
+            let _ = pending::drop(path, wallet.nonce, Some(slot));
         }
     }
+    let sent = sent_signatures(&state.sent, &text);
     match outcome {
-        Some(true) => return used_here(rpc, program, payer, wallet),
-        Some(false) => {
-            text = format!(
-                "Not sent: slot {} has passed and request {} of this wallet was not used, so this request can no longer act.",
-                state.expires.unwrap_or(0),
-                wallet.nonce
-            );
+        Some(Seen::Used) if unknown && sent.len() == 3 => {
+            if let Some((closed, receipt, cost)) = &state.done {
+                if landed(rpc, &sent[2]) {
+                    return Ok(sent_result(
+                        closed,
+                        &sent,
+                        paid,
+                        receipt,
+                        wallet.nonce,
+                        slot,
+                        cost,
+                    ));
+                }
+            }
+            return Err(Error::Refused(format!(
+                "Request {} of this wallet was used while this send was in flight: it most likely completed. Check balances with basalt assets before sending again. Transactions: {}.",
+                wallet.nonce,
+                sent.join(" ")
+            )));
+        }
+        Some(Seen::Used) => return Err(used_here(rpc, program, payer, wallet)),
+        Some(seen) => {
+            text = if seen == Seen::SlotPassed {
+                format!(
+                    "Not sent: slot {slot} has passed and request {} of this wallet was not used, so this request can no longer act.",
+                    wallet.nonce
+                )
+            } else {
+                format!(
+                    "Not sent: request {} of this wallet was not used and the transactions of this send can no longer land.",
+                    wallet.nonce
+                )
+            };
             recover = recover[recover.find("To take back").unwrap_or(0)..].to_string();
         }
         None if text.is_empty() || text.starts_with("Solana RPC") => {
-            return invalid(format!("Could not read the network response. {recover}"));
+            return Err(invalid(format!(
+                "Could not read the network response. {recover}"
+            )));
         }
         None => {}
     }
     let text = format!("{text} {recover}");
-    match error {
+    Err(match error {
         Error::Refused(_) => Error::Refused(text),
         Error::Rpc(_) => Error::Rpc(text),
         Error::Invalid(_) => Error::Invalid(text),
-    }
+    })
 }
 
 /// One attempt of a send: approval, the close of an earlier attempt, the signature, the three steps.
@@ -827,7 +998,10 @@ fn attempt(
     };
     let mut cost = quote.clone();
     for (name, value) in [
-        ("receipt_refund", rent.max(existing) as u128),
+        (
+            "receipt_refund",
+            if owned { rent } else { rent.max(existing) } as u128,
+        ),
         ("receipt_top_up", top_up as u128),
         ("receipt_held", if owned { existing as u128 } else { 0 }),
         ("vault_rent", vault_rent as u128),
@@ -881,20 +1055,28 @@ fn attempt(
         closed = Some(submit(
             rpc,
             "closing the earlier attempt",
-            &[close(program, &sponsor, &address, &seed)],
+            &[close(program, &sponsor, &address, seed.as_bytes())?],
             payer,
             price,
         ));
     }
     if nonce_now(rpc, program, wallet)? != wallet.nonce {
         state.deposit = false;
-        return Err(used_here(rpc, program, payer, wallet).into());
+        let used = used_here(rpc, program, payer, wallet);
+        return Err(match closed {
+            Some(Err(fault)) => Error::Refused(format!("{} {used}", Error::from(fault))),
+            _ => used,
+        }
+        .into());
     }
     let closed = closed.transpose()?;
     state.deposit = false;
     let slot = last_slot()?;
     state.expires = Some(slot);
     let (last, request) = build(&address, slot)?;
+    if let Some(path) = place {
+        pending::writable(path)?;
+    }
     let (digest, proof) = sign(&request)?;
     let [first, second, third] = packets(
         program,
@@ -914,20 +1096,28 @@ fn attempt(
         "{STOPPED} This request cannot complete after slot {slot}.{}",
         reclaim_line(wallet)
     ));
-    if let Some(path) = place {
-        pending::write(
-            path,
-            &pending::Pending {
-                wallet: wallet.address.to_string(),
-                network: pending::place(&wallet.address)
-                    .map(|(_, network)| network)
-                    .unwrap_or_default(),
-                request: wallet.nonce,
-                last_slot: slot,
-            },
-        )?;
-    }
+    state.done = Some((closed.clone(), address, cost.clone()));
     state.signed = true;
+    let height = &mut state.height;
+    let mut mark = |rpc: &Rpc| -> Result<[u8; 32], Error> {
+        let (hash, last_height) = latest_block(rpc, "confirmed")?;
+        if let Some(path) = place {
+            pending::write(
+                path,
+                &pending::Pending {
+                    wallet: wallet.address.to_string(),
+                    network: pending::place(&wallet.address)
+                        .map(|(_, network)| network)
+                        .unwrap_or_default(),
+                    request: wallet.nonce,
+                    last_slot: slot,
+                    last_block_height: last_height,
+                },
+            )?;
+        }
+        *height = Some(last_height);
+        Ok(hash)
+    };
     let [one, two, signature] = if burst_now {
         burst(
             rpc,
@@ -941,6 +1131,7 @@ fn attempt(
             reserve + new_account_rent as u128,
             fees / 3,
             paid,
+            &mut mark,
         )?
     } else {
         let (one, two) = steps_one_two(
@@ -957,19 +1148,29 @@ fn attempt(
             (fees + priority_max) / count as u128,
             pipeline,
         )?;
+        state.sent = vec![one.clone(), two.clone()];
         check_expiry(rpc, slot)?;
         progress("3/3 Completing the send");
-        let signature = submit(rpc, "step 3", &third, payer, price)?;
+        let options = Step {
+            blockhash: Some(mark(rpc)?),
+            ..Step::default()
+        };
+        let signature = step(rpc, "step 3", payer, &third, price, options)?;
+        confirmed(rpc, &signature, "step 3")?;
         [one, two, signature]
     };
     if let Some(path) = place {
-        pending::drop(path)?;
+        let _ = pending::drop(path, wallet.nonce, Some(slot));
     }
-    let transactions: Vec<&String> = closed.iter().chain([&one, &two, &signature]).collect();
-    Ok(
-        json!({"signature": signature, "transactions": transactions, "failed_transactions": paid,
-              "receipt": address.to_string(), "nonce": wallet.nonce + 1, "expiry_slot": slot, "cost": cost}),
-    )
+    Ok(sent_result(
+        &closed,
+        &[one, two, signature],
+        paid,
+        &address,
+        wallet.nonce,
+        slot,
+        &cost,
+    ))
 }
 
 /// The wallet balance and the part above its rent-exempt minimum.

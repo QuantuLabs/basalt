@@ -235,6 +235,8 @@ def payment_plan(scope, sponsor, nonce, expiry, payments):
     claims = []
     for index in reversed(range(len(payments))):
         recipient, amount = payments[index]
+        if not amount:
+            raise ValueError("Each payment must be at least 1 lamport.")
         if recipient in (scope[32:64], scope[64:96], bytes(32)):
             raise ValueError("That address cannot receive payments from this wallet.")
         number = nonce + 1 + index
@@ -259,6 +261,8 @@ def request_digest(key, message):
     if (len(scope) != 128 or not any(domain) or not any(program) or request_key != key
             or vault != bytes(vault_address(key, domain, program))):
         raise ValueError("The request does not match this wallet key and network.")
+    if message[len(tag) + 128:len(tag) + 160] in (bytes(32), vault, program):
+        raise ValueError("The sponsor must be the fee address that will send the request.")
     if tag == b"Basalt/withdraw/3" and len(fields) == 56:
         amount, nonce, expiry = struct.unpack_from("<QQQ", fields, 32)
         if not amount or fields[:32] in (vault, program, bytes(32)):
@@ -429,7 +433,7 @@ def print_fee_budget(budget):
     print(fit(f"Keep {budget['minimum']:,} lamports at the fee address for one send "
           f"({budget['fees']:,} in fees, {budget['receipt_rent']:,} returned after the send, "
           f"{budget['fee_reserve']:,} kept in the address). "
-          f"Its {budget['fee_balance']:,} lamports cover {budget['sends']:,} sends."))
+          f"Its {budget['fee_balance']:,} lamports cover {budget['sends']:,} such sends without a priority fee."))
 
 
 def new(args, profile, key_path, fee_path):
@@ -496,15 +500,17 @@ def approve(args, description, cost):
     print(fit(description))
     print()
     print(f"Network fees {cost['fees']:,} lamports.")
+    if cost.get("fee_address"):
+        print(f"Paid from the fee address {cost['fee_address']}.")
     if cost.get("retry_fees"):
         print(f"Up to {cost['retry_fees']:,} more only if a step has to be sent again.")
     if cost["priority_max"]:
         print(fit(f"Up to {cost['priority_max']:,} additional lamports for faster processing. "
                   "Each step is priced after checking its work."))
     if cost.get("receipt_held"):
-        more = f", with {cost['receipt_top_up']:,} more from the fee address now" if cost["receipt_top_up"] else ""
-        print(fit(f"An earlier attempt of this request is closed first. Its deposit of {cost['receipt_held']:,} "
-                  f"lamports is already held and serves this send{more}. All return when finished."))
+        print(fit(f"An earlier attempt of this request is closed first: its deposit of {cost['receipt_held']:,} "
+                  f"lamports returns to the fee address, which then pays this send's deposit of "
+                  f"{cost['receipt_refund']:,}. That deposit returns when finished."))
     elif cost["receipt_refund"]:
         print(fit(f"The temporary account holds {cost['receipt_refund']:,} lamports, "
                   f"with {cost['receipt_top_up']:,} from the fee address now. All return when finished."))
@@ -810,7 +816,8 @@ def offline(args, pem, key, profile):
     else:
         request = withdraw_message(scope, args.sponsor, args.recipient, args.amount, args.request, args.expires)
         fields.update(recipient=base58(args.recipient), amount=args.amount)
-    fields.update(request=args.request, last_slot=args.expires)
+    fields.update(request=args.request, last_slot=args.expires, wallet=base58(address), program=base58(program),
+                  domain=domain.hex())
     digest, signature = sign_request(pem, key, request)
     print(json.dumps({"public_key": key.hex(), "digest": digest.hex(), "signature": signature.hex(), **fields,
                       **extra}))
@@ -861,11 +868,14 @@ def command_parser():
 
     sign_cmd = command("sign", "sign a specific SOL payment offline")
     plan = command("plan", "install or cancel an ordered payment plan", sends=True)
+    plan.description = ("Without --request, installs or cancels the plan from this wallet on the network. "
+                        "With --request, --expires and --sponsor, signs the plan offline and prints it "
+                        "for that fee address to send.")
     for sub in (sign_cmd, plan):
         sub.add_argument("--request", "--nonce", type=uint64, required=sub is sign_cmd, metavar="NUMBER")
         sub.add_argument("--expires", "--expiry-slot", type=uint64, required=sub is sign_cmd, metavar="SLOT")
         sub.add_argument("--sponsor", type=recipient_address, required=sub is sign_cmd, metavar="ADDRESS",
-                         help="the fee address that will send the request")
+                         help="the fee address that signs the transaction carrying the request")
         for field in ("domain", "program", "vault"):
             sub.add_argument(f"--{field}", type=hex32, help=argparse.SUPPRESS)
     sign_cmd.add_argument("--recipient", required=True, type=recipient_address)
@@ -893,6 +903,11 @@ def run(args, profile, key_path, fee_path):
     from assets import describe, list_tokens, over_limit_text
 
     network_label = {"local": "Local network for test SOL.", "devnet": "Devnet for test SOL."}.get(profile.name, "Mainnet.")
+    if args.command == "plan" and args.request is None:
+        if args.sponsor is not None:
+            raise ValueError("Use --sponsor with --request to sign a plan offline.")
+        if any(getattr(args, field) is not None for field in ("domain", "program", "vault")):
+            raise ValueError("Use the selected network to install a plan.")
     if args.command in ("send", "reclaim", "close-token", "plan", "claim") and not (
             args.command == "plan" and args.request is not None):
         from network import program_check
@@ -922,10 +937,6 @@ def run(args, profile, key_path, fee_path):
         return
     if args.command == "sign" or (args.command == "plan" and args.request is not None):
         return offline(args, pem, key, profile)
-    if args.command == "plan" and args.sponsor is not None:
-        raise ValueError("Use --sponsor with --request to sign a plan offline.")
-    if args.command == "plan" and any(getattr(args, field) is not None for field in ("domain", "program", "vault")):
-        raise ValueError("Use the selected network to install a plan.")
     rpc, program = _open(profile)
     payer = None if args.command == "assets" and not os.path.lexists(fee_path) else read_fee_key(fee_path)
     print(network_label + "\n", flush=True)

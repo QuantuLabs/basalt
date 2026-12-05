@@ -242,15 +242,23 @@ fn instructions() {
                     (text(&case["ok"][0]), text(&case["ok"][1]))
                 );
             }
-            "close" => assert_eq!(
-                close(
-                    &k("program"),
-                    &k("sponsor"),
-                    &k("receipt"),
-                    &text(&case["seed"])
-                ),
-                ix(&case["ok"])
-            ),
+            "close" => {
+                let seed = match case.get("seed_hex") {
+                    Some(seed) => {
+                        let seed = seed.as_str().unwrap();
+                        (0..seed.len())
+                            .step_by(2)
+                            .map(|at| u8::from_str_radix(&seed[at..at + 2], 16).unwrap())
+                            .collect()
+                    }
+                    None => text(&case["seed"]).into_bytes(),
+                };
+                let made = close(&k("program"), &k("sponsor"), &k("receipt"), &seed);
+                match case.get("ok") {
+                    Some(ok) => assert_eq!(made.unwrap(), ix(ok)),
+                    None => assert_eq!(made.unwrap_err().to_string(), text(&case["error"])),
+                }
+            }
             "receipt_setup" => {
                 let out = receipt_setup(
                     &k("program"),
@@ -380,7 +388,7 @@ fn flows() {
             }
             "reclaim" => {
                 steps.push((
-                    vec![close(&program, &payer, &receipt, &seed)],
+                    vec![close(&program, &payer, &receipt, seed.as_bytes()).unwrap()],
                     hashes[1],
                     limits.next().unwrap(),
                 ));
@@ -393,7 +401,7 @@ fn flows() {
                 let (existing, at) = if owned { (0, 2) } else { (existing, 1) };
                 if owned {
                     steps.push((
-                        vec![close(&program, &payer, &receipt, &seed)],
+                        vec![close(&program, &payer, &receipt, seed.as_bytes()).unwrap()],
                         hashes[1],
                         limits.next().unwrap(),
                     ));

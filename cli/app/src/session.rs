@@ -36,7 +36,7 @@ const MORE_MINT: &str =
     "  No row has this number. To choose by mint, type more characters of the mint.";
 const MORE: &str = "More";
 const CLOSE_TOKEN: &str = "Close an empty token account";
-const TOP_UP: &str = "Add SOL to the fee key";
+const TOP_UP: &str = "Refill the fee key from the wallet";
 const HELP: &str = "Command-line help";
 const BACK: &str = "  Enter  Back";
 const PLANS: &str = "Payment plans";
@@ -2355,7 +2355,7 @@ mod tests {
         let cost = map(
             json!({"fees": 15000, "retry_fees": 10000, "priority_max": 2000,
             "receipt_refund": 1000, "receipt_top_up": 400, "vault_rent": 900, "vault_top_up": 900,
-            "fee_balance": 1}),
+            "fee_balance": 1, "fee_address": "F"}),
         );
         let rows = crate::commands::review_rows(&own[..2], &cost, "");
         let text = crate::commands::review_text("devnet · test SOL only", &rows, Level::None);
@@ -2364,6 +2364,10 @@ mod tests {
             "{text}"
         );
         assert!(text.contains("Priority   up to 0.000002 SOL"));
+        assert!(
+            text.contains("Paid by    the fee key F, which holds"),
+            "{text}"
+        );
         assert!(text.contains("Deposit    0.000001 SOL, returned when the send is finished; 0.0000004 SOL of\n           it from the fee key now\n"), "{text}");
         assert!(text.contains("Wallet     0.0000009 SOL stays in the wallet, opened by this send;"));
         assert!(!text.contains("Receives") && !text.contains("lamports"));
