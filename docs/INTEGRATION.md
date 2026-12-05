@@ -50,7 +50,7 @@ Encode the signed message unambiguously and check it against the actual instruct
 - Expiry limits when the action can execute. Check it against the current slot.
 - The key that presents the action, checked as a signer of the acting instruction, so that a copy of the signature serves no one else.
 
-Basalt's own wallet requests do this: each names the fee key that must sign the transaction that acts on it. A relay gives its fee address to the signer, who passes it to `basalt sign --sponsor ADDRESS`, and signs the acting transaction with that key.
+Basalt's own wallet requests do this: each names the fee key that must sign the transaction that acts on it. A relay gives its fee address to the signer, who passes it to `basalt sign --sponsor ADDRESS`, and signs the acting transaction with that key. The command-line clients keep a pending send file beside the wallet key of each command and wait on it before they sign again (see the [local guide](LOCALNET.md)); a program that calls the client functions as a library keeps none and tracks its own sends in flight.
 
 Use the integrating program's own FIPS 205 context string on both the signing and receipt-checking sides. The example uses `Example/session/1`. Reserve `Basalt/wallet/2` for wallet operations.
 

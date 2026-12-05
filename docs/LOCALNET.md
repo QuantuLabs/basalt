@@ -109,20 +109,41 @@ signature names the fee key that must sign the transaction that acts on it.
 A relay gives its fee address to the signer and signs the acting transaction
 with that key. See the [authorization contract](../DESIGN.md).
 
-When a send's outcome is unknown, the client watches the network every two
-seconds, for at most 90 seconds, until the request's last slot passes or the
-wallet's request number moves past it. It then reports one of two outcomes:
-`Request N of this wallet was used by an earlier attempt or another
-transaction. Check balances with ./basalt assets before sending again.`, or
-that the request expired unused and can no longer act. While the outcome is
-still open, a file `pending-WALLET` beside the wallet key holds the wallet,
-the network, the request number and its last slot; the next send of that
-wallet waits on it the same way before it signs. Ctrl-C during a send prints
+When a send's outcome is unknown, the client prints `No answer yet. Watching
+until slot E.` and reads the network every two seconds, for at most 90
+seconds. Each read takes the confirmed slot and block height, then the wallet
+from that slot or later. The watch ends in one of three ways. The wallet's
+request number moves: the send most likely completed, and the client prints
+its three signatures, or its ordinary result when the network's history holds
+the last transaction confirmed. The request's last slot, or the last block
+height of the send's blockhash, passes with the number unchanged: the client
+prints `Not sent` with the `reclaim` command for the deposit. Neither happens
+within 90 seconds: the client says the outcome is unknown, gives the last slot
+and the `reclaim` command, and keeps the pending send file.
+
+Before the wallet key signs, the client checks that it can write in the folder
+of that key file; a wallet whose key folder cannot be written cannot send.
+When the last transaction of a send is about to leave, a file `pending-WALLET`
+in that folder records the wallet, the network, the request number, its last
+slot and the last block height of the blockhash in use. Every command that
+signs for that wallet reads the file first and waits while the earlier send can
+still land: until that block height or that last slot passes, or until the
+request number moves, which takes about a minute. After ten failed reads in a
+row it stops, signs nothing and keeps the file. A completed send, a watch that
+ends, and a confirmed `reclaim` of that request remove the file; a command
+removes it only when it holds that command's own request. Once its last slot
+has passed, the file may be removed by hand. The file lives beside the wallet
+key of the command that wrote it: other copies of the key, other machines and
+programs that call the client as a library have none. The offline forms `sign`
+and `plan --request` do not read it.
+
+Ctrl-C during a send prints
 `Stopped. Check the last send before trying again.` with the `reclaim`
 command for its deposit and the signatures of earlier attempts that paid a
 fee. An account read after a confirmation comes from that slot or later. `reclaim WALLET REQUEST` with the same fee key takes
 a deposit back, also for an earlier request. A later send that finds the
-receipt of an earlier attempt closes it first and uses its deposit.
+receipt of an earlier attempt closes it first; that deposit returns to the fee
+address, which pays the deposit of the new attempt.
 
 ## Transaction costs and proof
 
