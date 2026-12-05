@@ -2,7 +2,7 @@
 
 use crate::session::tilde;
 use crate::{refuse, Fail};
-use basalt_keys::{public_key, read_fee_key, read_key, save_key, vault_address};
+use basalt_keys::{public_key, read_backup, read_fee_key, read_key, save_key, vault_address};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use zeroize::Zeroizing;
@@ -48,32 +48,23 @@ fn not_a_key(path: &Path) -> Fail {
 
 /// The key in a file, its kind found from the content.
 pub fn read(path: &Path) -> Result<Key, Fail> {
-    let private = |e: &basalt_base::Error| {
-        let text = e.to_string();
-        text.contains("chmod 600") || text.contains("another user")
-    };
-    match read_key(path) {
-        Ok(data) => {
-            if let Ok(public) = public_key(&data) {
-                return Ok(Key {
-                    wallet: true,
-                    data,
-                    public,
-                });
-            }
-        }
-        Err(e) if private(&e) => return Err(e.into()),
-        Err(_) => {}
+    let data = read_backup(path).map_err(|_| not_a_key(path))?;
+    if let Ok(public) = public_key(&data) {
+        return Ok(Key {
+            wallet: true,
+            data,
+            public,
+        });
     }
-    match read_fee_key(path) {
-        Ok(key) => Ok(Key {
-            wallet: false,
-            data: Zeroizing::new(basalt_keys::fee_key_json(&key).as_bytes().to_vec()),
-            public: key.verifying_key().to_bytes(),
-        }),
-        Err(e) if private(&e) => Err(e.into()),
-        Err(_) => Err(not_a_key(path)),
-    }
+    let key = std::str::from_utf8(&data)
+        .ok()
+        .and_then(basalt_keys::fee_key_from_json)
+        .ok_or_else(|| not_a_key(path))?;
+    Ok(Key {
+        wallet: false,
+        data: Zeroizing::new(basalt_keys::fee_key_json(&key).as_bytes().to_vec()),
+        public: key.verifying_key().to_bytes(),
+    })
 }
 
 /// The keys named by these paths: files, or folders holding `key.pem` and `fees.json`.
@@ -274,6 +265,12 @@ mod tests {
         basalt_keys::create_key(&d.0.join("fees.json.bak")).unwrap();
         put(&d.0.join("key.pem.bak"), fee_json().as_bytes());
         put(&d.0.join("notes"), b"hello");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let open = std::fs::Permissions::from_mode(0o644);
+            std::fs::set_permissions(d.0.join("fees.json.bak"), open).unwrap();
+        }
         assert!(read(&d.0.join("fees.json.bak")).unwrap().wallet);
         assert!(!read(&d.0.join("key.pem.bak")).unwrap().wallet);
         let e = read(&d.0.join("notes")).err().unwrap();

@@ -25,6 +25,7 @@ const ASSET: &str = "  Asset    > ";
 const ASSET_HINT: &str = "  Type a number, or paste a token mint or a Core asset address.";
 const TO: &str = "  To       > ";
 const CANCELLED: &str = "Cancelled. Nothing was sent.";
+const NO_TOKEN: &str = "This wallet holds no token with this mint either.";
 const OPEN: &str = "Open the folder with both files";
 const NOT_OPENED: &str = "  Could not open the folder. It is here:";
 const PICK: &str = "  > ";
@@ -846,7 +847,7 @@ fn has(words: &[String], name: &str) -> bool {
         .any(|w| w == name || w.starts_with(&format!("{name}=")))
 }
 
-/// The claim words for a pasted `basalt claim …` line on the session's network, with the session options it lacks.
+/// The claim words for a pasted `basalt claim …` line on the session's network, run with the session's endpoint and key files.
 pub fn claim_words(line: &str, network: &str, options: &[String]) -> Result<Vec<String>, String> {
     let parts = shell_words(line).ok_or(NOT_CLAIM)?;
     if !matches!(
@@ -877,11 +878,10 @@ pub fn claim_words(line: &str, network: &str, options: &[String]) -> Result<Vec<
         &["--network"],
         true,
     );
+    let rest = without(&rest, &["--rpc", "--key", "--fees"], true);
     let mut kept = options.to_vec();
-    for name in ["--rpc", "--fees", "--priority-fee"] {
-        if has(&rest, name) {
-            kept = without(&kept, &[name], true);
-        }
+    if has(&rest, "--priority-fee") {
+        kept = without(&kept, &["--priority-fee"], true);
     }
     Ok(words(&["claim"])
         .into_iter()
@@ -1065,11 +1065,15 @@ impl Session {
                 crate::indent(true);
                 let result = execute(args);
                 self.changed = matches!(&result, Err(f) if f.text == CHANGED);
+                let no_asset = matches!(&result, Err(f) if f.text.contains(" is not a Metaplex Core asset on "));
                 match result {
                     Err(f) if f.text == "Cancelled." => println!("{CANCELLED}"),
                     result => {
                         report(result, verbose);
                     }
+                }
+                if no_asset {
+                    println!("{NO_TOKEN}");
                 }
                 crate::indent(false);
             }
@@ -2328,13 +2332,13 @@ mod tests {
             Ok(expected)
         );
         let fees = format!("basalt --network devnet claim --fees '/a b/fees.json' {tail}");
-        let mut expected = want(&["--fees", "/a b/fees.json"]);
+        let mut expected = want(&[]);
         expected.extend(opts.clone());
         assert_eq!(claim_words(&fees, "devnet", &opts), Ok(expected));
         let mine = words(&["--fees", "mine.json"]);
         let got = claim_words(&fees, "devnet", &mine).unwrap();
         assert!(
-            !got.contains(&"mine.json".to_string()) && got.contains(&"/a b/fees.json".to_string())
+            got.contains(&"mine.json".to_string()) && !got.contains(&"/a b/fees.json".to_string())
         );
         let local = format!("basalt --local claim {tail}");
         assert_eq!(

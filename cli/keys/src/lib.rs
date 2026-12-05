@@ -129,6 +129,23 @@ pub fn read_key(path: &Path) -> Result<Zeroizing<Vec<u8>>, Error> {
     Ok(data)
 }
 
+/// Bytes of a backup copy of a key file, whatever its owner and permissions; refuses links and anything but a regular file.
+pub fn read_backup(path: &Path) -> Result<Zeroizing<Vec<u8>>, Error> {
+    let mut file = open_file(path).map_err(os)?;
+    if !file.metadata().map_err(os)?.is_file() {
+        return Err(invalid("key must be a regular file"));
+    }
+    let mut data = Zeroizing::new(Vec::new());
+    Read::by_ref(&mut file)
+        .take(KEY_FILE_BYTES as u64 + 1)
+        .read_to_end(&mut data)
+        .map_err(os)?;
+    if data.len() > KEY_FILE_BYTES {
+        return Err(invalid(NOT_A_KEY));
+    }
+    Ok(data)
+}
+
 /// Refuse a key file not owned by the caller or readable or writable by others.
 #[cfg(unix)]
 fn owned_private(path: &Path, info: &fs::Metadata) -> Result<(), Error> {
@@ -426,10 +443,14 @@ pub fn read_fee_key(path: &Path) -> Result<SigningKey, Error> {
     if data.chars().count() > 4096 {
         return Err(refused());
     }
-    let bytes = Zeroizing::new(serde_json::from_str::<Vec<u8>>(&data).map_err(|_| refused())?);
-    let bytes: Zeroizing<[u8; 64]> =
-        Zeroizing::new(bytes.as_slice().try_into().map_err(|_| refused())?);
-    SigningKey::from_keypair_bytes(&bytes).map_err(|_| refused())
+    fee_key_from_json(&data).ok_or_else(refused)
+}
+
+/// Fee key from the text of a Solana JSON keypair file.
+pub fn fee_key_from_json(text: &str) -> Option<SigningKey> {
+    let bytes = Zeroizing::new(serde_json::from_str::<Vec<u8>>(text).ok()?);
+    let bytes: Zeroizing<[u8; 64]> = Zeroizing::new(bytes.as_slice().try_into().ok()?);
+    SigningKey::from_keypair_bytes(&bytes).ok()
 }
 
 /// New random fee key.
