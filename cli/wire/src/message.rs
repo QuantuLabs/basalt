@@ -1,16 +1,18 @@
 use basalt_base::{Error, Pubkey};
 use sha2::{Digest, Sha256};
 
-/// Request to withdraw lamports to one recipient.
+/// Request to withdraw lamports to one recipient, presented by the sponsor.
 pub fn withdraw_message(
     scope: &[u8],
+    sponsor: &[u8; 32],
     recipient: &[u8; 32],
     amount: u64,
     nonce: u64,
     expiry: u64,
 ) -> Vec<u8> {
-    let mut out = b"Basalt/withdraw/2".to_vec();
+    let mut out = b"Basalt/withdraw/3".to_vec();
     out.extend_from_slice(scope);
+    out.extend_from_slice(sponsor);
     out.extend_from_slice(recipient);
     for value in [amount, nonce, expiry] {
         out.extend_from_slice(&value.to_le_bytes());
@@ -19,9 +21,16 @@ pub fn withdraw_message(
 }
 
 /// Request to install a payment plan whose first link is `head`.
-pub fn plan_message(scope: &[u8], nonce: u64, expiry: u64, head: &[u8; 32]) -> Vec<u8> {
-    let mut out = b"Basalt/plan/2".to_vec();
+pub fn plan_message(
+    scope: &[u8],
+    sponsor: &[u8; 32],
+    nonce: u64,
+    expiry: u64,
+    head: &[u8; 32],
+) -> Vec<u8> {
+    let mut out = b"Basalt/plan/3".to_vec();
     out.extend_from_slice(scope);
+    out.extend_from_slice(sponsor);
     out.extend_from_slice(&nonce.to_le_bytes());
     out.extend_from_slice(&expiry.to_le_bytes());
     out.extend_from_slice(head);
@@ -50,14 +59,16 @@ pub fn pay_message(
 /// Request to run one call; each account is (address, writable, signer). At most 255 accounts.
 pub fn execute_message(
     scope: &[u8],
+    sponsor: &[u8; 32],
     nonce: u64,
     expiry: u64,
     target: &[u8; 32],
     accounts: &[([u8; 32], bool, bool)],
     data: &[u8],
 ) -> Vec<u8> {
-    let mut out = b"Basalt/execute/2".to_vec();
+    let mut out = b"Basalt/execute/3".to_vec();
     out.extend_from_slice(scope);
+    out.extend_from_slice(sponsor);
     out.extend_from_slice(&nonce.to_le_bytes());
     out.extend_from_slice(&expiry.to_le_bytes());
     out.extend_from_slice(target);
@@ -91,6 +102,7 @@ pub struct Plan {
 /// The signed plan request and the chain of its payments.
 pub fn payment_plan(
     scope: &[u8; 128],
+    sponsor: &[u8; 32],
     nonce: u64,
     expiry: u64,
     payments: &[([u8; 32], u64)],
@@ -132,7 +144,7 @@ pub fn payment_plan(
     authorize_data.extend_from_slice(&head);
     claims.reverse();
     Ok((
-        plan_message(scope, nonce, expiry, &head),
+        plan_message(scope, sponsor, nonce, expiry, &head),
         Plan {
             head,
             authorize_data,

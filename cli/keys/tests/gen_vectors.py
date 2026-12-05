@@ -33,34 +33,37 @@ def requests(key):
     domain, program = rand(32), rand(32)
     vault = bytes(wallet.vault_address(key, domain, program))
     scope = domain + program + vault + key
+    sponsor = rand(32)
     good = [
-        wallet.withdraw_message(scope, rand(32), rng.randrange(1, 1 << 64), rng.randrange(1 << 64 - 1), rng.randrange(1, 1 << 64)),
-        wallet.plan_message(scope, rng.randrange(1 << 64 - 1), 1, rand(32)),
-        wallet.execute_message(scope, 0, (1 << 64) - 1, rand(32), [(rand(32), 1, 1), (rand(32), 0, 0)], rand(5)),
+        wallet.withdraw_message(scope, sponsor, rand(32), rng.randrange(1, 1 << 64), rng.randrange(1 << 64 - 1), rng.randrange(1, 1 << 64)),
+        wallet.plan_message(scope, sponsor, rng.randrange(1 << 64 - 1), 1, rand(32)),
+        wallet.execute_message(scope, sponsor, 0, (1 << 64) - 1, rand(32), [(rand(32), 1, 1), (rand(32), 0, 0)], rand(5)),
     ]
     other = rand(32)
     bad = [
         b"Basalt/other/2" + scope,
-        b"Basalt/plan/2" + scope[:100],
-        b"Basalt/plan/2" + bytes(32) + scope[32:] + bytes(48),
-        b"Basalt/plan/2" + scope[:32] + bytes(32) + scope[64:] + bytes(48),
-        b"Basalt/plan/2" + scope[:64] + rand(32) + key + bytes(48),
-        b"Basalt/plan/2" + scope[:96] + other + bytes(48),
-        wallet.plan_message(scope, 1, 2, rand(32)) + b"x",
-        wallet.withdraw_message(scope, rand(32), 0, 1, 2),
-        wallet.withdraw_message(scope, vault, 1, 1, 2),
-        wallet.withdraw_message(scope, program, 1, 1, 2),
-        wallet.withdraw_message(scope, bytes(32), 1, 1, 2),
-        wallet.withdraw_message(scope, rand(32), 1, 1, 0),
-        wallet.plan_message(scope, (1 << 64) - 1, 2, rand(32)),
-        wallet.execute_message(scope, 1, 2, program, [], b""),
-        wallet.execute_message(scope, 1, 2, rand(32), [(rand(32), 0, 0)] * 62, b""),
-        wallet.execute_message(scope, 1, 2, rand(32), [(rand(32), 0, 0)], b"")[:-1],
-        b"Basalt/execute/2" + scope + bytes(48),
-        wallet.execute_message(scope, 1, 2, rand(32), [(other, 0, 0), (other, 1, 0)], b""),
-        wallet.execute_message(scope, 1, 2, rand(32), [(other, 1, 0), (other, 1, 0)], b""),
-        wallet.execute_message(scope, 1, 2, rand(32), [(rand(32), 0, 0)], b"")[:-1] + b"\x04",
-        wallet.execute_message(scope, 1, 2, rand(32), [(rand(32), 0, 0)] * 61, b""),
+        b"Basalt/plan/3" + scope[:100],
+        b"Basalt/plan/3" + bytes(32) + scope[32:] + bytes(80),
+        b"Basalt/plan/3" + scope[:32] + bytes(32) + scope[64:] + bytes(80),
+        b"Basalt/plan/3" + scope[:64] + rand(32) + key + bytes(80),
+        b"Basalt/plan/3" + scope[:96] + other + bytes(80),
+        wallet.plan_message(scope, sponsor, 1, 2, rand(32)) + b"x",
+        wallet.withdraw_message(scope, sponsor, rand(32), 0, 1, 2),
+        wallet.withdraw_message(scope, sponsor, vault, 1, 1, 2),
+        wallet.withdraw_message(scope, sponsor, program, 1, 1, 2),
+        wallet.withdraw_message(scope, sponsor, bytes(32), 1, 1, 2),
+        wallet.withdraw_message(scope, sponsor, rand(32), 1, 1, 0),
+        wallet.plan_message(scope, sponsor, (1 << 64) - 1, 2, rand(32)),
+        wallet.execute_message(scope, sponsor, 1, 2, program, [], b""),
+        wallet.execute_message(scope, sponsor, 1, 2, rand(32), [(rand(32), 0, 0)] * 62, b""),
+        wallet.execute_message(scope, sponsor, 1, 2, rand(32), [(rand(32), 0, 0)], b"")[:-1],
+        b"Basalt/execute/3" + scope + bytes(80),
+        b"Basalt/plan/2" + scope + bytes(48),
+        wallet.withdraw_message(scope, sponsor, rand(32), 1, 1, 2)[:-1],
+        wallet.execute_message(scope, sponsor, 1, 2, rand(32), [(other, 0, 0), (other, 1, 0)], b""),
+        wallet.execute_message(scope, sponsor, 1, 2, rand(32), [(other, 1, 0), (other, 1, 0)], b""),
+        wallet.execute_message(scope, sponsor, 1, 2, rand(32), [(rand(32), 0, 0)], b"")[:-1] + b"\x04",
+        wallet.execute_message(scope, sponsor, 1, 2, rand(32), [(rand(32), 0, 0)] * 61, b""),
     ]
     return good, bad
 
@@ -69,6 +72,7 @@ def localnet_error(work):
     path = os.path.join(work, "fees.json")
     with open(path, "w") as file:
         file.write("[" + "1," * 2100 + "1]")
+    os.chmod(path, 0o600)
     text = error(localnet.read_fee_key, path).replace(path, "{path}")
     os.remove(path)
     return text
@@ -123,6 +127,7 @@ def main():
                 path = os.path.join(work, "fees.json")
                 with open(path, "w") as file:
                     file.write(text)
+                os.chmod(path, 0o600)
                 try:
                     got = localnet.read_fee_key(path)
                     entry = {"json": text, "pubkey": str(got.pubkey()),

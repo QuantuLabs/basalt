@@ -7,7 +7,8 @@ use basalt_flow::{self as flow, check_spendable, payee_cost, Vault};
 use basalt_keys::{public_key, read_fee_key, read_key, vault_address};
 use basalt_net::{minimum_balance, read_account, verify_genesis, Profile, Rpc};
 use basalt_wire::{
-    describe_sol, describe_token, execute_message, payment_plan, send_amount, withdraw_message,
+    describe_sol, describe_token, execute_message, last_fits, payment_plan, send_amount,
+    withdraw_message,
 };
 use ed25519_dalek::SigningKey;
 use serde_json::{json, Map, Value};
@@ -514,9 +515,6 @@ fn network() -> Error {
     Error::Invalid("Could not read the network response. Check the network and try again.".into())
 }
 
-/// The refusal for an account given twice with different flags.
-pub const CONFLICTING: &str = "The same account appears twice with different signer or writable flags. Give both entries the same flags.";
-
 /// The wallet's execute instruction for `call`; refuses when its last transaction would carry more than 64 account keys.
 pub fn execute_action(
     program: &Pubkey,
@@ -527,34 +525,7 @@ pub fn execute_action(
     nonce: u64,
     expiry: u64,
 ) -> Result<Instruction, Error> {
-    let action =
-        basalt_wire::execute_instruction(program, vault, receipt, payer, call, nonce, expiry)
-            .map_err(|error| match error {
-                Error::Refused(text) if text.contains("conflicting permissions") => {
-                    Error::Refused(CONFLICTING.into())
-                }
-                other => other,
-            })?;
-    last_fits(program, payer, std::slice::from_ref(&action))?;
-    Ok(action)
-}
-
-/// Refuses when the last transaction, with these instructions between its proof step and its receipt close, carries more than 64 keys.
-pub fn last_fits(program: &Pubkey, payer: &Pubkey, last: &[Instruction]) -> Result<(), Error> {
-    let mut keys = vec![*payer, *program];
-    for ix in last {
-        keys.push(ix.program_id);
-        keys.extend(ix.accounts.iter().map(|m| m.pubkey));
-    }
-    keys.sort_by_key(|key| key.0);
-    keys.dedup();
-    if keys.len() > 64 {
-        return Err(Error::Refused(format!(
-            "This call needs {} accounts in one transaction; the limit is 64. Use fewer distinct accounts.",
-            keys.len()
-        )));
-    }
-    Ok(())
+    basalt_wire::execute_instruction(program, vault, receipt, payer, call, nonce, expiry)
 }
 
 fn execute_builder<'a>(
@@ -581,6 +552,7 @@ fn execute_builder<'a>(
             .collect();
         let request = execute_message(
             &wallet.scope(program),
+            &payer.0,
             wallet.nonce,
             expiry,
             &call.program_id.0,
@@ -863,13 +835,21 @@ pub fn send(
                 &wallet.address,
                 &recipient,
                 receipt,
+                &fee_address,
                 amount,
                 wallet.nonce,
                 expiry,
             )?;
             Ok((
                 vec![ix],
-                withdraw_message(&scope, &recipient.0, amount, wallet.nonce, expiry),
+                withdraw_message(
+                    &scope,
+                    &fee_address.0,
+                    &recipient.0,
+                    amount,
+                    wallet.nonce,
+                    expiry,
+                ),
             ))
         })
     };
@@ -967,7 +947,8 @@ pub fn install_plan(
         None => slot.checked_add(1500).ok_or_else(network)?,
     };
     let scope: [u8; 128] = wallet.scope(program).try_into().unwrap();
-    let (request, plan) = payment_plan(&scope, wallet.nonce, expires, &payments)?;
+    let sponsor = fee_pubkey(payer);
+    let (request, plan) = payment_plan(&scope, &sponsor.0, wallet.nonce, expires, &payments)?;
     let details = plan_json(&plan);
     let mut description = "Cancel the current payment plan.".to_string();
     if !payments.is_empty() {
@@ -1006,6 +987,7 @@ pub fn install_plan(
                 program,
                 &wallet.address,
                 receipt,
+                &sponsor,
                 &plan.authorize_data,
             )],
             request.clone(),
@@ -1234,19 +1216,23 @@ pub fn offline(args: &Args, key: &[u8; 32], profile: &Profile, sign: &mut flow::
     if expires == 0 {
         return refuse("Set --expires to the request's expiry slot.");
     }
+    let Some(sponsor) = args.bytes("sponsor") else {
+        return refuse("Set --sponsor to the fee address that will send the request.");
+    };
     let mut scope = [0u8; 128];
     for (i, part) in [domain, program, address, *key].iter().enumerate() {
         scope[32 * i..32 * i + 32].copy_from_slice(part);
     }
     let nonce = args.number("request").unwrap_or(0);
     let (request, extra) = if args.command == "plan" {
-        let (request, plan) = payment_plan(&scope, nonce, expires, &args.payments())?;
+        let (request, plan) = payment_plan(&scope, &sponsor, nonce, expires, &args.payments())?;
         (request, plan_json(&plan))
     } else {
         let recipient = args.bytes("recipient").unwrap();
         (
             withdraw_message(
                 &scope,
+                &sponsor,
                 &recipient,
                 args.number("amount").unwrap(),
                 nonce,
@@ -1395,6 +1381,9 @@ pub fn run(args: &Args, profile: &Profile, key_path: Option<PathBuf>, fee_path: 
     if command == "sign" || (command == "plan" && args.number("request").is_some()) {
         let (pem, key, _) = owned.unwrap();
         return offline(args, &key, profile, &mut signer(pem, key));
+    }
+    if command == "plan" && args.bytes("sponsor").is_some() {
+        return refuse("Use --sponsor with --request to sign a plan offline.");
     }
     if command == "plan"
         && ["domain", "program", "vault"]
@@ -1768,6 +1757,25 @@ mod tests {
     }
 
     #[test]
+    fn offline_signing_needs_the_sponsor() {
+        for command in ["sign", "plan"] {
+            let mut args = Args {
+                command: command.into(),
+                ..Args::default()
+            };
+            args.values.insert("request", crate::args::Value::Number(1));
+            args.values.insert("expires", crate::args::Value::Number(9));
+            args.values.insert("cancel", crate::args::Value::Flag);
+            let mut sign = |_: &[u8]| -> Result<([u8; 32], Vec<u8>), Error> { panic!("signed") };
+            let fail = offline(&args, &[7; 32], &basalt_net::local(), &mut sign).unwrap_err();
+            assert_eq!(
+                fail.text,
+                "Set --sponsor to the fee address that will send the request."
+            );
+        }
+    }
+
+    #[test]
     fn a_fee_path_beside_the_launcher_name_stays_intact() {
         let line = command_text(
             &Args::default(),
@@ -1877,7 +1885,7 @@ mod tests {
 
     #[test]
     fn counts_the_accounts_of_the_last_transaction() {
-        assert_eq!(action(&call(60)).unwrap().accounts.len(), 62);
+        assert_eq!(action(&call(60)).unwrap().accounts.len(), 63);
         assert_eq!(
             action(&call(61)).unwrap_err().to_string(),
             "This call needs 65 accounts in one transaction; the limit is 64. Use fewer distinct accounts."
@@ -1887,7 +1895,10 @@ mod tests {
             is_writable: false,
             ..twice.accounts[1]
         });
-        assert_eq!(action(&twice).unwrap_err().to_string(), CONFLICTING);
+        assert_eq!(
+            action(&twice).unwrap_err().to_string(),
+            "The same account appears twice with different signer or writable flags. Give both entries the same flags."
+        );
     }
 
     #[test]

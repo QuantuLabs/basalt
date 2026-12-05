@@ -145,12 +145,19 @@ fn messages() {
         let out = match case["fn"].as_str().unwrap() {
             "withdraw" => withdraw_message(
                 &scope,
+                &b32(&case["sponsor"]),
                 &b32(&case["recipient"]),
                 n("amount"),
                 n("nonce"),
                 n("expiry"),
             ),
-            "plan" => plan_message(&scope, n("nonce"), n("expiry"), &b32(&case["head"])),
+            "plan" => plan_message(
+                &scope,
+                &b32(&case["sponsor"]),
+                n("nonce"),
+                n("expiry"),
+                &b32(&case["head"]),
+            ),
             "pay" => pay_message(
                 &scope,
                 &b32(&case["recipient"]),
@@ -168,6 +175,7 @@ fn messages() {
                     .collect();
                 execute_message(
                     &scope,
+                    &b32(&case["sponsor"]),
                     n("nonce"),
                     n("expiry"),
                     &b32(&case["target"]),
@@ -184,6 +192,7 @@ fn messages() {
                     .collect();
                 let result = payment_plan(
                     &scope.clone().try_into().unwrap(),
+                    &b32(&case["sponsor"]),
                     n("nonce"),
                     n("expiry"),
                     &payments,
@@ -397,12 +406,12 @@ fn flows() {
                         let recipient = key(&case["recipient"]);
                         let amount = num(&case["amount"]);
                         let ins = withdraw(
-                            &program, &vault, &recipient, &receipt, amount, nonce, expiry,
+                            &program, &vault, &recipient, &receipt, &payer, amount, nonce, expiry,
                         )
                         .unwrap();
                         (
                             vec![ins],
-                            withdraw_message(&scope, &recipient.0, amount, nonce, expiry),
+                            withdraw_message(&scope, &payer.0, &recipient.0, amount, nonce, expiry),
                         )
                     }
                     "token" => {
@@ -418,6 +427,7 @@ fn flows() {
                             .collect();
                         let request = execute_message(
                             &scope,
+                            &payer.0,
                             nonce,
                             expiry,
                             &call.program_id.0,
@@ -436,13 +446,20 @@ fn flows() {
                             .collect();
                         let (request, plan) = payment_plan(
                             &scope.clone().try_into().unwrap(),
+                            &payer.0,
                             nonce,
                             expires,
                             &payments,
                         )
                         .unwrap();
                         (
-                            vec![authorize(&program, &vault, &receipt, &plan.authorize_data)],
+                            vec![authorize(
+                                &program,
+                                &vault,
+                                &receipt,
+                                &payer,
+                                &plan.authorize_data,
+                            )],
                             request,
                         )
                     }
@@ -509,7 +526,16 @@ fn flows() {
 fn withdraw_refuses_the_receipt_as_recipient() {
     let (program, vault, receipt) = (Pubkey([1; 32]), Pubkey([2; 32]), Pubkey([3; 32]));
     assert_eq!(
-        withdraw(&program, &vault, &receipt, &receipt, 1, 0, 1),
+        withdraw(
+            &program,
+            &vault,
+            &receipt,
+            &receipt,
+            &Pubkey([4; 32]),
+            1,
+            0,
+            1
+        ),
         Err(Error::Refused(
             "Choose a different recipient address.".to_string()
         ))

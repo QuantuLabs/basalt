@@ -165,16 +165,18 @@ const OFFLINE: [Spec; 3] = [
     opt(&["--vault"], "vault", Kind::Hex),
 ];
 
-const SIGN: [Spec; 4] = [
+const SIGN: [Spec; 5] = [
     req(&["--request", "--nonce"], "request", Kind::Number),
     req(&["--expires", "--expiry-slot"], "expires", Kind::Number),
+    req(&["--sponsor"], "sponsor", Kind::Address),
     req(&["--recipient"], "recipient", Kind::Address),
     req(&["--amount"], "amount", Kind::Positive),
 ];
 
-const PLAN: [Spec; 4] = [
+const PLAN: [Spec; 5] = [
     opt(&["--request", "--nonce"], "request", Kind::Number),
     opt(&["--expires", "--expiry-slot"], "expires", Kind::Number),
+    opt(&["--sponsor"], "sponsor", Kind::Address),
     grouped(&["--pay"], "pay", Kind::Pay, 2),
     grouped(&["--cancel"], "cancel", Kind::Flag, 2),
 ];
@@ -249,15 +251,15 @@ fn specs(command: &str) -> (Vec<&'static Spec>, Vec<Positional>) {
         ],
         "close-token" => vec![pos("MINT", "token", Kind::Address, true)],
         "sign" => {
-            options.extend(SIGN[..2].iter());
+            options.extend(SIGN[..3].iter());
             options.extend(OFFLINE.iter());
-            options.extend(SIGN[2..].iter());
+            options.extend(SIGN[3..].iter());
             vec![]
         }
         "plan" => {
-            options.extend(PLAN[..2].iter());
+            options.extend(PLAN[..3].iter());
             options.extend(OFFLINE.iter());
-            options.extend(PLAN[2..].iter());
+            options.extend(PLAN[3..].iter());
             vec![]
         }
         "claim" => {

@@ -1,7 +1,8 @@
 usage: basalt plan [-h] [--local] [--devnet] [--verbose] [--key PATH]
                    [--fees PATH] [--network NAME] [--rpc URL] [--yes]
                    [--priority-fee MICROLAMPORTS] [--request NUMBER]
-                   [--expires SLOT] (--pay RECIPIENT:LAMPORTS | --cancel)
+                   [--expires SLOT] [--sponsor ADDRESS]
+                   (--pay RECIPIENT:LAMPORTS | --cancel)
 
 options:
   -h, --help            show this help message and exit
@@ -17,5 +18,6 @@ options:
                         extra price per unit of work
   --request NUMBER, --nonce NUMBER
   --expires SLOT, --expiry-slot SLOT
+  --sponsor ADDRESS     the fee address that will send the request
   --pay RECIPIENT:LAMPORTS
   --cancel

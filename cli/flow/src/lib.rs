@@ -517,6 +517,7 @@ pub fn relay_timed(
         let (owned, existing) = receipt_state(rpc, &address, program)?;
         deposit = owned;
         let rent = minimum_balance(rpc, RECEIPT_LEN)?;
+        let existing = if owned { 0 } else { existing };
         let top_up = rent.saturating_sub(existing);
         let vault_rent = if wallet.size > 0 {
             0
@@ -539,11 +540,12 @@ pub fn relay_timed(
             &sponsor,
             &address,
             &seed,
-            owned,
+            false,
             existing > 0,
             top_up,
         ));
-        let quote = fee_quote(rpc, &sponsor, 3, price)?;
+        let count = if owned { 4 } else { 3 };
+        let quote = fee_quote(rpc, &sponsor, count, price)?;
         let (fees, priority_max, reserve) = (
             number(&quote, "fees"),
             number(&quote, "priority_max"),
@@ -553,7 +555,7 @@ pub fn relay_timed(
         let retry_fees = if burst_now {
             2 * (fees / 3)
         } else if pipeline {
-            (fees + priority_max) / 3
+            (fees + priority_max) / count as u128
         } else {
             0
         };
@@ -602,6 +604,27 @@ pub fn relay_timed(
             last_slot()?;
         }
         approve(&cost)?;
+        if owned {
+            progress("Closing the earlier attempt of this request");
+            let closed = submit(
+                rpc,
+                "closing the earlier attempt",
+                &[close(program, &sponsor, &address, &seed)],
+                payer,
+                price,
+            );
+            let now = vault_state(rpc, program, &wallet.domain, &wallet.key, &wallet.address)?;
+            if now.nonce != wallet.nonce {
+                deposit = false;
+                return Err(Error::Refused(format!(
+                    "Request {} of this wallet was used by an earlier attempt or another transaction. Check balances with basalt assets before sending again.",
+                    wallet.nonce
+                ))
+                .into());
+            }
+            closed?;
+            deposit = false;
+        }
         let slot = last_slot()?;
         expires = Some(slot);
         let (last, request) = build(&address, slot)?;
@@ -618,7 +641,8 @@ pub fn relay_timed(
             &last,
         )?;
         let receipt = (address, expected_receipt(&wallet.key, &digest));
-        let retry_cost = reserve + 2 * (fees + priority_max) / 3 + new_account_rent as u128;
+        let retry_cost =
+            reserve + 2 * (fees + priority_max) / count as u128 + new_account_rent as u128;
         deposit = true;
         let [one, two, signature] = if burst_now {
             burst(
@@ -646,7 +670,7 @@ pub fn relay_timed(
                 slot,
                 retry_cost,
                 &mut paid,
-                (fees + priority_max) / 3,
+                (fees + priority_max) / count as u128,
                 pipeline,
             )?;
             check_expiry(rpc, slot)?;

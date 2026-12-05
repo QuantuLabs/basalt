@@ -81,12 +81,6 @@ def accepted(program):
                and hashlib.sha256(program[:size]).hexdigest() == digest for digest, size in ACCEPTED)
 
 
-PROGRAM_DATA = {
-    "mainnet": "DCrcnVQtEHboVGU6EL6NKCXuxMcas47w7Jkt1sZeg4wZ",
-    "devnet": "Akw4cpLz19jFuBLtfDMtGeEr7q7QtymXS4FiTtcv351a",
-}
-
-
 def _raw_account(rpc, address):
     account = rpc("getAccountInfo", [address, {"commitment": "confirmed", "encoding": "base64"}])["value"]
     if account is None:
@@ -98,18 +92,23 @@ def _raw_account(rpc, address):
 
 
 def program_check(rpc, profile):
-    """On mainnet, refuse a send unless the program exists with accepted bytes."""
+    """On mainnet, refuse a send unless the program's bytes match an accepted digest, whichever loader holds them."""
     if profile.name != "mainnet":
         return
-    pinned = PROGRAM_DATA[profile.name]
     program = _raw_account(rpc, str(Pubkey.from_bytes(profile.program)))
-    if (program is None or program[:2] != (UPGRADEABLE_LOADER, True) or len(program[2]) != 36
-            or program[2][:4] != b"\x02\0\0\0" or program[2][4:36] != bytes(Pubkey.from_string(pinned))):
+    if program is None:
         raise ValueError(MAINNET_ABSENT)
-    data = _raw_account(rpc, pinned)
-    if data is None or data[:2] != (UPGRADEABLE_LOADER, False) or len(data[2]) < 45 or data[2][:4] != b"\x03\0\0\0":
+    data = program[2]
+    if len(data) == 36 and data[:4] == b"\x02\0\0\0":
+        stored = _raw_account(rpc, str(Pubkey.from_bytes(data[4:36])))
+        if stored is None or len(stored[2]) < 45 or stored[2][:4] != b"\x03\0\0\0":
+            raise ValueError(MAINNET_ABSENT)
+        code = stored[2][45:]
+    elif len(data) >= 48:
+        code = data[48:]
+    else:
         raise ValueError(MAINNET_ABSENT)
-    if not accepted(data[2][45:]):
+    if not accepted(code):
         raise ValueError(MAINNET_OTHER)
 
 

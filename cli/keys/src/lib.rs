@@ -343,15 +343,15 @@ fn u64_at(bytes: &[u8], offset: usize) -> u64 {
 pub fn request_digest(key: &[u8; 32], message: &[u8]) -> Result<[u8; 32], Error> {
     let incomplete = || invalid("Only a complete wallet request can be signed.");
     let tag: &[u8] = [
-        &b"Basalt/withdraw/2"[..],
-        b"Basalt/plan/2",
-        b"Basalt/execute/2",
+        &b"Basalt/withdraw/3"[..],
+        b"Basalt/plan/3",
+        b"Basalt/execute/3",
     ]
     .into_iter()
     .find(|tag| message.starts_with(tag))
     .ok_or_else(incomplete)?;
     let scope = &message[tag.len()..message.len().min(tag.len() + 128)];
-    let fields = message.get(tag.len() + 128..).unwrap_or_default();
+    let fields = message.get(tag.len() + 160..).unwrap_or_default();
     let part = |i: usize| scope.get(i * 32..i * 32 + 32).unwrap_or_default();
     let (domain, program, vault, request_key) = (part(0), part(1), part(2), part(3));
     if scope.len() != 128
@@ -365,15 +365,15 @@ pub fn request_digest(key: &[u8; 32], message: &[u8]) -> Result<[u8; 32], Error>
         ));
     }
     let (nonce, expiry);
-    if tag == b"Basalt/withdraw/2" && fields.len() == 56 {
+    if tag == b"Basalt/withdraw/3" && fields.len() == 56 {
         let amount = u64_at(fields, 32);
         (nonce, expiry) = (u64_at(fields, 40), u64_at(fields, 48));
         if amount == 0 || [vault, program, &[0; 32]].contains(&&fields[..32]) {
             return Err(invalid("Check the amount and recipient address."));
         }
-    } else if tag == b"Basalt/plan/2" && fields.len() == 48 {
+    } else if tag == b"Basalt/plan/3" && fields.len() == 48 {
         (nonce, expiry) = (u64_at(fields, 0), u64_at(fields, 8));
-    } else if tag == b"Basalt/execute/2" && fields.len() >= 49 {
+    } else if tag == b"Basalt/execute/3" && fields.len() >= 49 {
         (nonce, expiry) = (u64_at(fields, 0), u64_at(fields, 8));
         let count = fields[48] as usize;
         if &fields[16..48] == program || count > 61 || fields.len() < 49 + count * 33 {

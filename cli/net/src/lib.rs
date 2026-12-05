@@ -209,29 +209,25 @@ pub fn program_data(profile: &Profile) -> Option<Pubkey> {
     address.parse().ok()
 }
 
-/// On mainnet, refuses a send unless the program exists with accepted bytes; other networks pass.
+/// On mainnet, refuses a send unless the program's bytes match an accepted digest, whichever loader holds them; other networks pass.
 pub fn program_check<R: Reader + ?Sized>(rpc: &R, profile: &Profile) -> Result<(), Error> {
     if profile.name != "mainnet" {
         return Ok(());
     }
-    let pinned = program_data(profile).ok_or_else(|| Error::Refused(MAINNET_ABSENT.into()))?;
-    match raw_account(rpc, &profile.program)? {
-        Some((owner, true, data))
-            if owner == UPGRADEABLE_LOADER
-                && data.len() == 36
-                && data[..4] == [2, 0, 0, 0]
-                && data[4..36] == pinned.0 => {}
-        _ => return Err(Error::Refused(MAINNET_ABSENT.into())),
-    };
-    let bytes = match raw_account(rpc, &pinned)? {
-        Some((owner, false, bytes))
-            if owner == UPGRADEABLE_LOADER && bytes.len() >= 45 && bytes[..4] == [3, 0, 0, 0] =>
-        {
-            bytes
+    let absent = || Error::Refused(MAINNET_ABSENT.into());
+    let (_, _, data) = raw_account(rpc, &profile.program)?.ok_or_else(absent)?;
+    let code = if data.len() == 36 && data[..4] == [2, 0, 0, 0] {
+        let stored = Pubkey(data[4..36].try_into().unwrap());
+        match raw_account(rpc, &stored)? {
+            Some((_, _, bytes)) if bytes.len() >= 45 && bytes[..4] == [3, 0, 0, 0] => {
+                bytes[45..].to_vec()
+            }
+            _ => return Err(absent()),
         }
-        _ => return Err(Error::Refused(MAINNET_ABSENT.into())),
+    } else {
+        data.get(48..).ok_or_else(absent)?.to_vec()
     };
-    if accepted(&bytes[45..]) {
+    if accepted(&code) {
         Ok(())
     } else {
         Err(Error::Refused(MAINNET_OTHER.into()))
@@ -554,7 +550,24 @@ mod tests {
             (pinned, [true, true]),
         ] {
             let checked = program_check(&deployed_at(program, address, executable), &profile);
-            assert_eq!(checked, Err(Error::Refused(MAINNET_ABSENT.into())));
+            assert_eq!(checked, Ok(()));
         }
+        let mut v4 = vec![0; 48];
+        v4.extend(program);
+        let moved = |code: &[u8]| {
+            let mut account = loader_account(MAINNET_PROGRAM, code, false);
+            account["value"]["owner"] = json!("LoaderV411111111111111111111111111111111111");
+            Recorded(vec![account])
+        };
+        assert_eq!(program_check(&moved(&v4), &profile), Ok(()));
+        v4[148] ^= 1;
+        assert_eq!(
+            program_check(&moved(&v4), &profile),
+            Err(Error::Refused(MAINNET_OTHER.into()))
+        );
+        assert_eq!(
+            program_check(&moved(&[0; 40]), &profile),
+            Err(Error::Refused(MAINNET_ABSENT.into()))
+        );
     }
 }

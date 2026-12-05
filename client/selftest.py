@@ -15,13 +15,14 @@ from localnet import RECEIPT_LEN, _receipt_setup, receipt_address
 
 
 if __name__ == "__main__":
-    scope, recipient, head = bytes(range(128)), b"r" * 32, b"h" * 32
+    scope, sponsor, recipient, head = bytes(range(128)), b"s" * 32, b"r" * 32, b"h" * 32
     amount, nonce, expiry = (n.to_bytes(8, "little") for n in (6, 7, 8))
-    assert withdraw_message(scope, recipient, 6, 7, 8) == b"Basalt/withdraw/2" + scope + recipient + amount + nonce + expiry
+    assert withdraw_message(scope, sponsor, recipient, 6, 7, 8) == (
+        b"Basalt/withdraw/3" + scope + sponsor + recipient + amount + nonce + expiry)
     assert pay_message(scope, recipient, 6, 7, 8, head) == b"Basalt/pay/2" + scope + recipient + amount + nonce + expiry + head
-    assert plan_message(scope, 7, 8, head) == b"Basalt/plan/2" + scope + nonce + expiry + head
-    assert execute_message(scope, 7, 8, recipient, [(head, False, True)], b"ix") == (
-        b"Basalt/execute/2" + scope + nonce + expiry + recipient + b"\x01" + head + b"\x02ix"
+    assert plan_message(scope, sponsor, 7, 8, head) == b"Basalt/plan/3" + scope + sponsor + nonce + expiry + head
+    assert execute_message(scope, sponsor, 7, 8, recipient, [(head, False, True)], b"ix") == (
+        b"Basalt/execute/3" + scope + sponsor + nonce + expiry + recipient + b"\x01" + head + b"\x02ix"
     )
     payer, vault, program = Keypair.from_seed(bytes(range(32))), Pubkey.from_bytes(head), Pubkey.from_bytes(recipient)
     seed, address = receipt_address(payer, vault, 7, program)
@@ -38,10 +39,10 @@ if __name__ == "__main__":
     domain, key = wallet.DEMO_DOMAIN, b"k" * 32
     derived = bytes(wallet.vault_address(key, domain, bytes(program)))
     scope = domain + bytes(program) + derived + key
-    request = withdraw_message(scope, bytes(vault), 6, 7, 8)
+    request = withdraw_message(scope, sponsor, bytes(vault), 6, 7, 8)
     assert wallet.request_digest(key, request) == hashlib.sha256(request).digest()
-    assert wallet.request_digest(key, plan_message(scope, 7, 8, head))
-    assert wallet.request_digest(key, execute_message(scope, 7, 8, bytes(payer.pubkey()), [(derived, False, True)], b"ix"))
+    assert wallet.request_digest(key, plan_message(scope, sponsor, 7, 8, head))
+    assert wallet.request_digest(key, execute_message(scope, sponsor, 7, 8, bytes(payer.pubkey()), [(derived, False, True)], b"ix"))
     with patch.object(wallet, "openssl", side_effect=AssertionError("signed an incomplete request")):
         for invalid in (bytes(32), request[:-1], pay_message(scope, bytes(vault), 6, 7, 8, head)):
             try:
@@ -77,7 +78,7 @@ if __name__ == "__main__":
             AccountMeta(Pubkey.from_bytes(i.to_bytes(32, "little")), False, True) for i in range(1, count)]
         return Instruction(target, b"ix", metas)
 
-    assert len(_execute_instruction(program, vault, receipt, sponsor, call(60), 7, 8).accounts) == 62
+    assert len(_execute_instruction(program, vault, receipt, sponsor, call(60), 7, 8).accounts) == 63
     for bad, text in ((call(61), "This call needs 65 accounts in one transaction; the limit is 64."),
                       (Instruction(target, b"", [AccountMeta(target, False, True), AccountMeta(target, False, False)]),
                        "The same account appears twice with different signer or writable flags.")):
@@ -116,6 +117,14 @@ if __name__ == "__main__":
             raise AssertionError("signed a public scope under --local")
         except ValueError as error:
             assert str(error) == f"This wallet program is the one of {public.name}. Use --network {public.name}."
+    for command in ("sign", "plan"):
+        unnamed = argparse.Namespace(command=command, domain=None, program=None, vault=None, expires=9, request=1,
+                                     sponsor=None, pay=None)
+        try:
+            wallet.offline(unnamed, None, b"k" * 32, LOCAL)
+            raise AssertionError("signed without a sponsor")
+        except ValueError as error:
+            assert str(error) == "Set --sponsor to the fee address that will send the request."
     for empty in (dict(network=""), dict(rpc="")):
         try:
             wallet.choose_profile(argparse.Namespace(local=False, **empty))

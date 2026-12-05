@@ -22,7 +22,7 @@ CASES = [
     ["sign", "--amount", "0"], ["plan", "--pay", "abc"], ["plan", "--pay", A + ":0"], ["plan", "--domain", "12"],
     ["reclaim", A, "-1"], ["reclaim", A, "1", "2"], ["close-token"], ["address", "--verbose", "--devnet", "x"],
     ["send", "--asset"], ["--local", "--fees"], ["send", "--", A, "5"], ["send", A, "--nonce", "1"],
-    ["sign", "--nonce", "x"], ["claim", "--wallet", "bad"], ["-x"], ["--help", "bogus"],
+    ["sign", "--nonce", "x"], ["sign", "--sponsor", "bad"], ["plan", "--cancel", "--sponsor", "x"], ["claim", "--wallet", "bad"], ["-x"], ["--help", "bogus"],
 ]
 
 

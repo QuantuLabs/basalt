@@ -703,6 +703,7 @@ def relay(rpc, program, wallet, payer, build, sign, approve, progress, *, price=
         owned, existing = _receipt_state(rpc, address, program)
         deposit = owned
         rent = _minimum_balance(rpc, RECEIPT_LEN)
+        existing = 0 if owned else existing
         top_up = max(0, rent - existing)
         vault_rent = 0 if wallet.size else _minimum_balance(rpc, 81)
         vault_top_up = max(0, vault_rent - wallet.balance)
@@ -712,13 +713,14 @@ def relay(rpc, program, wallet, payer, build, sign, approve, progress, *, price=
             first.append(Instruction(program, b"\x00" + wallet.domain + wallet.key, [
                 payer_meta, AccountMeta(wallet.address, False, True), AccountMeta(SYSTEM, False, False),
             ]))
-        first.extend(_receipt_setup(program, signer, address, seed, owned, existing, top_up))
-        quote = _fee_quote(rpc, signer, 3, price)
+        first.extend(_receipt_setup(program, signer, address, seed, False, existing, top_up))
+        count = 4 if owned else 3
+        quote = _fee_quote(rpc, signer, count, price)
         burst = BURST and not price and not owned
         cost = {**quote, "receipt_refund": existing + top_up, "receipt_top_up": top_up,
                 "vault_rent": vault_rent, "vault_top_up": vault_top_up, "new_account_rent": new_account_rent,
                 "retry_fees": 2 * (quote["fees"] // 3) if burst
-                else (quote["fees"] + quote["priority_max"]) // 3 if PIPELINE else 0}
+                else (quote["fees"] + quote["priority_max"]) // count if PIPELINE else 0}
         context = WALLET_CONTEXT.encode("ascii")
         seed_bytes = seed.encode("ascii")
         accounts = [payer_meta, AccountMeta(address, False, True)]
@@ -747,20 +749,30 @@ def relay(rpc, program, wallet, payer, build, sign, approve, progress, *, price=
         if expiry is not None:
             last_slot()
         approve(cost)
+        if owned:
+            progress("Closing the earlier attempt of this request")
+            try:
+                submit(rpc, "closing the earlier attempt", [close], payer, price)
+            finally:
+                if _vault_state(rpc, program, wallet.domain, wallet.key, wallet.address).nonce != wallet.nonce:
+                    deposit = False
+                    raise Refused(f"Request {wallet.nonce} of this wallet was used by an earlier attempt or another "
+                                  "transaction. Check balances with ./basalt assets before sending again.", None)
+            deposit = False
         expires = last_slot()
         final, request = build(address, expires)
         digest, proof = sign(request)
         first, second, third = packets(proof, digest, final)
         binding = hashlib.sha256(b"\x00" + bytes([len(context)]) + context + digest).digest()
         expected_receipt = (address, b"\x06" + wallet.key + binding)
-        retry_cost = quote["fee_reserve"] + 2 * (quote["fees"] + quote["priority_max"]) // 3 + new_account_rent
+        retry_cost = quote["fee_reserve"] + 2 * (quote["fees"] + quote["priority_max"]) // count + new_account_rent
         deposit = True
         if burst:
             one, two, signature = _burst(rpc, first, second, third, payer, progress, expected_receipt, expires,
                                          quote["fee_reserve"] + new_account_rent, quote["fees"] // 3, paid)
         else:
             one, two = _steps_one_two(rpc, first, second, payer, price, progress, expected_receipt, expires,
-                                      retry_cost, paid, (quote["fees"] + quote["priority_max"]) // 3)
+                                      retry_cost, paid, (quote["fees"] + quote["priority_max"]) // count)
             _check_expiry(rpc, expires)
             progress("3/3 Completing the send")
             signature = submit(rpc, "step 3", third, payer, price)
@@ -785,8 +797,8 @@ def relay(rpc, program, wallet, payer, build, sign, approve, progress, *, price=
 
 def _execute_instruction(program, vault, receipt, sponsor, call, nonce, expiry):
     accounts = [AccountMeta(vault, False, True), AccountMeta(receipt, False, False),
-                AccountMeta(call.program_id, False, False)]
-    if len(call.accounts) > 61 or len({meta.pubkey for meta in accounts}) != 3 or call.program_id == program:
+                AccountMeta(call.program_id, False, False), AccountMeta(sponsor, True, False)]
+    if len(call.accounts) > 61 or len({meta.pubkey for meta in accounts}) != 4 or call.program_id == program:
         raise ValueError("This asset's transfer request has invalid accounts.")
     indices = {meta.pubkey: index for index, meta in enumerate(accounts)}
     flags = {}

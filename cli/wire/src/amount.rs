@@ -114,8 +114,12 @@ pub fn display_amount(amount: u64, decimals: u8) -> String {
 /// An amount typed by the user, in base units.
 pub fn send_amount(value: &str, decimals: u8, raw: bool) -> Result<u64, Error> {
     const REFUSAL: &str = "Enter a positive amount, such as 0.25.";
+    let refused = |error: Error| match error {
+        Error::Invalid(text) if text == REFUSAL => Error::Refused(text),
+        other => other,
+    };
     if raw {
-        return positive(value, REFUSAL);
+        return positive(value, REFUSAL).map_err(refused);
     }
     let (whole, fraction) = value.split_once('.').unwrap_or((value, ""));
     let shape = match value.split_once('.') {
@@ -132,7 +136,7 @@ pub fn send_amount(value: &str, decimals: u8, raw: bool) -> Result<u64, Error> {
         )));
     }
     let text = format!("{whole}{fraction:0<width$}", width = decimals as usize);
-    positive(if text.is_empty() { "0" } else { &text }, REFUSAL)
+    positive(if text.is_empty() { "0" } else { &text }, REFUSAL).map_err(refused)
 }
 
 fn grouped(amount: u64) -> String {
