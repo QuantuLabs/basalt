@@ -468,9 +468,10 @@ def fund_and_refresh():
         J.funder = run("solana-keygen", "pubkey", PAYER).strip()
         J.funder_start, J.funder_before = lamports(J.funder), history(J.funder)
         journey_net.budget(NETWORK, J.funder, "session_journey.py")
-        # The wallet: its account, the SOL send, the fee key top-up and the stopped send. The fee key: what one send needs, the four
+        # The wallet: its account, the SOL send, the fee key top-up, the plan payment and the stopped
+        # send. The fee key: what one send needs, the four
         # recipient token accounts it opens, and the fees.
-        wallet = rent(121) + 3 * SENT
+        wallet = rent(121) + 4 * SENT
         fee = 3 * 5000 + rent(93) + rent(0) + 2 * rent(165) + rent(170) + rent(178) + 500_000
     J.fee_funded = fee
     sol("transfer", J.wallet, f"{wallet / 1e9:.9f}", "--allow-unfunded-recipient")
@@ -531,6 +532,57 @@ def fee_top_up():
     check(spendable(J.wallet) == wallet - SENT, f"wallet {spendable(J.wallet)}, expected {wallet - SENT}")
     check(lamports(J.fee) == fee + SENT - charged, f"fee key {lamports(J.fee)}, expected {fee + SENT - charged}")
     J.txs("fee-top-up", 3)
+
+
+def plan_from_screen():
+    """More → Payment plans: install two payments, pay the first by pasting its printed claim line, cancel."""
+    start_mark()
+    J.p1, p2 = fresh("p1"), fresh("p2")
+    more("Payment plans")
+    J.tty.expect(r"Enter  Back\n  > ")
+    J.tty.type("1")
+    for to in (J.p1, p2):
+        J.tty.expect(r"Pay \d to  > ")
+        J.tty.type(to)
+        J.tty.expect(r"Amount +> ")
+        J.tty.type(SEND)
+    J.tty.expect(r"Pay 3 to  > ")
+    J.tty.type("")
+    J.tty.expect(r"Continue\? \[y/N\] ")
+    J.tty.type("y")
+    seen = J.tty.expect(r"Press Enter to continue")
+    claims = re.findall(r"^  (basalt .* claim .*)$", seen, re.M)
+    check(len(claims) == 2, f"the plan printed {len(claims)} claim lines:\n{seen}")
+    J.tty.type("")
+    J.tty.main()
+    J.txs("plan-install", 3)
+    start_mark()
+    more("Payment plans")
+    J.tty.expect(r"Enter  Back\n  > ")
+    J.tty.type("2")
+    J.tty.expect(r"Paste the claim command > ")
+    J.tty.type(claims[0])
+    J.tty.expect(r"Continue\? \[y/N\] ")
+    J.tty.type("y")
+    J.tty.expect(r"Confirmed [1-9A-HJ-NP-Za-km-z]{64,88}")
+    J.tty.expect(r"Press Enter to continue")
+    J.tty.type("")
+    J.tty.main()
+    check(lamports(J.p1) == SENT, f"first payee holds {lamports(J.p1)}, expected {SENT}")
+    J.txs("plan-claim", 1)
+    start_mark()
+    more("Payment plans")
+    J.tty.expect(r"Enter  Back\n  > ")
+    J.tty.type("3")
+    J.tty.expect(r"Continue\? \[y/N\] ")
+    J.tty.type("y")
+    J.tty.expect(r"Confirmed [1-9A-HJ-NP-Za-km-z]{64,88}")
+    J.tty.expect(r"Press Enter to continue")
+    J.tty.type("")
+    J.tty.main()
+    J.txs("plan-cancel", 3)
+    check(lamports(p2) == 0, "the second payee was paid")
+    J.finals.append(("plan-from-screen", J.p1, SENT, None))
 
 
 def send_sol():
@@ -954,11 +1006,13 @@ def cleanup():
         spl("close", "--address", dest, "--owner", owner, "--recipient", J.funder)
     for mint in (J.t22, J.t22f):
         spl("close-mint", mint, "--close-authority", PAYER, "--recipient", J.funder)
+    if lamports(J.p1):
+        sol("transfer", "--from", os.path.join(WORK, "p1.json"), J.funder, "ALL", "--allow-unfunded-recipient")
     if lamports(J.r1):
         sol("transfer", "--from", os.path.join(WORK, "r1.json"), J.funder, "ALL", "--allow-unfunded-recipient")
     sol("transfer", "--keypair", os.path.join(J.home, ".basalt", "fees.json"), J.funder, "ALL",
         "--allow-unfunded-recipient")
-    for account in [d for _, d in J.dests] + [J.t22, J.t22f, J.fee, J.r1]:
+    for account in [d for _, d in J.dests] + [J.t22, J.t22f, J.fee, J.r1, J.p1]:
         check(not exists(account), f"{account} still open after the cleanup")
     end = lamports(J.funder)
     funder_sigs = sorted(history(J.funder) - J.funder_before)
@@ -980,6 +1034,7 @@ J.step("send-sol", send_sol)
 J.step("send-declined", declined)
 J.step("send-bad-input", bad_input)
 J.step("fee-top-up", fee_top_up)
+J.step("plan-from-screen", plan_from_screen)
 J.step("send-spl", lambda: tokens_setup() or send_token("send-spl", J.spl, 6, "100", "100"))
 J.step("send-token-2022", lambda: send_token("send-token-2022", J.t22, 2, "20", HELD22, TOKEN_2022))
 J.step("send-token-2022-fee",

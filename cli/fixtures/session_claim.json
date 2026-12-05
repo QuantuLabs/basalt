@@ -1,0 +1,769 @@
+{
+ "name": "session_claim",
+ "argv": [
+  "--local",
+  "--key",
+  "key.pem",
+  "--fees",
+  "fees.json"
+ ],
+ "files": {
+  "key.pem": "-----BEGIN PRIVATE KEY-----\nMFICAQAwCwYJYIZIAWUDBAMUBEDjgiMcYXNqHMeMS/f5iAT24hFu1pXORByqlAAC\n8QqmHBroEkVuMLOpRp7hEGiFzKTKxWn775uZOj44prxQNuB+\n-----END PRIVATE KEY-----\n",
+  "fees.json": "[9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,253,23,36,56,90,160,199,91,100,251,120,205,96,47,161,217,145,253,235,247,107,19,197,142,215,2,234,200,53,233,246,24]"
+ },
+ "genpkey": null,
+ "feekey": null,
+ "signatures": [],
+ "stdin": "4\n2\n2\nbasalt --local claim US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx 1000000 --request 4 --next 7da3fc71365d60c00b5467f39e1255cb72661a8b59b9e41d0022f7e79436cff8 --wallet HZ6oP37ff15nGnyoDMtoUxGjcE7dMJ59NA2N25EoZRJk\ny\n\nq\n",
+ "reference": "basalt",
+ "exchanges": [
+  {
+   "method": "getGenesisHash",
+   "params": [],
+   "status": 200,
+   "result": "4uhcVJyU9pJkvQyS88uRDiswHXSCkY3zQawwpjk2NsNY"
+  },
+  {
+   "method": "getAccountInfo",
+   "params": [
+    "7VDNjuhymdWkPh1isgKCw36ESFCKf6uieAyzbVJWiyxs",
+    {
+     "commitment": "confirmed",
+     "encoding": "base64",
+     "dataSlice": {
+      "offset": 0,
+      "length": 0
+     }
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": {
+     "data": [
+      "",
+      "base64"
+     ],
+     "executable": true,
+     "lamports": 1141440,
+     "owner": "BPFLoaderUpgradeab1e11111111111111111111111",
+     "rentEpoch": 18446744073709551615,
+     "space": 36
+    }
+   }
+  },
+  {
+   "method": "getAccountInfo",
+   "params": [
+    "HZ6oP37ff15nGnyoDMtoUxGjcE7dMJ59NA2N25EoZRJk",
+    {
+     "commitment": "confirmed",
+     "encoding": "base64"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": {
+     "data": [
+      "UUtFRVBWMDFCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQhroEkVuMLOpRp7hEGiFzKTKxWn775uZOj44prxQNuB+BAAAAAAAAAD9N1w3PfeeYwAqorSD3FNI1gZbQZGfoF9/84ZEiKwcbapcIAYAAAAAAA==",
+      "base64"
+     ],
+     "executable": false,
+     "lamports": 2000000000,
+     "owner": "7VDNjuhymdWkPh1isgKCw36ESFCKf6uieAyzbVJWiyxs",
+     "rentEpoch": 18446744073709551615,
+     "space": 121
+    }
+   }
+  },
+  {
+   "method": "getMinimumBalanceForRentExemption",
+   "params": [
+    121,
+    {
+     "commitment": "confirmed"
+    }
+   ],
+   "status": 200,
+   "result": 1733040
+  },
+  {
+   "method": "getLatestBlockhash",
+   "params": [
+    {
+     "commitment": "confirmed"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": {
+     "blockhash": "9fXbjm2vPXbVc1P5W8f2YbXSo2eQmbDDZ3FJpThJ8rSD",
+     "lastValidBlockHeight": 400150
+    }
+   }
+  },
+  {
+   "method": "getFeeForMessage",
+   "params": [
+    "gQEAAAgAAACAvCoaMmH34QN5+bhIPm8m3DBaTa6fEXcqikMOiI3UwgAB/RckOFqgx1tk+3jNYC+h2ZH96/drE8WO1wLqyDXp9hgAAAAE",
+    {
+     "commitment": "confirmed"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": 5000
+   }
+  },
+  {
+   "method": "getBalance",
+   "params": [
+    "J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf",
+    {
+     "commitment": "confirmed"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": 50000000
+   }
+  },
+  {
+   "method": "getMinimumBalanceForRentExemption",
+   "params": [
+    0,
+    {
+     "commitment": "confirmed"
+    }
+   ],
+   "status": 200,
+   "result": 890880
+  },
+  {
+   "method": "getMinimumBalanceForRentExemption",
+   "params": [
+    93,
+    {
+     "commitment": "confirmed"
+    }
+   ],
+   "status": 200,
+   "result": 1538160
+  },
+  {
+   "method": "getTokenAccountsByOwner",
+   "params": [
+    "HZ6oP37ff15nGnyoDMtoUxGjcE7dMJ59NA2N25EoZRJk",
+    {
+     "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+    },
+    {
+     "encoding": "base64",
+     "dataSlice": {
+      "offset": 0,
+      "length": 72
+     },
+     "commitment": "confirmed"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": []
+   }
+  },
+  {
+   "method": "getTokenAccountsByOwner",
+   "params": [
+    "HZ6oP37ff15nGnyoDMtoUxGjcE7dMJ59NA2N25EoZRJk",
+    {
+     "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+    },
+    {
+     "encoding": "base64",
+     "dataSlice": {
+      "offset": 0,
+      "length": 72
+     },
+     "commitment": "confirmed"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": []
+   }
+  },
+  {
+   "method": "getAccountInfo",
+   "params": [
+    "DpL1Cck5S88wDMpnnGeu8GVXbJk6Zj4b6KepjjLWmBtb",
+    {
+     "commitment": "confirmed",
+     "encoding": "base64"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": null
+   }
+  },
+  {
+   "method": "getAccountInfo",
+   "params": [
+    "7VDNjuhymdWkPh1isgKCw36ESFCKf6uieAyzbVJWiyxs",
+    {
+     "commitment": "confirmed",
+     "encoding": "base64",
+     "dataSlice": {
+      "offset": 0,
+      "length": 0
+     }
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": {
+     "data": [
+      "",
+      "base64"
+     ],
+     "executable": true,
+     "lamports": 1141440,
+     "owner": "BPFLoaderUpgradeab1e11111111111111111111111",
+     "rentEpoch": 18446744073709551615,
+     "space": 36
+    }
+   }
+  },
+  {
+   "method": "getAccountInfo",
+   "params": [
+    "HZ6oP37ff15nGnyoDMtoUxGjcE7dMJ59NA2N25EoZRJk",
+    {
+     "commitment": "confirmed",
+     "encoding": "base64"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": {
+     "data": [
+      "UUtFRVBWMDFCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQhroEkVuMLOpRp7hEGiFzKTKxWn775uZOj44prxQNuB+BAAAAAAAAAD9N1w3PfeeYwAqorSD3FNI1gZbQZGfoF9/84ZEiKwcbapcIAYAAAAAAA==",
+      "base64"
+     ],
+     "executable": false,
+     "lamports": 2000000000,
+     "owner": "7VDNjuhymdWkPh1isgKCw36ESFCKf6uieAyzbVJWiyxs",
+     "rentEpoch": 18446744073709551615,
+     "space": 121
+    }
+   }
+  },
+  {
+   "method": "getAccountInfo",
+   "params": [
+    "HZ6oP37ff15nGnyoDMtoUxGjcE7dMJ59NA2N25EoZRJk",
+    {
+     "commitment": "confirmed",
+     "encoding": "base64"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": {
+     "data": [
+      "UUtFRVBWMDFCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQhroEkVuMLOpRp7hEGiFzKTKxWn775uZOj44prxQNuB+BAAAAAAAAAD9N1w3PfeeYwAqorSD3FNI1gZbQZGfoF9/84ZEiKwcbapcIAYAAAAAAA==",
+      "base64"
+     ],
+     "executable": false,
+     "lamports": 2000000000,
+     "owner": "7VDNjuhymdWkPh1isgKCw36ESFCKf6uieAyzbVJWiyxs",
+     "rentEpoch": 18446744073709551615,
+     "space": 121
+    }
+   }
+  },
+  {
+   "method": "getSlot",
+   "params": [
+    {
+     "commitment": "confirmed"
+    }
+   ],
+   "status": 200,
+   "result": 400000
+  },
+  {
+   "method": "getAccountInfo",
+   "params": [
+    "US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx",
+    {
+     "commitment": "confirmed",
+     "encoding": "base64"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": {
+     "data": [
+      "",
+      "base64"
+     ],
+     "executable": false,
+     "lamports": 1000000,
+     "owner": "11111111111111111111111111111111",
+     "rentEpoch": 18446744073709551615,
+     "space": 0
+    }
+   }
+  },
+  {
+   "method": "getLatestBlockhash",
+   "params": [
+    {
+     "commitment": "confirmed"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": {
+     "blockhash": "9fXbjm2vPXbVc1P5W8f2YbXSo2eQmbDDZ3FJpThJ8rSD",
+     "lastValidBlockHeight": 400150
+    }
+   }
+  },
+  {
+   "method": "getFeeForMessage",
+   "params": [
+    "gQEAAAgAAACAvCoaMmH34QN5+bhIPm8m3DBaTa6fEXcqikMOiI3UwgAB/RckOFqgx1tk+3jNYC+h2ZH96/drE8WO1wLqyDXp9hgAAAAE",
+    {
+     "commitment": "confirmed"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": 5000
+   }
+  },
+  {
+   "method": "getBalance",
+   "params": [
+    "J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf",
+    {
+     "commitment": "confirmed"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": 50000000
+   }
+  },
+  {
+   "method": "getSlot",
+   "params": [
+    {
+     "commitment": "confirmed"
+    }
+   ],
+   "status": 200,
+   "result": 400000
+  },
+  {
+   "method": "getLatestBlockhash",
+   "params": [
+    {
+     "commitment": "confirmed"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": {
+     "blockhash": "9fXbjm2vPXbVc1P5W8f2YbXSo2eQmbDDZ3FJpThJ8rSD",
+     "lastValidBlockHeight": 400150
+    }
+   }
+  },
+  {
+   "method": "simulateTransaction",
+   "params": [
+    "gQEAAQwAAACAvCoaMmH34QN5+bhIPm8m3DBaTa6fEXcqikMOiI3UwgEE/RckOFqgx1tk+3jNYC+h2ZH96/drE8WO1wLqyDXp9hgHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHB/X0ImgpDCBZA44l0+f2LEcZ8sDSHkLexwcmN3J0QJTlYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGDAXBUAAAAABAMCMQACAQNAQg8AAAAAAAQAAAAAAAAAfaP8cTZdYMALVGfznhJVy3JmGotZueQdACL355Q2z/gAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    {
+     "commitment": "confirmed",
+     "encoding": "base64"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": {
+     "err": null,
+     "logs": [],
+     "accounts": null,
+     "unitsConsumed": 23456,
+     "returnData": null,
+     "innerInstructions": null,
+     "replacementBlockhash": null
+    }
+   }
+  },
+  {
+   "method": "sendTransaction",
+   "params": [
+    "gQEAAQwAAACAvCoaMmH34QN5+bhIPm8m3DBaTa6fEXcqikMOiI3UwgEE/RckOFqgx1tk+3jNYC+h2ZH96/drE8WO1wLqyDXp9hgHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHB/X0ImgpDCBZA44l0+f2LEcZ8sDSHkLexwcmN3J0QJTlYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA1YAAAAAAABAMCMQACAQNAQg8AAAAAAAQAAAAAAAAAfaP8cTZdYMALVGfznhJVy3JmGotZueQdACL355Q2z/jdlak0XeqbO7WGHfFaw/gayf728MmrISBo/Udticeq31YahB1xZ0Yk6DekigC1BnhtE0S4p8eZIFe+cAIxpsgE",
+    {
+     "preflightCommitment": "confirmed",
+     "encoding": "base64",
+     "maxRetries": 0
+    }
+   ],
+   "status": 200,
+   "result": "5Rx9UkqciwoJwFVWhDWHgY8JLT72ynoC57Ly2nVMjh6LhEJJf1jRPE2nUJ4Q8tj5DK2BefPWmdTw5Th5J9n4Pcbd"
+  },
+  {
+   "method": "getSignatureStatuses",
+   "params": [
+    [
+     "5Rx9UkqciwoJwFVWhDWHgY8JLT72ynoC57Ly2nVMjh6LhEJJf1jRPE2nUJ4Q8tj5DK2BefPWmdTw5Th5J9n4Pcbd"
+    ]
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": [
+     {
+      "slot": 400001,
+      "confirmations": null,
+      "err": null,
+      "status": {
+       "Ok": null
+      },
+      "confirmationStatus": "confirmed"
+     }
+    ]
+   }
+  },
+  {
+   "method": "getAccountInfo",
+   "params": [
+    "HZ6oP37ff15nGnyoDMtoUxGjcE7dMJ59NA2N25EoZRJk",
+    {
+     "commitment": "confirmed",
+     "encoding": "base64"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": {
+     "data": [
+      "UUtFRVBWMDFCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQhroEkVuMLOpRp7hEGiFzKTKxWn775uZOj44prxQNuB+BAAAAAAAAAD9N1w3PfeeYwAqorSD3FNI1gZbQZGfoF9/84ZEiKwcbapcIAYAAAAAAA==",
+      "base64"
+     ],
+     "executable": false,
+     "lamports": 2000000000,
+     "owner": "7VDNjuhymdWkPh1isgKCw36ESFCKf6uieAyzbVJWiyxs",
+     "rentEpoch": 18446744073709551615,
+     "space": 121
+    }
+   }
+  },
+  {
+   "method": "getBalance",
+   "params": [
+    "J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf",
+    {
+     "commitment": "confirmed"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": 50000000
+   }
+  },
+  {
+   "method": "getAccountInfo",
+   "params": [
+    "7VDNjuhymdWkPh1isgKCw36ESFCKf6uieAyzbVJWiyxs",
+    {
+     "commitment": "confirmed",
+     "encoding": "base64",
+     "dataSlice": {
+      "offset": 0,
+      "length": 0
+     }
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": {
+     "data": [
+      "",
+      "base64"
+     ],
+     "executable": true,
+     "lamports": 1141440,
+     "owner": "BPFLoaderUpgradeab1e11111111111111111111111",
+     "rentEpoch": 18446744073709551615,
+     "space": 36
+    }
+   }
+  },
+  {
+   "method": "getAccountInfo",
+   "params": [
+    "HZ6oP37ff15nGnyoDMtoUxGjcE7dMJ59NA2N25EoZRJk",
+    {
+     "commitment": "confirmed",
+     "encoding": "base64"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": {
+     "data": [
+      "UUtFRVBWMDFCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQhroEkVuMLOpRp7hEGiFzKTKxWn775uZOj44prxQNuB+BAAAAAAAAAD9N1w3PfeeYwAqorSD3FNI1gZbQZGfoF9/84ZEiKwcbapcIAYAAAAAAA==",
+      "base64"
+     ],
+     "executable": false,
+     "lamports": 2000000000,
+     "owner": "7VDNjuhymdWkPh1isgKCw36ESFCKf6uieAyzbVJWiyxs",
+     "rentEpoch": 18446744073709551615,
+     "space": 121
+    }
+   }
+  },
+  {
+   "method": "getLatestBlockhash",
+   "params": [
+    {
+     "commitment": "confirmed"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": {
+     "blockhash": "9fXbjm2vPXbVc1P5W8f2YbXSo2eQmbDDZ3FJpThJ8rSD",
+     "lastValidBlockHeight": 400150
+    }
+   }
+  },
+  {
+   "method": "getFeeForMessage",
+   "params": [
+    "gQEAAAgAAACAvCoaMmH34QN5+bhIPm8m3DBaTa6fEXcqikMOiI3UwgAB/RckOFqgx1tk+3jNYC+h2ZH96/drE8WO1wLqyDXp9hgAAAAE",
+    {
+     "commitment": "confirmed"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": 5000
+   }
+  },
+  {
+   "method": "getBalance",
+   "params": [
+    "J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf",
+    {
+     "commitment": "confirmed"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": 50000000
+   }
+  },
+  {
+   "method": "getTokenAccountsByOwner",
+   "params": [
+    "HZ6oP37ff15nGnyoDMtoUxGjcE7dMJ59NA2N25EoZRJk",
+    {
+     "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+    },
+    {
+     "encoding": "base64",
+     "dataSlice": {
+      "offset": 0,
+      "length": 72
+     },
+     "commitment": "confirmed"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": []
+   }
+  },
+  {
+   "method": "getTokenAccountsByOwner",
+   "params": [
+    "HZ6oP37ff15nGnyoDMtoUxGjcE7dMJ59NA2N25EoZRJk",
+    {
+     "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+    },
+    {
+     "encoding": "base64",
+     "dataSlice": {
+      "offset": 0,
+      "length": 72
+     },
+     "commitment": "confirmed"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": []
+   }
+  },
+  {
+   "method": "getAccountInfo",
+   "params": [
+    "DpL1Cck5S88wDMpnnGeu8GVXbJk6Zj4b6KepjjLWmBtb",
+    {
+     "commitment": "confirmed",
+     "encoding": "base64"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": null
+   }
+  }
+ ],
+ "transactions": [
+  {
+   "exchange": 23,
+   "base64": "gQEAAQwAAACAvCoaMmH34QN5+bhIPm8m3DBaTa6fEXcqikMOiI3UwgEE/RckOFqgx1tk+3jNYC+h2ZH96/drE8WO1wLqyDXp9hgHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHB/X0ImgpDCBZA44l0+f2LEcZ8sDSHkLexwcmN3J0QJTlYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA1YAAAAAAABAMCMQACAQNAQg8AAAAAAAQAAAAAAAAAfaP8cTZdYMALVGfznhJVy3JmGotZueQdACL355Q2z/jdlak0XeqbO7WGHfFaw/gayf728MmrISBo/Udticeq31YahB1xZ0Yk6DekigC1BnhtE0S4p8eZIFe+cAIxpsgE",
+   "signature": "5Rx9UkqciwoJwFVWhDWHgY8JLT72ynoC57Ly2nVMjh6LhEJJf1jRPE2nUJ4Q8tj5DK2BefPWmdTw5Th5J9n4Pcbd",
+   "blockhash": "9fXbjm2vPXbVc1P5W8f2YbXSo2eQmbDDZ3FJpThJ8rSD",
+   "instructions": [
+    {
+     "program": "7VDNjuhymdWkPh1isgKCw36ESFCKf6uieAyzbVJWiyxs",
+     "accounts": [
+      [
+       "HZ6oP37ff15nGnyoDMtoUxGjcE7dMJ59NA2N25EoZRJk",
+       false,
+       true
+      ],
+      [
+       "US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx",
+       false,
+       true
+      ]
+     ],
+     "data": "A0BCDwAAAAAABAAAAAAAAAB9o/xxNl1gwAtUZ/OeElXLcmYai1m55B0AIvfnlDbP+A=="
+    }
+   ]
+  }
+ ],
+ "stdout": "\n       \u2584\u2584\u2584\u2584\u2584\u2584\u2584\u2584\u2584\u2584\n     \u2584\u2592\u2592\u2592\u2592\u2591\u2591\u2591\u2593\u2593\u2593\u2593\u2593\u2593\u2593\u2584\n     \u2592\u2592\u2592\u2592 \u2592\u2593\u2591\u2591\u2591\u2593\u2588\u2588\u2593\u2593\u2588\u2588\u2584      B A S A L T\n    \u2592\u2592\u2592\u2593\u2592\u2593\u2593\u2593\u2593\u2588\u2591\u2591\u2591\u2588\u2588\u2588\u2588\u2588\u2588      post-quantum wallet\n   \u2593\u2592\u2592\u2593 \u2593\u2593 \u2593\u2588\u2588\u2593\u2593\u2591\u2591\u2591\u2588\u2588\u2588\u2580\n   \u2580\u2593\u2593\u2593\u2593\u2593\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2580\u2580\u2580                                      local\n  \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n  Wallet    HZ6oP37ff15nGnyoDMtoUxGjcE7dMJ59NA2N25EoZRJk\n  SOL       1.99826696\n\n  Fee key   J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf\n  SOL       0.05          pays the network fees of your sends\n\n  1  Send\n  2  Receive\n  3  Refresh\n  4  More\n  q  Quit\n\n  > \n  More\n\n  1  Add SOL to the fee key\n  2  Payment plans\n  3  Back up your keys\n  4  Priority fee: none\n  5  Command-line help\n\n  Enter  Back\n  > \n  Payment plans\n\n  1  Install a plan\n  2  Pay the next payment of a plan\n  3  Cancel the plan\n\n  Enter  Back\n  >   Paste the claim command > \n  Local network for test SOL.\n\n  Pay 0.001 SOL (1,000,000 lamports) to US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx.\n\n  Network fees 5,000 lamports.\n\n  Continue? [y/N]   Confirmed 5Rx9UkqciwoJwFVWhDWHgY8JLT72ynoC57Ly2nVMjh6LhEJJf1jRPE2nUJ4Q8tj5DK2BefPWmdTw5Th5J9n4Pcbd\n\n  Wallet SOL 2 SOL (2,000,000,000 lamports) total,\n  1.99826696 SOL (1,998,266,960 lamports) spendable.\n  Fee address J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf has 0.05 SOL (50,000,000 lamports).\n\n  Press Enter to continue\n  Basalt                                                   local\n  \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n  Wallet    HZ6oP37ff15nGnyoDMtoUxGjcE7dMJ59NA2N25EoZRJk\n  SOL       1.99826696\n\n  Fee key   J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf\n  SOL       0.05          pays the network fees of your sends\n\n  1  Send\n  2  Receive\n  3  Refresh\n  4  More\n  q  Quit\n\n  > ",
+ "stderr": "",
+ "exit_code": 0
+}

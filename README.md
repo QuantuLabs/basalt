@@ -103,7 +103,7 @@ start it creates the wallet key and a fee key in `~/.basalt`.
 
 ### The command line
 
-Everything the screen does, and more, is a command:
+The screen sends, receives and manages plans; signing offline (`sign`, `keygen`) is on the command line:
 
 ```sh
 basalt send 0.5 SOL RECIPIENT             # SOL

@@ -364,12 +364,20 @@ BASALT_ONLY["session_core_asset"] = (["--local", *KEY_ARGS], SCENARIOS["send_cor
 BASALT_ONLY["session_fee_top_up"] = (["--local", *KEY_ARGS], World([opened()]),
                                      {"key.pem": PEM, "fees.json": PAYER.to_json()}, "4\n1\n0.01\ny\n\nq\n")
 
+BASALT_ONLY["session_plan_install"] = (["--local", *KEY_ARGS], SCENARIOS["plan_install"][1],
+                                       {"key.pem": PEM, "fees.json": PAYER.to_json()},
+                                       f"4\n2\n1\n{RECIPIENT}\n0.001\n{OTHER}\n0.002\n\ny\n\nq\n")
+BASALT_ONLY["session_claim"] = (["--local", *KEY_ARGS], SCENARIOS["claim"][1],
+                                {"key.pem": PEM, "fees.json": PAYER.to_json()},
+                                f"4\n2\n2\nbasalt --local claim {RECIPIENT} 1000000 --request {FIRST['nonce']} "
+                                f"--next {FIRST['next']} --wallet {VAULT}\ny\n\nq\n")
 BASALT_ONLY["session_tokens_25"] = (["--local", *KEY_ARGS], World([opened()], held(25)),
                                     {"key.pem": PEM, "fees.json": PAYER.to_json()}, "n\np\nq\n")
 
 BORROWED = {"fee_key_created": "send_sol_later", "send_guided_spl": "send_spl_existing",
             "session_send_sol": "send_sol_later", "session_send_token": "send_token2022_fee",
-            "session_core_asset": "send_core_asset", "session_fee_top_up": "send_fees"}
+            "session_core_asset": "send_core_asset", "session_fee_top_up": "send_fees",
+            "session_plan_install": "plan_install", "session_claim": "claim"}
 
 
 def record(name):

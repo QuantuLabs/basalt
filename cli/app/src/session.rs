@@ -39,7 +39,11 @@ const CLOSE_TOKEN: &str = "Close an empty token account";
 const TOP_UP: &str = "Add SOL to the fee key";
 const HELP: &str = "Command-line help";
 const BACK: &str = "  Enter  Back";
-const PLANS: &str = "Payment plans stay on the command line: basalt plan -h";
+const PLANS: &str = "Payment plans";
+const NOT_CLAIM: &str = "  This is not a claim command printed by basalt plan.";
+const PRIORITY: &str = "  Extra price per unit of work in microlamports (Enter for none) > ";
+/// The most payments the screen asks for in one plan.
+pub const PLAN_PAYMENTS: usize = 10;
 const BACKUP_TITLE: &str = "Back up your keys";
 const CLOSE_TITLE: &str = "Close an empty token account";
 const SEND_TITLE: &str = "Send";
@@ -711,11 +715,190 @@ pub fn asset_words(asset: &str, to: &str) -> Vec<String> {
     words(&["send", to, "--asset", asset])
 }
 
-fn more_entries(fee: bool, close: bool, network: Option<&basalt_net::Profile>) -> Vec<String> {
+/// Whole lamports for a typed SOL amount; refuses more than 9 decimals.
+pub fn lamports(text: &str) -> Result<u64, String> {
+    let text = text.trim();
+    if !valid_amount(text) {
+        return Err(NOT_AMOUNT.into());
+    }
+    basalt_wire::send_amount(text, 9, false).map_err(|e| match e {
+        basalt_base::Error::Refused(t) if t.contains("decimal places") => {
+            "  SOL has at most 9 decimal places.".into()
+        }
+        e => format!("  {e}"),
+    })
+}
+
+/// The words of a plan of these payments.
+pub fn plan_words(payments: &[(String, u64)]) -> Vec<String> {
+    let mut out = words(&["plan"]);
+    for (to, amount) in payments {
+        out.extend(["--pay".to_string(), format!("{to}:{amount}")]);
+    }
+    out
+}
+
+/// A line split into words as a POSIX shell would: quotes and backslashes; none when a quote is open.
+pub fn shell_words(line: &str) -> Option<Vec<String>> {
+    let mut out = Vec::new();
+    let mut word: Option<String> = None;
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            ' ' | '\t' | '\n' => out.extend(word.take()),
+            '\'' => {
+                let w = word.get_or_insert_with(String::new);
+                loop {
+                    match chars.next()? {
+                        '\'' => break,
+                        c => w.push(c),
+                    }
+                }
+            }
+            '"' => {
+                let w = word.get_or_insert_with(String::new);
+                loop {
+                    match chars.next()? {
+                        '"' => break,
+                        '\\' => match chars.next()? {
+                            c @ ('"' | '\\' | '$' | '`') => w.push(c),
+                            c => {
+                                w.push('\\');
+                                w.push(c);
+                            }
+                        },
+                        c => w.push(c),
+                    }
+                }
+            }
+            '\\' => {
+                let next = chars.next()?;
+                word.get_or_insert_with(String::new).push(next);
+            }
+            c => word.get_or_insert_with(String::new).push(c),
+        }
+    }
+    out.extend(word);
+    Some(out)
+}
+
+/// The network a set of words names: `--local`, `--devnet` or `--network NAME`.
+fn named_network(words: &[String]) -> Option<String> {
+    let mut at = 0;
+    let mut found = None;
+    while let Some(word) = words.get(at) {
+        match word.as_str() {
+            "--local" => found = Some("local".to_string()),
+            "--devnet" => found = Some("devnet".to_string()),
+            "--network" => {
+                found = words.get(at + 1).cloned();
+                at += 1;
+            }
+            w if w.starts_with("--network=") => found = Some(w["--network=".len()..].to_string()),
+            _ => {}
+        }
+        at += 1;
+    }
+    found
+}
+
+/// Removes an option and its value from these words, as `--name VALUE` or `--name=VALUE`.
+fn without(words: &[String], names: &[&str], valued: bool) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    while let Some(word) = words.get(at) {
+        at += 1;
+        if names.contains(&word.as_str()) {
+            at += usize::from(valued);
+        } else if !(valued && names.iter().any(|n| word.starts_with(&format!("{n}=")))) {
+            out.push(word.clone());
+        }
+    }
+    out
+}
+
+fn has(words: &[String], name: &str) -> bool {
+    words
+        .iter()
+        .any(|w| w == name || w.starts_with(&format!("{name}=")))
+}
+
+/// The claim words for a pasted `basalt claim …` line on the session's network, with the session options it lacks.
+pub fn claim_words(line: &str, network: &str, options: &[String]) -> Result<Vec<String>, String> {
+    let parts = shell_words(line).ok_or(NOT_CLAIM)?;
+    if !matches!(
+        parts.first().map(String::as_str),
+        Some("basalt" | "./basalt")
+    ) {
+        return Err(NOT_CLAIM.into());
+    }
+    let rest = &parts[1..];
+    let mut at = 0;
+    while let Some(word) = rest.get(at).filter(|w| w.starts_with('-')) {
+        let valued = ["--network", "--rpc", "--key", "--fees"].contains(&word.as_str());
+        at += 1 + usize::from(valued);
+    }
+    if rest.get(at).map(String::as_str) != Some("claim") {
+        return Err(NOT_CLAIM.into());
+    }
+    let rest: Vec<String> = rest[..at].iter().chain(&rest[at + 1..]).cloned().collect();
+    if let Some(named) = named_network(&rest) {
+        if named != network {
+            return Err(format!(
+                "  This claim is for {named} and the wallet screen is on {network}."
+            ));
+        }
+    }
+    let rest = without(
+        &without(&rest, &["--local", "--devnet"], false),
+        &["--network"],
+        true,
+    );
+    let mut kept = options.to_vec();
+    for name in ["--rpc", "--fees", "--priority-fee"] {
+        if has(&rest, name) {
+            kept = without(&kept, &[name], true);
+        }
+    }
+    Ok(words(&["claim"])
+        .into_iter()
+        .chain(rest)
+        .chain(kept)
+        .collect())
+}
+
+/// These words with the session's priority fee when they send and do not name one.
+pub fn with_priority(items: &[String], priority: Option<u64>) -> Vec<String> {
+    let mut out = items.to_vec();
+    let sends = matches!(
+        items.first().map(String::as_str),
+        Some("send" | "plan" | "claim")
+    );
+    if let Some(price) = priority.filter(|_| sends && !has(items, "--priority-fee")) {
+        out.extend(["--priority-fee".to_string(), price.to_string()]);
+    }
+    out
+}
+
+/// The Priority fee entry label.
+pub fn priority_label(priority: Option<u64>) -> String {
+    format!(
+        "Priority fee: {}",
+        priority.map_or("none".to_string(), |p| p.to_string())
+    )
+}
+
+fn more_entries(
+    fee: bool,
+    close: bool,
+    network: Option<&basalt_net::Profile>,
+    priority: Option<u64>,
+) -> Vec<String> {
     let first = fee
         .then_some(TOP_UP.to_string())
         .into_iter()
-        .chain(close.then_some(CLOSE_TOKEN.to_string()));
+        .chain(close.then_some(CLOSE_TOKEN.to_string()))
+        .chain([PLANS.to_string()]);
     let switches = network.map(|p| {
         let rpc = p.custom_host().unwrap_or("public".into());
         [
@@ -726,7 +909,11 @@ fn more_entries(fee: bool, close: bool, network: Option<&basalt_net::Profile>) -
     first
         .into_iter()
         .chain(switches.into_iter().flatten())
-        .chain([BACKUP_TITLE.to_string(), HELP.to_string()])
+        .chain([
+            BACKUP_TITLE.to_string(),
+            priority_label(priority),
+            HELP.to_string(),
+        ])
         .collect()
 }
 
@@ -736,6 +923,8 @@ fn words(items: &[&str]) -> Vec<String> {
 
 struct Session {
     options: Vec<String>,
+    /// The priority fee of this session's sends, plans and claims.
+    priority: Option<u64>,
     styled: Level,
     ended: bool,
     changed: bool,
@@ -836,7 +1025,14 @@ impl Session {
 
     /// Runs an action on the wallet and fee key shown; a different loaded key refreshes the screen.
     fn act(&mut self, items: &[String], wallet: &Wallet) {
-        match command(items, &self.options) {
+        let options = self.options.clone();
+        self.act_with(items, &options, wallet);
+    }
+
+    /// Runs these words with these options and the session's priority fee.
+    fn act_with(&mut self, items: &[String], options: &[String], wallet: &Wallet) {
+        let items = with_priority(items, self.priority);
+        match command(&items, options) {
             Ok(mut args) => {
                 println!();
                 let fee = wallet.fee.as_ref().map(|f| f.address.clone());
@@ -1121,7 +1317,12 @@ impl Session {
         let empty: Vec<&TokenEntry> = wallet.empty.iter().filter(|t| t.associated).collect();
         self.title(MORE);
         let profile = self.profile().ok().filter(|p| p.name != "local");
-        let entries = more_entries(wallet.fee.is_some(), !empty.is_empty(), profile.as_ref());
+        let entries = more_entries(
+            wallet.fee.is_some(),
+            !empty.is_empty(),
+            profile.as_ref(),
+            self.priority,
+        );
         for (at, label) in entries.iter().enumerate() {
             print!("{}", entry(&(at + 1).to_string(), label, self.styled));
         }
@@ -1135,6 +1336,22 @@ impl Session {
                     valid_amount(l).then(|| l.to_string())
                 })?;
                 self.act(&words(&["send", "fees", &amount]), wallet);
+            }
+            Some(PLANS) => return self.plans(wallet),
+            Some(label) if label.starts_with("Priority fee: ") => {
+                self.title("Priority fee");
+                let line = self.read(&PRIORITY.replace('>', &key(">", self.styled)))?;
+                if line.is_empty() {
+                    self.priority = None;
+                    return None;
+                }
+                match basalt_wire::uint64(&line) {
+                    Ok(price) => {
+                        self.priority = (price > 0).then_some(price);
+                        return None;
+                    }
+                    Err(e) => println!("  {e}"),
+                }
             }
             Some(label) if label.starts_with("Network: ") => {
                 self.switch_network();
@@ -1179,10 +1396,73 @@ impl Session {
                     Err(fail) => self.fail(&fail),
                 }
             }
-            Some(_) => println!("{}  {PLANS}", crate::args::help(None)),
+            Some(_) => print!("{}", crate::args::help(None)),
             None => return None,
         }
         Some(())
+    }
+
+    /// The Payment plans screen: install, pay the next payment, cancel.
+    fn plans(&mut self, wallet: &Wallet) -> Option<()> {
+        self.title(PLANS);
+        for (k, label) in [
+            ("1", "Install a plan"),
+            ("2", "Pay the next payment of a plan"),
+            ("3", "Cancel the plan"),
+        ] {
+            print!("{}", entry(k, label, self.styled));
+        }
+        println!("\n{BACK}");
+        match self.read(&self.prompt(""))?.as_str() {
+            "1" => {
+                let payments = self.payments()?;
+                self.act(&plan_words(&payments), wallet);
+            }
+            "2" => {
+                let prompt = "  Paste the claim command > ".replace('>', &key(">", self.styled));
+                let line = self.read(&prompt).filter(|l| !l.is_empty())?;
+                let network = self.profile().map(|p| p.name).unwrap_or_default();
+                match claim_words(&line, network, &self.options) {
+                    Ok(items) => self.act_with(&items, &[], wallet),
+                    Err(text) => println!("{text}"),
+                }
+            }
+            "3" => self.act(&words(&["plan", "--cancel"]), wallet),
+            _ => return None,
+        }
+        Some(())
+    }
+
+    /// Asks the payments of a plan one by one; Enter after the first ends the list.
+    fn payments(&mut self) -> Option<Vec<(String, u64)>> {
+        let mut out: Vec<(String, u64)> = Vec::new();
+        let mut tries = 0;
+        while out.len() < PLAN_PAYMENTS && tries < 3 {
+            let prompt = format!("  Pay {} to  > ", out.len() + 1);
+            let to = self.read(&prompt.replace('>', &key(">", self.styled)))?;
+            if to.is_empty() {
+                break;
+            }
+            if !valid_address(&to) {
+                println!("{NOT_ADDRESS}");
+                tries += 1;
+                continue;
+            }
+            let amount = (0..3).find_map(|_| {
+                let line = self.read(&"  Amount    > ".replace('>', &key(">", self.styled)))?;
+                match lamports(&line) {
+                    Ok(value) => Some(Some(value)),
+                    Err(_) if line.is_empty() => Some(None),
+                    Err(text) => {
+                        println!("{text}");
+                        None
+                    }
+                }
+            })??;
+            out.push((to, amount));
+            tries = 0;
+        }
+        (tries < 3 && !out.is_empty()).then_some(out)
     }
 
     fn first_start(&mut self) -> Result<bool, Fail> {
@@ -1260,6 +1540,7 @@ pub fn run(options: Vec<String>) -> i32 {
         styled: styled(),
         ended: false,
         changed: false,
+        priority: None,
     };
     let first = session
         .paths("assets")
@@ -1521,6 +1802,7 @@ mod tests {
             styled: Level::None,
             ended: false,
             changed: false,
+            priority: None,
         };
         let (_, _, address) = crate::commands::wallet_key(&a, &basalt_net::local()).unwrap();
         let mut shown = wallet(0, vec![], 0);
@@ -1621,24 +1903,30 @@ mod tests {
             Level::None,
         );
         assert!(long.starts_with("  Wallet key   /Users/someone/.basalt/key.pem\n               needed to spend\n  Fee key      /Users/someone/.basalt/fees.json\n               pays network"));
+        let none = "Priority fee: none";
         assert_eq!(
-            more_entries(false, true, None),
-            vec![CLOSE_TOKEN, BACKUP_TITLE, HELP]
+            more_entries(false, true, None, None),
+            vec![CLOSE_TOKEN, PLANS, BACKUP_TITLE, none, HELP]
         );
-        assert_eq!(more_entries(false, false, None), vec![BACKUP_TITLE, HELP]);
         assert_eq!(
-            more_entries(true, true, None),
-            vec![TOP_UP, CLOSE_TOKEN, BACKUP_TITLE, HELP]
+            more_entries(false, false, None, Some(5)),
+            vec![PLANS, BACKUP_TITLE, "Priority fee: 5", HELP]
+        );
+        assert_eq!(
+            more_entries(true, true, None, None),
+            vec![TOP_UP, CLOSE_TOKEN, PLANS, BACKUP_TITLE, none, HELP]
         );
         let custom = basalt_net::mainnet()
             .with_endpoint("https://rpc.example.com/?api-key=k")
             .unwrap();
         assert_eq!(
-            more_entries(false, false, Some(&custom)),
+            more_entries(false, false, Some(&custom), None),
             vec![
+                PLANS,
                 "Network: mainnet",
                 "RPC endpoint: rpc.example.com",
                 BACKUP_TITLE,
+                "Priority fee: none",
                 HELP
             ]
         );
@@ -1854,7 +2142,139 @@ mod tests {
 
     #[test]
     fn fee_key_entry_follows_the_fee_key() {
-        assert!(!more_entries(false, false, None).contains(&TOP_UP.to_string()));
-        assert_eq!(more_entries(true, false, None)[0], TOP_UP);
+        assert!(!more_entries(false, false, None, None).contains(&TOP_UP.to_string()));
+        assert_eq!(more_entries(true, false, None, None)[0], TOP_UP);
+    }
+
+    #[test]
+    fn plan_words_from_typed_payments() {
+        assert_eq!(lamports("0.001"), Ok(1_000_000));
+        assert_eq!(lamports("2"), Ok(2_000_000_000));
+        assert_eq!(
+            lamports("0.0000000011"),
+            Err("  SOL has at most 9 decimal places.".into())
+        );
+        assert_eq!(lamports("0"), Err(NOT_AMOUNT.into()));
+        assert_eq!(lamports("abc"), Err(NOT_AMOUNT.into()));
+        let typed = vec![(A.to_string(), 1_000_000), (M.to_string(), 2_500_000)];
+        let items = plan_words(&typed);
+        assert_eq!(
+            items,
+            words(&[
+                "plan",
+                "--pay",
+                &format!("{A}:1000000"),
+                "--pay",
+                &format!("{M}:2500000")
+            ])
+        );
+        let args = command(&items, &words(&["--local"])).unwrap();
+        assert_eq!(args.payments().len(), 2);
+        assert!(!args.flag("guided"));
+        assert!(command(&words(&["plan", "--cancel"]), &[])
+            .unwrap()
+            .flag("cancel"));
+    }
+
+    #[test]
+    fn pasted_claim_lines() {
+        let next = "8970cf18d92aff7fc3e55cc14c0aa5b9874da3bc263437e3830541ff9247baf9";
+        let tail = format!("{A} 1000000 --request 4 --next {next} --wallet {M}");
+        let opts = words(&["--network", "devnet", "--rpc", "https://rpc.example"]);
+        let want = |extra: &[&str]| {
+            let mut w = words(&["claim"]);
+            w.extend(words(extra));
+            w.extend(shell_words(&tail).unwrap());
+            w
+        };
+        let line = format!("basalt --network devnet claim {tail}");
+        let mut expected = want(&[]);
+        expected.extend(opts.clone());
+        assert_eq!(claim_words(&line, "devnet", &opts), Ok(expected.clone()));
+        assert_eq!(
+            claim_words(
+                &format!("./basalt --network devnet claim {tail}"),
+                "devnet",
+                &opts
+            ),
+            Ok(expected)
+        );
+        let fees = format!("basalt --network devnet claim --fees '/a b/fees.json' {tail}");
+        let mut expected = want(&["--fees", "/a b/fees.json"]);
+        expected.extend(opts.clone());
+        assert_eq!(claim_words(&fees, "devnet", &opts), Ok(expected));
+        let mine = words(&["--fees", "mine.json"]);
+        let got = claim_words(&fees, "devnet", &mine).unwrap();
+        assert!(
+            !got.contains(&"mine.json".to_string()) && got.contains(&"/a b/fees.json".to_string())
+        );
+        let local = format!("basalt --local claim {tail}");
+        assert_eq!(
+            claim_words(&local, "devnet", &opts),
+            Err("  This claim is for local and the wallet screen is on devnet.".into())
+        );
+        assert_eq!(
+            claim_words(
+                &format!("basalt --network mainnet claim {tail}"),
+                "devnet",
+                &opts
+            ),
+            Err("  This claim is for mainnet and the wallet screen is on devnet.".into())
+        );
+        let parsed = command(
+            &claim_words(&local, "local", &words(&["--local"])).unwrap(),
+            &[],
+        )
+        .unwrap();
+        assert_eq!(parsed.number("request"), Some(4));
+        assert_eq!(parsed.text("recipient"), None);
+        assert!(parsed.bytes("recipient").is_some() && parsed.flag("local"));
+        for bad in [
+            format!("basalt send {tail}"),
+            format!("basalt-x claim {tail}"),
+            format!("claim {tail}"),
+            "basalt --network devnet claim 'open".to_string(),
+            String::new(),
+        ] {
+            assert_eq!(
+                claim_words(&bad, "devnet", &opts),
+                Err(NOT_CLAIM.into()),
+                "{bad}"
+            );
+        }
+        assert_eq!(
+            shell_words(r#"a "b c" d\ e 'f"g'"#),
+            Some(words(&["a", "b c", "d e", "f\"g"]))
+        );
+    }
+
+    #[test]
+    fn priority_carried_into_sends_plans_and_claims() {
+        for verb in ["send", "plan", "claim"] {
+            let got = with_priority(&words(&[verb, "x"]), Some(7));
+            assert_eq!(got, words(&[verb, "x", "--priority-fee", "7"]));
+            assert_eq!(
+                with_priority(&words(&[verb, "x"]), None),
+                words(&[verb, "x"])
+            );
+        }
+        assert_eq!(
+            with_priority(&words(&["reclaim"]), Some(7)),
+            words(&["reclaim"])
+        );
+        assert_eq!(
+            with_priority(&words(&["close-token", M]), Some(7)),
+            words(&["close-token", M])
+        );
+        let given = words(&["claim", "--priority-fee", "1"]);
+        assert_eq!(with_priority(&given, Some(7)), given);
+        let args = command(
+            &with_priority(&send_words(None, "0.5", A), Some(9)),
+            &words(&["--local"]),
+        )
+        .unwrap();
+        assert_eq!(args.number("priority_fee"), Some(9));
+        assert_eq!(priority_label(None), "Priority fee: none");
+        assert_eq!(priority_label(Some(250)), "Priority fee: 250");
     }
 }
