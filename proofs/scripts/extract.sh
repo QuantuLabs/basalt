@@ -33,6 +33,7 @@ for item in Refusal Record Vault Paid Payment Scope Meta MAX_CPI_ACCOUNTS WALLET
   types+=(--include "basalt_core::$item")
 done
 charon cargo --preset=aeneas --sysroot default --opaque basalt_core "${types[@]}" \
+  --include 'core::option::_::filter' --include 'core::option::_::and_then' \
   --include basalt_slh::receipt::Fault --include basalt_slh::HEAD_LEN \
   --include basalt_slh::receipt::RECEIPT_LEN --include solana_program_error::ProgramError \
   --start-from crate::entry::account_count --start-from crate::entry::read_accounts \

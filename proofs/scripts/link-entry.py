@@ -15,7 +15,8 @@ libraries = {
 entry = work / "BasaltEntry"
 template = (entry / "FunsExternal_Template.lean").read_text()
 externals = re.findall(r"^(?:axiom|opaque)\s+(\S+)", template, re.M)
-if not externals or any(not name.startswith("basalt_core.") for name in externals):
+library_calls = {"core.result.Result.ok", "Slice.Insts.CoreCmpPartialEqArray.eq"}
+if {name for name in externals if not name.startswith("basalt_core.")} != library_calls:
     sys.exit(f"unexpected entry imports: {externals}")
 
 source_id = sha256((root / "program/src/entry.rs").read_bytes()).hexdigest()[:12]
@@ -26,6 +27,7 @@ Authors: Lean Colada Engine Contributors
 -/
 module
 public import BasaltCore
+public import Basalt.EntryStd
 public import BasaltSlh.Funs
 
 /-! # Production instruction dispatch
@@ -57,7 +59,8 @@ def definitions(name):
             if declaration + "\n\n" not in libraries[library]:
                 sys.exit(f"entry and {library} disagree on {shared[3]}")
             continue
-        if "::call_once]:" in block.partition("-/")[0] or "\ndef entry.array.closure (" in block:
+        closure_type = re.search(r"^def entry\.(?:array|rent_floor)\.closure(?:_1)? \(", block, re.M)
+        if "::call_once]:" in block.partition("-/")[0] or closure_type:
             block = "set_option linter.unusedVariables false in\n" + block
         # Registry paths in Charon source locations depend on the Cargo home.
         yield re.sub(r"(Source: ')[^'\n]*/(solana-program-error-[^/]+/src/)", r"\1\2", block)
