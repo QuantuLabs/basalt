@@ -133,11 +133,11 @@ theorem begin_result {n : Nat} (w : World n) {c : Callee n} (o : Oracle w c)
         rw [cast_count]
         omega
       simp +autoUnfold only [notlong, ↓reduceIte, hsplit, bind_ok]
-      rw [sponsored_result]
+      rw [sponsored_array_result]
       unfold beginReceipt
       rw [Basalt.Shell.observe_of_ok parsed]
       simp only [Bind.bind, Except.bind]
-      cases hq : sponsoredReceipt w l sponsor receipt (Array.from seed.val seedlen) with
+      cases hq : sponsoredReceipt w l sponsor receipt (Array.from seed.val seedlen).val with
       | error e =>
         simp [core.result.Result.Insts.CoreOpsTry.branch,
           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,

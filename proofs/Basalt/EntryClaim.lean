@@ -6,6 +6,7 @@ Authors: Lean Colada Engine Contributors
 import Basalt.EntryAccess
 import Basalt.EntryParse
 import Basalt.EntryLoad
+import Basalt.EntryRent
 
 /-! # Plan claim correspondence
 
@@ -61,6 +62,12 @@ private theorem claim_result_of_helpers {n : Nat} (w : World n) {c : Callee n}
           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
           uncurry_apply_pair, bind_ok, Bind.bind, Except.bind, Except.map]
       | ok x =>
+        have sizes := ((Basalt.decode_accepts_iff _).mp ⟨x.record, x.decoded⟩).1
+        have bound : 128 + (l vault.idx).data.len.val ≤ U64.max := by
+          change 128 + (l vault.idx).data.length ≤ U64.max
+          rw [U64.max_eq]
+          omega
+        have rent_eq := rent_floor_result w o slot first l (l vault.idx).data.len bound
         simp only [loaded, core.result.Result.Insts.CoreOpsTry.branch,
           uncurry_apply_pair, bind_ok, Bind.bind, Except.bind]
         rw [scope_eq]
@@ -68,7 +75,13 @@ private theorem claim_result_of_helpers {n : Nat} (w : World n) {c : Callee n}
         obtain ⟨message, message_eq⟩ := Basalt.pay_message_total x.scope
           (w.addr recipient.idx) amount nonce x.vault.expiry next
         simp only [Shell.extracted_ok message_eq, uncurry_apply_pair, bind_ok, Bind.bind, Except.bind]
-        simp only [runtime, vault_eq, message_eq,
+        simp only [
+          show (runtime w o slot first).address l recipient = .ok (w.addr recipient.idx) from rfl,
+          show (runtime w o slot first).lamports l recipient = .ok (l recipient.idx).lamports from rfl,
+          show (runtime w o slot first).data_len l vault = .ok (l vault.idx).data.len from rfl,
+          vault_eq, message_eq, uncurry_apply_pair, bind_ok, Bind.bind, Except.bind]
+        rw [rent_eq]
+        simp only [runtime, vault_eq, message_eq, rent_eq,
           core.result.Result.Insts.CoreOpsTry.branch, uncurry_apply_pair, bind_ok,
           Bind.bind, Except.bind]
         simp only [paymentAt]
