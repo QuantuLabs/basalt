@@ -59,14 +59,15 @@ Every wallet signature is pure SLH-DSA-SHA2-128s (FIPS 205) over a SHA-256
 digest, under the context string `Basalt/wallet/2`. A signature made under
 another context, including the empty one, is refused by the wallet
 instructions. A tool that holds the key signs under this context only after
-decoding a complete wallet request. `scope` is domain ∥ program id ∥ vault address ∥ key.
+decoding a complete wallet request. `scope` is domain ∥ program id ∥ vault address ∥ key;
+`receipt` is the address of the receipt account the instruction reads.
 
 | Action | Digest input |
 | --- | --- |
-| Withdraw | `Basalt/withdraw/2` ∥ scope ∥ recipient ∥ amount ∥ nonce ∥ expiry |
-| Plan | `Basalt/plan/2` ∥ scope ∥ nonce ∥ expiry ∥ head |
+| Withdraw | `Basalt/withdraw/3` ∥ scope ∥ receipt ∥ recipient ∥ amount ∥ nonce ∥ expiry |
+| Plan | `Basalt/plan/3` ∥ scope ∥ receipt ∥ nonce ∥ expiry ∥ head |
 | Plan link | `Basalt/pay/2` ∥ scope ∥ recipient ∥ amount ∥ nonce ∥ expiry ∥ next |
-| Execute | `Basalt/execute/2` ∥ scope ∥ nonce ∥ expiry ∥ target ∥ count ∥ (address ∥ flags) per call account ∥ call data |
+| Execute | `Basalt/execute/3` ∥ scope ∥ receipt ∥ nonce ∥ expiry ∥ target ∥ count ∥ (address ∥ flags) per call account ∥ call data |
 
 The nonce must equal the vault's nonce. The expiry is a slot, nonzero, valid
 through that slot inclusive. A signed success advances the nonce by one in the
@@ -104,7 +105,8 @@ Each call-account byte holds an index into the instruction's account list in
 bits 0 to 5, indexes 0 to 63 (0 is the vault, 1 the receipt, 2 the target, 3
 onward the further accounts), the writable flag in bit 6 and the signer flag in bit 7. The flags
 hashed after each address are writable + 2 × signer. Two bytes that name the
-same account are identical. The target is executable and is not Basalt.
+same account are identical. The target is not Basalt; the runtime refuses a call
+to an account that is not a program.
 
 The nonce advances and the plan clears before the call. After it, the vault
 holds at least the lamports it held before. A failed call reverts the whole
@@ -166,7 +168,9 @@ close it, and closing returns all its lamports to that sponsor.
 
 `withdraw`, `authorize` and `execute` accept a receipt owned by Basalt, at
 stage 8, for the vault's key, whose binding is that of the current request
-under the wallet context. A receipt proves that the key signed one context and
+under the wallet context. A wallet signature names the receipt account that
+carries it, so only the fee key behind that receipt can bring it to the proved
+stage. A receipt proves that the key signed one context and
 message. It grants nothing else. The 93 bytes carry that meaning only in an
 account owned by Basalt, whose instructions are their only writers.
 

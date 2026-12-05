@@ -21,7 +21,7 @@ pub(super) fn chain(wallet: &Wallet, payments: &[(Address, u64)], nonce: u64, ex
 /// Authorize `head` in three transactions; the receipt is closed in the last one.
 pub(super) fn authorize(demo: &mut Demo, label: &str, key: &SlhKey, wallet: Wallet, nonce: u64, expiry: u64, head: [u8; 32]) -> Result<()> {
     let r = Receipt::new(demo.payer.pubkey(), "basalt-receipt-D");
-    let p = key.wallet(&r, &wallet.plan_digest(nonce, expiry, &head))?;
+    let p = key.wallet(&r, &wallet.plan_digest(r.address, nonce, expiry, &head))?;
     let mut tx3 = p.stage(demo, label, vec![], 5, false)?;
     tx3.extend([wallet.authorize(r.address, nonce, expiry, &head), r.close()]);
     let lamports = demo.balance(wallet.address);
@@ -91,7 +91,7 @@ fn plans(demo: &mut Demo, key: &SlhKey) -> Result<()> {
     authorize(demo, "D_before_withdraw", key, wallet, 8, EXPIRY, live)?;
     let r = Receipt::new(demo.payer.pubkey(), "basalt-receipt-D");
     let recipient = recipients[2];
-    let p = key.wallet(&r, &wallet.withdrawal_digest(recipient, AMOUNT, 9, EXPIRY))?;
+    let p = key.wallet(&r, &wallet.withdrawal_digest(r.address, recipient, AMOUNT, 9, EXPIRY))?;
     let mut tx3 = p.stage(demo, "D_withdraw", vec![], 5, false)?;
     tx3.extend([wallet.withdraw(r.address, recipient, AMOUNT, 9, EXPIRY), r.close()]);
     let lamports = demo.balance(wallet.address);
@@ -107,7 +107,7 @@ fn plans(demo: &mut Demo, key: &SlhKey) -> Result<()> {
     demo.fund_vault("D_poor_prefund", poor, floor)?;
     demo.initialize("D_poor_initialize", poor, floor)?;
     let r = Receipt::new(demo.payer.pubkey(), "basalt-receipt-D");
-    let p = key.wallet(&r, &poor.plan_digest(0, EXPIRY, &head))?;
+    let p = key.wallet(&r, &poor.plan_digest(r.address, 0, EXPIRY, &head))?;
     let tx3 = p.stage(demo, "D_poor", vec![], 5, false)?;
     demo.send("D_poor_verify", &tx3)?;
     demo.reject_ix("D_first_plan_rent_check", poor.authorize(r.address, 0, EXPIRY, &head), InsufficientFunds, &[poor.address, r.address])?;

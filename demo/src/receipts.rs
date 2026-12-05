@@ -36,7 +36,7 @@ fn separation(demo: &mut Demo, key: &SlhKey) -> Result<()> {
     let recipient = Keypair::new().pubkey();
     let r = Receipt::new(payer, "basalt-receipt-C");
     let t = [wallet.address, recipient, r.address, stranger.pubkey()];
-    let digest = wallet.withdrawal_digest(recipient, AMOUNT, 0, EXPIRY);
+    let digest = wallet.withdrawal_digest(r.address, recipient, AMOUNT, 0, EXPIRY);
     let p = key.wallet(&r, &digest)?;
     demo.send("C_create_blank", &[r.create(demo)])?;
     demo.reject_ix("C_advance_before_begin", p.advance(0, 1), InvalidAccountData, &t)?;
@@ -94,7 +94,7 @@ fn separation(demo: &mut Demo, key: &SlhKey) -> Result<()> {
     })?;
     demo.reject_ix("C_same_receipt_twice", wallet.withdraw(r.address, recipient, AMOUNT, 0, EXPIRY), InvalidAccountData, &t)?;
 
-    let digest = wallet.withdrawal_digest(recipient, AMOUNT, 1, EXPIRY);
+    let digest = wallet.withdrawal_digest(r.address, recipient, AMOUNT, 1, EXPIRY);
     for (name, context) in [("empty", &b""[..]), ("other", &b"Basalt/wallet/1"[..])] {
         key.proof(&r, context, &digest)?.verify(demo, &format!("C_context_{name}"))?;
         demo.reject_ix(&format!("C_context_{name}_refused"), wallet.withdraw(r.address, recipient, AMOUNT, 1, EXPIRY), Custom(1), &t)?;
@@ -165,7 +165,7 @@ fn generic(demo: &mut Demo, key: &SlhKey, probe: bool) -> Result<()> {
     let wallet = vault(demo, "F", 0xF0, key)?;
     let recipient = Keypair::new().pubkey();
     let t = [wallet.address, recipient, r.address];
-    let digest = wallet.withdrawal_digest(recipient, AMOUNT, 0, EXPIRY);
+    let digest = wallet.withdrawal_digest(r.address, recipient, AMOUNT, 0, EXPIRY);
     key.proof(&r, b"Example/session/1", &digest)?.verify(demo, "F_session_receipt")?;
     demo.reject_ix("F_session_receipt_withdraw", wallet.withdraw(r.address, recipient, AMOUNT, 0, EXPIRY), Custom(1), &t)?;
     demo.reject_ix("F_session_receipt_authorize", wallet.authorize(r.address, 0, EXPIRY, &[7; 32]), Custom(1), &t)?;

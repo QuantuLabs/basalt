@@ -40,7 +40,7 @@ fn refusals(demo: &mut Demo, key: &SlhKey, other: &SlhKey) -> Result<()> {
     let r = Receipt::new(payer, "basalt-receipt-B");
     let w = |amount, nonce, expiry| wallet.withdraw(r.address, recipient, amount, nonce, expiry);
     let t = [wallet.address, recipient, r.address];
-    let p0 = key.wallet(&r, &wallet.withdrawal_digest(recipient, AMOUNT, 0, EXPIRY))?;
+    let p0 = key.wallet(&r, &wallet.withdrawal_digest(r.address, recipient, AMOUNT, 0, EXPIRY))?;
     p0.verify(demo, "B_verify_nonce0")?;
     demo.reject_ix("B_wrong_nonce", w(AMOUNT, 1, EXPIRY), InvalidAccountData, &t)?;
     demo.reject_ix("B_changed_amount", w(AMOUNT + 1, 0, EXPIRY), Custom(1), &t)?;
@@ -74,7 +74,7 @@ fn refusals(demo: &mut Demo, key: &SlhKey, other: &SlhKey) -> Result<()> {
     })?;
     demo.reject_ix("B_replay", w(AMOUNT, 0, EXPIRY), InvalidAccountData, &t)?;
 
-    let digest = wallet.withdrawal_digest(recipient, AMOUNT, 1, EXPIRY);
+    let digest = wallet.withdrawal_digest(r.address, recipient, AMOUNT, 1, EXPIRY);
     other.wallet(&r, &digest)?.verify(demo, "B_other_key")?;
     demo.reject_ix("B_signed_by_other_key", w(AMOUNT, 1, EXPIRY), Custom(1), &t)?;
     for (label, at) in [("head", 100), ("middle_layer", HEAD + 3 * LAYER + 100), ("last_layer", HEAD + 6 * LAYER + 100)] {
@@ -144,7 +144,7 @@ fn rent_minimum(demo: &mut Demo, key: &SlhKey) -> Result<()> {
     let t = [wallet.address, recipient];
     let rent = demo.rent(VAULT_LEN);
     let r = Receipt::new(payer, "basalt-rent-B201");
-    let p = key.wallet(&r, &wallet.withdrawal_digest(recipient, DEPOSIT - rent, 0, EXPIRY))?;
+    let p = key.wallet(&r, &wallet.withdrawal_digest(r.address, recipient, DEPOSIT - rent, 0, EXPIRY))?;
     let mut tx3 = p.stage(demo, "B_rent_floor", vec![], 5, false)?;
     tx3.extend([wallet.withdraw(r.address, recipient, DEPOSIT - rent, 0, EXPIRY), r.close()]);
     demo.accept("B_withdraw_to_rent_minimum", Tx::v1(&tx3), |demo, _| {
@@ -155,7 +155,7 @@ fn rent_minimum(demo: &mut Demo, key: &SlhKey) -> Result<()> {
     let (head, claims) = plan::chain(&plan, &[(recipient, DEPOSIT)], 1, EXPIRY);
     plan::authorize(demo, "B_rent_plan_authorize", key, plan, 0, EXPIRY, head)?;
     let r = Receipt::new(payer, "basalt-rent-B202");
-    key.wallet(&r, &wallet.withdrawal_digest(recipient, rent, 1, EXPIRY))?.verify(demo, "B_rent_zero_verify")?;
+    key.wallet(&r, &wallet.withdrawal_digest(r.address, recipient, rent, 1, EXPIRY))?.verify(demo, "B_rent_zero_verify")?;
     let sysvar = address!("SysvarRent111111111111111111111111111111111");
     let normal = demo.svm.get_account(&sysvar).ok_or("rent sysvar missing")?;
     let mut zero = normal.clone();
@@ -181,7 +181,7 @@ fn nominal(demo: &mut Demo, key: &SlhKey, wallet: Wallet, recipient: Address) ->
     let payer = demo.payer.pubkey();
     let receipt = Receipt::new(payer, "basalt-receipt-A");
     demo.fund_vault("A_prefund_vault", wallet, DEPOSIT)?;
-    let proof = key.wallet(&receipt, &wallet.withdrawal_digest(recipient, AMOUNT, 0, EXPIRY))?;
+    let proof = key.wallet(&receipt, &wallet.withdrawal_digest(receipt.address, recipient, AMOUNT, 0, EXPIRY))?;
     let (before, fees) = (demo.balance(payer), demo.fees);
     let mut tx3 = proof.stage(demo, "A", vec![wallet.initialize(payer)], 5, false)?;
     tx3.extend([wallet.withdraw(receipt.address, recipient, AMOUNT, 0, EXPIRY), receipt.close()]);
@@ -216,7 +216,7 @@ fn splits(demo: &mut Demo, key: &SlhKey, wallet: Wallet, recipient: Address) -> 
         let name = if single { format!("A_split_{split}+{}_one_layer_per_ix", 7 - split) } else { format!("A_split_{split}+{}", 7 - split) };
         let nonce = wallet.nonce(demo)?;
         let paid = demo.balance(recipient);
-        let proof = key.wallet(&receipt, &wallet.withdrawal_digest(recipient, amount, nonce, EXPIRY))?;
+        let proof = key.wallet(&receipt, &wallet.withdrawal_digest(receipt.address, recipient, amount, nonce, EXPIRY))?;
         let mut tx3 = proof.advances(split, 7, single);
         tx3.extend([wallet.withdraw(receipt.address, recipient, amount, nonce, EXPIRY), receipt.close()]);
         let tx2 = proof.advances(0, split, single);

@@ -258,6 +258,7 @@ fn withdraw<'a, H: Runtime<'a>>(
     let loaded = load(h, vault)?;
     let message = logic::withdraw_message(
         &loaded.scope(h, vault),
+        h.address(receipt),
         h.address(recipient),
         amount,
         nonce,
@@ -304,13 +305,14 @@ fn execute<'a, H: Runtime<'a>>(
     if !h.writable(vault) {
         return Err(ProgramError::InvalidArgument);
     }
-    if !h.executable(target) || h.address(target) == h.program_id() {
+    if h.address(target) == h.program_id() {
         return Err(ProgramError::IncorrectProgramId);
     }
 
     let loaded = load(h, vault)?;
     let header = logic::execute_header(
         &loaded.scope(h, vault),
+        h.address(receipt),
         nonce,
         expiry,
         h.address(target),
@@ -445,7 +447,7 @@ fn initialize<'a, H: Runtime<'a>>(
     if !h.writable(payer) || !h.writable(vault) || h.writable(system) {
         return Err(ProgramError::InvalidArgument);
     }
-    if h.address(system) != h.system_id() || !h.executable(system) {
+    if h.address(system) != h.system_id() {
         return Err(ProgramError::IncorrectProgramId);
     }
     if !h.system_owned(vault) || h.data_len(vault) != 0 || h.executable(vault) {
@@ -505,7 +507,13 @@ fn authorize<'a, H: Runtime<'a>>(
         return Err(ProgramError::InvalidArgument);
     }
     let loaded = load(h, vault)?;
-    let message = logic::plan_message(&loaded.scope(h, vault), nonce, expiry, head);
+    let message = logic::plan_message(
+        &loaded.scope(h, vault),
+        h.address(receipt),
+        nonce,
+        expiry,
+        head,
+    );
     let signed = signed(h, receipt, &loaded.key, &[&message])?;
     let next = logic::authorize(
         &loaded.vault,
