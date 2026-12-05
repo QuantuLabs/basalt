@@ -389,6 +389,11 @@ fn normalize(log: &[Value], hang: bool) -> Vec<Value> {
     [&log[..start], &tail[..]].concat()
 }
 
+/// Whether a case closes its folder to writes, which only Unix file modes can do here.
+fn needs_folder_modes(case: &Value) -> bool {
+    case["folder_closed"] == true || case["script"].to_string().contains("\"close_folder\"")
+}
+
 #[test]
 fn flows_match_the_python_client() {
     let state = stub();
@@ -402,6 +407,9 @@ fn flows_match_the_python_client() {
             .as_ref()
             .is_some_and(|only| !only.split(',').any(|n| n == name))
         {
+            continue;
+        }
+        if cfg!(not(unix)) && needs_folder_modes(case) {
             continue;
         }
         {
