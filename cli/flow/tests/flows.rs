@@ -431,7 +431,10 @@ fn flows_match_the_python_client() {
             #[cfg(unix)]
             set_mode(&folder, 0o700);
             if let Some(text) = result["error"].as_str() {
-                result["error"] = json!(text.replace(&folder.display().to_string(), "{FOLDER}"));
+                let shown = text
+                    .replace(&folder.display().to_string(), "{FOLDER}")
+                    .replace("{FOLDER}\\", "{FOLDER}/");
+                result["error"] = json!(shown);
             }
             let mut left: Vec<String> = std::fs::read_dir(&folder)
                 .unwrap()
