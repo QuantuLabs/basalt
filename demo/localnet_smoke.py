@@ -356,7 +356,7 @@ def smoke(state, elf, fixture, prefund_key):
                     and account(receipt, CONFIRMED) is None, "reclaim failed to clear the original receipt")
         retried = action(f"{label}_retry", key, "send", payee, "0.002", "--yes")["result"]
         require(retried["receipt"] == str(receipt)
-                and retried["cost"]["receipt_top_up"] == (rent["receipt"] if reclaim_first else 0)
+                and retried["cost"]["receipt_top_up"] == rent["receipt"]
                 and account(receipt, CONFIRMED) is None, "retry did not reuse and close the receipt")
         final_state(address, payee, DEPOSIT - PAYMENT, PAYMENT, 1)
         return {"wallet": str(address), "recipient": str(payee), "receipt": str(receipt)}
@@ -621,10 +621,11 @@ def smoke(state, elf, fixture, prefund_key):
     print("Confirmed Core asset and ordered plan", file=sys.stderr, flush=True)
 
     wrong_pem, wrong_vault, _ = new("wrong-key")
-    cli("sign", "--key", wrong_pem, "--vault", bytes(vault).hex(), "--recipient", recipient,
+    cli("sign", "--key", wrong_pem, "--vault", bytes(vault).hex(), "--recipient", recipient, "--sponsor", sponsor,
         "--amount", PAYMENT, "--request", 0, "--expires", 10, error="does not match this key")
-    cli("sign", "--key", wrong_pem, "--recipient", recipient, "--amount", PAYMENT,
+    cli("sign", "--key", wrong_pem, "--recipient", recipient, "--amount", PAYMENT, "--sponsor", sponsor,
         "--request", 0, "--expires", 10, "--digest", "00" * 32, error="unrecognized arguments")
+    cli("plan", "--key", wrong_pem, "--cancel", "--request", 0, "--expires", 10, error="Set --sponsor")
     cli("send", "--key", wrong_pem, recipient, "0.002", "--yes", error="Fund the wallet address")
     require(account(wrong_vault, CONFIRMED) is None, "unfunded wallet refusal enrolled it")
     before = account(vault, CONFIRMED)

@@ -112,8 +112,10 @@ class World:
     """Account state answered by the stub while recording."""
 
     def __init__(self, accounts=(), tokens=(), fee_lamports=50_000_000, busy=None, refuse_simulation=False,
-                 genesis=GENESIS, program=None):
+                 genesis=GENESIS, program=None, after_send=()):
         self.genesis, self.program = genesis, program
+        self.after_send = list(after_send)
+        self.slot = SLOT
         self.accounts = {str(a): (owner, data, lamports) for a, owner, data, lamports in accounts}
         self.accounts.setdefault(str(FEE_ADDRESS), (SYSTEM, b"", fee_lamports))
         self.tokens = [{key: value for key, value in token.items() if key != "mint"} for token in tokens]
@@ -124,7 +126,7 @@ class World:
         self.refuse = refuse_simulation
 
     def context(self, value):
-        return {"context": {"apiVersion": "2.3.0", "slot": SLOT}, "value": value}
+        return {"context": {"apiVersion": "2.3.0", "slot": self.slot}, "value": value}
 
     def __call__(self, method, params):
         if self.busy.get(method):
@@ -184,6 +186,10 @@ class World:
                              "returnData": None, "innerInstructions": None, "replacementBlockhash": None})
 
     def sendTransaction(self, wire, options):
+        for address, owner, data, lamports in self.after_send:
+            self.accounts[str(address)] = (owner, data, lamports)
+        self.after_send = []
+        self.slot = SLOT + 1
         return decode_transaction(wire)["signature"]
 
     def getSignatureStatuses(self, signatures, *options):
@@ -216,7 +222,7 @@ def recipient(balance=1_000_000):
 
 def plan_state():
     scope = DOMAIN + bytes(PROGRAM) + bytes(VAULT) + KEY
-    _, details = wallet.payment_plan(scope, 3, SLOT + 1500, [(bytes(RECIPIENT), 1_000_000), (bytes(OTHER), 2_000_000)])
+    _, details = wallet.payment_plan(scope, bytes(FEE_ADDRESS), 3, SLOT + 1500, [(bytes(RECIPIENT), 1_000_000), (bytes(OTHER), 2_000_000)])
     first = details["payments"][0]
     head = hashlib.sha256(wallet.pay_message(scope, bytes(RECIPIENT), 1_000_000, first["nonce"], SLOT + 1500,
                                              bytes.fromhex(first["next"]))).digest()
@@ -315,7 +321,7 @@ SCENARIOS = {
                "--wallet", str(VAULT), "--fees", "fees.json", "--yes"],
               World([opened(nonce=FIRST["nonce"], head=HEAD, expiry=SLOT + 1500), recipient()]), True),
     "sign_offline": (["--local", "sign", "--key", "key.pem", "--request", "7", "--expires", "500000",
-                      "--recipient", str(RECIPIENT), "--amount", "5000"], World(), True),
+                      "--sponsor", str(FEE_ADDRESS), "--recipient", str(RECIPIENT), "--amount", "5000"], World(), True),
     "send_sol_http_429": ([*SEND[:2], str(RECIPIENT), "0.25", *SEND[2:]],
                           World([opened(), recipient()], busy={"getLatestBlockhash": 2}), True),
     "send_sol_later_verbose": ([*SEND[:2], str(RECIPIENT), "0.25", *SEND[2:], "--verbose"],
@@ -338,6 +344,9 @@ SCENARIOS = {
     "send_after_interrupted": ([*SEND[:2], str(RECIPIENT), "0.25", *SEND[2:]], World([
         opened(nonce=5), recipient(), (RECEIPT, str(PROGRAM), b"\x03" + bytes(range(92)), rent(93)),
     ]), True),
+    "send_after_interrupted_used": ([*SEND[:2], str(RECIPIENT), "0.25", *SEND[2:]], World([
+        opened(nonce=5), recipient(), (RECEIPT, str(PROGRAM), b"\x03" + bytes(range(92)), rent(93)),
+    ], after_send=[opened(nonce=6)]), True),
 }
 
 BASALT_ONLY = {
