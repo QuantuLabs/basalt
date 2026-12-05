@@ -316,12 +316,11 @@ theorem begin_empty (w : World n) {c : Callee n} (o : Oracle w c)
 /-- The extracted close handler refuses seeds longer than 32 bytes before reading accounts. -/
 theorem close_overlength (w : World n) {c : Callee n} (o : Oracle w c)
     (slot : U64) (v : Option (Fin n)) (l : Ledger n) (sponsor receipt : Ref n)
-    (s : Slice U8) (over : 32 < s.val.length)
-    (distinct : sponsor.idx ≠ receipt.idx) :
+    (s : Slice U8) (over : 32 < s.val.length) :
     outcome false (basalt.entry.close (runtime w o slot v) l sponsor receipt s) =
       .error .instruction := by
-  rw [close_result w o slot v l sponsor receipt s distinct]
-  simp [closeReceipt_overlength s.val over, Except.map]
+  have long : s.len > 32#usize := by simpa using over
+  simp only [basalt.entry.close, ite_eq_left long, receipt_outcome_ok, errorClass]
 
 /-- The extracted advance handler refuses an empty seed before reading accounts. -/
 theorem advance_empty (w : World n) {c : Callee n} (o : Oracle w c)

@@ -99,8 +99,9 @@ theorem transfer_subcall {c : SysCtx} {ts out : TxState} {src dst : Nat}
 
 variable {n : Nat} {w : Shell.World n}
 
-/-- An actual signed native allocation and the SDK non-executable check imply the Shell
-allocation and the same zero-filled 81-byte record, with the original owner and balance. -/
+/-- Given a represented vault, canonical derivation and the normalized SDK account-info premise that
+the vault is nonexecutable, successful native allocation gives the matching Shell allocation and
+zero-filled 81-byte record. -/
 theorem allocate_subcall {c : SysCtx} {ts out : TxState} {j : Nat} {addr domain key : Shell.Addr}
     {b : U8} {cell : Shell.Cell} {P : Prims} (rep : CellRep cell (ts.acct (c.acctAt j).txIdx))
     (linked : w.derivePda = derivePda P) (found : findPda P w.program domain key = some (addr, b))

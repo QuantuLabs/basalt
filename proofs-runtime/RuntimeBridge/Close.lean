@@ -138,8 +138,9 @@ theorem close_invocation {W : World} {ts out : TxState} {f : Frame} {s r : Shell
         exact ⟨_, close_dispatch reads rep program hash callee oracle slot,
           close_readback reads rep program size read⟩
 
-/-- The close source binding constrains every successful ABI v1 execution of the selected SBF code
-to the checked close inputs and the three ordered refund and clearing stores. -/
+/-- The close contract binds successful ABI-v1 execution to the checked inputs and three ordered
+stores. Applying it to the SDK requires any temporary borrow-marker stores to be absent from the
+observed trace or justified by a normalization preserving its observations. -/
 def PerformsClose (W : World) (before : TxState) (f : Frame) (s r : Shell.Ref n)
     (seed : Shell.Bytes) : Prop :=
   ∀ pushed, push W.prof before f = .ok pushed →

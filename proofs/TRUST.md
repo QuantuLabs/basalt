@@ -52,8 +52,10 @@ already covers its modeled rent minimum.
 An account-level vault is Basalt-owned and decodes as a vault. Other owners may store
 the same public-format bytes. Incoming transfers may credit vaults and receipts.
 Receipt isolation protects verification bytes, ownership and the prescribed close
-refund. A claim that a PDA can sign as an outer sponsor also requires top-level signer
-provenance. [Invocation privileges](../proofs-runtime/TRUST.md#deployment-boundary)
+refund. Using a PDA as sponsor requires effective signer provenance for this
+invocation. The deriving program must supply the PDA signer authority, and each
+intervening call must be permitted to pass that privilege.
+[Invocation privileges](../proofs-runtime/TRUST.md#deployment-boundary)
 
 `Basalt.Sequence` models four core wallet operations on one vault and finitely many
 recipients with distinct addresses separate from the vault. Its caller supplies the
@@ -80,8 +82,10 @@ Signature to `InvalidAccountData`, `InvalidInstructionData` and custom 1, respec
 `ReceiptSound` requires an accepting, reachable receipt to have a context, message
 and signature valid for the recorded key and binding. Under a shared `Slh.HashModel`,
 `Basalt.Link.linked_receipt_layout` and `Basalt.Link.linked_receipt_sound` establish
-these contracts for the linked calls. `Slh.Correctness.receipt_sound` reconstructs
-the signature from the original head and the consecutive groups actually supplied.
+these contracts for the linked calls. For the accepted key and binding,
+`Slh.Correctness.receipt_sound` supplies a context and message with that binding
+and a successful start and consecutive step history ending at the receipt. The
+head and group bytes in that history assemble a signature that verifies under the key.
 `Slh.Whole.verify_eq_spec` equates whole verification with `Slh.Spec.slhVerify` for
 typed keys and signatures and arbitrary context and message slices under that hash
 function. Identification of the mathematical specification with pure SLH-DSA-SHA2-128s
@@ -107,11 +111,16 @@ that signer with the transaction fee payer requires separate evidence. The raw t
 result proves equal sponsor credit and vault debit and preserves every other cell.
 Different sponsor addresses produce different canonical request bytes. For a fixed key
 and receipt, acceptance under both sponsors requires one of the two stated hash collisions.
+Identifying an independently supplied request with the authorized bytes requires
+excluding both a collision in the wallet-context framing and a collision between
+distinct requests with the same digest.
 
 Close accepts raw seeds of zero through 32 bytes. It checks the sponsor signature,
 the derived target address, Basalt ownership and both writable roles. It rejects a
 target of length 81 or 121 whose first eight bytes equal the wallet magic before
-refunding the sponsor. This protects every decodable wallet record. Begin and
+refunding the sponsor. Close preserves every decodable wallet's owner and bytes.
+Such a wallet can receive the refund as sponsor. Every other decodable wallet
+retains its complete cell. Begin and
 advance parse a 16-byte seed and their successful verifier calls require a 93-byte input.
 The shared receipt-input theorem establishes ownership. The refund and complete-cell
 equations retain their participant-distinctness conditions.

@@ -486,7 +486,10 @@ theorem records_four (p : Profile) (ts : TxState) (f : Frame) (v r t u : InstrAc
   simp [records, slots, slotOf, Frame.firstIdx, List.findIdx?_cons, ha,
     vr, vt, vu, rt, ru, tu]
 
-/-- Payments preserve every unchanged peer in layouts containing up to four distinct roles. -/
+/-- For a vault, recipient and up to two peers with pairwise-distinct indices, the copied ABI-v1
+layout, width bounds and ordered store conditions fix each slot’s owner, lamports, logical length
+and data. Both paid slots exist and every peer retains those fields, including a writable sponsor.
+-/
 theorem payment_records_roles (p : Profile) (ts : TxState) (f : Frame)
     (v r : InstrAcct) (tail : List InstrAcct) (bytes : Bytes)
     (ha : f.accounts = v :: r :: tail)

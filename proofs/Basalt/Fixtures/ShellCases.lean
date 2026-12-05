@@ -312,8 +312,8 @@ theorem claim_handler : ∃ x : Claimed world planned 90#u64 vaultRef recipientR
     Basalt.Shell.decision_ok hc, he]
   exact ⟨_, rfl, rfl⟩
 
-/-- For every callee relation and corresponding oracle in Cases.world, raw authorize at slot 90 on
-Cases.entry with vault/receipt references returns Cases.planned. -/
+/-- For every callee and matching oracle in the fixture, authorize at slot 90 with the vault,
+receipt and signing sponsor returns the planned ledger. -/
 theorem authorize_dispatch (c : Callee 6) (o : Oracle world c) :
     dispatch world c o entry 90#u64 [vaultRef, receiptRef, sponsorRef] (2#u8 :: authFields) = .ok planned := by
   have hh := plan_handler
@@ -321,8 +321,8 @@ theorem authorize_dispatch (c : Callee 6) (o : Oracle world c) :
   simp [dispatch, run, route, check, vaultRef, receiptRef, hh,
     planned, Success.ledger, Bind.bind, Except.bind, pure, Except.pure, sponsorRef]
 
-/-- For every callee/oracle, execute opcode-only data [4] on the prepared Cases.planned ledger with
-vault/receipt/target returns instruction error. -/
+/-- For every fixture callee and oracle, execute with only the opcode and the vault, receipt, target
+and sponsor returns an instruction-data error on the planned ledger. -/
 theorem malformed_dispatch (c : Callee 6) (o : Oracle world c) :
     dispatch world c o planned 90#u64 [vaultRef, receiptRef, targetRef, sponsorRef] [4#u8] = .error .instruction := by
   simp [dispatch, run, route, check, vaultRef, receiptRef, targetRef,
@@ -391,13 +391,12 @@ theorem flag_result : meta_flags metaValue = .ok 3#u8 := by
   change Aeneas.Std.Result.ok (1#u8 ||| 2#u8) = Aeneas.Std.Result.ok 3#u8
   congr 1
 
-/-- Certifies parsing metadata byte 192 and converting it to writable-signer flag byte 3 for three
-outer accounts. -/
+/-- For four outer accounts, metadata byte 192 requests a writable signer and encodes those flags as
+byte 3. -/
 def flagReads : FlagReads 4#usize [192#u8] :=
   .cons ⟨metaValue, meta_result, 3#u8, flag_result⟩ .nil
 
-/-- Certifies that metadata byte 192 resolves to the fixture vault among the three outer references.
--/
+/-- Metadata byte 192 selects the vault from the four outer references. -/
 def metaReads : MetaReads [vaultRef, receiptRef, targetRef, sponsorRef] 4#usize [192#u8] :=
   .cons ⟨metaValue, meta_result, vaultRef, by simp [metaValue]⟩ .nil
 

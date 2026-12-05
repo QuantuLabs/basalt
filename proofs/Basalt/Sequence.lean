@@ -200,8 +200,9 @@ theorem runs_exist (c : Context n) (s : State n) (inputs : List (U64 × Request 
     obtain ⟨out,h⟩ := attempt_total c s input.1 input.2
     obtain ⟨final,run⟩ := ih (out.getD s)
     exact ⟨final,.cons (by simp [step,h]) run⟩
-/-- A request is authorized by verification of its canonical message under the enrolled key,
-including any execution suffix, or by a nonzero stored head matching its canonical payment hash. -/
+/-- Withdrawal, authorization and execute verify the digest of the canonical request under the
+enrolled key in the wallet context. Execute includes the supplied suffix. A claim matches the hash
+of the canonical payment to a nonzero stored head. -/
 def Authorized (c : Context n) (s : State n) (q : Request n) : Prop :=
   match q with
   | .withdraw sponsor i a no e sig => ∃ msg, withdraw_message c.scope sponsor (c.address i) a no e = .ok msg ∧

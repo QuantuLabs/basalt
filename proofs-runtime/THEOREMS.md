@@ -17,7 +17,7 @@ Close, withdrawal, claim, initialization, authorization, receipt begin and recei
 | `Basalt.RuntimeBridge.find_pda_canonical` | A successful runtime PDA search returns a derivable address and the greatest working bump. The search tries 255 down to 1. |
 | `Basalt.RuntimeBridge.word64_val` | A runtime natural number below 2⁶⁴ retains its value in a Shell u64. |
 | `Basalt.RuntimeBridge.world_canonical` | The world built from the runtime satisfies the public Shell canonical-PDA condition. |
-| `Basalt.RuntimeBridge.rent_clock` | A coherent runtime decodes the cached eight-byte Clock reply and 16-byte Rent prefix. The length, product, threshold-two rate and u64 bounds give the exact profile reserve. |
+| `Basalt.RuntimeBridge.rent_clock` | For unique keys and a non-System program in a coherent world, length at most 10,485,760, rate at most 879,598,564,933 at threshold two, and u64 rent and slot outputs give the exact profile reserve and slot. The result also identifies both cache prefixes and the eight-byte Clock reply. |
 | `Basalt.RuntimeBridge.shell_cell_rep` | A well-formed runtime account yields the same owner, lamports, logical bytes and executable bit in the Shell. |
 | `Basalt.RuntimeBridge.represented_entry` | A bounded account table with distinct keys and matching lengths has a represented Shell ledger. |
 | `Basalt.RuntimeBridge.frame_refs` | Re-encoding all in-range invocation references preserves indices, order, signer and writable bits. |
@@ -104,7 +104,7 @@ Close, withdrawal, claim, initialization, authorization, receipt begin and recei
 | `Basalt.RuntimeBridge.PaymentBuffer.records_two` | The two distinct claim records serialize the actual vault and recipient accounts. |
 | `Basalt.RuntimeBridge.PaymentBuffer.layout_three` | Three distinct withdrawal references occupy three full loader slots. |
 | `Basalt.RuntimeBridge.PaymentBuffer.records_three` | The withdrawal records serialize the actual vault, recipient and receipt in order. |
-| `Basalt.RuntimeBridge.PaymentBuffer.payment_records` | For a two-role claim or three-role self-funded withdrawal, encoding and ordered balance stores determine every full loader record and include both paid accounts. |
+| `Basalt.RuntimeBridge.PaymentBuffer.payment_records` | For a vault, recipient and optional receipt with pairwise-distinct indices, the copied ABI-v1 layout, width bounds and ordered store conditions give both paid slots and the expected owner, lamports, logical length and data for every account slot. The optional receipt retains all four values. |
 
 ### PaymentTrace
 
@@ -173,7 +173,7 @@ Close, withdrawal, claim, initialization, authorization, receipt begin and recei
 | Lean name | Checked statement |
 | --- | --- |
 | `Basalt.RuntimeBridge.InitBridge.transfer_subcall` | A skipped top-up or successful native System transfer determines the public Shell transfer and matching payer and vault records. |
-| `Basalt.RuntimeBridge.InitBridge.allocate_subcall` | Successful native allocation, the source executable check and canonical vault derivation yield public Shell allocation and the same zero-filled record. |
+| `Basalt.RuntimeBridge.InitBridge.allocate_subcall` | Given a represented vault, canonical derivation and the normalized SDK account-info premise that the vault is nonexecutable, successful native allocation gives the matching Shell allocation and zero-filled 81-byte record. |
 | `Basalt.RuntimeBridge.InitBridge.assign_subcall` | Native assignment from a different owner under the canonical vault derivation gives the public Shell owner update and the same account. |
 
 ### InitStages
@@ -399,36 +399,40 @@ The close fixture uses a constant test digest.
 | `Basalt.RuntimeBridge.ExecuteTrace.translated_member` | Each translated account corresponds to a real first occurrence in the prepared child frame. |
 | `Basalt.RuntimeBridge.ExecuteTrace.omitted_record` | An omitted child index retains the caller’s transaction record through copy-in, authorized child execution and return, even if its caller buffer contains a pending store. |
 | `Basalt.RuntimeBridge.ExecuteSource.Reads.encoder` | Successful execute reads with the sponsor at index 3 and a 225-byte signed header yield the expected vault edits. |
-| `Basalt.RuntimeBridge.ExecuteSource.returned` | The complete account list includes the sponsor at index 3. Successful held and callee checks yield the concrete call and returned ledger for that list. |
+| `Basalt.RuntimeBridge.ExecuteSource.returned` | Given the source reads, matching wire and ordered distinct roles within 64 accounts, the selected child witness, its oracle equation and a successful held comparison, public dispatch, ledger entry and the translated dispatcher all return that child’s ledger. |
 
 ## Additional results
 
 | Lean name | Statement |
 | --- | --- |
 | `Basalt.RuntimeBridge.EnrollmentLedger.program_calls_nonempty` | Allocation and assignment occur even when the conditional funding transfer is skipped. |
-| `Basalt.RuntimeBridge.EnrollmentTrace.vault_plain_of_nonempty` | Nonempty real SDK-call trace supplies the vault nonexecutable fact from its first account info. |
+| `Basalt.RuntimeBridge.EnrollmentTrace.vault_plain_of_nonempty` | The first call in a supplied nonempty normalized enrollment trace carries the account-info premise that the vault is nonexecutable. |
 | `Basalt.RuntimeBridge.EnrollmentEntryFixture.fixture_rent` | The concrete enrollment fixture establishes its staged effective-rent floor. |
 | `Basalt.RuntimeBridge.claim_exit_reserve` | Mathematical profile reserve follows only with explicit equality to the program-computed effective floor. |
 | `Basalt.RuntimeBridge.withdraw_exit_reserve` | Mathematical profile reserve follows only with explicit equality to the program-computed effective floor. |
 | `Basalt.RuntimeBridge.PaymentBuffer.layout_four` | Four distinct sponsored-withdrawal roles occupy four full serialized records. |
-| `Basalt.RuntimeBridge.PaymentBuffer.payment_records_roles` | One read-back result covers tails of length 0, 1 or 2 and preserves every peer record, including writable sponsor. |
+| `Basalt.RuntimeBridge.PaymentBuffer.payment_records_roles` | For a vault, recipient and up to two peers with pairwise-distinct indices, the copied ABI-v1 layout, width bounds and ordered store conditions fix each slot’s owner, lamports, logical length and data. Both paid slots exist and every peer retains those fields, including a writable sponsor. |
 | `Basalt.RuntimeBridge.PaymentBuffer.records_four` | Four distinct sponsored-withdrawal records serialize vault, recipient, receipt and sponsor in order. |
-| `Basalt.RuntimeBridge.raw_withdraw_self_entry` | The extracted three-account withdrawal pays its signing recipient and produces the represented payment ledger. |
+| `Basalt.RuntimeBridge.raw_withdraw_self_entry` | For the matching three-role frame, payload and withdrawal certificate, the input ledger represents the transaction table and public dispatch returns the signing recipient’s payment ledger. Exit representation follows from `Basalt.RuntimeBridge.payment_proc_instruction` under its execution premises. |
 | `Basalt.RuntimeBridge.withdraw_self_dispatch` | Three-role withdrawal dispatch uses the recipient as acting sponsor, preserving self-funded support. |
 | `Basalt.RuntimeBridge.payment_invocation_reserve` | Successful payment invocation covers mathematical profile rent when the effective floor equals that minimum. |
 | `Basalt.RuntimeBridge.payment_proc_instruction_reserve` | Post-pop mathematical reserve coverage requires explicit effective-floor/profile equality. |
-| `Basalt.RuntimeBridge.clock_get_sysvar` | Clock uses its own coherent cached-data getter for exactly eight bytes and requires no rent premise. |
-| `Basalt.RuntimeBridge.clock_get_sysvar_decoded` | The coherent eight-byte Clock getter reply decodes exactly to the bank slot under its u64 bound. |
-| `Basalt.RuntimeBridge.read_rent_coherent` | Coherent Rent bytes and separate u64 width bounds decode the rate and threshold exactly. |
-| `Basalt.RuntimeBridge.rent_get_sysvar` | Coherent Rent cache provides the first 16 bytes containing the rate and threshold bits. |
-| `Basalt.RuntimeBridge.rent_positive` | A successful floor is positive only with a separate positive-floor premise. |
+| `Basalt.RuntimeBridge.clock_get_sysvar_of_prefix` | A cache entry starting with the eight little-endian slot bytes makes the Clock getter return exactly those bytes. |
+| `Basalt.RuntimeBridge.clock_get_sysvar_decoded_of_prefix` | With that eight-byte Clock prefix and a slot below 2⁶⁴, decoding the getter reply returns the natural slot. |
+| `Basalt.RuntimeBridge.rent_get_sysvar_of_prefix` | A Rent cache entry starting with the eight rate bytes and eight threshold bytes makes the getter return exactly those 16 bytes. |
+| `Basalt.RuntimeBridge.read_rent_of_prefix` | With the 16-byte Rent prefix and threshold bits below 2⁶⁴, the read returns the rate modulo 2⁶⁴ and the exact natural threshold bits. |
+| `Basalt.RuntimeBridge.clock_get_sysvar` | The full sysvar cache invariant supplies the slot prefix for the eight-byte Clock getter. |
+| `Basalt.RuntimeBridge.clock_get_sysvar_decoded` | Under the full cache invariant and a slot below 2⁶⁴, the eight-byte Clock reply decodes to that natural slot. |
+| `Basalt.RuntimeBridge.read_rent_coherent` | With the full cache invariant and representable rate and threshold fields, the Rent read returns the rate word and the natural threshold bits. |
+| `Basalt.RuntimeBridge.rent_get_sysvar` | The full sysvar cache invariant supplies the rate and threshold bytes for the 16-byte Rent getter. |
+| `Basalt.RuntimeBridge.rent_positive` | After a successful Rent read and a fitting checked product, a strictly positive minimum returned at a supported threshold gives a strictly positive effective floor. |
 | `Basalt.RuntimeBridge.rent_product_failure` | Overflow of the preliminary checked product yields effective floor zero after successful Rent read. |
 | `Basalt.RuntimeBridge.rent_read_failure` | Failure to read the Rent object yields effective floor zero. |
 | `Basalt.RuntimeBridge.rent_sdk_failure` | Supported SDK refusal yields effective floor zero even if preliminary multiplication fits. |
-| `Basalt.RuntimeBridge.rent_success` | Effective floor equals successful supported SDK minimum only after the independent preliminary product check. |
+| `Basalt.RuntimeBridge.rent_success` | After a successful Rent read, if the preliminary product fits and the supported minimum query succeeds, the effective floor equals the returned word. |
 | `Basalt.RuntimeBridge.sdk_length_failure` | SDK refuses allocation lengths exceeding 10,485,760. |
-| `Basalt.RuntimeBridge.sdk_threshold_one` | For supported threshold 1 and length at most 10,485,760, the SDK minimum equals the u64 word of (128 + length) times the rate. |
-| `Basalt.RuntimeBridge.sdk_threshold_two` | Supported threshold 2 gives the minimum under the SDK rate bound 879,598,564,933. |
+| `Basalt.RuntimeBridge.sdk_threshold_one` | For threshold one and length at most 10,485,760, the model returns the u64 word of (128 + length) times the rate. |
+| `Basalt.RuntimeBridge.sdk_threshold_two` | For threshold two, length at most 10,485,760 and rate at most 879,598,564,933, the model returns the u64 word of twice (128 + length) times the rate. |
 | `Basalt.RuntimeBridge.UpdateBytes.Pair.marker_outside` | Borrow-marker writes outside both loader field spans preserve their complete images. |
 | `Basalt.RuntimeBridge.UpdateBytes.proc_records_three` | Three-role read-back updates only target data and preserves both peers and every other complete record. |
 | `Basalt.RuntimeBridge.UpdateBytes.entry_three` | Three distinct serialized slots supply both preserved peers and the target growth reservation. |

@@ -199,22 +199,22 @@ working [example](examples/session) that opens a trading session.
 
 ## What is checked
 
-- **Lean 4, on the Rust that ships.** The wallet decisions, message encoders
-  and vault codec ([core](core/src/lib.rs)) and the verifier with its receipt
-  ([slh](slh/src/lib.rs)) are extracted with Aeneas. The extracted `verify`
-  returns the result of FIPS 205 SHA2-128s verification for every key,
-  signature, context up to 255 bytes and message up to 256 bytes, and every
-  split of the seven layers into consecutive groups gives the same result as
-  the whole signature. A verified receipt reached through the program's steps
-  implies a valid signature for its key, context and message.
-  [Verifier theorems](slh/proofs/THEOREMS.md) and
-  [assumptions](slh/proofs/TRUST.md).
-- **Account level.** A Lean model of the eight instructions calls those
-  extracted functions: an existing vault changes its data, pays or lends its
-  signature only under a receipt for exactly that request, or a plan link it
-  stored.
-  [Wallet theorems](proofs/THEOREMS.md) and [assumptions](proofs/TRUST.md).
-- **Kernel audit.** 6,573 declarations, each audited down to the kernel for
+- **Verifier.** The Rust verifier and its receipt ([slh](slh/src/lib.rs)) are
+  extracted with Aeneas and proved, under a shared model of SHA-256, to agree
+  with FIPS 205 SHA2-128s verification, for the whole signature and for every
+  split of its seven layers. A receipt at the proved stage carries a valid
+  signature for its key and message.
+  [Verifier theorems](slh/proofs/THEOREMS.md) ·
+  [assumptions](slh/proofs/TRUST.md)
+- **Wallet.** The eight instruction handlers ([program](program/src/entry.rs),
+  [core](core/src/lib.rs)) are extracted the same way. Under the modeled
+  runtime, an instruction that changes a vault's data, pays from it or lends
+  its signature either follows a plan link the vault stored, or carries a
+  request signed by the enrolled key with the sponsor that request names as a
+  signer of the instruction. Hash collisions are excluded as the assumptions
+  state.
+  [Wallet theorems](proofs/THEOREMS.md) · [assumptions](proofs/TRUST.md)
+- **Kernel audit.** Every declaration is checked down to the Lean kernel for
   the three standard axioms. `bash proofs/scripts/check.sh` re-extracts the
   Rust, rebuilds everything and prints the count for each module
   ([how](proofs/CHECKING.md)).

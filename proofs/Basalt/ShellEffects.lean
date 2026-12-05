@@ -132,7 +132,8 @@ def Success.lends (x : Success w c l slot) (i : Fin n) : Prop :=
     v.idx = i ∧ ∃ m ∈ e.callMetas.entries, m.outer.idx = i ∧ m.signer = true
   | _ => False
 
-/-- Exact authorization for the request, or the two distinct framed SHA inputs. -/
+/-- A wallet-context signature verifies the request digest under the given key, or a valid
+signature supplies a distinct frame with the same binding and hash. -/
 def SignedEvidence (crypto : Crypto) (key : Addr) (msg : Bytes) : Prop :=
   (∃ sig, crypto.slhVerify key WALLET_CONTEXT.val (crypto.sha256 msg).val sig = true) ∨
     AttestedCollision crypto key msg

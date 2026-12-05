@@ -243,7 +243,9 @@ set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1800000 in
 -- The extracted branches share a simp list for their Rust result and ledger equations.
 set_option linter.unusedSimpArgs false in
-/-- The production post-parser continuation retains every outcome under its local hash equation. -/
+/-- Given a successful field parse, the ordered vault, receipt, target, sponsor and extras, matching
+call data, at most 64 accounts and the local signed-hash equation, the continuation agrees with the
+shell on the refusal class or complete successful ledger. -/
 theorem execute_parsed_result (w : World n) {c : Callee n} (o : Oracle w c)
     (slot : U64) (l : Ledger n) (v receipt target sponsor : Ref n) (extras : List (Ref n))
     (accounts : Slice (Ref n)) (accounts_eq : accounts.val = v :: receipt :: target :: sponsor :: extras)
@@ -466,7 +468,9 @@ theorem execute_parsed_result (w : World n) {c : Callee n} (o : Oracle w c)
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1800000 in
-/-- Production execute has the shell's complete ledger outcome on its full account list. -/
+/-- On the ordered vault, receipt, target, sponsor and extras with pairwise-distinct indices and at
+most 64 accounts, execute agrees with the shell on the refusal class or complete successful ledger.
+-/
 theorem execute_result (w : World n) {c : Callee n} (o : Oracle w c)
     (slot : U64) (l : Ledger n) (v receipt target sponsor : Ref n) (extras : List (Ref n))
     (fields : Slice U8)

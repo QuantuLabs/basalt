@@ -133,7 +133,10 @@ theorem raw_withdraw_entry (rt : Solanalib.Runtime.World) (s : Solanalib.Runtime
   rw [refs, payload]
   exact withdraw_dispatch c o x distinct
 
-/-- Raw self-funded frame has three distinct roles; recipient is also acting sponsor. -/
+/-- For the matching three-role frame, payload and withdrawal certificate, the input ledger
+represents the transaction table and public dispatch returns the signing recipient’s payment ledger.
+Exit representation follows from `Basalt.RuntimeBridge.payment_proc_instruction` under its execution
+premises. -/
 theorem raw_withdraw_self_entry (rt : Solanalib.Runtime.World) (s : Solanalib.Runtime.TxState)
     (f : Solanalib.Runtime.Frame) (unique : s.keys.Nodup)
     (count : s.accts.length = s.keys.length)

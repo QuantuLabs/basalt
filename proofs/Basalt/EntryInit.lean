@@ -159,7 +159,8 @@ set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
 -- The extracted branches share a simp list for their Rust result and ledger equations.
 set_option linter.unusedSimpArgs false in
-/-- The production initializer and ledger initialization have the same complete outcome. -/
+/-- For three pairwise-distinct role indices, initialization agrees with the shell on the refusal
+class or complete successful ledger. -/
 theorem initialize_result {n : Nat} (w : World n) {c : Callee n} (o : Oracle w c)
     (slot : U64) (i : Option (Fin n)) (l : Ledger n) (p v s : Ref n)
     (fields : Slice U8) (hpv : p.idx ≠ v.idx) (_hps : p.idx ≠ s.idx)

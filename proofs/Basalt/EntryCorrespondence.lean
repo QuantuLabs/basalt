@@ -165,8 +165,9 @@ theorem raw_replay_refused {tag : U8} {fields : Bytes} (wire : data.val = tag ::
     raw_eq_dispatch w laterOracle later laterSlot accounts data ▸ refusal⟩
 
 open ShellPlan ShellHistory in
-/-- A successful extracted authorize installs a plan whose annotated ledger history conforms to
-the intended payment list or contains distinct encoded payments with the same digest. -/
+/-- If a successful authorization installs the canonical fold of the supplied payment list, its
+stated annotated continuation preserves the tracked state and follows the plan, or exhibits distinct
+payment encodings with equal digests. -/
 theorem raw_plan_history_conforms_or_collision {fields : Bytes} (wire : data.val = 2#u8 :: fields)
     (first : raw w o l slot accounts data = .ok out) :
     ∃ (v receipt sponsor : Ref n) (a : Authorized w l slot v receipt sponsor),

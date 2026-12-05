@@ -5,7 +5,7 @@
 | Theorem | Conditions | Statement |
 | --- | --- | --- |
 | `Slh.Whole.verify_eq_spec` | A typed public key and signature, arbitrary context and message slices, and the same hash function on both sides. | The extracted verifier returns exactly the Boolean computed by the mathematical SLH-DSA predicate. [Whole verification](../slh/proofs/Slh/Whole.lean) |
-| `Slh.Correctness.receipt_sound` | A receipt reached by successful start and step calls accepts the given key and binding. | The original context, message, head and recorded chunks reconstruct a signature that verifies under that key and produces that binding. [Receipt correctness](../slh/proofs/Slh/Correctness.lean) |
+| `Slh.Correctness.receipt_sound` | A receipt reached by successful start and step calls accepts the given key and binding. | There exist a context and message with that binding and a successful start and consecutive step history whose bytes assemble a signature that verifies under that key. [Receipt correctness](../slh/proofs/Slh/Correctness.lean) |
 | `Slh.Correctness.receipt_complete` | A 93-byte initial receipt, a valid signature, its exact 2,928-byte head, and any admitted grouping of its seven consecutive tail chunks. | Starting and stepping with those bytes reaches a stage-eight receipt that accepts the key and computed binding. [Receipt correctness](../slh/proofs/Slh/Correctness.lean) |
 | `Basalt.vault_roundtrip_written` | The old bytes decode, storage has the size required by the new vault, and a base vault has zero head and expiry. | Encoding and decoding recover the new nonce, allocation, head and expiry while preserving the original domain, key and bump. [Vault codec](Basalt/CodecRoundTrip.lean) |
 | `Basalt.wallet_withdraw_success` | The extracted withdrawal decision succeeds for the supplied vault, payment, expiry, slot and verification answer. | Withdrawal requires affirmative verification and a live expiry, moves the payment amount, increments the current nonce once and clears the plan. [Wallet decisions](Basalt/Wallet.lean) |
@@ -50,7 +50,7 @@ The finite ledger has injectively represented addresses and runtime-supplied sig
 
 ### Verifier and signed trace scope
 
-The abstract model names the receipt soundness hypothesis, `Basalt.Shell.ReceiptSound`. The sibling Lake project proves the matching FIPS statement in `Slh.Correctness.receipt_sound`. For a reachable, accepting receipt it reconstructs the signature from the original head and the actual consecutive groups, proves the original context/message binding, and establishes `Slh.Spec.slhVerify` for that signature and key. The wallet imports that project through the relative path ../slh/proofs. `Basalt.Link.linked_receipt_sound` and `Basalt.Link.linked_receipt_layout` discharge both contracts for the extracted calls. `Basalt.Link.linked_account_authorization` supplies both to the observed account-model success theorem. `Basalt.EntryLedger.linked_raw_authorization` supplies the production raw-entry corollary. `Basalt.Link.fips_sha256_receipt_sound` selects the verifier project’s concrete SHA-256 implementation. Scope separation applies to the receipt and its bound request. Uniqueness of the message for an independently reprocessed raw signature would require a separate cryptographic assumption.
+The abstract model names the receipt soundness hypothesis, `Basalt.Shell.ReceiptSound`. For a reachable receipt accepting a key and binding, `Slh.Correctness.receipt_sound` gives a context and message with that binding and a successful start and consecutive step history ending at that receipt. The head and group bytes assemble a signature satisfying `Slh.Spec.slhVerify` for that key, context and message. The wallet imports that project through the relative path ../slh/proofs. `Basalt.Link.linked_receipt_sound` and `Basalt.Link.linked_receipt_layout` discharge both contracts for the extracted calls. `Basalt.Link.linked_account_authorization` supplies both to the observed account-model success theorem. `Basalt.EntryLedger.linked_raw_authorization` supplies the production raw-entry corollary. `Basalt.Link.fips_sha256_receipt_sound` selects the verifier project’s concrete SHA-256 implementation. Scope separation applies to the receipt and its bound request. Uniqueness of the message for an independently reprocessed raw signature would require a separate cryptographic assumption.
 
 Signature fragments cross in instruction data; the retained receipt is 93 bytes. Linking discharges the abstract verifier contracts under the common hash interpretation. It does not turn the separate synthetic account fixtures into a concrete accepting linked SHA-256 wallet trace. Inferring signing-key control requires cryptographic unforgeability. Excluding the explicit collision alternatives requires the corresponding cryptographic assumption.
 
@@ -70,7 +70,7 @@ A receipt of length 81 or 121 is refused because the verifier requires exactly 9
 
 ### Runtime correspondence
 
-`Basalt.RuntimeBridge.close_proc_instruction` and `Basalt.RuntimeBridge.payment_proc_instruction` prove close, withdrawal and claim effects for represented accounts under their ABI, memory and program-trace premises. `Basalt.RuntimeBridge.InitStages.initialize_from_subcalls` relates the successful native System subcalls to ledger initialization. The outer caller buffer and final enrollment stores require a separate correspondence.
+`Basalt.RuntimeBridge.close_proc_instruction` and `Basalt.RuntimeBridge.payment_proc_instruction` prove close, withdrawal and claim effects for represented accounts under their ABI, memory and program-trace premises. `Basalt.RuntimeBridge.InitStages.initialize_from_subcalls` relates the successful native System subcalls to ledger initialization. For a represented input under copied ABI v1, the initialization event contract and a successful outer instruction, `Basalt.RuntimeBridge.initialize_proc_instruction` connects the enrollment stores and loader read-back to the post-pop ledger. [Outer initialization theorem](../proofs-runtime/RuntimeBridge/Initialize.lean)
 
 `Basalt.RuntimeBridge.enrollment_bank_presence` proves that a represented enrolled vault stays positive and present in the committed bank under any rent schedule, given aligned unique message keys and prior presence or save eligibility. [Runtime theorems and witnesses](../proofs-runtime/THEOREMS.md)
 
@@ -80,7 +80,7 @@ A receipt of length 81 or 121 is refused because the verifier requires exactly 9
 | --- | --- |
 | `Basalt.wallet_withdraw_success`, `Basalt.wallet_authorize_success`, `Basalt.wallet_execute_success` | `basalt_core.withdraw`, `basalt_core.authorize`, `basalt_core.execute` require the supplied verification answer to be true. |
 | `Basalt.wallet_claim_success`, `Basalt.wallet_claim_empty` | `basalt_core.claim` requires an extended vault, a nonzero head and equality to the supplied link. |
-| `Basalt.Sequence.attempt_success`, `Basalt.Sequence.changed_authorized` | In a four-instruction core ledger, each change requires successful verification on the extracted message, wallet context and key, or a matching nonzero payment commitment. Execute includes the supplied suffix. |
+| `Basalt.Sequence.attempt_success`, `Basalt.Sequence.changed_authorized` | In the four-instruction core ledger, a change requires verification on the digest of the canonical request under the enrolled key in the wallet context, or a matching nonzero payment commitment. The execute digest includes the supplied suffix. |
 | `Basalt.wallet_withdraw_success`, `Basalt.wallet_authorize_success`, `Basalt.wallet_claim_success`, `Basalt.wallet_execute_success` | Each successful transition consumes the current input nonce and increments it by exactly one. |
 | `Basalt.wallet_withdraw_wrong_nonce`, `Basalt.wallet_authorize_wrong_nonce`, `Basalt.wallet_claim_wrong_nonce`, `Basalt.wallet_execute_wrong_nonce` | A request whose nonce differs from the vault nonce returns a Rust refusal. |
 | `Basalt.wallet_withdraw_replay`, `Basalt.wallet_authorize_replay`, `Basalt.wallet_claim_replay`, `Basalt.wallet_execute_replay` | Repeating the request against its own result returns a refusal for every subsequent clock and verification answer or link. |
@@ -161,7 +161,7 @@ These account journeys use a synthetic test verifier. They establish the stated 
 | Uniformity | `Basalt.uniform_empty`, `Basalt.uniform_duplicates`, `Basalt.uniform_positive`, `Basalt.uniform_negative` |
 | Layout | `Basalt.withdraw_message_bytes_witness`, `Basalt.plan_message_bytes_witness`, `Basalt.pay_message_bytes_witness`, `Basalt.execute_header_bytes_witness` |
 | Tags | `Basalt.fixed_messages_distinct_witness` compares actual fixed-length builder outputs. |
-| Execute suffix | `Basalt.execute_suffix_ne_withdraw_message_witness`, `Basalt.execute_suffix_ne_plan_message_witness`, `Basalt.execute_suffix_ne_pay_message_witness`. Their suffixes have 8, 0 and 35 bytes respectively; withdrawal and payment comparisons have equal resulting lengths. |
+| Execute suffix | `Basalt.execute_suffix_ne_withdraw_message_witness`, `Basalt.execute_suffix_ne_plan_message_witness`, `Basalt.execute_suffix_ne_pay_message_witness`. Their suffixes have 8, 0 and 3 bytes respectively. The withdrawal and payment comparisons use equal-length byte strings. |
 | `Basalt.wallet_trace`, `Basalt.Sequence.runs_exist`, `Basalt.Sequence.runs_trace`, `Basalt.Sequence.trace_total` | `Basalt.wallet_trace_witness`, `Basalt.Sequence.witness_trace` |
 | `Basalt.Sequence.runs_nonce`, `Basalt.Sequence.runs_positive`, `Basalt.Sequence.separated_replay` | `Basalt.Sequence.witness_first_success`, `Basalt.Sequence.witness_rent_boundary`, `Basalt.Sequence.witness_replay_refusal` |
 | `Basalt.Sequence.runs_total`, `Basalt.Sequence.paid_total`, `Basalt.Sequence.other_recipient` | `Basalt.Sequence.witness_conservation`, `Basalt.wallet_other_recipient_witness` |
@@ -189,45 +189,45 @@ The constant-hash commitment and plan examples exercise the collision alternativ
 | `Basalt.request_tags` | The exact request labels are Basalt/withdraw/3, Basalt/plan/3, Basalt/execute/3 and Basalt/pay/2. |
 | `Basalt.EntryLedger.sponsor_signs_result` | An acting sponsor needs the signer privilege of its own account reference. |
 | `Basalt.EntryLedger.authorize_result` | The entire production authorize handler equals the shell on every representable input. |
-| `Basalt.EntryLedger.authorize_store_result` | Optional resize and storage produce exactly the shell's input and final data on all returns. |
-| `Basalt.EntryLedger.begin_result` | Begin agrees for every field layout, sponsorship refusal and delegated start result. |
+| `Basalt.EntryLedger.authorize_store_result` | Optional resize and storage agree with the shell on the refusal class or the complete successful ledger. |
+| `Basalt.EntryLedger.begin_result` | For distinct sponsor and receipt indices, begin agrees with the shell on the refusal class or complete successful ledger for every field layout. |
 | `Basalt.EntryLedger.handler_results` | The eight production handlers implement the ledger transitions on their dispatch domains. |
-| `Basalt.EntryLedger.raw_plan_history_conforms_or_collision` | A successful extracted authorize installs a plan whose annotated ledger history conforms to the intended payment list or contains distinct encoded payments with the same digest. |
+| `Basalt.EntryLedger.raw_plan_history_conforms_or_collision` | If a successful authorization installs the canonical fold of the supplied payment list, its stated annotated continuation preserves the tracked state and follows the plan, or exhibits distinct payment encodings with equal digests. |
 | `Basalt.EntryLedger.raw_congr` | Equalities for individual handlers extend to every raw instruction and account slice. |
 | `Basalt.EntryLedger.execute_fields_continue` | The actual execute parser reaches its continuation on the exact local slice equations. |
-| `Basalt.EntryLedger.execute_parsed_result` | The production post-parser continuation retains every outcome under its local hash equation. |
-| `Basalt.EntryLedger.execute_result` | Production execute has the shell's complete ledger outcome on its full account list. |
+| `Basalt.EntryLedger.execute_parsed_result` | Given a successful field parse, the ordered vault, receipt, target, sponsor and extras, matching call data, at most 64 accounts and the local signed-hash equation, the continuation agrees with the shell on the refusal class or complete successful ledger. |
+| `Basalt.EntryLedger.execute_result` | On the ordered vault, receipt, target, sponsor and extras with pairwise-distinct indices and at most 64 accounts, execute agrees with the shell on the refusal class or complete successful ledger. |
 | `Basalt.EntryLedger.execute_parse_refusal` | Every refused field layout returns the instruction error and leaves state untouched. |
-| `Basalt.EntryLedger.initialize_result` | The production initializer and ledger initialization have the same complete outcome. |
+| `Basalt.EntryLedger.initialize_result` | For three pairwise-distinct role indices, initialization agrees with the shell on the refusal class or complete successful ledger. |
 | `Basalt.EntryLedger.load_result` | Production loading agrees with every shell result and preserves the ledger. |
 | `Basalt.EntryLedger.execute_short_fields` | The production execute handler refuses a truncated header without changing the ledger. |
 | `Basalt.EntryLedger.withdraw_length_refusal` | A non-24-byte withdrawal is refused before runtime account operations. |
 | `Basalt.EntryLedger.advance_result` | The advance handler agrees for arbitrary representable fields and distinct accounts. |
-| `Basalt.EntryLedger.close_overlength` | The extracted close handler refuses seeds longer than 32 bytes before reading accounts. |
+| `Basalt.EntryLedger.close_overlength` | The extracted close handler refuses a seed longer than 32 bytes before reading either account, even when both references have the same index. |
 | `Basalt.EntryLedger.close_result` | The close handler agrees for arbitrary representable fields and distinct accounts. |
 | `Basalt.EntryLedger.sponsored_array_result` | Begin and advance pass all sixteen bytes of their parsed seed to the shared check. |
 | `Basalt.EntryLedger.sponsored_result` | Sponsored checks agree, including every refusal, without account mutation. |
-| `Basalt.EntryLedger.rent_floor_result` | The extracted helper returns the effective floor of the represented account length. |
-| `Basalt.EntryLedger.rent_floor_success` | A successful read, product and SDK minimum give the reported floor. |
-| `Basalt.EntryLedger.rent_minimum_failure` | A refused SDK minimum gives a zero floor. |
-| `Basalt.EntryLedger.rent_product_overflow` | An overflowing storage charge gives a zero floor. |
+| `Basalt.EntryLedger.rent_floor_result` | For a representable length with 128 + length ≤ U64.max, the extracted helper returns the effective floor at that length. |
+| `Basalt.EntryLedger.rent_floor_success` | When 128 + length ≤ U64.max, the rate is available and its product with 128 + length fits a u64, the helper returns the available SDK minimum. |
+| `Basalt.EntryLedger.rent_minimum_failure` | For an available rate and 128 + length ≤ U64.max, an unavailable SDK minimum gives a zero floor. |
+| `Basalt.EntryLedger.rent_product_overflow` | For an available rate and 128 + length ≤ U64.max, the floor is zero when (128 + length) times that rate exceeds U64.max. |
 | `Basalt.EntryLedger.rent_read_failure` | A failed rent read gives a zero floor. |
 | `Basalt.EntryLedger.dispatch_authorize` | Opcode 2 retains its explicit sponsor. |
 | `Basalt.EntryLedger.dispatch_execute` | Execute receives the entire account slice, including every extra account in order. |
 | `Basalt.EntryLedger.dispatch_withdraw` | Four-account withdrawal retains its explicit sponsor. |
 | `Basalt.EntryLedger.dispatch_withdraw_self` | Three-account withdrawal uses its recipient as sponsor. |
 | `Basalt.EntryLedger.execute_short` | Short execute fields always return the instruction-data error before account access. |
-| `Basalt.EntryLedger.withdraw_result` | Withdrawal returns the same refusal or the same full ledger as its account transition. |
+| `Basalt.EntryLedger.withdraw_result` | For distinct vault and recipient indices, withdrawal agrees with the shell on the refusal class or complete successful ledger. |
 | `Basalt.Shell.AuthWitness.action_crossing` | Different actions use actual extracted bytes and the same accepted receipt. |
 | `Basalt.Shell.AuthWitness.integrity` | The concrete fixture ledger satisfies receipt integrity under its guarded synthetic crypto. |
 | `Basalt.Shell.AuthWitness.layout` | The concrete test crypto satisfies receipt layout, uniqueness of accepted binding and blank-state rejection, using guarded 93-byte verifier inputs. |
-| `Basalt.execute_header_bytes_witness` | The zero-field execution fixture encodes 225 bytes in tag, scope, sponsor, little-endian nonce and expiry, target, and count-byte order. |
-| `Basalt.plan_message_bytes_witness` | The zero-field plan fixture encodes 221 bytes in tag, scope, sponsor, little-endian nonce and expiry, and head order. |
-| `Basalt.withdraw_message_bytes_witness` | The zero-field withdrawal fixture encodes 233 bytes in tag, scope, sponsor, recipient, little-endian amount, nonce, and expiry order. |
-| `Basalt.execute_suffix_ne_pay_message_witness` | In the zero-field encoding fixture, the execution header followed by three zero bytes differs from the payment message. |
-| `Basalt.execute_suffix_ne_plan_message_witness` | In the zero-field encoding fixture, the execution header with an empty suffix differs from the plan message. |
-| `Basalt.execute_suffix_ne_withdraw_message_witness` | In the zero-field encoding fixture, the execution header followed by eight zero bytes differs from the withdrawal message. |
-| `Basalt.fixed_messages_distinct_witness` | The fixture's zero-field withdrawal, plan, and payment messages encode successfully and are pairwise unequal. |
+| `Basalt.execute_header_bytes_witness` | With zero scope and a distinct sponsor, the fixed 225-byte execute header encodes tag, scope, sponsor, little-endian nonce and expiry, target and count in order. |
+| `Basalt.plan_message_bytes_witness` | With zero scope and a distinct sponsor, the fixed 221-byte plan encodes tag, scope, sponsor, little-endian nonce and expiry, and head in order. |
+| `Basalt.withdraw_message_bytes_witness` | With zero scope and a distinct sponsor, the fixed 233-byte withdrawal encodes tag, scope, sponsor, recipient, and little-endian amount, nonce and expiry in order. |
+| `Basalt.execute_suffix_ne_pay_message_witness` | With zero scope and a distinct execute sponsor, the 225-byte header followed by three zero bytes differs from the 228-byte payment. |
+| `Basalt.execute_suffix_ne_plan_message_witness` | With zero scope and a distinct sponsor, the fixed execute header with an empty suffix differs from the plan message. |
+| `Basalt.execute_suffix_ne_withdraw_message_witness` | With zero scope and a distinct sponsor, the fixed execute header followed by eight zero bytes differs from the withdrawal message. |
+| `Basalt.fixed_messages_distinct_witness` | With zero scope and a distinct sponsor for the signed requests, the fixed withdrawal, plan and payment encodings succeed and are pairwise unequal. |
 | `Basalt.EntryLedger.raw_execute_witness` | The production execute fixture passes the vault as writable and signing to the callee. |
 | `Basalt.EntryLedger.raw_malformed_witness` | The same production opcode with an empty body refuses the instruction. |
 | `Basalt.Sequence.witness_authorize` | In the plan fixture, authorization at slot one expands the 210-lamport base vault, installs the nonzero head with expiry ten, and advances the nonce to one. |
@@ -247,7 +247,7 @@ The constant-hash commitment and plan examples exercise the collision alternativ
 | `Basalt.Shell.Active.planned_reachable` | The concrete initialized, begun and authorized ledger is reachable by the stated raw instructions. |
 | `Basalt.Shell.Active.reachable_nonempty_refusal` | Exhibits a reachable 121-byte vault with nonce 1 and a nonzero plan expiring at 90 whose malformed execute instruction is refused and commits no change. |
 | `Basalt.Shell.Active.sponsor_collision_witness` | Two distinct signing sponsors select the same receipt under the fixture's constant hash. |
-| `Basalt.Shell.Cases.authorize_dispatch` | For every callee relation and corresponding oracle in Cases.world, raw authorize at slot 90 on Cases.entry with vault/receipt references returns Cases.planned. |
+| `Basalt.Shell.Cases.authorize_dispatch` | For every callee and matching oracle in the fixture, authorize at slot 90 with the vault, receipt and signing sponsor returns the planned ledger. |
 | `Basalt.Shell.Cases.authorize_handler` | The sponsor-bearing authorization handler succeeds and identifies the loaded vault and installed plan. |
 | `Basalt.Shell.Cases.claim_core` | The concrete three-lamport claim returns the stated updated vault and recipient balances. |
 | `Basalt.Shell.Cases.claim_handler` | The concrete claim handler succeeds and produces the stated payment certificate. |
@@ -256,7 +256,7 @@ The constant-hash commitment and plan examples exercise the collision alternativ
 | `Basalt.Shell.Cases.execute_preimage` | The concrete execution header concatenates its tag, scope, signing sponsor, nonce, expiry, target and metadata count. |
 | `Basalt.Shell.Cases.flags_result` | Metadata byte 192 resolves to the stated writable/signer flags for a four-account outer list. |
 | `Basalt.Shell.Cases.layout` | The concrete test crypto satisfies receipt layout, uniqueness of accepted binding and blank-state rejection, using guarded 93-byte verifier inputs. |
-| `Basalt.Shell.Cases.malformed_dispatch` | For every callee/oracle, execute opcode-only data [4] on the prepared Cases.planned ledger with vault/receipt/target returns instruction error. |
+| `Basalt.Shell.Cases.malformed_dispatch` | For every fixture callee and oracle, execute with only the opcode and the vault, receipt, target and sponsor returns an instruction-data error on the planned ledger. |
 | `Basalt.Shell.Cases.malformed_rollback` | For every callee/oracle, committing the malformed execute dispatch on Cases.planned returns that exact ledger. |
 | `Basalt.Shell.Cases.meta_result` | Metadata byte 192 selects outer index zero, requesting writability and signer privilege among four outer accounts. |
 | `Basalt.Shell.Cases.metas_result` | The four-account outer list resolves the concrete metadata byte to its vault reference. |
@@ -293,26 +293,26 @@ The constant-hash commitment and plan examples exercise the collision alternativ
 | `Basalt.Shell.Executed.vault_data` | The successful execute output retains the stored vault bytes despite the permitted CPI. |
 | `Basalt.ShellHistory.authorized_state` | If a successful authorization head equals the intended payment fold, its resulting ledger satisfies the tracked plan state for those payments and expiry. |
 | `Basalt.ShellHistory.plan_history_conforms_or_collision` | Given an observed authorization installing the supplied intended payment fold and an annotated continuation history, that history preserves tracked state and conforms to the payments or supplies unequal payment encodings with equal hashes. |
-| `Basalt.ShellHistory.success_conformance` | Each success is handled once, including instructions on every other account. |
+| `Basalt.ShellHistory.success_conformance` | Given a tracked pre-state and a valid plan annotation, success yields the next tracked state and a matching event, or a collision. |
 | `Basalt.Shell.Initialized.enrollment_record` | Successful enrollment turns an empty System-owned vault at the returned PDA into an 81-byte program-owned record with the supplied domain, key and bump, nonce zero, base allocation, and zero plan fields. |
-| `Basalt.Shell.Executed.integrity` | Newly program-owned CPI outputs are zeroed by the runtime reassignment rule. |
-| `Basalt.Shell.Success.integrity` | Aggregate integrity follows every actual successful handler's ledger. |
+| `Basalt.Shell.Executed.integrity` | Execute preserves initial receipt integrity. Permitted.reassigned supplies zero-filled data for accounts newly assigned to Basalt. |
+| `Basalt.Shell.Success.integrity` | Under ReceiptLayout, each successful handler preserves receipt integrity from its input ledger to its output. |
 | `Basalt.Shell.Success.only_initialization` | A non-initialization success cannot create a new program-owned decodable vault. |
 | `Basalt.Shell.Success.wallet_receipt` | Wallet instructions retain old receipt data and owner, including CPI-visible receipts. |
 | `Basalt.Shell.close_reallocate_receipt` | After close, a nonexecutable target is an empty System cell that can be allocated as a blank receipt. |
-| `Basalt.Shell.ReceiptChange.vault_cell` | For a decoded vault distinct from the sponsor, each receipt operation preserves the complete vault cell. A close credits the signing sponsor under its refund equation. |
+| `Basalt.Shell.ReceiptChange.vault_cell` | Begin and advance preserve every decodable wallet cell in full. Close preserves each such cell away from the sponsor. For distinct sponsor and target indices, `Basalt.Shell.ReceiptChange.balances` gives the sponsor’s refund. |
 | `Basalt.Shell.sponsors_share_only_collision` | If two sponsored receipts share an account but differ in sponsor or seed, their sponsor-seed-program byte strings are distinct SHA-256 preimages with the same hash. |
 | `Basalt.Shell.Success.consumed_vault` | The active vault remains enrolled at the incremented nonce. |
 | `Basalt.Shell.Success.frame` | Every account outside the actual input set retains its entire cell. |
 | `Basalt.Shell.Success.vault_identity` | Existing Basalt-owned vaults retain owner and identity bytes through every success. |
 | `Basalt.Shell.Success.vault_resize` | A changed allocation of an existing vault is precisely an authorize growth from 81 to 121. |
-| `Basalt.Shell.Withdrawn.exit_rent` | Payments retain a positive balance covering rent at the exit allocation. |
+| `Basalt.Shell.Withdrawn.exit_rent` | For distinct vault and recipient indices, the withdrawal leaves a positive vault balance covering its effective floor at the exit data length. |
 | `Basalt.Shell.load_complete` | The source checks accept every value satisfying the loaded record interface. |
-| `Basalt.Shell.ReceiptChange.integrity` | The start and step equations preserve receipt integrity. Close transfers the target to the System program. |
+| `Basalt.Shell.ReceiptChange.integrity` | Given ReceiptLayout and initial receipt integrity, begin, advance and close preserve integrity. `Basalt.Shell.ReceiptChange.transition` gives the System owner after close for distinct sponsor and target indices. |
 | `Basalt.Shell.ReceiptChange.receipt_input` | Successful receipt writes retain the program-owner check. |
 | `Basalt.Shell.ReceiptChange.seed_length` | Successful begin and advance use 16 seed bytes. Every successful receipt operation uses at most 32. |
 | `Basalt.Shell.ReceiptChange.target_not_decodable` | Neither verifier input nor a close target can decode as a wallet. |
-| `Basalt.Shell.ReceiptChange.transition` | The state installed by the handler is the output of its actual delegated operation. |
+| `Basalt.Shell.ReceiptChange.transition` | For distinct sponsor and receipt indices, begin and advance install the bytes returned by start or step. Close gives the checked sponsor refund, an empty System-owned target and sponsor writability. |
 | `Basalt.Shell.ReceiptChange.vault_unchanged` | Decoded wallets keep owner and data, including a sponsor receiving a refund. |
 | `Basalt.Shell.closeReceipt_kind` | A successful close handler can only return the close constructor. |
 | `Basalt.Shell.closeReceipt_overlength` | Close refuses seeds exceeding Solana's 32-byte bound before account access. |
@@ -326,10 +326,10 @@ The constant-hash commitment and plan examples exercise the collision alternativ
 | `Basalt.Shell.Withdrawn.core` | The successful account certificate satisfies the corresponding extracted core success facts. |
 | `Basalt.Shell.Withdrawn.decoded` | With distinct vault and recipient indices, the updated withdrawal record decodes with the new nonce and preserves its enrollment identity. |
 | `Basalt.Shell.Withdrawn.total` | With distinct vault and recipient indices, withdrawal conserves total ledger lamports. |
-| `Basalt.Shell.Success.active_role` | The active wallet is the actual first raw account, preserving all its outer flags. |
+| `Basalt.Shell.Success.active_role` | For a success with an active wallet index, the first reference in the certificate’s inputs has that index. |
 | `Basalt.Shell.authorize_fields` | A successful authorization certificate retains exactly the supplied raw field bytes. |
 | `Basalt.Shell.close_fields` | A successful close certificate retains exactly the supplied raw seed bytes. |
-| `Basalt.Shell.execute_account_bounds` | An admitted execute instruction has at most 64 outer accounts and at most 61 CPI entries. |
+| `Basalt.Shell.execute_account_bounds` | An admitted execute instruction has at most 64 outer accounts and 61 CPI entries. The role list from `Basalt.Shell.run_envelope` has four fixed accounts, leaving room for at most 60 extras. |
 | `Basalt.Shell.route_count_refused` | Each recognized tag enforces its own account-list shape. |
 | `Basalt.Shell.route_wire` | A returned route certificate retains tag, account roles, and the original parameter bytes. |
 | `Basalt.Shell.run_short_plan_refused` | A nonempty one-byte plan envelope is refused before loading any account state. |

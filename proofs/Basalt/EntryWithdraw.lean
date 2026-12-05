@@ -24,7 +24,8 @@ set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1500000 in
 -- The extracted branches share a simp list for their Rust result and ledger equations.
 set_option linter.unusedSimpArgs false in
-/-- Withdrawal returns the same refusal or the same full ledger as its account transition. -/
+/-- For distinct vault and recipient indices, withdrawal agrees with the shell on the refusal class
+or complete successful ledger. -/
 theorem withdraw_result {n : Nat} (w : World n) {c : Callee n} (o : Oracle w c)
     (slot : U64) (first : Option (Fin n)) (l : Ledger n) (v r t sponsor : Ref n) (fields : Slice U8)
     (distinct : v.idx ≠ r.idx) :
