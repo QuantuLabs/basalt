@@ -274,18 +274,15 @@ def request_digest(key, message):
 
 def sign_request(pem, key, message):
     digest = request_digest(key, message)
-    # Reuse the same PEM bytes for signing. The digest travels over a separate pipe.
-    read_fd, write_fd = os.pipe()
-    try:
-        with os.fdopen(write_fd, "wb") as message:
-            message.write(digest)
+    # The PEM travels on standard input; the digest is a regular file, whose size OpenSSL reads.
+    with tempfile.TemporaryDirectory() as folder:
+        name = os.path.join(folder, "digest")
+        with open(name, "wb") as file:
+            file.write(digest)
         signature = openssl(
             "pkeyutl", "-sign", "-rawin", "-inkey", "/dev/stdin", "-passin", "pass:",
-            "-pkeyopt", f"context-string:{WALLET_CONTEXT}",
-            "-in", f"/dev/fd/{read_fd}", data=pem, pass_fds=(read_fd,),
+            "-pkeyopt", f"context-string:{WALLET_CONTEXT}", "-in", name, data=pem,
         )
-    finally:
-        os.close(read_fd)
     if len(signature) != SIGNATURE_BYTES:
         raise ValueError(f"expected a {SIGNATURE_BYTES}-byte signature")
     check_signature(key, digest, signature)
@@ -615,6 +612,9 @@ def send(args, rpc, program, wallet, payer, sign):
             extra_rent = max(0, rent - (account[2] if account else 0))
             description += (f"\nThe recipient needs a token account. It keeps {rent:,} lamports, "
                             f"with {extra_rent:,} from the fee address.")
+            if extra_rent < rent:
+                description += (f"\nIf that address is emptied before the send lands, "
+                                f"the fee address pays all {rent:,} lamports.")
         else:
             description += (f"\nIf the recipient closes that token account before the send lands, "
                             f"reopening it takes {_minimum_balance(rpc, space):,} lamports from the fee address.")

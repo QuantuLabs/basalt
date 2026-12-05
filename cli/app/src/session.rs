@@ -1355,6 +1355,13 @@ impl Session {
 
     fn receive(&self, wallet: &Wallet) {
         self.title(RECEIVE_TITLE);
+        let now = self.paths("assets").and_then(|(key, _)| {
+            crate::commands::wallet_key(&key, &wallet.profile).map(|(_, _, address)| address)
+        });
+        if !wallet.unread && now.is_ok_and(|address| address.to_string() != wallet.address) {
+            println!("  {CHANGED}");
+            return;
+        }
         print!("{}", receive_text(wallet));
     }
 

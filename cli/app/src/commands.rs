@@ -791,12 +791,21 @@ pub fn send(
                 grouped(rent),
                 grouped(extra_rent)
             );
+            if extra_rent < rent {
+                description += &format!(
+                    "\nIf that address is emptied before the send lands, the fee address pays all {} lamports.",
+                    grouped(rent)
+                );
+            }
             let mut text = format!(
                 "{} SOL for the recipient's new token account",
                 sol(rent.into())
             );
             if extra_rent < rent {
-                text += &format!("; {} SOL of it from the fee key", sol(extra_rent.into()));
+                text += &format!(
+                    "; {} SOL of it from the fee key, up to all of it if that address is emptied before the send lands",
+                    sol(extra_rent.into())
+                );
             }
             rows.push(("Account", text));
         } else {
