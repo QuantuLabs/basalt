@@ -109,7 +109,14 @@ fn already_here(key: &Key, dest: &Path) -> Result<bool, Fail> {
         return Ok(false);
     }
     match read(dest) {
-        Ok(found) if found.wallet == key.wallet && found.public == key.public => Ok(true),
+        Ok(found) if found.wallet == key.wallet && found.public == key.public => {
+            if key.wallet {
+                read_key(dest)?;
+            } else {
+                read_fee_key(dest)?;
+            }
+            Ok(true)
+        }
         _ => refuse(format!(
             "{} already holds another key. Move it away first, then import again.",
             tilde(dest)

@@ -99,11 +99,13 @@ start it creates the wallet key and a fee key in `~/.basalt`.
   Tokens go to the wallet's associated token account and Core assets name the
   wallet as owner. Some tools ask before sending tokens to a program address:
   with `spl-token transfer`, add `--allow-non-system-account-recipient`.
-- **Sending** asks for the asset, the amount and the recipient, shows a review, then asks.
+- **Sending** asks for the asset, the amount and the recipient, then shows a
+  review and asks before anything is sent.
 
 ### The command line
 
-The screen sends, receives and manages plans; signing offline (`sign`, `keygen`) is on the command line:
+Every action of the screen is also a command, and offline signing (`sign`,
+`keygen`) exists only here:
 
 ```sh
 basalt send 0.5 SOL RECIPIENT             # SOL
@@ -221,8 +223,9 @@ working [example](examples/session) that opens a trading session.
   C implementation by `pqs/tests/differential.py`.
 - **Mainnet.** Every command and the wallet screen, from an empty folder
   through the public RPC: sends of SOL, SPL and Token-2022 tokens, a payment
-  plan and its two claims, an interrupted send reclaimed, token accounts
-  closed. 829 requests, none refused, recorded in
+  plan with its claims and its cancellation, an interrupted send reclaimed,
+  token accounts closed, the keys removed and imported again from a backup.
+  995 requests, none refused, recorded in
   [`demo/mainnet.json`](demo/mainnet.json).
 - **Devnet.** Sends of every supported asset kind, a payment plan with its
   replacement and cancellation, an interrupted send resumed and one reclaimed,

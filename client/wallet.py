@@ -16,6 +16,7 @@ import tempfile
 SCHEME = "SLH-DSA-SHA2-128s"
 SIGNATURE_BYTES = 7856
 WALLET_CONTEXT = "Basalt/wallet/2"
+NOT_A_KEY = "This is not a Basalt wallet key file. Expected the unencrypted PEM file written by basalt new."
 HOMEBREW_OPENSSL = "/opt/homebrew/opt/openssl@3/bin/openssl"
 # DER SubjectPublicKeyInfo header for id-slh-dsa-sha2-128s and a 32-byte key.
 PUBLIC_KEY_HEADER = bytes.fromhex("3030300b0609608648016503040314032100")
@@ -39,6 +40,10 @@ def openssl(*args, data=b"", pass_fds=()):
 
 
 def public_key(pem):
+    try:
+        openssl("pkey", "-passin", "pass:", "-check", "-noout", data=pem)
+    except ValueError:
+        raise ValueError(NOT_A_KEY) from None
     der = openssl("pkey", "-passin", "pass:", "-pubout", "-outform", "DER", data=pem)
     if len(der) != len(PUBLIC_KEY_HEADER) + 32 or not der.startswith(PUBLIC_KEY_HEADER):
         raise ValueError(f"expected a {SCHEME} key")
@@ -51,8 +56,15 @@ def public_key(pem):
 def read_key(path):
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, "rb") as file:
-        if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
+        info = os.fstat(file.fileno())
+        if not stat.S_ISREG(info.st_mode):
             raise ValueError("key must be a regular file")
+        if info.st_uid != os.getuid():
+            raise ValueError(f"The key file {path} belongs to another user. Use a key file you own.")
+        if info.st_mode & 0o077:
+            raise ValueError(
+                f"The key file {path} must be closed to other users. Fix it with: chmod 600 {path}"
+            )
         return file.read()
 
 
@@ -271,7 +283,24 @@ def sign_request(pem, key, message):
         os.close(read_fd)
     if len(signature) != SIGNATURE_BYTES:
         raise ValueError(f"expected a {SIGNATURE_BYTES}-byte signature")
+    check_signature(key, digest, signature)
     return digest, signature
+
+
+def check_signature(key, digest, signature):
+    """Refuses a signature the wallet key's public half does not verify."""
+    with tempfile.TemporaryDirectory() as folder:
+        names = [os.path.join(folder, name) for name in ("key", "digest", "signature")]
+        for name, data in zip(names, (PUBLIC_KEY_HEADER + key, digest, signature)):
+            with open(name, "wb") as file:
+                file.write(data)
+        try:
+            openssl(
+                "pkeyutl", "-verify", "-rawin", "-pubin", "-keyform", "DER", "-inkey", names[0],
+                "-pkeyopt", f"context-string:{WALLET_CONTEXT}", "-in", names[1], "-sigfile", names[2],
+            )
+        except ValueError:
+            raise ValueError("The wallet key did not produce a valid signature. Nothing was sent.") from None
 
 
 def _private_directory(path, create):

@@ -826,21 +826,6 @@ fn named_network(words: &[String]) -> Option<String> {
     found
 }
 
-/// Removes an option and its value from these words, as `--name VALUE` or `--name=VALUE`.
-fn without(words: &[String], names: &[&str], valued: bool) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut at = 0;
-    while let Some(word) = words.get(at) {
-        at += 1;
-        if names.contains(&word.as_str()) {
-            at += usize::from(valued);
-        } else if !(valued && names.iter().any(|n| word.starts_with(&format!("{n}=")))) {
-            out.push(word.clone());
-        }
-    }
-    out
-}
-
 fn has(words: &[String], name: &str) -> bool {
     words
         .iter()
@@ -873,21 +858,29 @@ pub fn claim_words(line: &str, network: &str, options: &[String]) -> Result<Vec<
             ));
         }
     }
-    let rest = without(
-        &without(&rest, &["--local", "--devnet"], false),
-        &["--network"],
-        true,
-    );
-    let rest = without(&rest, &["--rpc", "--key", "--fees"], true);
-    let mut kept = options.to_vec();
-    if has(&rest, "--priority-fee") {
-        kept = without(&kept, &["--priority-fee"], true);
+    let mut data = words(&["claim"]);
+    let mut at = 0;
+    while let Some(word) = rest.get(at) {
+        at += 1;
+        let name = word.split('=').next().unwrap_or(word);
+        let joined = word.contains('=');
+        match name {
+            "--request" | "--next" | "--wallet" => {
+                data.push(word.clone());
+                if !joined {
+                    data.push(rest.get(at).ok_or(NOT_CLAIM)?.clone());
+                    at += 1;
+                }
+            }
+            "--network" | "--rpc" | "--key" | "--fees" | "--priority-fee" => {
+                at += usize::from(!joined)
+            }
+            "--local" | "--devnet" | "--verbose" | "--yes" => {}
+            _ if word.starts_with('-') => return Err(NOT_CLAIM.into()),
+            _ => data.push(word.clone()),
+        }
     }
-    Ok(words(&["claim"])
-        .into_iter()
-        .chain(rest)
-        .chain(kept)
-        .collect())
+    Ok(data.into_iter().chain(options.iter().cloned()).collect())
 }
 
 /// These words with the session's priority fee when they send and do not name one.
@@ -2339,6 +2332,14 @@ mod tests {
         let got = claim_words(&fees, "devnet", &mine).unwrap();
         assert!(
             got.contains(&"mine.json".to_string()) && !got.contains(&"/a b/fees.json".to_string())
+        );
+        let pushed = format!("basalt claim --yes --priority-fee 9 --rpc=https://x.example {tail}");
+        let mut expected = want(&[]);
+        expected.extend(opts.clone());
+        assert_eq!(claim_words(&pushed, "devnet", &opts), Ok(expected));
+        assert_eq!(
+            claim_words(&format!("basalt claim --other {tail}"), "devnet", &opts),
+            Err(NOT_CLAIM.into())
         );
         let local = format!("basalt --local claim {tail}");
         assert_eq!(

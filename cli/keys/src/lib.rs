@@ -272,6 +272,10 @@ pub fn create_key(path: &Path) -> Result<[u8; 32], Error> {
     let (_, secret) = KG::keygen_from_seed::<16>(&*random()?, &*random()?, &*random()?);
     let pem = private_pem(&Zeroizing::new(secret.into_bytes()));
     let key = public_key(&pem)?;
+    let trial = private_key(&pem)?
+        .try_sign(&[0; 32], WALLET_CONTEXT.as_bytes(), true)
+        .map_err(|_| invalid(format!("Could not sign with the {SCHEME} wallet key.")))?;
+    check_signature(&key, &[0; 32], &trial)?;
     save_key(path, &pem)?;
     Ok(key)
 }

@@ -147,6 +147,18 @@ def spl(*args):
     return run("spl-token", *endpoint(), "--fee-payer", PAYER, *args, env=dict(os.environ, HOME=WORK))
 
 
+def closed(address, *args):
+    """A cleanup command of spl-token that closes `address`, repeated until the account is gone."""
+    for _ in range(4):
+        try:
+            return spl(*args)
+        except Failed:
+            time.sleep(5)
+            if call("getAccountInfo", [address, {"commitment": "confirmed", "encoding": "base64"}])["value"] is None:
+                return ""
+    return spl(*args)
+
+
 def fresh(name):
     """A new keypair file in WORK and its address."""
     path = os.path.join(WORK, f"{name}.json")
@@ -1039,9 +1051,9 @@ def cleanup():
         if name == "send-token-2022-fee":
             spl("withdraw-withheld-tokens", dest, dest, "--withdraw-withheld-authority", PAYER)
         spl("burn", dest, "ALL", "--owner", owner)
-        spl("close", "--address", dest, "--owner", owner, "--recipient", J.funder)
+        closed(dest, "close", "--address", dest, "--owner", owner, "--recipient", J.funder)
     for mint in (J.t22, J.t22f):
-        spl("close-mint", mint, "--close-authority", PAYER, "--recipient", J.funder)
+        closed(mint, "close-mint", mint, "--close-authority", PAYER, "--recipient", J.funder)
     if lamports(J.p1):
         sol("transfer", "--from", os.path.join(WORK, "p1.json"), J.funder, "ALL", "--allow-unfunded-recipient")
     if lamports(J.r1):
