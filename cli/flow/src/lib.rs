@@ -572,10 +572,18 @@ fn nonce_now(rpc: &Rpc, program: &Pubkey, wallet: &Vault) -> Result<u64, Error> 
 /// The confirmed slot, the block height and the wallet's request number, from a wallet read not older than that slot.
 fn observe(rpc: &Rpc, program: &Pubkey, wallet: &Vault) -> Result<(u64, u64, u64), Error> {
     let (slot, height) = slot_and_height(rpc)?;
-    let (account, at) = read_account_at(rpc, &wallet.address)?;
-    if at.is_none_or(|at| at < slot) {
-        return Err(Error::Rpc(BEHIND.into()));
-    }
+    let mut left = basalt_net::BEHIND_READS;
+    let account = loop {
+        let (account, at) = read_account_at(rpc, &wallet.address)?;
+        if at.is_some_and(|at| at >= slot) {
+            break account;
+        }
+        if left == 0 {
+            return Err(Error::Rpc(BEHIND.into()));
+        }
+        left -= 1;
+        std::thread::sleep(basalt_net::BEHIND_PAUSE);
+    };
     let vault = vault_from(
         account,
         program,
@@ -631,6 +639,8 @@ fn wait_pending(
     {
         return Ok(());
     }
+    let deadline =
+        std::time::Instant::now() + std::time::Duration::from_secs_f64(2.0 * WATCH_SECONDS);
     let (mut fails, mut told) = (0, false);
     loop {
         match observe(rpc, program, wallet) {
@@ -664,9 +674,9 @@ fn wait_pending(
             }
             Err(_) => fails += 1,
         }
-        if fails >= WATCH_FAILS {
+        if fails >= WATCH_FAILS || std::time::Instant::now() >= deadline {
             return Err(Error::Rpc(format!(
-                "The endpoint does not answer, so nothing was signed and the pending send of request {} is kept: run the command again in a moment.",
+                "The endpoint does not answer, so nothing was signed and the pending send of request {} is kept: run the command again in a moment, or use another endpoint with --rpc.",
                 found.request
             )));
         }

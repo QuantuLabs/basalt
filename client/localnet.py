@@ -872,9 +872,13 @@ def _drop_pending(path, request, last_slot=None):
 def _observe(rpc, program, wallet):
     """The confirmed slot, the block height and the wallet's request number, from a wallet read not older than that slot."""
     slot, height = slot_and_height(rpc)
-    account, at = read_account_at(rpc, wallet.address)
-    if at is None or at < slot:
-        raise ValueError(BEHIND)
+    for left in range(BEHIND_READS, -1, -1):
+        account, at = read_account_at(rpc, wallet.address)
+        if at is not None and at >= slot:
+            break
+        if not left:
+            raise ValueError(BEHIND)
+        time.sleep(BEHIND_PAUSE)
     return slot, height, _vault_from(account, program, wallet.domain, wallet.key, wallet.address).nonce
 
 
@@ -885,6 +889,7 @@ def _wait_pending(rpc, program, wallet, progress):
     if fields is None or (fields["wallet"], fields["network"]) != (str(wallet.address), PENDING_NETWORK):
         return
     request, last, last_height = fields["request"], fields["last_slot"], fields["last_block_height"]
+    deadline = time.monotonic() + 2 * WATCH_SECONDS
     fails, told = 0, False
     while True:
         try:
@@ -906,9 +911,9 @@ def _wait_pending(rpc, program, wallet, progress):
                 progress(f"An earlier send of request {request} of this wallet can still land "
                          f"until block height {last_height}. Waiting.")
                 told = True
-        if fails >= WATCH_FAILS:
+        if fails >= WATCH_FAILS or time.monotonic() >= deadline:
             raise ValueError(f"The endpoint does not answer, so nothing was signed and the pending send of request "
-                             f"{request} is kept: run the command again in a moment.")
+                             f"{request} is kept: run the command again in a moment, or use another endpoint with --rpc.")
         time.sleep(WATCH_INTERVAL)
 
 

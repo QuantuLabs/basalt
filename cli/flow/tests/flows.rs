@@ -373,8 +373,12 @@ fn run(case: &Value, f: &Fixed) -> (Value, Vec<Value>) {
 
 fn normalize(log: &[Value], hang: bool) -> Vec<Value> {
     let start = if hang {
-        log.iter()
-            .position(|entry| entry["body"]["method"] == "getSignatureStatuses")
+        let at = |method: &str| {
+            log.iter()
+                .position(|entry| entry["body"]["method"] == method)
+        };
+        at("getSignatureStatuses")
+            .or_else(|| at("getEpochInfo"))
             .unwrap()
     } else {
         log.len()

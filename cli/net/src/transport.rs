@@ -410,8 +410,9 @@ fn floors() -> &'static std::sync::Mutex<HashMap<String, u64>> {
 }
 
 /// A node behind the latest confirmation is asked again this many times.
-const BEHIND_READS: usize = 5;
-const BEHIND_PAUSE: Duration = Duration::from_millis(400);
+pub const BEHIND_READS: usize = 5;
+/// Time between two such reads.
+pub const BEHIND_PAUSE: Duration = Duration::from_millis(400);
 
 /// Repeats `read` while its answer comes from a slot before `floor`, or names no slot once a floor is set;
 /// after the repeats, a `strict` read is refused and any other read's last answer stands.

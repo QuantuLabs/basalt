@@ -5,7 +5,7 @@ pub mod pace;
 mod transport;
 
 pub use chain::*;
-pub use transport::{forget, on_long_wait, Rpc, BUSY_WAIT, BUSY_WAITS};
+pub use transport::{forget, on_long_wait, Rpc, BEHIND_PAUSE, BEHIND_READS, BUSY_WAIT, BUSY_WAITS};
 
 use basalt_base::{Error, Pubkey, Reader};
 use core::fmt;

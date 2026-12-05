@@ -332,6 +332,12 @@ CASES = [
                getEpochInfo=[epoch(SLOT + 151)],
                getAccountInfo=[vault_account(81, 4, 10 ** 9), vault_account(81, 4, 10 ** 9),
                                vault_account(81, 5, 10 ** 9, SLOT + 151)]),
+    relay_case("pending_wallet_read_again", vault=(81, 4, 10 ** 9), pending=PENDING(4, 1150),
+               getEpochInfo=[epoch(SLOT + 151)],
+               getAccountInfo=[vault_account(81, 4, 10 ** 9), vault_account(81, 4, 10 ** 9, SLOT + 150),
+                               vault_account(81, 5, 10 ** 9, SLOT + 151)]),
+    relay_case("pending_height_stands_still", vault=(81, 4, 10 ** 9), pending=PENDING(4, 1150), hang=True,
+               getAccountInfo=[vault_account(81, 4, 10 ** 9)]),
     relay_case("pending_wallet_behind", vault=(81, 4, 10 ** 9), pending=PENDING(5, 1150)),
     relay_case("pending_earlier_landed", vault=(81, 5, 10 ** 9), pending=PENDING(4, 1150),
                getAccountInfo=[vault_account(81, 5, 10 ** 9)]),
@@ -496,7 +502,8 @@ def run(stub, case):
     localnet.PENDING_DIR = None
     log = stub.log
     if case.get("hang"):
-        start = next(i for i, entry in enumerate(log) if entry["body"]["method"] == "getSignatureStatuses")
+        methods = [entry["body"]["method"] for entry in log]
+        start = methods.index("getSignatureStatuses" if "getSignatureStatuses" in methods else "getEpochInfo")
         tail = {entry["sha256"]: entry for entry in log[start:]}
         log = log[:start] + [tail[key] for key in sorted(tail)]
     return {**case, "events": events, "requests": log, **result}
