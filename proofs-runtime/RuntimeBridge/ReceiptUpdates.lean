@@ -61,13 +61,13 @@ theorem receipt_edits (old out : Slice U8) (before : old.length = 93) (size : ou
   · simp [Admitted,Edit.Fits,full,ha,hw]
   · simp [Edit.apply,full,writeAt,hw,List.drop_eq_nil_of_le (Nat.le_of_eq ha)]
 
-/-- The signer, derived address, account owner, size, writable and nonexecutable checks suffice
+/-- The signer, derived address, account owner and writable checks suffice
 for the exact public sponsored-receipt routine. -/
 private theorem sponsored {n : Nat} {w : Shell.World n} {l : Shell.Ledger n} {s r : Shell.Ref n}
-    {seed : Shell.ReceiptSeed} (h : Shell.SponsoredReceipt w l s r seed) :
+    {seed : Shell.Bytes} (h : Shell.SponsoredReceipt w l s r seed) :
     Shell.sponsoredReceipt w l s r seed = .ok h := by
   simp only [Shell.sponsoredReceipt,Shell.check,dite_eq_left h.signer,dite_eq_left h.writable,
-    dite_eq_left (And.intro h.owner (And.intro h.length h.nonexec)),dite_eq_left h.derived,
+    dite_eq_left h.owner,dite_eq_left h.derived,
     Bind.bind,Except.bind,pure,Except.pure]
 
 /-- Both receipt operations return a linked verifier image, with the six field writes addressed
@@ -118,7 +118,7 @@ theorem begin_proc_instruction {W : World} {before after : TxState} {f : Frame}
     (parsed : Shell.ReceiptBeginFields) (parse : Shell.parseReceiptBegin fields = .ok parsed)
     (checks : Shell.SponsoredReceipt (shellWorld W before.keys unique
       (before.key f.programIdx) program)
-      l s r parsed.seed) (out : Slice U8)
+      l s r parsed.seed.val) (out : Slice U8)
     (start : @Link.start (hashModel W.prims) (l r.idx).data parsed.key parsed.context parsed.message
       parsed.head.val = .ok out)
     (rep : Represents (shellWorld W before.keys unique (before.key f.programIdx) program) l before)
@@ -131,7 +131,7 @@ theorem begin_proc_instruction {W : World} {before after : TxState} {f : Frame}
     Shell.beginReceipt w l s r fields = .ok (.begin fields parsed parse checks out start) ∧
       Outcome w oracle l (word64 W.sysvars.clock.slot) refs wire r out before after := by
   let w := shellWorld W before.keys unique (before.key f.programIdx) program
-  change Shell.SponsoredReceipt w l s r parsed.seed at checks
+  change Shell.SponsoredReceipt w l s r parsed.seed.val at checks
   have source : w.crypto.start (l r.idx).data parsed.key parsed.context parsed.message
       parsed.head.val = .ok out := start
   have handler : Shell.beginReceipt w l s r fields = .ok
@@ -142,7 +142,7 @@ theorem begin_proc_instruction {W : World} {before after : TxState} {f : Frame}
   have shape := @Slh.Public.start_total (hashModel W.prims) (l r.idx).data parsed.key ctx msg head
   simp only [actual, WP.spec_ok] at shape
   have distinct : ([s,r].map Shell.Ref.idx).Nodup := by simpa using different
-  refine ⟨handler,finish s r frame different rep coherent copied checks.length shape events ran ?_⟩
+  refine ⟨handler,finish s r frame different rep coherent copied (w.crypto.start_input_length _ _ _ _ _ _ source) shape events ran ?_⟩
   change Shell.dispatch w callee oracle l (word64 W.sysvars.clock.slot) refs.val wire.val = .ok _
   rw [roles,wireEq,tag]
   simp only [Shell.dispatch,Shell.run,Shell.route,Shell.check,dite_eq_left (count s r),
@@ -162,7 +162,7 @@ theorem advance_proc_instruction {W : World} {before after : TxState} {f : Frame
     (parse : Shell.chunk 16#usize fields = .ok (seed,layers))
     (checks : Shell.SponsoredReceipt (shellWorld W before.keys unique
       (before.key f.programIdx) program)
-      l s r seed) (out : Slice U8)
+      l s r seed.val) (out : Slice U8)
     (step : @Link.step (hashModel W.prims) (l r.idx).data layers = .ok out)
     (rep : Represents (shellWorld W before.keys unique (before.key f.programIdx) program) l before)
     (coherent : IndexCoherent before) (copied : W.prof.memConfig = .L)
@@ -174,7 +174,7 @@ theorem advance_proc_instruction {W : World} {before after : TxState} {f : Frame
     Shell.advanceReceipt w l s r fields = .ok (.advance fields seed layers parse checks out step) ∧
       Outcome w oracle l (word64 W.sysvars.clock.slot) refs wire r out before after := by
   let w := shellWorld W before.keys unique (before.key f.programIdx) program
-  change Shell.SponsoredReceipt w l s r seed at checks
+  change Shell.SponsoredReceipt w l s r seed.val at checks
   have source : w.crypto.step (l r.idx).data layers = .ok out := step
   have handler : Shell.advanceReceipt w l s r fields =
       .ok (.advance fields seed layers parse checks out source) := by
@@ -185,7 +185,7 @@ theorem advance_proc_instruction {W : World} {before after : TxState} {f : Frame
   have shape := @Slh.Public.step_total (hashModel W.prims) (l r.idx).data chunk
   simp only [actual, WP.spec_ok] at shape
   have distinct : ([s,r].map Shell.Ref.idx).Nodup := by simpa using different
-  refine ⟨handler,finish s r frame different rep coherent copied checks.length shape events ran ?_⟩
+  refine ⟨handler,finish s r frame different rep coherent copied (w.crypto.step_input_length _ _ _ source) shape events ran ?_⟩
   change Shell.dispatch w callee oracle l (word64 W.sysvars.clock.slot) refs.val wire.val = .ok _
   rw [roles,wireEq,tag]
   simp only [Shell.dispatch,Shell.run,Shell.route,Shell.check,dite_eq_left (count s r),

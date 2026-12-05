@@ -20,35 +20,46 @@ open Aeneas.Std Solanalib.Runtime
 namespace Basalt.RuntimeBridge
 
 variable {n : Nat} {w : Shell.World n} {l : Shell.Ledger n} {slot : U64}
-  {v r t : Shell.Ref n} {post : TxState} {p : Profile}
+  {v r t sponsor : Shell.Ref n} {post : TxState} {p : Profile}
 
 private theorem cell_rent {c : Shell.Cell} {a : Account} (rep : CellRep c a)
-    (price : w.rent = fun len => word64 (p.rent.minBalance len))
-    (fits : p.rent.minBalance a.data.length < U64_LIMIT)
     (rent : 0 < c.lamports.val ∧ (w.rent c.data.length).val ≤ c.lamports.val) :
-    0 < a.lamports ∧ p.rent.minBalance a.data.length ≤ a.lamports := by
+    0 < a.lamports ∧ (w.rent a.data.length).val ≤ a.lamports := by
   have len : a.data.length = c.data.length := by
     simpa [Slh.bytes] using congrArg List.length rep.data
-  rw [← len, price, word64_val fits] at rent
-  simpa only [rep.balance] using rent
+  simpa only [len, rep.balance] using rent
 
-/-- After a represented withdrawal the runtime vault is positive and covers runtime rent
-at its exit allocation. -/
-theorem withdraw_exit_rent (x : Shell.Withdrawn w l slot v r t) (d : v.idx ≠ r.idx)
-    (rep : Represents w x.ledger post) (price : w.rent = fun len => word64 (p.rent.minBalance len))
-    (fits : p.rent.minBalance (post.acct v.idx.val).data.length < U64_LIMIT) :
+/-- A represented withdrawal covers the program-computed floor at its actual exit allocation. -/
+theorem withdraw_exit_rent (x : Shell.Withdrawn w l slot v r t sponsor) (d : v.idx ≠ r.idx)
+    (rep : Represents w x.ledger post) :
     0 < (post.acct v.idx.val).lamports ∧
-      p.rent.minBalance (post.acct v.idx.val).data.length ≤ (post.acct v.idx.val).lamports :=
-  cell_rent (rep.cell _) price fits (x.exit_rent d)
+      (w.rent (post.acct v.idx.val).data.length).val ≤ (post.acct v.idx.val).lamports :=
+  cell_rent (rep.cell _) (x.exit_rent d)
 
-/-- After a represented claim the runtime vault is positive and covers runtime rent at
-its exit allocation. -/
+/-- A represented claim covers the program-computed floor at its actual exit allocation. -/
 theorem claim_exit_rent (x : Shell.Claimed w l slot v r) (d : v.idx ≠ r.idx)
-    (rep : Represents w x.ledger post) (price : w.rent = fun len => word64 (p.rent.minBalance len))
-    (fits : p.rent.minBalance (post.acct v.idx.val).data.length < U64_LIMIT) :
+    (rep : Represents w x.ledger post) :
     0 < (post.acct v.idx.val).lamports ∧
-      p.rent.minBalance (post.acct v.idx.val).data.length ≤ (post.acct v.idx.val).lamports :=
-  cell_rent (rep.cell _) price fits (x.exit_rent d)
+      (w.rent (post.acct v.idx.val).data.length).val ≤ (post.acct v.idx.val).lamports :=
+  cell_rent (rep.cell _) (x.exit_rent d)
+
+/-- Mathematical withdrawal reserve coverage follows when the actual effective floor agrees. -/
+theorem withdraw_exit_reserve (x : Shell.Withdrawn w l slot v r t sponsor) (d : v.idx ≠ r.idx)
+    (rep : Represents w x.ledger post)
+    (floor : (w.rent (post.acct v.idx.val).data.length).val =
+      p.rent.minBalance (post.acct v.idx.val).data.length) :
+    0 < (post.acct v.idx.val).lamports ∧
+      p.rent.minBalance (post.acct v.idx.val).data.length ≤ (post.acct v.idx.val).lamports := by
+  simpa only [floor] using withdraw_exit_rent x d rep
+
+/-- Mathematical claim reserve coverage follows when the actual effective floor agrees. -/
+theorem claim_exit_reserve (x : Shell.Claimed w l slot v r) (d : v.idx ≠ r.idx)
+    (rep : Represents w x.ledger post)
+    (floor : (w.rent (post.acct v.idx.val).data.length).val =
+      p.rent.minBalance (post.acct v.idx.val).data.length) :
+    0 < (post.acct v.idx.val).lamports ∧
+      p.rent.minBalance (post.acct v.idx.val).data.length ≤ (post.acct v.idx.val).lamports := by
+  simpa only [floor] using claim_exit_rent x d rep
 
 /-- After a represented committed trace from a positive enrolled vault, aligned unique transaction
 keys and either an existing bank record or a save decision ensure a positive final vault and bank

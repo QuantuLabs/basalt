@@ -50,6 +50,9 @@ private def silent : Program := fun _ run => run.steps = [] ∧ run.final = .exi
 /-- The fixture fixes the mainnet profile, the canonical mock vault digest and its loaded code. -/
 def world (W : World) : World := {W with
   prof := mainnet, prims := InitSignFixture.mockPrims W.prims, heapSize := 32768
+  sysvars := {W.sysvars with
+    data := fun k => if k = Ids.sysvarRent then some mainnetRent.toSysvar.reprC
+      else W.sysvars.data k}
   builtins := builtinTable fun _ => false
   programs := fun k => if k = fixtureKey 3 then .sbf silent else W.programs k }
 
@@ -70,6 +73,22 @@ def ledger : Shell.Ledger 4 := fun i => shellCell _ (wf i)
 def projected (W : World) : Shell.World 4 :=
   shellWorld (world W) before.keys unique (fixtureKey 3) program
 
+/-- The fixture's cached Rent bytes yield the computed 81-byte effective floor. -/
+theorem fixture_rent (W : World) : (projected W).rent 81 = 1061720#u64 := by
+  have cached : (world W).sysvars.data Ids.sysvarRent = some mainnetRent.toSysvar.reprC := by
+    simp [world]
+  have reply : getSysvarReply ((world W).sysvars.data Ids.sysvarRent) 0 16 =
+      .ok ⟨0, [[216, 19, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 240, 63]]⟩ := by
+    rw [cached]
+    rfl
+  have read : readRent (world W) = some (5080#u64, 0x3ff0000000000000) := by
+    unfold readRent
+    rw [reply]
+    rfl
+  exact rent_success (world W) before.keys unique (fixtureKey 3) program 81 5080#u64
+    1061720#u64 0x3ff0000000000000 read (Or.inl rfl) (by rw [U64.max_eq]; decide)
+    (sdk_threshold_one _ _ (by decide))
+
 /-- Every checked input observation of the three-role initializer holds on this fixture. -/
 theorem valid_reads (W : World) :
     Reads (projected W) ledger payer vault system (shellBytes frame.data.tail)
@@ -78,16 +97,15 @@ theorem valid_reads (W : World) :
   · rfl
   · decide
   · rfl
-  · exact ⟨rfl, rfl, rfl⟩
   · exact ⟨rfl, rfl⟩
-  · exact ⟨rfl, rfl, rfl⟩
+  · rfl
+  · exact ⟨rfl, rfl⟩
   · decide
   · change findPda (InitSignFixture.mockPrims W.prims) (address (fixtureKey 3))
       (address (fixtureKey 4)) (address (fixtureKey 5)) = some (address (fixtureKey 2), 255#u8)
     simp only [findPda, pubkey_address, InitSignFixture.canonical_bump, Option.map_some]
     rfl
-  · change 0#u64 = UScalar.saturating_sub (max 1#u64 (word64 (mainnet.rent.minBalance 81)))
-      1500000#u64
+  · rw [fixture_rent]
     decide
 
 /-- Returning the input serialization applies no changes to any of the three unowned records. -/
@@ -138,7 +156,7 @@ theorem source_enrolls (W : World) :
   have canonical : Shell.Canonical (projected W) :=
     world_canonical (world W) before.keys unique (fixtureKey 3) program
   obtain ⟨x, accepted, _, _⟩ := initialized reads canonical
-    (represented.cell payer.idx) (represented.cell vault.idx) (by trivial)
+    (represented.cell payer.idx) (represented.cell vault.idx) (by trivial) rfl
   exact ⟨x, accepted, Shell.initialData_length .., rfl⟩
 
 end Basalt.RuntimeBridge.EnrollmentEntryFixture

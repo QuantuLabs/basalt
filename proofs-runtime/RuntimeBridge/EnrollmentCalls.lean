@@ -53,6 +53,8 @@ structure AtCall (entry : InvState) (p v : SerAcct) (sys : Nat) (st : InvState)
   vaultLen : b.data.length ≤ 81
   payerBalance : a.lamports < 256^8
   vaultBalance : b.lamports < 256^8
+  systemCell : st.ts.acct sys = entry.ts.acct sys
+  tailFields : ∀ o n, v.offset + 88 + 81 ≤ o → slice st.buf o n = slice entry.buf o n
 
 /-- Inverting a writable head of the runtime copy-back fold retains the returned length. -/
 private theorem copy_cons {p : Profile} {c : InvCtx} {st out : InvState} {x : Translated}
@@ -127,11 +129,13 @@ private theorem copy_roles {prof : Profile} {c : InvCtx} {st out : InvState}
     (pwidth : a.data.length < 256^8) (vwidth : b.data.length < 256^8)
     (payer : st.ts.acct p.ia.txIdx = op.payer a) (vault : st.ts.acct v.ia.txIdx = op.vault b)
     (grow : b.data.length ≤ (op.vault b).data.length)
+    (limit : (op.vault b).data.length ≤ 81)
     (sep : p.offset + 88 + a.data.length ≤ v.offset + 40)
     (room : v.offset + 88 + (op.vault b).data.length ≤ st.buf.length)
     (copy : updateCaller prof c st xs = .ok (out, lens)) :
     Fields out.buf p.offset (op.payer a) ∧ Fields out.buf v.offset (op.vault b) ∧
-      out.buf.length = st.buf.length := by
+      out.buf.length = st.buf.length ∧
+      (∀ o n, v.offset + 88 + 81 ≤ o → slice out.buf o n = slice st.buf o n) := by
   cases roles with
   | transfer xp xv =>
     obtain ⟨mid, np, tail, pc, vc, _⟩ := copy_cons xp.writable copy
@@ -142,13 +146,17 @@ private theorem copy_roles {prof : Profile} {c : InvCtx} {st out : InvState}
     obtain ⟨vf, vm, _, _⟩ := one_copy abi cfg xv.region xv.slot xv.index
       (xv.live_length va vwidth) old (ts ▸ vault) grow (pm.length ▸ room) vcopy
     cases done
-    exact ⟨pf.disjoint vm (Or.inl sep), vf, vm.length.trans pm.length⟩
+    refine ⟨pf.disjoint vm (Or.inl sep), vf, vm.length.trans pm.length, ?_⟩
+    intro o n afterVault
+    rw [vm.outside o n (Or.inr (by omega)), pm.outside o n (Or.inr (by dsimp [Operation.payer]; omega))]
   | allocate xv | assign xv =>
     obtain ⟨last, nv, rest, vcopy, done, _⟩ := copy_cons xv.writable copy
     obtain ⟨vf, vm, _, _⟩ := one_copy abi cfg xv.region xv.slot xv.index
       (xv.live_length va vwidth) va vault grow room vcopy
     cases done
-    exact ⟨pa.disjoint vm (Or.inl sep), vf, vm.length⟩
+    refine ⟨pa.disjoint vm (Or.inl sep), vf, vm.length, ?_⟩
+    intro o n afterVault
+    exact vm.outside o n (Or.inr (by omega))
 
 /-- Successful copy-in, native instruction processing and copy-back advance the represented
 payer and vault by exactly one enrollment operation, even when native push/reset/pop differ. -/
@@ -220,8 +228,8 @@ theorem synchronized_call {W : World} {c : InvCtx} {entry st sync out : InvState
   have sep : p.offset + 88 + a.data.length ≤ v.offset + 40 := by
     have h := bounds.separate
     rw [atCall.payerLen]; omega
-  obtain ⟨pf, vf, len⟩ := copy_roles (st := {sync with ts := child}) abi cfg (buf ▸ roles)
-    (buf ▸ atCall.payerFields) (buf ▸ atCall.vaultFields) pw vw payer vault larger sep room leave
+  obtain ⟨pf, vf, len, tailFields⟩ := copy_roles (st := {sync with ts := child}) abi cfg (buf ▸ roles)
+    (buf ▸ atCall.payerFields) (buf ▸ atCall.vaultFields) pw vw payer vault larger nextV sep room leave
   have result := updateCaller_ts leave
   have effect := inner.frame child rfl
   have other := effect.other sys (by
@@ -233,12 +241,17 @@ theorem synchronized_call {W : World} {c : InvCtx} {entry st sync out : InvState
     effect.length.trans ((congrArg List.length accts).trans atCall.count)
   refine ⟨⟨result ▸ kc, result ▸ count, len.trans (congrArg List.length buf |>.trans atCall.size),
     result ▸ (congrArg Account.owner other).trans sysOwner, result ▸ payer, result ▸ vault,
-    pf, vf, nextP, nextV, ?_, ?_⟩, funds⟩
+    pf, vf, nextP, nextV, ?_, ?_, ?_, ?_⟩, funds⟩
   · cases op with
     | transfer => exact lt_of_le_of_lt (Nat.sub_le ..) atCall.payerBalance
     | allocate | assign => exact atCall.payerBalance
   · cases op with
     | transfer => exact funds.2.2.2
     | allocate | assign => exact atCall.vaultBalance
+  · have prior : sync.ts.acct sys = entry.ts.acct sys := by
+      simpa only [TxState.acct, accts] using atCall.systemCell
+    exact result ▸ other.trans prior
+  · intro o n afterVault
+    exact (tailFields o n afterVault).trans (buf ▸ atCall.tailFields o n afterVault)
 
 end Basalt.RuntimeBridge.EnrollmentCalls

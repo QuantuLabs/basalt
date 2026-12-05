@@ -69,7 +69,8 @@ theorem initialize_readback {W : World} {ts out : TxState} {f : Frame} {run : Ru
       run.steps run.final (.ok out))) :
     ∃ x : Shell.Initialized w l p v sys, Shell.initialize w l p v sys fields = .ok x ∧
       CellRep x.payerCell (out.acct p.idx.val) ∧ CellRep x.vaultCell (out.acct v.idx.val) ∧
-      EnrollmentRecords ts out p.idx.val v.idx.val (pubkey w.program) domain key bump amount := by
+      EnrollmentRecords ts out p.idx.val v.idx.val (pubkey w.program) domain key bump amount ∧
+      out.acct sys.idx.val = ts.acct sys.idx.val := by
   let entry := invStateOf W .v1 ts f
   let ps := PaymentBuffer.recordAt W.prof ts f 0 (instrAcct p)
   let vs := PaymentBuffer.recordAt W.prof ts f 1 (instrAcct v)
@@ -82,9 +83,9 @@ theorem initialize_readback {W : World} {ts out : TxState} {f : Frame} {run : Ru
     have mapped := (List.nodup_map_iff Fin.val_injective).mpr reads.distinct
     simpa [refs, instrAcct] using mapped
   have sysKey : ts.key sys.idx.val = Ids.systemProgram := by
-    rw [rep.key, reads.system.1, system_pubkey]
+    rw [rep.key, reads.system, system_pubkey]
   have zero : b.data.length = 0 := by
-    simpa only [b, rv.data, Slh.bytes, List.length_map, Slice.length] using reads.empty.2.1
+    simpa only [b, rv.data, Slh.bytes, List.length_map, Slice.length] using reads.empty.2
   have hp : p.idx.val < ts.accts.length := rep.accountCount ▸ p.idx.isLt
   have hv : v.idx.val < ts.accts.length := rep.accountCount ▸ v.idx.isLt
   obtain ⟨bounds, images⟩ := entry_images W ts f (instrAcct p) (instrAcct v) (instrAcct sys)
@@ -107,12 +108,14 @@ theorem initialize_readback {W : World} {ts out : TxState} {f : Frame} {run : Ru
     have mapped := (rep.key r.idx).symm.trans (eq.trans sysKey.symm) |>.trans (rep.key sys.idx)
     simpa only [address_pubkey] using congrArg address mapped
   have caller := caller_of_frame unique (rep.keyCount ▸ p.idx.isLt) (rep.keyCount ▸ v.idx.isLt)
-    refs (fun eq => pair.1 (Fin.ext eq)) reads.signer ⟨reads.flags.1, reads.flags.2.1⟩
+    refs (fun eq => pair.1 (Fin.ext eq)) reads.signer reads.flags
     (different p pair.2.1) (different v pair.2.2) sysKey
   have signer : pdaSigners W.prims (ts.key f.programIdx) [InitCpi.vaultSeeds domain key bump] =
       .ok [ts.key v.idx.val] := by
     rw [program, rep.key]; exact InitCpi.canonical_signer (find ▸ reads.found)
   obtain ⟨pre, post, acquire, release, ordered⟩ := events
+  have nativeVault := vault_plain_of_nonempty ordered
+    (program_calls_nonempty amount (pubkey w.program))
   obtain ⟨assigned, last, before, funds, stored, read⟩ :=
     before_stores bounds rfl copied pSlot vSlot owned builtin caller signer
       (program_calls_issued amount (pubkey w.program)) ordered images exec
@@ -121,7 +124,7 @@ theorem initialize_readback {W : World} {ts out : TxState} {f : Frame} {run : Ru
   let va := {b with
     owner := pubkey w.program, lamports := b.lamports + amount.val, data := List.replicate 81 0}
   change AtCall entry ps vs sys.idx.val assigned pa va at before
-  obtain ⟨pf, vf, table⟩ :=
+  obtain ⟨pf, vf, table, finalTail⟩ :=
     final_records domain key bump copied bounds before (by simp [va]) acquire release stored
   let record := {va with data := Slh.bytes (Shell.initialData domain key bump).val}
   have payerVals := pf.loader before.payerBalance (before.payerLen ▸ bounds.payerWidth)
@@ -142,8 +145,42 @@ theorem initialize_readback {W : World} {ts out : TxState} {f : Frame} {run : Ru
   rw [vaultVals, table, vaultAt] at atV
   change out.acct p.idx.val = pa at atP
   change out.acct v.idx.val = record at atV
-  obtain ⟨x, accepted, ep, ev⟩ := initialized reads canonical rp rv funds
-  exact ⟨x, accepted, atP ▸ ep, atV ▸ ev, ⟨atP, atV⟩⟩
+  have recs := PaymentBuffer.records_three W.prof ts f (instrAcct p) (instrAcct v)
+    (instrAcct sys) refs fresh
+  have reserve : 81 ≤ MAX_PERMITTED_DATA_INCREASE := by decide
+  have sysAfter : vs.offset + 88 + 81 ≤ ss.offset + 40 := by
+    change recordOffset .v1 W.prof ts f 1 + 88 + 81 ≤
+      recordOffset .v1 W.prof ts f 2 + 40
+    simp only [recordOffset, prefixLen, recs, List.take_succ_cons, List.take_zero,
+      List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, slotRecord, length_recordV1]
+    omega
+  have initialSys := serialized_fields W.prof ts f 2 (instrAcct sys)
+    (by simp [records_length, refs])
+    (by simp only [recs, List.getElem_cons_succ, List.getElem_cons_zero])
+  change ∀ o n, vs.offset + 88 + 81 ≤ o →
+    slice last.buf o n = slice assigned.buf o n at finalTail
+  have sysFields : Fields last.buf ss.offset (ts.acct sys.idx.val) := by
+    constructor
+    · rw [finalTail _ _ (by omega), before.tailFields _ _ (by omega)]
+      exact initialSys.owner
+    · rw [finalTail _ _ (by omega), before.tailFields _ _ (by omega)]
+      exact initialSys.lamports
+    · rw [finalTail _ _ (by omega), before.tailFields _ _ (by omega)]
+      exact initialSys.length
+    · rw [finalTail _ _ (by omega), before.tailFields _ _ (by omega)]
+      exact initialSys.data
+  have rs := rep.cell sys.idx
+  have sysVals := sysFields.loader (s := ss) (rs.balance ▸ (l sys.idx).lamports.bv.isLt)
+    (data_width rs)
+  have atS := selected_record (s := ss) (a := instrAcct sys) (layout_nonDupDistinct ..)
+    (count ▸ (rep.accountCount ▸ sys.idx.isLt)) (by rw [layout]; simp) rfl
+    (by rw [sysVals]) read
+  rw [sysVals, table] at atS
+  simp only [instrAcct] at atS
+  rw [before.systemCell] at atS
+  change out.acct sys.idx.val = ts.acct sys.idx.val at atS
+  obtain ⟨x, accepted, ep, ev⟩ := initialized reads canonical rp rv funds nativeVault
+  exact ⟨x, accepted, atP ▸ ep, atV ▸ ev, ⟨atP, atV⟩, atS⟩
 
 /-- The selected SBF code issues initialization's normalized adapter events on successful runs. -/
 def EmitsInitialization (W : World) (before : TxState) (f : Frame) (p v sys : InstrAcct)
@@ -206,7 +243,7 @@ theorem initialize_proc_instruction {W : World} {before after : TxState} {f : Fr
     simpa only [TxState.key, keys] using owner.symm
   have canonical : Shell.Canonical w :=
     world_canonical W before.keys unique (before.key f.programIdx) program
-  obtain ⟨x, started, payer, vault, records⟩ := initialize_readback
+  obtain ⟨x, started, payer, vault, records, systemRecord⟩ := initialize_readback
     (ts := resetReturnData pushed) reads canonical (by rwa [keys]) pid rfl
     (rep.of_accounts keys accts) frame (by rwa [keys]) (by rwa [keys]) copied
     (by simpa only [TxState.acct, accts] using owned) builtin (by rwa [owner]) walked
@@ -218,13 +255,16 @@ theorem initialize_proc_instruction {W : World} {before after : TxState} {f : Fr
   have returned := (EntryLedger.raw_returned_iff w oracle l x.ledger slot refs wire).mp raw
   have kept (i : Nat) (apartP : i ≠ p.idx.val) (apartV : i ≠ v.idx.val) :
       after.acct i = before.acct i := by
+    by_cases atSystem : i = sys.idx.val
+    · subst i
+      simpa only [TxState.acct, popAccts, accts] using systemRecord
     apply ran.readonly_account coherent
     rintro ⟨ia, member, eq, writable⟩
     simp only [frame, List.mem_cons, List.not_mem_nil, or_false] at member
     rcases member with rfl | rfl | rfl
     · exact apartP eq.symm
     · exact apartV eq.symm
-    · exact Bool.noConfusion (reads.flags.2.2.symm.trans writable)
+    · exact atSystem eq.symm
   refine ⟨x, started, dispatch, raw, returned.2.2,
     ⟨k.keys ▸ rep.keyCount, k.length ▸ rep.accountCount, ?_, ?_⟩, ⟨?_, ?_⟩, kept⟩
   · intro i

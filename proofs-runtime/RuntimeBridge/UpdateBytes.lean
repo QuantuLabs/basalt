@@ -201,4 +201,18 @@ theorem Pair.resize_possible {c : InvCtx} {s : InvState} {t p cap : Nat} {a b : 
     all_goals simp only [u64le,u32le,length_leBytes,List.length_replicate]; omega)
   exact ⟨d,run,h.grow cfg old capacity run⟩
 
+
+/-- A borrow marker outside both loader field spans preserves their complete images. -/
+theorem Pair.marker_outside {c : InvCtx} {s d : InvState} {t p cap o : Nat}
+    {a b : Account} {bs : Bytes} (h : Pair s.buf t p cap a b) (cfg : c.cfg = .L)
+    (ta : o + bs.length ≤ t + 40 ∨ t + 88 + a.data.length ≤ o)
+    (pa : o + bs.length ≤ p + 40 ∨ p + 88 + b.data.length ≤ o)
+    (run : PaymentBuffer.stores c s [(o,bs)] = .ok d) : Pair d.buf t p cap a b := by
+  have outside : Overwrite s.buf d.buf o bs.length :=
+    ⟨PaymentBuffer.stores_length cfg run, fun k n sep =>
+      PaymentBuffer.stores_slice cfg run k n (by
+        intro op mem; obtain rfl := List.mem_singleton.mp mem; exact sep)⟩
+  exact ⟨h.targetFields.disjoint outside ta.symm, h.peerFields.disjoint outside pa.symm,
+    outside.length ▸ h.room,h.separate,h.fits⟩
+
 end Basalt.RuntimeBridge.UpdateBytes
