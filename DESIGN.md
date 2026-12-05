@@ -204,12 +204,17 @@ it to that program, and its sponsor may restart or close it afterwards. See the
 
 ## Network trust
 
-The client checks the genesis hash of the cluster and that the wallet program
-account is executable and owned by the upgradeable loader. It takes balances,
-rent, simulation results and the program bytes from the RPC endpoint it is
-given. On mainnet it also compares the program bytes with the digest it was
-built with before each send. Until the final release removes it, the upgrade
-authority can upgrade the program on both networks.
+The client checks the genesis hash of the cluster. On mainnet it compares the
+program bytes, whichever loader holds them, with the digest it was built with
+before each send; on other networks it checks that the wallet program account
+is executable and owned by the upgradeable loader. It takes balances, rent,
+simulation results, the slot, the request number and the program bytes from
+the RPC endpoint it is given. The endpoint decides the expiry and the request
+number a signature carries, and whether a transaction is forwarded or
+reported. It cannot make a signature usable by any key other than the fee key
+the signature names: the program acts on a request only in a transaction that
+key signs. Until the final release removes it, the upgrade authority can
+upgrade the program on both networks.
 
 ## What the program relies on
 

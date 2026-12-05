@@ -103,13 +103,19 @@ before it asks.
 `close-token` closes an empty token account of either token program and
 returns its rent to the wallet. It also closes a wrapped SOL account with its
 lamports. `sign` builds and signs a complete withdrawal offline, and
-`plan --request NUMBER --expires SLOT` an offline plan. See the
-[authorization contract](../DESIGN.md).
+`plan --request NUMBER --expires SLOT` an offline plan. Both take
+`--sponsor ADDRESS`, the fee address that will send the request: a wallet
+signature names the fee key that must sign the transaction that acts on it.
+A relay gives its fee address to the signer and signs the acting transaction
+with that key. See the [authorization contract](../DESIGN.md).
 
 An interrupted send prints its signatures, its last slot and the `reclaim`
-command for its deposit. Once the signatures show that the send did not
-complete, repeat it to finish on the same receipt, or run `reclaim` with the
-same fee key to take the deposit back. `reclaim WALLET REQUEST` targets an
+command for its deposit. Repeat the send, or run `reclaim` with the same fee
+key to take the deposit back. A repeated send first closes the receipt of
+the earlier attempt and waits for that close to be confirmed, so the earlier
+last transaction can no longer act. It then reads the wallet's request
+number again and stops if the earlier attempt used it; only then does it
+sign. `reclaim WALLET REQUEST` targets an
 earlier request.
 
 ## Transaction costs and proof
@@ -121,7 +127,7 @@ The third carries two layers, performs the action and closes the receipt.
 
 The client sends the three back to back on one blockhash, with rising CU
 limits so that they run in order. A step that fails is simulated and sent
-again, for one more fee. A send that reuses a receipt, or carries a
+again, for one more fee. A send that closes an earlier receipt first, or carries a
 `--priority-fee` (micro-lamports per CU, zero by default), waits for each
 step. A busy RPC is retried after a short pause, within one time limit per
 call.
@@ -138,16 +144,16 @@ for a starting balance of 2,444,040 lamports. The wallet keeps a
 1,454,640-lamport reserve, which a prior SOL deposit can cover and which
 shows in its total.
 
-The first SOL send used 3,491, 3,753 and 1,760 bytes and totaled 370,400 CU.
-The command returned at confirmation after 0.462 seconds, key signing
-included. Finalization was observed at 8.609 seconds. The 48-account execute
-sample used 3,469 bytes for the last step.
+The first SOL send used 3,491, 3,753 and 1,761 bytes and totaled 327,736 CU.
+The command returned at confirmation after 0.392 seconds, key signing
+included. Finalization was observed at 9.383 seconds. The 48-account execute
+sample used 3,470 bytes for the last step.
 
 | Scheduling, slots of about 240 ms | Finalized sends | Median (s) | Min (s) | Max (s) |
 | --- | ---: | ---: | ---: | ---: |
-| Wait for each confirmation | 10 | 0.964 | 0.879 | 1.392 |
-| Allow step 2 from processed state | 10 | 0.996 | 0.880 | 1.388 |
-| Three steps back to back (default) | 10 | 0.473 | 0.366 | 0.574 |
+| Wait for each confirmation | 10 | 1.156 | 1.033 | 1.331 |
+| Allow step 2 from processed state | 10 | 1.167 | 1.048 | 1.607 |
+| Three steps back to back (default) | 10 | 0.506 | 0.498 | 0.721 |
 
 Each time is the whole command, from start to confirmation.
 

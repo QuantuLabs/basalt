@@ -38,7 +38,7 @@ sequenceDiagram
     participant Program as Basalt program
     participant Recipient
     Owner->>CLI: send RECIPIENT AMOUNT
-    Note over CLI: SLH-DSA signature over recipient, amount,<br/>request number and expiry
+    Note over CLI: SLH-DSA signature over fee key, recipient,<br/>amount, request number and expiry
     CLI->>Program: 1. Signature head, opens a 93-byte receipt
     CLI->>Program: 2. Five signature layers
     CLI->>Program: 3. Last two layers, the payment, closes the receipt
@@ -50,7 +50,8 @@ sequenceDiagram
 The 7,856-byte signature crosses in the data of three transactions, and the
 program keeps 93 bytes of verification state between them. The request number
 advances in the same instruction as the payment, so a settled request cannot be
-replayed. The full rules are in the
+replayed. A wallet signature names the fee key that must sign the transaction
+that acts on it, so no other fee key can present it. The full rules are in the
 [authorization contract](DESIGN.md).
 
 ## Install
@@ -173,12 +174,12 @@ signed for one network is not valid on the other. The build is reproducible:
 
 | Action, local validator | Compute units | Transactions | Fees |
 | --- | ---: | ---: | ---: |
-| First SOL send, opens the wallet | 370,400 | 3 | 15,000 lamports |
-| Later SOL send | 357,002 | 3 | 15,000 lamports |
-| SPL token to an existing account | 367,520 | 3 | 15,000 lamports |
-| Token-2022 token | 372,044 | 3 | 15,000 lamports |
-| Metaplex Core asset | 355,821 | 3 | 15,000 lamports |
-| Payment of a plan signed earlier | 2,615 | 1 | 5,000 lamports |
+| First SOL send, opens the wallet | 327,736 | 3 | 15,000 lamports |
+| Later SOL send | 363,781 | 3 | 15,000 lamports |
+| SPL token to an existing account | 353,742 | 3 | 15,000 lamports |
+| Token-2022 token | 371,273 | 3 | 15,000 lamports |
+| Metaplex Core asset | 360,406 | 3 | 15,000 lamports |
+| Payment of a plan signed earlier | 2,540 | 1 | 5,000 lamports |
 
 Compute units vary with the signature: 334,273 to 357,095 for the SOL sends
 measured on devnet. A send confirms in 1.7 s on devnet through the public RPC
@@ -217,7 +218,7 @@ working [example](examples/session) that opens a trading session.
   the three standard axioms. `bash proofs/scripts/check.sh` re-extracts the
   Rust, rebuilds everything and prints the count for each module
   ([how](proofs/CHECKING.md)).
-- **Tests.** 375 program cases in LiteSVM, counted by `scripts/demo.sh`, 239
+- **Tests.** 375 program cases in LiteSVM, counted by `scripts/demo.sh`, 240
   finalized transactions on a local validator, signatures made by OpenSSL in
   every grouping of layers, and 200,000 verdicts compared with an independent
   C implementation by `pqs/tests/differential.py`.
