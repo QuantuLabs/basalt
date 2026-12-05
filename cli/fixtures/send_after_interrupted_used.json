@@ -338,6 +338,34 @@
      "space": 81
     }
    }
+  },
+  {
+   "method": "getAccountInfo",
+   "params": [
+    "5fZWRYK1rz1h3Gc64TYr11ExzqqXZFLmRJ792RduJH71",
+    {
+     "commitment": "confirmed",
+     "encoding": "base64"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400001
+    },
+    "value": {
+     "data": [
+      "AwABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj9AQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpb",
+      "base64"
+     ],
+     "executable": false,
+     "lamports": 1538160,
+     "owner": "7VDNjuhymdWkPh1isgKCw36ESFCKf6uieAyzbVJWiyxs",
+     "rentEpoch": 18446744073709551615,
+     "space": 93
+    }
+   }
   }
  ],
  "transactions": [
@@ -366,7 +394,7 @@
    ]
   }
  ],
- "stdout": "Local network for test SOL.\n\nSend 0.25 SOL (250,000,000 lamports) to US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx.\n\nNetwork fees 20,000 lamports.\nUp to 5,000 more only if a step has to be sent again.\nThe temporary account holds 1,538,160 lamports, with 1,538,160 from the fee address now.\nAll return when finished.\n\nClosing the earlier attempt of this request\n",
- "stderr": "Error. Request 5 of this wallet was used by an earlier attempt or another transaction. Check balances with ./basalt assets before sending again.\n",
+ "stdout": "Local network for test SOL.\n\nSend 0.25 SOL (250,000,000 lamports) to US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx.\n\nNetwork fees 20,000 lamports.\nUp to 5,000 more only if a step has to be sent again.\nAn earlier attempt of this request is closed first.\nIts deposit of 1,538,160 lamports is already held and serves this send.\nAll return when finished.\n\nClosing the earlier attempt of this request\n",
+ "stderr": "Error. Request 5 of this wallet was used by an earlier attempt or another transaction. Check balances with ./basalt assets before sending again. To take back its deposit: ./basalt --local reclaim --key key.pem --fees fees.json 41MkY92DWnoAskgEg4mWiwpV1oAJAam9TsP8faZiXDar 5\n",
  "exit_code": 2
 }

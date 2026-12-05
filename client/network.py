@@ -36,7 +36,7 @@ MAINNET = Profile(
     'BASALT_MAINNET_FEE_PAYER', MAINNET_GENESIS,
     'https://api.mainnet.solana.com',
 )
-ACCEPTED = (('1ff4557ff6b1942ae4fe881c431d87863ef8179eab9399dc61a838e4b676cca8', 35_712),)
+ACCEPTED = (('9dc0552dfb41222ea37b3099f5aef7e264db2657b33ee0992d120b682969caf6', 36_144),)
 MAINNET_ABSENT = "Basalt is not on mainnet yet. Use basalt --network devnet for test SOL."
 MAINNET_OTHER = "The Basalt program on mainnet is not the one this version knows. Update Basalt before sending."
 ENDPOINT_REFUSED = "Use an https:// endpoint (http:// only for 127.0.0.1 or localhost)."
@@ -95,6 +95,7 @@ def program_check(rpc, profile):
     """On mainnet, refuse a send unless the program's bytes match an accepted digest, whichever loader holds them."""
     if profile.name != "mainnet":
         return
+    verify_genesis(rpc, profile)
     program = _raw_account(rpc, str(Pubkey.from_bytes(profile.program)))
     if program is None:
         raise ValueError(MAINNET_ABSENT)
@@ -121,7 +122,7 @@ def verify_genesis(rpc, profile):
 
 
 def verify(rpc, profile):
-    """Check the cluster and executable identities before signing."""
+    """Check the cluster, and outside mainnet that an account exists at the program address, before signing."""
     verify_genesis(rpc, profile)
     if profile.name == "mainnet":
         return
@@ -129,6 +130,5 @@ def verify(rpc, profile):
     config = {"commitment": "confirmed", "encoding": "base64", "dataSlice": {"offset": 0, "length": 0}}
     result = rpc("getAccountInfo", [address, config])
     account = result.get("value") if isinstance(result, dict) else None
-    if (not isinstance(account, dict) or account.get("executable") is not True
-            or account.get("owner") != UPGRADEABLE_LOADER):
+    if not isinstance(account, dict):
         raise ValueError(f"Basalt is unavailable at {address} on this network. Check the deployment.")
