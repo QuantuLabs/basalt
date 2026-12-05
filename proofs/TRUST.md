@@ -24,10 +24,21 @@ account count and rejects duplicate addresses before reading the opcode. `commit
 back a failed instruction's application-account effects. Fees, logs, compute and earlier
 transactions have separate effects. [Runtime inputs](../proofs-runtime/TRUST.md#accounts-and-runtime-inputs)
 
+Rent is represented by an optional Rent read and an optional SDK minimum for each length.
+The extracted helper checks that (128 + length) times the reported rate fits in a u64 before
+querying that minimum. A failed read, overflowing product or unavailable minimum gives zero.
+`Basalt.EntryLedger.rent_floor_result` proves correspondence with `World.rent` when
+128 + the represented length fits in a u64. The failure and success corollaries state each
+branch explicitly. The payment theorems use this effective floor and prove the vault remains alive when it is zero.
+
 The ledger can retain zero-lamport cells. Initialization tops up the vault by the
 saturating difference between `max 1 (rent 81)` and its current balance, calls signed
 Allocate and Assign, then checks the owner, length and balance before writing the
-enrollment bytes. `Basalt.EntryLedger.initialize_rent_floor` identifies the translated
+enrollment bytes. Its direct admission checks require the payer to sign, payer and vault
+writability, System-program address identity, and System ownership with empty vault data.
+They do not require a readonly System reference or a separate executable-flag precheck.
+The successful modeled System allocation retains its own nonexecutable-account contract.
+`Basalt.EntryLedger.initialize_rent_floor` identifies the translated
 floor. After successful enrollment, `Basalt.Shell.Initialized.vault_persists` proves
 that every finite committed prefix ends with a positive, Basalt-owned vault that decodes
 with the enrolled key, including when initial balance and rent are both zero. Bank
@@ -54,6 +65,9 @@ rollback lie outside this projection.
 
 ## Linked receipts and cryptographic interpretation
 
+`Crypto.start` and `step` require a 93-byte input on every successful result. The linked
+implementation discharges these fields from the actual verifier guards. These input facts
+are distinct from the successful-output lengths in `ReceiptLayout`.
 `Crypto.start`, `step`, `proves` and `binding` represent the calls in `slh/src/receipt.rs`.
 `ReceiptReach` records successful start and step calls. `ReceiptLayout` fixes the
 length of successful and accepting receipts at 93 bytes, gives at most one accepted
@@ -78,9 +92,29 @@ non-init instruction on a reachable linked ledger. If its execution changes a
 previously Basalt-owned, decodable vault's bytes, reduces its balance or lends its
 signer privilege, the theorem identifies that vault as active and establishes the
 authority for the original opcode and fields. For withdrawal, authorization and execute,
-`Basalt.Shell.Success.authority` gives canonical request bytes and either a wallet-context
+`Basalt.Shell.Success.authority` additionally requires the acting sponsor’s signer bit and
+gives canonical request bytes including that sponsor’s address and either a wallet-context
 signature for their digest or evidence of a collision between distinct framed inputs. For
 a claim, the stored head is nonzero and equals the canonical payment hash at the loaded expiry.
+
+The signed labels Basalt/withdraw/3, Basalt/plan/3 and Basalt/execute/3 identify
+a 233-byte withdrawal, a 221-byte plan and a 225-byte execute header. The unsigned
+Basalt/pay/2 link occupies 228 bytes. Each signed request includes the sponsor address
+immediately after the four-field scope. In the three-account withdrawal the signing
+recipient is the sponsor. The four-account form has a separate sponsor. Authorization
+uses the signing third account and execute uses the signing fourth account. Identifying
+that signer with the transaction fee payer requires separate evidence. The raw three-account
+result proves equal sponsor credit and vault debit and preserves every other cell.
+Different sponsor addresses produce different canonical request bytes. For a fixed key
+and receipt, acceptance under both sponsors requires one of the two stated hash collisions.
+
+Close accepts raw seeds of zero through 32 bytes. It checks the sponsor signature,
+the derived target address, Basalt ownership and both writable roles. It rejects a
+target of length 81 or 121 whose first eight bytes equal the wallet magic before
+refunding the sponsor. This protects every decodable wallet record. Begin and
+advance parse a 16-byte seed and their successful verifier calls require a 93-byte input.
+The shared receipt-input theorem establishes ownership. The refund and complete-cell
+equations retain their participant-distinctness conditions.
 
 One hash parameter covers the request digest, FIPS binding and seeded receipt address.
 The collision alternatives exhibit distinct inputs with equal digests. Treating such
@@ -105,7 +139,9 @@ Execute passes the target, ordered account references and flags, call bytes and 
 PDA seeds to an arbitrary callee relation. Its oracle may return a permitted successor
 or a runtime error. `Permitted` requires signer and writable privilege bounds, valid
 vault PDA derivation, changes confined to writable passed accounts and conservation
-of total lamports. Execute requires a target different from Basalt. For such a call,
+of total lamports. Vault loading checks Basalt ownership, vault decoding and PDA derivation. Execute checks that
+the target differs from the Basalt program and that the sponsor signed. Runtime invocation
+checks determine whether the target can be called. For such a call,
 every Basalt-owned account must retain its owner and bytes and may only gain or keep
 lamports. An account newly assigned to Basalt must contain zero-filled data. Other
 accounts may change within the same privilege, write and balance constraints. These

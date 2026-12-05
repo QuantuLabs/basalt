@@ -6,6 +6,7 @@ Authors: Lean Colada Engine Contributors
 import Basalt.EntryAccess
 import Basalt.EntryParse
 import Basalt.EntryLoad
+import Basalt.EntryRent
 
 /-! # Plan authorization correspondence
 
@@ -107,9 +108,10 @@ set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
 -- The extracted branches share a simp list for their Rust result and ledger equations.
 set_option linter.unusedSimpArgs false in
+/-- The extracted authorization handler agrees with the account model given its parse and load correspondences. -/
 private theorem authorize_result_of_helpers (w : World n) {c : Callee n}
     (o : Oracle w c) (slot : U64) (first : Option (Fin n)) (l : Ledger n)
-    (vault receipt : Ref n) (fields : Slice U8)
+    (vault receipt sponsor : Ref n) (fields : Slice U8)
     (toLoaded : Shell.Loaded w l vault.idx → entry.Loaded)
     (parse_eq : entry.plan_fields fields = .ok (match Shell.planFields fields.val with
       | .ok f => .Ok f | .error e => .Err (code e)))
@@ -120,9 +122,9 @@ private theorem authorize_result_of_helpers (w : World n) {c : Callee n}
     (key_eq : ∀ x, (toLoaded x).key = x.record.key)
     (scope_eq : ∀ x, entry.Loaded.scope (runtime w o slot first) (toLoaded x) l vault =
       .ok x.scope) :
-    outcome false (entry.authorize (runtime w o slot first) l vault receipt fields) =
+    outcome false (entry.authorize (runtime w o slot first) l vault receipt sponsor fields) =
       Except.map Shell.Authorized.ledger
-        (Shell.walletAuthorize w l slot vault receipt fields.val) := by
+        (Shell.walletAuthorize w l slot vault receipt sponsor fields.val) := by
   have obs_ok {α : Type} {m : Res α} {a : α} (h : m = .ok a) :
       observe m = .ok ⟨a, h⟩ := by cases h; rfl
   have obs_error {α : Type} {m : Res α} {e : Err} (h : m = .error e) :
@@ -150,67 +152,77 @@ private theorem authorize_result_of_helpers (w : World n) {c : Callee n}
     by_cases writable : vault.writable = true
     · simp only [show (runtime w o slot first).writable l vault = .ok vault.writable from rfl,
         writable, ↓reduceIte, bind_tc_ok, bind_ok, uncurry_apply_pair]
-      rw [load_eq]
-      cases loaded : Shell.load w l vault.idx with
-      | error e =>
-        simp [Shell.walletAuthorize, obs_ok parsed, parsed, writable, check, loaded,
-          core.result.Result.Insts.CoreOpsTry.branch,
-          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-          Bind.bind, Except.bind, Except.map]
-      | ok x =>
-        simp only [loaded, core.result.Result.Insts.CoreOpsTry.branch,
-          Bind.bind, Except.bind, bind_tc_ok, bind_ok, uncurry_apply_pair]
-        rw [scope_eq]
-        obtain ⟨message, message_eq⟩ := Basalt.plan_message_total x.scope nonce expiry head
-        simp only [message_eq, bind_tc_ok, bind_ok, uncurry_apply_pair, lift]
-        rw [signed_result]
-        simp only [key_eq, Array.val_to_slice, Array.make, List.flatMap_cons, List.flatMap_nil,
-          List.append_nil]
-        cases signed : Shell.signed w (l receipt.idx) x.record.key message.val with
+      rw [sponsor_signs_result]
+      by_cases sponsorSigner : sponsor.signer = true
+      · simp only [sponsorSigner, ↓reduceIte,
+          core.result.Result.Insts.CoreOpsTry.branch, bind_tc_ok, bind_ok, uncurry_apply_pair]
+        rw [load_eq]
+        cases loaded : Shell.load w l vault.idx with
         | error e =>
-          simp [Shell.walletAuthorize, obs_ok parsed, parsed, writable, check, loaded, signed,
+          simp [Shell.walletAuthorize, obs_ok parsed, parsed, writable, sponsorSigner, check, loaded,
             core.result.Result.Insts.CoreOpsTry.branch,
             core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-            Bind.bind, Except.bind, Except.map, obs_error signed, ext_ok message_eq,
-            bind_ok, uncurry_apply_pair]
-        | ok valid =>
-          unfold Shell.walletAuthorize
-          simp only [obs_ok parsed, parsed, writable, check, ↓reduceDIte, loaded,
-            ext_ok message_eq, obs_ok signed, bind_tc_ok, bind_ok, uncurry_apply_pair, Bind.bind,
-              Except.bind]
-          simp only [signed, observe, core.result.Result.Insts.CoreOpsTry.branch,
-            bind_tc_ok, bind_ok, uncurry_apply_pair, runtime, vault_eq, Bind.bind, Except.bind]
-          conv_lhs =>
-            simp only [Array.to_slice, Array.make, Array.from_val, Slice.from_val,
-              List.flatMap_cons, List.flatMap_nil, List.append_nil]
-            rw [signed]
-          simp only [core.result.Result.Insts.CoreOpsTry.branch,
-            bind_tc_ok, bind_ok, uncurry_apply_pair]
-          obtain ⟨answer, answer_eq⟩ := Basalt.wallet_authorize_total x.vault nonce expiry
-            head slot (w.rent 121) valid
-          have rent_len : w.rent basalt_core.PLAN_VAULT_LEN.val = w.rent 121 := by
-            congr 1
-            simp [basalt_core.PLAN_VAULT_LEN]
-          conv_lhs => rw [rent_len, answer_eq]
-          cases answer with
-          | Err e =>
-            simp [core.result.Result.map_err,
-              P.Insts.CoreOpsFunctionFnOnceTupleRefusalProgramError.call_once,
-              refuse_result, dec_error answer_eq, core.result.Result.Insts.CoreOpsTry.branch,
+            Bind.bind, Except.bind, Except.map]
+        | ok x =>
+          simp only [loaded, core.result.Result.Insts.CoreOpsTry.branch,
+            Bind.bind, Except.bind, bind_tc_ok, bind_ok, uncurry_apply_pair]
+          rw [scope_eq]
+          have rent_eq := rent_floor_result w o slot first l basalt_core.PLAN_VAULT_LEN
+            (by simp [basalt_core.PLAN_VAULT_LEN, U64.max_eq])
+          have rentValue : basalt_core.PLAN_VAULT_LEN.val = 121 := by simp [basalt_core.PLAN_VAULT_LEN]
+          rw [rentValue] at rent_eq
+          obtain ⟨message, message_eq⟩ := Basalt.plan_message_total x.scope (w.addr sponsor.idx) nonce expiry head
+          simp only [show (runtime w o slot first).address l sponsor =
+              .ok (w.addr sponsor.idx) from rfl, message_eq, bind_tc_ok, bind_ok, uncurry_apply_pair, lift]
+          rw [signed_result]
+          simp only [key_eq, Array.val_to_slice, Array.make, List.flatMap_cons, List.flatMap_nil,
+            List.append_nil]
+          cases signed : Shell.signed w (l receipt.idx) x.record.key message.val with
+          | error e =>
+            simp [Shell.walletAuthorize, obs_ok parsed, parsed, writable, sponsorSigner, check, loaded, signed,
+              core.result.Result.Insts.CoreOpsTry.branch,
               core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-              Bind.bind, Except.bind, Except.map, bind_ok, uncurry_apply_pair]
-          | Ok next =>
-            simp only [core.result.Result.map_err, dec_ok answer_eq,
-              core.result.Result.Insts.CoreOpsTry.branch, bind_tc_ok, bind_ok,
-                uncurry_apply_pair, Bind.bind, Except.bind,
-              pure, Except.pure]
-            have tail := authorize_store_result w o slot first l vault next
-            simp only [authorizeStore, runtime, bind_ok, bind_tc_ok, uncurry_apply_pair,
-              core.result.Result.Insts.CoreOpsTry.branch, Bind.bind, Except.bind,
-              pure, Except.pure] at tail
-            rw [tail]
-            cases stored : Shell.store (storeInput (l vault.idx).data true next) next <;>
-              simp [stored, Except.map, Shell.Authorized.ledger]
+              Bind.bind, Except.bind, Except.map, obs_error signed, ext_ok message_eq,
+              bind_ok, uncurry_apply_pair]
+          | ok valid =>
+            unfold Shell.walletAuthorize
+            simp only [obs_ok parsed, parsed, writable, sponsorSigner, check, ↓reduceDIte, loaded,
+              ext_ok message_eq, obs_ok signed, bind_tc_ok, bind_ok, uncurry_apply_pair, Bind.bind,
+                Except.bind]
+            conv_lhs =>
+              simp only [Array.to_slice, Array.make, Array.from_val, Slice.from_val,
+                List.flatMap_cons, List.flatMap_nil, List.append_nil]
+              rw [signed]
+            simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_tc_ok, bind_ok,
+              uncurry_apply_pair, show (runtime w o slot first).clock l = .ok (.Ok slot) from rfl]
+            rw [rent_eq]
+            simp only [bind_tc_ok, bind_ok, uncurry_apply_pair, vault_eq]
+            obtain ⟨answer, answer_eq⟩ := Basalt.wallet_authorize_total x.vault nonce expiry
+              head slot (w.rent 121) valid
+            conv_lhs => rw [answer_eq]
+            cases answer with
+            | Err e =>
+              simp [core.result.Result.map_err,
+                P.Insts.CoreOpsFunctionFnOnceTupleRefusalProgramError.call_once,
+                refuse_result, dec_error answer_eq, core.result.Result.Insts.CoreOpsTry.branch,
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+                Bind.bind, Except.bind, Except.map, bind_ok, uncurry_apply_pair]
+            | Ok next =>
+              simp only [core.result.Result.map_err, dec_ok answer_eq,
+                core.result.Result.Insts.CoreOpsTry.branch, bind_tc_ok, bind_ok,
+                  uncurry_apply_pair, Bind.bind, Except.bind,
+                pure, Except.pure]
+              have tail := authorize_store_result w o slot first l vault next
+              simp only [authorizeStore, runtime, bind_ok, bind_tc_ok, uncurry_apply_pair,
+                core.result.Result.Insts.CoreOpsTry.branch, Bind.bind, Except.bind,
+                pure, Except.pure] at tail ⊢
+              rw [tail]
+              cases stored : Shell.store (storeInput (l vault.idx).data true next) next <;>
+                simp [stored, Except.map, Shell.Authorized.ledger]
+      · simp [Shell.walletAuthorize, obs_ok parsed, parsed, writable, sponsorSigner, check,
+          core.result.Result.Insts.CoreOpsTry.branch,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          Bind.bind, Except.bind, Except.map, code, errorClass]
     · have hfalse : vault.writable = false := Bool.eq_false_iff.mpr writable
       simp [Shell.walletAuthorize, obs_ok parsed, parsed, runtime, hfalse, writable, check,
         core.result.Result.Insts.CoreOpsTry.branch,
@@ -219,12 +231,12 @@ private theorem authorize_result_of_helpers (w : World n) {c : Callee n}
 
 /-- The entire production authorize handler equals the shell on every representable input. -/
 theorem authorize_result (w : World n) {c : Callee n} (o : Oracle w c)
-    (slot : U64) (first : Option (Fin n)) (l : Ledger n) (vault receipt : Ref n)
+    (slot : U64) (first : Option (Fin n)) (l : Ledger n) (vault receipt sponsor : Ref n)
     (fields : Slice U8) :
-    outcome false (entry.authorize (runtime w o slot first) l vault receipt fields) =
+    outcome false (entry.authorize (runtime w o slot first) l vault receipt sponsor fields) =
       Except.map Shell.Authorized.ledger
-        (Shell.walletAuthorize w l slot vault receipt fields.val) := by
-  exact authorize_result_of_helpers w o slot first l vault receipt fields loadedRecord
+        (Shell.walletAuthorize w l slot vault receipt sponsor fields.val) := by
+  exact authorize_result_of_helpers w o slot first l vault receipt sponsor fields loadedRecord
     (plan_fields_code fields) (load_result w o slot first l vault)
     (fun _ => rfl) (fun _ => rfl) (loaded_scope_result w o slot first l vault)
 

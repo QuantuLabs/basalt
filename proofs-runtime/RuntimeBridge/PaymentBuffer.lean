@@ -447,4 +447,162 @@ theorem payment_records (p : Profile) (ts : TxState) (f : Frame)
       subst ia
       simpa [expected, Ne.symm pair.2.1, Ne.symm pair.2.2] using tv
 
+/-- Four distinct role accounts each occupy their full ABI-v1 record. -/
+theorem layout_four (p : Profile) (ts : TxState) (f : Frame) (v r t u : InstrAcct)
+    (ha : f.accounts = [v, r, t, u]) (hd : (f.accounts.map InstrAcct.txIdx).Nodup) :
+    layout .v1 p ts f = [recordAt p ts f 0 v, recordAt p ts f 1 r,
+      recordAt p ts f 2 t, recordAt p ts f 3 u] := by
+  have pair : v.txIdx ≠ r.txIdx ∧ v.txIdx ≠ t.txIdx ∧ v.txIdx ≠ u.txIdx ∧ r.txIdx ≠ t.txIdx ∧ r.txIdx ≠ u.txIdx ∧ t.txIdx ≠ u.txIdx := by
+    simpa [ha, and_assoc] using hd
+  have vr := pair.1
+  have vt := pair.2.1
+  have vu := pair.2.2.1
+  have rt := pair.2.2.2.1
+  have ru := pair.2.2.2.2.1
+  have tu := pair.2.2.2.2.2
+  have hv : slotOf f 0 v = .acct v := by
+    simp [slotOf, Frame.firstIdx, List.findIdx?_cons, ha]
+  have hr : slotOf f 1 r = .acct r := by
+    simp [slotOf, Frame.firstIdx, List.findIdx?_cons, ha, vr]
+  have ht : slotOf f 2 t = .acct t := by
+    simp [slotOf, Frame.firstIdx, List.findIdx?_cons, ha, vt, rt]
+  have hu : slotOf f 3 u = .acct u := by
+    simp [slotOf, Frame.firstIdx, List.findIdx?_cons, ha, vu, ru, tu]
+  simp [layout, ha, recordAt, hv, hr, ht, hu]
+
+/-- Four role records preserve each distinct serialized account identity. -/
+theorem records_four (p : Profile) (ts : TxState) (f : Frame) (v r t u : InstrAcct)
+    (ha : f.accounts = [v, r, t, u]) (hd : (f.accounts.map InstrAcct.txIdx).Nodup) :
+    records .v1 p ts f = [slotRecord .v1 p ts (.acct v), slotRecord .v1 p ts (.acct r),
+      slotRecord .v1 p ts (.acct t), slotRecord .v1 p ts (.acct u)] := by
+  have pair : v.txIdx ≠ r.txIdx ∧ v.txIdx ≠ t.txIdx ∧ v.txIdx ≠ u.txIdx ∧ r.txIdx ≠ t.txIdx ∧ r.txIdx ≠ u.txIdx ∧ t.txIdx ≠ u.txIdx := by
+    simpa [ha, and_assoc] using hd
+  have vr := pair.1
+  have vt := pair.2.1
+  have vu := pair.2.2.1
+  have rt := pair.2.2.2.1
+  have ru := pair.2.2.2.2.1
+  have tu := pair.2.2.2.2.2
+  simp [records, slots, slotOf, Frame.firstIdx, List.findIdx?_cons, ha,
+    vr, vt, vu, rt, ru, tu]
+
+/-- Payments preserve every unchanged peer in layouts containing up to four distinct roles. -/
+theorem payment_records_roles (p : Profile) (ts : TxState) (f : Frame)
+    (v r : InstrAcct) (tail : List InstrAcct) (bytes : Bytes)
+    (ha : f.accounts = v :: r :: tail)
+    (small : tail.length ≤ 2)
+    (hd : (f.accounts.map InstrAcct.txIdx).Nodup)
+    (width : ∀ ia ∈ f.accounts,
+      (ts.acct ia.txIdx).lamports < 256^8 ∧ (ts.acct ia.txIdx).data.length < 256^8)
+    {c : InvCtx} {st encoded debited out : InvState} {ops : List (Nat × Bytes)}
+    {debit credit : Nat} (hc : c.cfg = .L)
+    (initial : st.buf = serialize .v1 p ts f) (run : stores c st ops = .ok encoded)
+    (header : Disjoint ops (recordOffset .v1 p ts f 0 + 40) 48)
+    (recipientFootprint : Disjoint ops (recordOffset .v1 p ts f 1 + 40)
+      (48 + (ts.acct r.txIdx).data.length))
+    (peerFootprint : ∀ j a, tail[j]? = some a →
+      Disjoint ops (recordOffset .v1 p ts f (2+j) + 40)
+        (48 + (ts.acct a.txIdx).data.length))
+    (encode : slice encoded.buf (recordOffset .v1 p ts f 0 + 88)
+      (ts.acct v.txIdx).data.length = bytes)
+    (vd : storeRegion c encoded (MM_INPUT_START + (recordOffset .v1 p ts f 0 + 72))
+      (u64le debit) = .ok debited)
+    (rc : storeRegion c debited (MM_INPUT_START + (recordOffset .v1 p ts f 1 + 72))
+      (u64le credit) = .ok out)
+    (debitWidth : debit < 256^8) (creditWidth : credit < 256^8) :
+    (∀ slot ∈ layout .v1 p ts f, ∀ ia, slot.slot = .acct ia →
+      bufVals .v1 out.buf slot = expected ts v.txIdx r.txIdx debit credit bytes ia.txIdx) ∧
+    (∃ slot ∈ layout .v1 p ts f, slot.slot = .acct v) ∧
+    (∃ slot ∈ layout .v1 p ts f, slot.slot = .acct r) := by
+  have vw := width v (by rw [ha]; simp)
+  have rwid := width r (by rw [ha]; simp)
+  cases tail with
+  | nil =>
+    exact payment_records p ts f v r none bytes ha hd width hc initial run header
+      recipientFootprint (by intro t h; cases h) encode vd rc debitWidth creditWidth
+  | cons t tail =>
+    cases tail with
+    | nil =>
+      exact payment_records p ts f v r (some t) bytes ha hd width hc initial run header
+        recipientFootprint (by intro a h; cases h; exact peerFootprint 0 t rfl)
+        encode vd rc debitWidth creditWidth
+    | cons u tail =>
+      have nil : tail = [] := by
+        have bound : tail.length = 0 := by simp only [List.length_cons] at small; omega
+        exact List.eq_nil_of_length_eq_zero bound
+      subst tail
+      have accounts : f.accounts = [v, r, t, u] := ha
+      have pair : v.txIdx ≠ r.txIdx ∧ v.txIdx ≠ t.txIdx ∧ v.txIdx ≠ u.txIdx ∧ r.txIdx ≠ t.txIdx ∧ r.txIdx ≠ u.txIdx ∧ t.txIdx ≠ u.txIdx := by
+        simpa [accounts, and_assoc] using hd
+      have vr := pair.1
+      have vt := pair.2.1
+      have vu := pair.2.2.1
+      have rt := pair.2.2.2.1
+      have ru := pair.2.2.2.2.1
+      have tw := width t (by rw [accounts]; simp)
+      have uw := width u (by rw [accounts]; simp)
+      have recs := records_four p ts f v r t u accounts hd
+      have h0 : 0 < (records .v1 p ts f).length := by simp [records_length, accounts]
+      have h1 : 1 < (records .v1 p ts f).length := by simp [records_length, accounts]
+      have h2 : 2 < (records .v1 p ts f).length := by simp [records_length, accounts]
+      have h3 : 3 < (records .v1 p ts f).length := by simp [records_length, accounts]
+      have rec0 : (records .v1 p ts f)[0] = recordV1 v.signer v.writable
+          (ts.key v.txIdx) (ts.acct v.txIdx) (rentEpochField p (ts.acct v.txIdx)) := by
+        simp only [recs, List.getElem_cons_zero, slotRecord]
+      have rec1 : (records .v1 p ts f)[1] = recordV1 r.signer r.writable
+          (ts.key r.txIdx) (ts.acct r.txIdx) (rentEpochField p (ts.acct r.txIdx)) := by
+        simp only [recs, List.getElem_cons_succ, List.getElem_cons_zero, slotRecord]
+      have rec2 : (records .v1 p ts f)[2] = recordV1 t.signer t.writable
+          (ts.key t.txIdx) (ts.acct t.txIdx) (rentEpochField p (ts.acct t.txIdx)) := by
+        simp only [recs, List.getElem_cons_succ, List.getElem_cons_zero, slotRecord]
+      have rec3 : (records .v1 p ts f)[3] = recordV1 u.signer u.writable
+          (ts.key u.txIdx) (ts.acct u.txIdx) (rentEpochField p (ts.acct u.txIdx)) := by
+        simp only [recs, List.getElem_cons_succ, List.getElem_cons_zero, slotRecord]
+      have order : recordOffset .v1 p ts f 0 + 88 + (ts.acct v.txIdx).data.length ≤
+          recordOffset .v1 p ts f 1 := by
+        simp only [recordOffset, prefixLen, recs, List.take_zero, List.map_nil,
+          List.sum_nil, List.take_succ_cons, List.map_cons, List.sum_cons,
+          slotRecord, length_recordV1]
+        omega
+      have later : recordOffset .v1 p ts f 1 + 80 ≤ recordOffset .v1 p ts f 2 := by
+        simp only [recordOffset, prefixLen, recs, List.take_zero, List.map_nil,
+          List.sum_nil, List.take_succ_cons, List.map_cons, List.sum_cons,
+          slotRecord, length_recordV1]
+        omega
+      have last : recordOffset .v1 p ts f 2 + 80 ≤ recordOffset .v1 p ts f 3 := by
+        simp only [recordOffset, prefixLen, recs, List.take_zero, List.map_nil,
+          List.sum_nil, List.take_succ_cons, List.map_cons, List.sum_cons,
+          slotRecord, length_recordV1]
+        omega
+      have vv := vault_vals p ts f 0 v h0 rec0 bytes hc initial run header encode vd rc
+        order debitWidth vw.2
+      have rv := recipient_vals p ts f 1 r h1 rec1 hc initial run recipientFootprint vd rc
+        (by omega) creditWidth rwid.2
+      have tv := unchanged_vals p ts f 2 t h2 rec2 hc initial run (peerFootprint 0 t rfl)
+        vd rc (by omega) later tw.1 tw.2
+      have uv := unchanged_vals p ts f 3 u h3 rec3 hc initial run (peerFootprint 1 u rfl)
+        vd rc (by omega) (by omega) uw.1 uw.2
+      rw [layout_four p ts f v r t u accounts hd]
+      refine ⟨?_, ⟨recordAt p ts f 0 v, by simp, rfl⟩,
+        ⟨recordAt p ts f 1 r, by simp, rfl⟩⟩
+      intro slot member ia position
+      simp only [List.mem_cons, List.mem_nil_iff, or_false] at member
+      rcases member with left | middle | right | lastSlot
+      · subst slot
+        have eq : v = ia := Slot.acct.inj position
+        subst ia
+        simpa [expected] using vv
+      · subst slot
+        have eq : r = ia := Slot.acct.inj position
+        subst ia
+        simpa [expected, Ne.symm vr] using rv
+      · subst slot
+        have eq : t = ia := Slot.acct.inj position
+        subst ia
+        simpa [expected, Ne.symm vt, Ne.symm rt] using tv
+      · subst slot
+        have eq : u = ia := Slot.acct.inj position
+        subst ia
+        simpa [expected, Ne.symm vu, Ne.symm ru] using uv
+
 end Basalt.RuntimeBridge.PaymentBuffer

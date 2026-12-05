@@ -23,10 +23,10 @@ namespace Basalt.Shell
 execution, or receipt result and any required pairwise account distinctness. -/
 inductive Success (w : World n) (callee : Callee n) (l : Ledger n) (slot : U64) where
   | init {p v s} (distinct : p.idx ≠ v.idx) (x : Initialized w l p v s)
-  | withdraw {v r t} (distinct : v.idx ≠ r.idx) (x : Withdrawn w l slot v r t)
-  | authorize {v t} (x : Authorized w l slot v t)
+  | withdraw {v r t s} (distinct : v.idx ≠ r.idx) (x : Withdrawn w l slot v r t s)
+  | authorize {v t s} (x : Authorized w l slot v t s)
   | claim {v r} (distinct : v.idx ≠ r.idx) (x : Claimed w l slot v r)
-  | execute {v t g extras fields} (x : Executed w callee l slot v t g extras fields)
+  | execute {v t g s extras fields} (x : Executed w callee l slot v t g s extras fields)
   | receipt {s r} (distinct : s.idx ≠ r.idx) (x : ReceiptChange w l s r)
 
 variable {n : Nat} {w : World n} {callee : Callee n} {l : Ledger n} {slot : U64}
@@ -76,11 +76,12 @@ def route (w : World n) (callee : Callee n) (oracle : Oracle w callee) (l : Ledg
     | _ => exact malformed
   | 1 =>
     match refs with
-    | [v,r,t] => exact do return .withdraw (first_two distinct) (← walletWithdraw w l slot v r t fields)
+    | [v,r,t] => exact do return .withdraw (first_two distinct) (← walletWithdraw w l slot v r t r fields)
+    | [v,r,t,s] => exact do return .withdraw (first_two distinct) (← walletWithdraw w l slot v r t s fields)
     | _ => exact malformed
   | 2 =>
     match refs with
-    | [v,t] => exact do return .authorize (← walletAuthorize w l slot v t fields)
+    | [v,t,s] => exact do return .authorize (← walletAuthorize w l slot v t s fields)
     | _ => exact malformed
   | 3 =>
     match refs with
@@ -88,7 +89,7 @@ def route (w : World n) (callee : Callee n) (oracle : Oracle w callee) (l : Ledg
     | _ => exact malformed
   | 4 =>
     match refs with
-    | v :: t :: g :: extras => exact do return .execute (← walletExecute w callee oracle l slot v t g extras fields bound)
+    | v :: t :: g :: s :: extras => exact do return .execute (← walletExecute w callee oracle l slot v t g s extras fields bound)
     | _ => exact malformed
   | 5 =>
     match refs with

@@ -35,11 +35,11 @@ private theorem store_ok {s out : Slice U8} {v : Vault}
 /-- The individual successful source observations are sufficient for the handler,
 including the actual parser, loader, message, receipt, decision and encoder calls. -/
 theorem withdraw_complete {n : Nat} {w : Shell.World n} {l : Shell.Ledger n}
-    {slot : U64} {v r t : Shell.Ref n} (x : Shell.Withdrawn w l slot v r t) :
-    Shell.walletWithdraw w l slot v r t x.fields = .ok x := by
+    {slot : U64} {v r t sponsor : Shell.Ref n} (x : Shell.Withdrawn w l slot v r t sponsor) :
+    Shell.walletWithdraw w l slot v r t sponsor x.fields = .ok x := by
   unfold Shell.walletWithdraw
   simp only [observe_ok x.parsed, Bind.bind, Except.bind]
-  simp only [Shell.check, dite_eq_left x.writable]
+  simp only [Shell.check, dite_eq_left x.writable, dite_eq_left x.sponsorSigner]
   simp only [Shell.load_complete x.loaded]
   simp only [extracted_ok x.message_eq]
   simp only [observe_ok x.signed_eq]
@@ -64,8 +64,22 @@ theorem claim_complete {n : Nat} {w : Shell.World n} {l : Shell.Ledger n}
 /-- Instruction-wide duplicate checks and the exact withdraw bytes select the
 completed payment ledger through the public entry point. -/
 theorem withdraw_dispatch {n : Nat} {w : Shell.World n} {l : Shell.Ledger n}
+    {slot : U64} {v r t sponsor : Shell.Ref n} (c : Shell.Callee n) (o : Shell.Oracle w c)
+    (x : Shell.Withdrawn w l slot v r t sponsor)
+    (distinct : ([v, r, t, sponsor].map Shell.Ref.idx).Nodup) :
+    Shell.dispatch w c o l slot [v, r, t, sponsor] (1#u8 :: x.fields) = .ok x.ledger := by
+  have bound : 0 < ([v, r, t, sponsor] : List (Shell.Ref n)).length ∧
+      ([v, r, t, sponsor] : List (Shell.Ref n)).length ≤ Shell.maxAccounts := by
+    simp only [List.length_cons, List.length_nil]
+    decide
+  simp only [Shell.dispatch, Shell.run, Shell.route, Shell.check,
+    dite_eq_left bound, dite_eq_left distinct, show (1#u8).val = 1 from rfl, withdraw_complete x,
+    Shell.Success.ledger, Bind.bind, Except.bind, pure, Except.pure]
+
+/-- Three-role withdrawal dispatch uses the recipient as acting sponsor, preserving self-funded support. -/
+theorem withdraw_self_dispatch {n : Nat} {w : Shell.World n} {l : Shell.Ledger n}
     {slot : U64} {v r t : Shell.Ref n} (c : Shell.Callee n) (o : Shell.Oracle w c)
-    (x : Shell.Withdrawn w l slot v r t)
+    (x : Shell.Withdrawn w l slot v r t r)
     (distinct : ([v, r, t].map Shell.Ref.idx).Nodup) :
     Shell.dispatch w c o l slot [v, r, t] (1#u8 :: x.fields) = .ok x.ledger := by
   have bound : 0 < ([v, r, t] : List (Shell.Ref n)).length ∧
@@ -100,10 +114,10 @@ theorem raw_withdraw_entry (rt : Solanalib.Runtime.World) (s : Solanalib.Runtime
     (programIdx : f.programIdx < s.keys.length)
     (program : s.key f.programIdx ≠ Solanalib.Runtime.Ids.systemProgram)
     (valid : ∀ a ∈ f.accounts, a.txIdx < s.keys.length)
-    (v r t : Shell.Ref s.keys.length)
+    (v r t sponsor : Shell.Ref s.keys.length)
     (x : Shell.Withdrawn (shellWorld rt s.keys unique (s.key f.programIdx) program)
-      (fun i => shellCell _ (wf i)) (word64 rt.sysvars.clock.slot) v r t)
-    (refs : frameRefs _ f valid = [v, r, t])
+      (fun i => shellCell _ (wf i)) (word64 rt.sysvars.clock.slot) v r t sponsor)
+    (refs : frameRefs _ f valid = [v, r, t, sponsor])
     (payload : shellBytes f.data = 1#u8 :: x.fields)
     (indices : (f.accounts.map Solanalib.Runtime.InstrAcct.txIdx).Nodup)
     (c : Shell.Callee s.keys.length)
@@ -118,6 +132,33 @@ theorem raw_withdraw_entry (rt : Solanalib.Runtime.World) (s : Solanalib.Runtime
   refine ⟨(represented_invocation rt s f unique count wf programIdx program valid).1, ?_⟩
   rw [refs, payload]
   exact withdraw_dispatch c o x distinct
+
+/-- Raw self-funded frame has three distinct roles; recipient is also acting sponsor. -/
+theorem raw_withdraw_self_entry (rt : Solanalib.Runtime.World) (s : Solanalib.Runtime.TxState)
+    (f : Solanalib.Runtime.Frame) (unique : s.keys.Nodup)
+    (count : s.accts.length = s.keys.length)
+    (wf : ∀ i : Fin s.keys.length, (s.acct i.val).WF)
+    (programIdx : f.programIdx < s.keys.length)
+    (program : s.key f.programIdx ≠ Solanalib.Runtime.Ids.systemProgram)
+    (valid : ∀ a ∈ f.accounts, a.txIdx < s.keys.length)
+    (v r t : Shell.Ref s.keys.length)
+    (x : Shell.Withdrawn (shellWorld rt s.keys unique (s.key f.programIdx) program)
+      (fun i => shellCell _ (wf i)) (word64 rt.sysvars.clock.slot) v r t r)
+    (refs : frameRefs _ f valid = [v, r, t])
+    (payload : shellBytes f.data = 1#u8 :: x.fields)
+    (indices : (f.accounts.map Solanalib.Runtime.InstrAcct.txIdx).Nodup)
+    (c : Shell.Callee s.keys.length)
+    (o : Shell.Oracle (shellWorld rt s.keys unique (s.key f.programIdx) program) c) :
+    Represents (shellWorld rt s.keys unique (s.key f.programIdx) program)
+      (fun i => shellCell _ (wf i)) s ∧
+    Shell.dispatch (shellWorld rt s.keys unique (s.key f.programIdx) program) c o
+      (fun i => shellCell _ (wf i)) (word64 rt.sysvars.clock.slot)
+      (frameRefs _ f valid) (shellBytes f.data) = .ok x.ledger := by
+  have distinct := (frame_nodup _ f valid).mpr indices
+  rw [refs] at distinct
+  refine ⟨(represented_invocation rt s f unique count wf programIdx program valid).1, ?_⟩
+  rw [refs, payload]
+  exact withdraw_self_dispatch c o x distinct
 
 /-- The permissionless claim path uses the raw frame's two references and exact
 payload, the projected table, and the same runtime bank clock. -/

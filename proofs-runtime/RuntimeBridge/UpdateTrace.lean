@@ -142,4 +142,73 @@ theorem entry_pair (prof : Profile) (ts : TxState) (f : Frame) (side : Side) (t 
       omega
     all_goals simp [lay, Side.index, Side.peerIndex]
 
+
+/-- The same schedule also preserves a later sponsor, including a writable signing record. -/
+theorem ordered_fields_later {c : InvCtx} {s d : InvState} {t p q cap : Nat} {a b : Account}
+    {ed : List Edit} {ops : List (Nat × Bytes)} (cfg : c.cfg = .L)
+    (pair : Pair s.buf t q cap a b) (schedule : Ordered t p ed ops)
+    (gap : t + 88 + cap ≤ p) (later : p + 1 ≤ q)
+    (safe : Admitted cap a.data ed) (ran : PaymentBuffer.stores c s ops = .ok d) :
+    Pair d.buf t q cap {a with data := ed.foldl Edit.apply a.data} b := by
+  induction schedule generalizing s a with
+  | done => cases ran; exact pair
+  | @marker ed ops o bs header _ ih =>
+    obtain ⟨mid, step, tail⟩ := stores_append (xs := [(o,bs)]) (ys := ops) ran
+    have fits := pair.fits
+    have next := pair.marker_outside cfg (by
+      rcases header.1 with rfl | rfl
+      · left; have size := header.2; omega
+      · right; omega) (by
+      left; rcases header.1 with rfl | rfl <;> have size := header.2 <;> omega) step
+    exact ih next safe tail
+  | @edit ed ops e _ ih =>
+    obtain ⟨mid, step, tail⟩ := stores_append ran
+    obtain ⟨fits, remaining⟩ := safe
+    cases e with
+    | put off parts => exact ih (pair.patch cfg off parts fits step) remaining tail
+    | grow => exact ih (pair.grow cfg fits.1 fits.2 step) remaining tail
+
+/-- Three distinct serialized slots supply both preserved peers and the original reservation. -/
+theorem entry_three (prof : Profile) (ts : TxState) (f : Frame) (t p q : InstrAcct)
+    (refs : f.accounts = [t,p,q]) (distinct : (f.accounts.map InstrAcct.txIdx).Nodup) :
+    let T := PaymentBuffer.recordAt prof ts f 0 t
+    let P := PaymentBuffer.recordAt prof ts f 1 p
+    let Q := PaymentBuffer.recordAt prof ts f 2 q
+    Pair (serialize .v1 prof ts f) T.offset P.offset (T.entryLen + MAX_PERMITTED_DATA_INCREASE)
+      (ts.acct t.txIdx) (ts.acct p.txIdx) ∧
+    Pair (serialize .v1 prof ts f) T.offset Q.offset (T.entryLen + MAX_PERMITTED_DATA_INCREASE)
+      (ts.acct t.txIdx) (ts.acct q.txIdx) ∧
+    T.offset + 88 + (T.entryLen + MAX_PERMITTED_DATA_INCREASE) ≤ P.offset ∧
+    P.offset + 1 ≤ Q.offset ∧
+    T ∈ layout .v1 prof ts f ∧ P ∈ layout .v1 prof ts f ∧ Q ∈ layout .v1 prof ts f := by
+  have recs := PaymentBuffer.records_three prof ts f t p q refs distinct
+  have h0 : 0 < (records .v1 prof ts f).length := by simp [records_length,refs]
+  have h1 : 1 < (records .v1 prof ts f).length := by simp [records_length,refs]
+  have h2 : 2 < (records .v1 prof ts f).length := by simp [records_length,refs]
+  have r0 : (records .v1 prof ts f)[0] = slotRecord .v1 prof ts (.acct t) := by simp [recs]
+  have r1 : (records .v1 prof ts f)[1] = slotRecord .v1 prof ts (.acct p) := by simp [recs]
+  have r2 : (records .v1 prof ts f)[2] = slotRecord .v1 prof ts (.acct q) := by simp [recs]
+  have ft := serialized_fields prof ts f 0 t h0 r0
+  have fp := serialized_fields prof ts f 1 p h1 r1
+  have fq := serialized_fields prof ts f 2 q h2 r2
+  have room := serialized_room prof ts f 0 t h0 r0
+  have gap : recordOffset .v1 prof ts f 0 + 88 +
+      ((ts.acct t.txIdx).data.length + MAX_PERMITTED_DATA_INCREASE) ≤
+        recordOffset .v1 prof ts f 1 := by
+    simp only [recordOffset,prefixLen,recs,List.take_zero,List.take_succ_cons,
+      List.map_nil,List.map_cons,List.sum_nil,List.sum_cons,slotRecord,length_recordV1]
+    omega
+  have later : recordOffset .v1 prof ts f 1 + 1 ≤ recordOffset .v1 prof ts f 2 := by
+    simp only [recordOffset,prefixLen,recs,List.take_zero,List.take_succ_cons,
+      List.map_nil,List.map_cons,List.sum_nil,List.sum_cons,slotRecord,length_recordV1]
+    omega
+  have lay := PaymentBuffer.layout_three prof ts f t p q refs distinct
+  refine ⟨⟨ft,fp,?_,Or.inl gap,by apply Nat.le_add_right⟩,
+    ⟨ft,fq,?_,Or.inl (by
+      dsimp only [PaymentBuffer.recordAt]
+      omega),by apply Nat.le_add_right⟩,gap,later,?_,?_,?_⟩
+  · simpa only [PaymentBuffer.recordAt,Nat.add_assoc] using room
+  · simpa only [PaymentBuffer.recordAt,Nat.add_assoc] using room
+  all_goals simp [lay]
+
 end Basalt.RuntimeBridge.UpdateBytes

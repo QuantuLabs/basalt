@@ -34,10 +34,10 @@ variable {n : Nat} {w : World n} {c : Callee n} {o : Oracle w c} {l out : Ledger
 theorem handler_results (w : World n) {c : Callee n} (o : Oracle w c) (l : Ledger n)
     (slot : U64) : HandlerResults w o l slot where
   init p v s f hpv hps hvs := initialize_result w o slot (some p.idx) l p v s f hpv hps hvs
-  withdraw v r t f h := withdraw_result w o slot (some v.idx) l v r t f h
-  authorize v t f := authorize_result w o slot (some v.idx) l v t f
+  withdraw v r t s f h := withdraw_result w o slot (some v.idx) l v r t s f h
+  authorize v t s f := authorize_result w o slot (some v.idx) l v t s f
   claim v r f h := claim_result w o slot (some v.idx) l v r f h
-  execute v r t xs f bound fresh := execute_result w o slot l v r t xs f fresh bound
+  execute v r t s xs f bound fresh := execute_result w o slot l v r t s xs f fresh bound
   beginReceipt s r f h := begin_result w o slot (some s.idx) l s r f h
   advance s r f h := advance_result w o slot (some s.idx) l s r f h
   close s r f h := close_result w o slot (some s.idx) l s r f h
@@ -169,7 +169,7 @@ open ShellPlan ShellHistory in
 the intended payment list or contains distinct encoded payments with the same digest. -/
 theorem raw_plan_history_conforms_or_collision {fields : Bytes} (wire : data.val = 2#u8 :: fields)
     (first : raw w o l slot accounts data = .ok out) :
-    ∃ (v receipt : Ref n) (a : Authorized w l slot v receipt),
+    ∃ (v receipt sponsor : Ref n) (a : Authorized w l slot v receipt sponsor),
       Shell.run w c o l slot accounts.val data.val = .ok (.authorize a) ∧ a.ledger = out ∧
       ∀ payments : List Pay, a.head = root a.loaded.scope w.crypto.sha256 a.expiry payments →
         ∀ {last final} (history : History w c a.loaded.scope v.idx out
@@ -182,7 +182,7 @@ theorem raw_plan_history_conforms_or_collision {fields : Bytes} (wire : data.val
   have tag : x.opcode = 2 := (run_envelope envelope).1
   cases x with
   | authorize a =>
-    exact ⟨_, _, a, accepted, rfl, fun payments head {_ _} history =>
+    exact ⟨_, _, _, a, accepted, rfl, fun payments head {_ _} history =>
       ShellHistory.plan_history_conforms_or_collision a accepted payments head history⟩
   | receipt _ a => cases kind : a.kind <;> simp [Success.opcode, kind] at tag
   | init | withdraw | claim | execute => simp [Success.opcode] at tag

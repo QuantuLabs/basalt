@@ -21,10 +21,10 @@ namespace Basalt.RuntimeBridge
 
 variable {n : Nat}
 
-/-- The three account writes made by the handler in copied memory, in source order. -/
+/-- The three account writes for the original target length in copied memory, in source order. -/
 def closeStores (p : Profile) (ts : TxState) (f : Frame) (value : Nat) : List (Nat × Bytes) :=
   [(MM_INPUT_START + recordOffset .v1 p ts f 0 + 72, u64le value),
-   (MM_INPUT_START + recordOffset .v1 p ts f 1 + 4, u32le (2^32 - 93)),
+   (MM_INPUT_START + recordOffset .v1 p ts f 1 + 4, u32le (closeResizeCounter ts f)),
    (MM_INPUT_START + recordOffset .v1 p ts f 1 + 40, List.replicate 48 0)]
 
 private theorem read_pair {ts out : TxState} {pidx : Nat} {buf : Bytes} {release : Release}
@@ -46,7 +46,7 @@ private theorem read_pair {ts out : TxState} {pidx : Nat} {buf : Bytes} {release
 /-- Successful loader read-back yields the exact Shell cells at every index, conserves
 the loaded balances and touches the closed receipt even when it held zero lamports. -/
 theorem close_readback {P : Prims} {ts out : TxState} {f : Frame} {s r : Shell.Ref n}
-    {seed : Shell.ReceiptSeed} {w : Shell.World n} {l : Shell.Ledger n} {p : Profile}
+    {seed : Shell.Bytes} {w : Shell.World n} {l : Shell.Ledger n} {p : Profile}
     (reads : CloseReads P ts f s r seed) (rep : Represents w l ts)
     (program : ts.key f.programIdx = pubkey w.program)
     (size : (ts.acct s.idx.val).data.length < 256^8)
@@ -108,7 +108,7 @@ theorem close_readback {P : Prims} {ts out : TxState} {f : Frame} {s r : Shell.R
 /-- Every accepted SBF invocation having the handler's checked inputs and ordered stores
 has a successful public Shell dispatch with the same ledger. -/
 theorem close_invocation {W : World} {ts out : TxState} {f : Frame} {s r : Shell.Ref n}
-    {seed : Shell.ReceiptSeed} {w : Shell.World n} {l : Shell.Ledger n} {run : Run}
+    {seed : Shell.Bytes} {w : Shell.World n} {l : Shell.Ledger n} {run : Run}
     (reads : CloseReads W.prims ts f s r seed) (rep : Represents w l ts)
     (program : ts.key f.programIdx = pubkey w.program)
     (hash : ∀ bs, (pubkey (w.crypto.sha256 bs)).bytes = W.prims.sha256 (Slh.bytes bs))
@@ -141,7 +141,7 @@ theorem close_invocation {W : World} {ts out : TxState} {f : Frame} {s r : Shell
 /-- The close source binding constrains every successful ABI v1 execution of the selected SBF code
 to the checked close inputs and the three ordered refund and clearing stores. -/
 def PerformsClose (W : World) (before : TxState) (f : Frame) (s r : Shell.Ref n)
-    (seed : Shell.ReceiptSeed) : Prop :=
+    (seed : Shell.Bytes) : Prop :=
   ∀ pushed, push W.prof before f = .ok pushed →
     let ts := resetReturnData pushed
     ∃ code, dispatch W ts f = .sbf .v1 code ∧ ∀ run body, code (entryOf W .v1 ts f) run →
@@ -153,7 +153,7 @@ def PerformsClose (W : World) (before : TxState) (f : Frame) (s r : Shell.Ref n)
 /-- Every successful Solanalib instruction for a bound close program dispatches
 successfully in the Shell, conserves loaded lamports and marks the receipt for saving. -/
 theorem close_proc_instruction {W : World} {before after : TxState} {f : Frame}
-    {s r : Shell.Ref n} {seed : Shell.ReceiptSeed} {w : Shell.World n} {l : Shell.Ledger n}
+    {s r : Shell.Ref n} {seed : Shell.Bytes} {w : Shell.World n} {l : Shell.Ledger n}
     (ran : ProcInstr W before f (.ok after)) (handler : PerformsClose W before f s r seed)
     (rep : Represents w l before) (coherent : IndexCoherent before)
     (program : before.key f.programIdx = pubkey w.program)

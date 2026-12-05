@@ -120,7 +120,7 @@ theorem success_conformance {s i t} (x : Success w c l slot) (ps : Option (List 
   | @receipt sponsor r d a =>
     exact .inl ⟨outside initial (.receipt d a) (by simp [Success.active]), by
       cases t <;> simp [Matches, event, ShellPlan.Matches]⟩
-  | @authorize v receipt a =>
+  | @authorize v receipt sponsor a =>
     by_cases active : v.idx = i
     · subst i
       have scope := (loaded_state initial a.loaded).1
@@ -142,7 +142,7 @@ theorem success_conformance {s i t} (x : Success w c l slot) (ps : Option (List 
     · refine .inl ⟨?_, by cases t <;> simp [Matches, event, ShellPlan.Matches]⟩
       simpa only [nextIntent, ite_eq_right active] using
         outside initial (.authorize a) (by simpa [Success.active] using active)
-  | @withdraw v r receipt d a =>
+  | @withdraw v r receipt sponsor d a =>
     by_cases active : v.idx = i
     · subst i
       refine .inl ⟨?_, by cases t <;> simp [Matches, event, ShellPlan.Matches]⟩
@@ -153,7 +153,7 @@ theorem success_conformance {s i t} (x : Success w c l slot) (ps : Option (List 
     · refine .inl ⟨?_, by cases t <;> simp [Matches, event, ShellPlan.Matches]⟩
       simpa only [nextIntent, ite_eq_right active] using
         outside initial (.withdraw d a) (by simpa [Success.active] using active)
-  | @execute v receipt target extras fields a =>
+  | @execute v receipt target sponsor extras fields a =>
     by_cases active : v.idx = i
     · subst i
       refine .inl ⟨?_, by cases t <;> simp [Matches, event, ShellPlan.Matches]⟩
@@ -235,7 +235,7 @@ theorem history_conformance {s i l t out final}
   | refusal observed rest ih => exact ih initial
 
 /-- The initial invariant follows from the actual successful authorize and its decoder. -/
-theorem authorized_state {v receipt : Ref n} (a : Authorized w l slot v receipt)
+theorem authorized_state {v receipt sponsor : Ref n} (a : Authorized w l slot v receipt sponsor)
     (payments : List Pay)
     (head : a.head = root a.loaded.scope w.crypto.sha256 a.expiry payments) :
     State w a.loaded.scope v.idx a.ledger (some ⟨a.expiry, payments⟩) := by
@@ -335,8 +335,8 @@ theorem refused_commit {o : Oracle w c} {refs data e}
 /-- Given an observed authorization installing the supplied intended payment fold and an annotated
 continuation history, that history preserves tracked state and conforms to the payments or supplies
 unequal payment encodings with equal hashes. -/
-theorem plan_history_conforms_or_collision {o : Oracle w c} {v receipt : Ref n} {refs : List (Ref n)} {data : Bytes}
-    (a : Authorized w l slot v receipt)
+theorem plan_history_conforms_or_collision {o : Oracle w c} {v receipt sponsor : Ref n} {refs : List (Ref n)} {data : Bytes}
+    (a : Authorized w l slot v receipt sponsor)
     (_observed : run w c o l slot refs data = .ok (.authorize a))
     (payments : List Pay)
     (head : a.head = root a.loaded.scope w.crypto.sha256 a.expiry payments)

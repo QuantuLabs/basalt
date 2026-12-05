@@ -5,11 +5,12 @@ Authors: Lean Colada Engine Contributors
 -/
 module
 public import BasaltCore
+public import Basalt.EntryStd
 public import BasaltSlh.Funs
 
 /-! # Production instruction dispatch
 
-Translation of `program/src/entry.rs` at source 17235294f2dd.
+Translation of `program/src/entry.rs` at source abc1070a83d3.
 The runtime supplies account and invocation operations.
 The loader prelude is in `program/src/adapter.rs`.
 -/
@@ -53,12 +54,12 @@ inductive solana_program_error.ProgramError where
 | IncorrectAuthority : solana_program_error.ProgramError
 
 /-- Trait declaration: [basalt::entry::HashParts]
-    Source: 'src/entry.rs', lines 18:0-20:1 -/
+    Source: 'src/entry.rs', lines 16:0-18:1 -/
 structure entry.HashParts (Self : Type _) where
   put : Self → Std.Usize → Slice Std.U8 → Result Self
 
 /-- Trait declaration: [basalt::entry::Runtime]
-    Source: 'src/entry.rs', lines 28:0-90:1 -/
+    Source: 'src/entry.rs', lines 26:0-89:1 -/
 structure entry.Runtime (Self : Type _) (Self_Account : Type _) (Self_Call :
   Type _) (Self_Rent : Type _) (Self_ReadGuard : Type _) (Self_WriteGuard :
   Type _) where
@@ -83,6 +84,7 @@ structure entry.Runtime (Self : Type _) (Self_Account : Type _) (Self_Call :
     solana_program_error.ProgramError)
   rent : Self → Result (core.result.Result Self_Rent
     solana_program_error.ProgramError)
+  per_byte : Self → Self_Rent → Result Std.U64
   minimum : Self → Self_Rent → Std.Usize → Result (core.result.Result
     Std.U64 solana_program_error.ProgramError)
   derive : Self → Slice (Slice Std.U8) → Result (Option (Array Std.U8
@@ -122,12 +124,28 @@ structure entry.Runtime (Self : Type _) (Self_Account : Type _) (Self_Call :
 
 set_option linter.unusedVariables false in
 /-- [basalt::entry::array::{closure}]
-    Source: 'src/entry.rs', lines 426:17-426:57 -/
+    Source: 'src/entry.rs', lines 462:17-462:57 -/
 @[reducible]
 def entry.array.closure (N : Std.Usize) := Unit
 
+set_option linter.unusedVariables false in
+/-- [basalt::entry::rent_floor::{closure#1}]
+    Source: 'src/entry.rs', lines 266:18-266:54 -/
+def entry.rent_floor.closure_1 (H : Type _) (Clause0_Account : Type _)
+  (Clause0_Call : Type _) (Clause0_Rent : Type _) (Clause0_ReadGuard : Type _)
+  (Clause0_WriteGuard : Type _) :=
+  H × Std.Usize
+
+set_option linter.unusedVariables false in
+/-- [basalt::entry::rent_floor::{closure}]
+    Source: 'src/entry.rs', lines 265:16-265:84 -/
+def entry.rent_floor.closure (H : Type _) (Clause0_Account : Type _)
+  (Clause0_Call : Type _) (Clause0_Rent : Type _) (Clause0_ReadGuard : Type _)
+  (Clause0_WriteGuard : Type _) :=
+  Std.Usize × H
+
 /-- [basalt::entry::Loaded]
-    Source: 'src/entry.rs', lines 154:0-159:1 -/
+    Source: 'src/entry.rs', lines 169:0-174:1 -/
 structure entry.Loaded where
   vault : basalt_core.Vault
   domain : Array Std.U8 32#usize
@@ -157,14 +175,51 @@ def Shared0T.Insts.CoreCloneClone (T : Type _) : core.clone.Clone T := {
   clone := core.clone.impls.CloneShared.clone
 }
 
+/-- [core::option::{core::option::Option<T>}::and_then]:
+    Source: '/rustc/library/core/src/option.rs', lines 1539:4-1541:61
+    Name pattern: [core::option::{core::option::Option<@T>}::and_then]
+    Visibility: public -/
+@[rust_fun "core::option::{core::option::Option<@T>}::and_then"]
+def core.option.Option.and_then
+  {T : Type _} {U : Type _} {F : Type _} (opsfunctionFnOnceFTupleTOptionInst :
+  core.ops.function.FnOnce F T (Option U)) (self : Option T) (f : F) :
+  Result (Option U)
+  := do
+  match self with
+  | none => ok none
+  | some x => opsfunctionFnOnceFTupleTOptionInst.call_once f x
+
+/-- [core::option::{core::option::Option<T>}::filter]:
+    Source: '/rustc/library/core/src/option.rs', lines 1576:4-1579:28
+    Name pattern: [core::option::{core::option::Option<@T>}::filter]
+    Visibility: public -/
+@[rust_fun "core::option::{core::option::Option<@T>}::filter"]
+def core.option.Option.filter
+  {T : Type _} {P : Type _} (opsfunctionFnOncePTupleSharedTBoolInst :
+  core.ops.function.FnOnce P T Bool) (self : Option T) (predicate : P) :
+  Result (Option T)
+  := do
+  match self with
+  | none => ok none
+  | some x =>
+    let b ← opsfunctionFnOncePTupleSharedTBoolInst.call_once predicate x
+    if b
+    then ok self
+    else ok none
+
+/-- [basalt::entry::MAX_FURTHER_ACCOUNTS]
+    Source: 'src/entry.rs', lines 9:0-9:39 -/
+@[global_simps, irreducible]
+def entry.MAX_FURTHER_ACCOUNTS : Std.Usize := 60#usize
+
 /-- [basalt::entry::MAX_ACCOUNTS]
-    Source: 'src/entry.rs', lines 12:0-12:60 -/
+    Source: 'src/entry.rs', lines 10:0-10:64 -/
 @[global_simps, irreducible]
 def entry.MAX_ACCOUNTS : Result Std.Usize :=
-  3#usize + basalt_core.MAX_CPI_ACCOUNTS
+  4#usize + entry.MAX_FURTHER_ACCOUNTS
 
 /-- [basalt::entry::SEED]
-    Source: 'src/entry.rs', lines 13:0-13:38 -/
+    Source: 'src/entry.rs', lines 11:0-11:38 -/
 @[global_simps, irreducible]
 def entry.SEED : Slice Std.U8 :=
   Array.to_slice
@@ -174,11 +229,11 @@ def entry.SEED : Slice Std.U8 :=
       ])
 
 /-- [basalt::entry::INVALID_SIGNATURE]
-    Source: 'src/entry.rs', lines 14:0-14:33 -/
+    Source: 'src/entry.rs', lines 12:0-12:33 -/
 @[global_simps, irreducible] def entry.INVALID_SIGNATURE : Std.U32 := 1#u32
 
 /-- [basalt::entry::{impl basalt::entry::HashParts<'p> for [&'p [u8]; 124usize]}::put]:
-    Source: 'src/entry.rs', lines 23:4-25:5 -/
+    Source: 'src/entry.rs', lines 21:4-23:5 -/
 def ArraySharedPSliceU8124.Insts.BasaltEntryHashParts.put
   (self : Array (Slice Std.U8) 124#usize) (index : Std.Usize)
   (bytes : Slice Std.U8) :
@@ -188,7 +243,7 @@ def ArraySharedPSliceU8124.Insts.BasaltEntryHashParts.put
 
 /-- Trait implementation: [basalt::entry::{impl basalt::entry::HashParts<'p> for [&'p [u8];
     124usize]}]
-    Source: 'src/entry.rs', lines 22:0-26:1 -/
+    Source: 'src/entry.rs', lines 20:0-24:1 -/
 @[reducible]
 def ArraySharedPSliceU8124.Insts.BasaltEntryHashParts : entry.HashParts (Array
   (Slice Std.U8) 124#usize) := {
@@ -196,7 +251,7 @@ def ArraySharedPSliceU8124.Insts.BasaltEntryHashParts : entry.HashParts (Array
 }
 
 /-- [basalt::entry::account_count]:
-    Source: 'src/entry.rs', lines 93:0-99:1 -/
+    Source: 'src/entry.rs', lines 92:0-98:1 -/
 def entry.account_count
   (count : Std.Usize) :
   Result (core.result.Result Unit solana_program_error.ProgramError)
@@ -214,7 +269,7 @@ def entry.account_count
     else ok (core.result.Result.Ok ())
 
 /-- [basalt::entry::read_accounts]: loop body 0:
-    Source: 'src/entry.rs', lines 103:4-110:1 -/
+    Source: 'src/entry.rs', lines 102:4-109:1 -/
 @[rust_loop_body]
 def entry.read_accounts_loop.body
   {T0 : Type _} (coreopsfunctionFnMutT0TupleUsizeResultBoolProgramErrorInst :
@@ -247,7 +302,7 @@ def entry.read_accounts_loop.body
   else ok (done (core.result.Result.Ok (), next))
 
 /-- [basalt::entry::read_accounts]: loop 0:
-    Source: 'src/entry.rs', lines 103:4-110:1 -/
+    Source: 'src/entry.rs', lines 102:4-109:1 -/
 @[rust_loop]
 def entry.read_accounts_loop
   {T0 : Type _} (coreopsfunctionFnMutT0TupleUsizeResultBoolProgramErrorInst :
@@ -263,7 +318,7 @@ def entry.read_accounts_loop
     (next, i)
 
 /-- [basalt::entry::read_accounts]:
-    Source: 'src/entry.rs', lines 101:0-110:1 -/
+    Source: 'src/entry.rs', lines 100:0-109:1 -/
 @[reducible]
 def entry.read_accounts
   {T0 : Type _} (coreopsfunctionFnMutT0TupleUsizeResultBoolProgramErrorInst :
@@ -276,13 +331,13 @@ def entry.read_accounts
     0#usize
 
 /-- [basalt::entry::sponsored]:
-    Source: 'src/entry.rs', lines 572:0-592:1 -/
+    Source: 'src/entry.rs', lines 616:0-636:1 -/
 def entry.sponsored
   {H : Type _} {Clause0_Account : Type _} {Clause0_Call : Type _} {Clause0_Rent
   : Type _} {Clause0_ReadGuard : Type _} {Clause0_WriteGuard : Type _}
   (RuntimeInst : entry.Runtime H Clause0_Account Clause0_Call Clause0_Rent
   Clause0_ReadGuard Clause0_WriteGuard) (h : H) (sponsor : Clause0_Account)
-  (receipt : Clause0_Account) (seed : Array Std.U8 16#usize) :
+  (receipt : Clause0_Account) (seed : Slice Std.U8) :
   Result ((core.result.Result Unit solana_program_error.ProgramError) × H)
   := do
   let b ← RuntimeInst.signer h sponsor
@@ -294,35 +349,21 @@ def entry.sponsored
       let b2 ← RuntimeInst.owned h receipt
       if b2
       then
-        let i ← RuntimeInst.data_len h receipt
-        if i != basalt_slh.receipt.RECEIPT_LEN
+        let a ← RuntimeInst.address h sponsor
+        let s ← lift (Array.to_slice a)
+        let a1 ← RuntimeInst.program_id h
+        let s1 ← lift (Array.to_slice a1)
+        let s2 ← lift (Array.to_slice (Array.make 3#usize [ s, seed, s1 ]))
+        let derived ← RuntimeInst.hash h s2
+        let a2 ← RuntimeInst.address h receipt
+        let b3 ←
+          core.cmp.impls.PartialEqShared.ne (Array.Insts.CoreCmpPartialEqArray
+            32#usize core.cmp.PartialEqU8) a2 derived
+        if b3
         then
           ok (core.result.Result.Err
-            solana_program_error.ProgramError.InvalidAccountData, h)
-        else
-          let b3 ← RuntimeInst.executable h receipt
-          if b3
-          then
-            ok (core.result.Result.Err
-              solana_program_error.ProgramError.InvalidAccountData, h)
-          else
-            let a ← RuntimeInst.address h sponsor
-            let s ← lift (Array.to_slice a)
-            let s1 ← lift (Array.to_slice seed)
-            let a1 ← RuntimeInst.program_id h
-            let s2 ← lift (Array.to_slice a1)
-            let s3 ← lift (Array.to_slice (Array.make 3#usize [ s, s1, s2 ]))
-            let derived ← RuntimeInst.hash h s3
-            let a2 ← RuntimeInst.address h receipt
-            let b4 ←
-              core.cmp.impls.PartialEqShared.ne
-                (Array.Insts.CoreCmpPartialEqArray 32#usize
-                core.cmp.PartialEqU8) a2 derived
-            if b4
-            then
-              ok (core.result.Result.Err
-                solana_program_error.ProgramError.InvalidSeeds, h)
-            else ok (core.result.Result.Ok (), h)
+            solana_program_error.ProgramError.InvalidSeeds, h)
+        else ok (core.result.Result.Ok (), h)
       else
         ok (core.result.Result.Err
           solana_program_error.ProgramError.InvalidAccountData, h)
@@ -333,45 +374,8 @@ def entry.sponsored
     ok (core.result.Result.Err
       solana_program_error.ProgramError.MissingRequiredSignature, h)
 
-set_option linter.unusedVariables false in
-/-- [basalt::entry::array::{impl core::ops::function::FnOnce<(core::array::TryFromSliceError,),
-    solana_program_error::ProgramError> for basalt::entry::array::{closure}<N>}::call_once]:
-    Source: 'src/entry.rs', lines 426:17-426:57 -/
-def
-  entry.array.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorProgramError.call_once
-  {N : Std.Usize} (c : entry.array.closure N)
-  (tupled_args : core.array.TryFromSliceError) :
-  Result solana_program_error.ProgramError
-  := do
-  ok solana_program_error.ProgramError.InvalidInstructionData
-
-/-- Trait implementation: [basalt::entry::array::{impl
-    core::ops::function::FnOnce<(core::array::TryFromSliceError,),
-    solana_program_error::ProgramError> for basalt::entry::array::{closure}<N>}]
-    Source: 'src/entry.rs', lines 426:17-426:57 -/
-@[reducible]
-def
-  entry.array.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorProgramError
-  (N : Std.Usize) : core.ops.function.FnOnce (entry.array.closure N)
-  core.array.TryFromSliceError solana_program_error.ProgramError := {
-  call_once :=
-    entry.array.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorProgramError.call_once
-}
-
-/-- [basalt::entry::array]:
-    Source: 'src/entry.rs', lines 423:0-427:1 -/
-def entry.array
-  (N : Std.Usize) (bytes : Slice Std.U8) :
-  Result (core.result.Result (Array Std.U8 N)
-    solana_program_error.ProgramError)
-  := do
-  let r ← core.array.TryFromSharedArraySlice.try_from N bytes
-  core.result.Result.map_err
-    (entry.array.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorProgramError
-    N) r ()
-
 /-- [basalt::entry::refuse]:
-    Source: 'src/entry.rs', lines 142:0-152:1 -/
+    Source: 'src/entry.rs', lines 157:0-167:1 -/
 def entry.refuse
   (refusal : basalt_core.Refusal) :
   Result solana_program_error.ProgramError
@@ -399,7 +403,7 @@ def entry.refuse
 set_option linter.unusedVariables false in
 /-- [basalt::entry::{impl core::ops::function::FnOnce<(basalt_core::Refusal,),
     solana_program_error::ProgramError> for basalt::entry::refuse}::call_once]:
-    Source: 'src/entry.rs', lines 142:0-152:1 -/
+    Source: 'src/entry.rs', lines 157:0-167:1 -/
 def P.Insts.CoreOpsFunctionFnOnceTupleRefusalProgramError.call_once
   (f : basalt_core.Refusal → Result solana_program_error.ProgramError)
   (r : basalt_core.Refusal) :
@@ -409,7 +413,7 @@ def P.Insts.CoreOpsFunctionFnOnceTupleRefusalProgramError.call_once
 
 /-- Trait implementation: [basalt::entry::{impl core::ops::function::FnOnce<(basalt_core::Refusal,),
     solana_program_error::ProgramError> for basalt::entry::refuse}]
-    Source: 'src/entry.rs', lines 142:0-152:1 -/
+    Source: 'src/entry.rs', lines 157:0-167:1 -/
 @[reducible]
 def P.Insts.CoreOpsFunctionFnOnceTupleRefusalProgramError :
   core.ops.function.FnOnce (basalt_core.Refusal → Result
@@ -419,7 +423,7 @@ def P.Insts.CoreOpsFunctionFnOnceTupleRefusalProgramError :
 }
 
 /-- [basalt::entry::close]:
-    Source: 'src/entry.rs', lines 640:0-656:1 -/
+    Source: 'src/entry.rs', lines 684:0-709:1 -/
 def entry.close
   {H : Type _} {Clause0_Account : Type _} {Clause0_Call : Type _} {Clause0_Rent
   : Type _} {Clause0_ReadGuard : Type _} {Clause0_WriteGuard : Type _}
@@ -428,52 +432,120 @@ def entry.close
   (receipt : Clause0_Account) (fields : Slice Std.U8) :
   Result ((core.result.Result Unit solana_program_error.ProgramError) × H)
   := do
-  let r ← entry.array 16#usize fields
-  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
-  match cf with
-  | core.ops.control_flow.ControlFlow.Continue val =>
-    let (r1, h1) ← entry.sponsored RuntimeInst h sponsor receipt val
-    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
-    match cf1 with
+  let i := Slice.len fields
+  if i > 32#usize
+  then
+    ok (core.result.Result.Err
+      solana_program_error.ProgramError.InvalidInstructionData, h)
+  else
+    let (r, h1) ← entry.sponsored RuntimeInst h sponsor receipt fields
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
     | core.ops.control_flow.ControlFlow.Continue _ =>
       let b ← RuntimeInst.writable h1 sponsor
       if b
       then
-        let i ← RuntimeInst.lamports h1 sponsor
-        let i1 ← RuntimeInst.lamports h1 receipt
-        let r2 ← basalt_core.refund i i1
-        let r3 ←
-          core.result.Result.map_err
-            P.Insts.CoreOpsFunctionFnOnceTupleRefusalProgramError r2
-            (entry.refuse)
-        let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r3
-        match cf2 with
-        | core.ops.control_flow.ControlFlow.Continue val1 =>
-          let h2 ← RuntimeInst.set_lamports h1 sponsor val1
-          RuntimeInst.close_account h2 receipt
+        let (r1, h2) ← RuntimeInst.borrow h1 receipt
+        let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+        match cf1 with
+        | core.ops.control_flow.ControlFlow.Continue val =>
+          let data ← RuntimeInst.bytes val
+          let i1 := Slice.len data
+          let b1 ←
+            match i1.val with
+            | 81 => ok true
+            | 121 => ok true
+            | _ => ok false
+          let record ←
+            if b1
+            then
+              do
+              let s ←
+                core.slice.index.Slice.index
+                  (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8) data
+                  { «end» := 8#usize }
+              Slice.Insts.CoreCmpPartialEqArray.eq core.cmp.PartialEqU8 s
+                basalt_core.MAGIC
+            else ok false
+          let h3 ← RuntimeInst.release h2 val
+          if record
+          then
+            ok (core.result.Result.Err
+              solana_program_error.ProgramError.InvalidAccountData, h3)
+          else
+            let i2 ← RuntimeInst.lamports h3 sponsor
+            let i3 ← RuntimeInst.lamports h3 receipt
+            let r2 ← basalt_core.refund i2 i3
+            let r3 ←
+              core.result.Result.map_err
+                P.Insts.CoreOpsFunctionFnOnceTupleRefusalProgramError r2
+                (entry.refuse)
+            let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r3
+            match cf2 with
+            | core.ops.control_flow.ControlFlow.Continue val1 =>
+              let h4 ← RuntimeInst.set_lamports h3 sponsor val1
+              RuntimeInst.close_account h4 receipt
+            | core.ops.control_flow.ControlFlow.Break residual =>
+              let r4 ←
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                  Unit (core.convert.FromSame
+                  solana_program_error.ProgramError) residual
+              ok (r4, h3)
         | core.ops.control_flow.ControlFlow.Break residual =>
-          let r4 ←
+          let r2 ←
             core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
               Unit (core.convert.FromSame solana_program_error.ProgramError)
               residual
-          ok (r4, h1)
+          ok (r2, h2)
       else
         ok (core.result.Result.Err
           solana_program_error.ProgramError.InvalidArgument, h1)
     | core.ops.control_flow.ControlFlow.Break residual =>
-      let r2 ←
+      let r1 ←
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
           Unit (core.convert.FromSame solana_program_error.ProgramError)
           residual
-      ok (r2, h1)
-  | core.ops.control_flow.ControlFlow.Break residual =>
-    let r1 ←
-      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-        Unit (core.convert.FromSame solana_program_error.ProgramError) residual
-    ok (r1, h)
+      ok (r1, h1)
+
+set_option linter.unusedVariables false in
+/-- [basalt::entry::array::{impl core::ops::function::FnOnce<(core::array::TryFromSliceError,),
+    solana_program_error::ProgramError> for basalt::entry::array::{closure}<N>}::call_once]:
+    Source: 'src/entry.rs', lines 462:17-462:57 -/
+def
+  entry.array.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorProgramError.call_once
+  {N : Std.Usize} (c : entry.array.closure N)
+  (tupled_args : core.array.TryFromSliceError) :
+  Result solana_program_error.ProgramError
+  := do
+  ok solana_program_error.ProgramError.InvalidInstructionData
+
+/-- Trait implementation: [basalt::entry::array::{impl
+    core::ops::function::FnOnce<(core::array::TryFromSliceError,),
+    solana_program_error::ProgramError> for basalt::entry::array::{closure}<N>}]
+    Source: 'src/entry.rs', lines 462:17-462:57 -/
+@[reducible]
+def
+  entry.array.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorProgramError
+  (N : Std.Usize) : core.ops.function.FnOnce (entry.array.closure N)
+  core.array.TryFromSliceError solana_program_error.ProgramError := {
+  call_once :=
+    entry.array.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorProgramError.call_once
+}
+
+/-- [basalt::entry::array]:
+    Source: 'src/entry.rs', lines 459:0-463:1 -/
+def entry.array
+  (N : Std.Usize) (bytes : Slice Std.U8) :
+  Result (core.result.Result (Array Std.U8 N)
+    solana_program_error.ProgramError)
+  := do
+  let r ← core.array.TryFromSharedArraySlice.try_from N bytes
+  core.result.Result.map_err
+    (entry.array.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorProgramError
+    N) r ()
 
 /-- [basalt::entry::advance]:
-    Source: 'src/entry.rs', lines 622:0-638:1 -/
+    Source: 'src/entry.rs', lines 666:0-682:1 -/
 def entry.advance
   {H : Type _} {Clause0_Account : Type _} {Clause0_Call : Type _} {Clause0_Rent
   : Type _} {Clause0_ReadGuard : Type _} {Clause0_WriteGuard : Type _}
@@ -493,7 +565,8 @@ def entry.advance
     let cf ← core.result.Result.Insts.CoreOpsTry.branch r
     match cf with
     | core.ops.control_flow.ControlFlow.Continue val =>
-      let (r1, h1) ← entry.sponsored RuntimeInst h sponsor receipt val
+      let s ← lift (Array.to_slice val)
+      let (r1, h1) ← entry.sponsored RuntimeInst h sponsor receipt s
       let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
       match cf1 with
       | core.ops.control_flow.ControlFlow.Continue _ =>
@@ -501,9 +574,9 @@ def entry.advance
         let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
         match cf2 with
         | core.ops.control_flow.ControlFlow.Continue val1 =>
-          let (s, bytes_mut_back) ← RuntimeInst.bytes_mut val1
-          let (result, s1) ← RuntimeInst.receipt_step s layers
-          let val2 := bytes_mut_back s1
+          let (s1, bytes_mut_back) ← RuntimeInst.bytes_mut val1
+          let (result, s2) ← RuntimeInst.receipt_step s1 layers
+          let val2 := bytes_mut_back s2
           let h3 ← RuntimeInst.release_mut h2 val2
           ok (result, h3)
         | core.ops.control_flow.ControlFlow.Break residual =>
@@ -526,13 +599,13 @@ def entry.advance
       ok (result, h)
 
 /-- [basalt::entry::begin::MALFORMED]
-    Source: 'src/entry.rs', lines 600:4-600:73 -/
+    Source: 'src/entry.rs', lines 644:4-644:73 -/
 @[global_simps, irreducible]
 def entry.begin.MALFORMED : solana_program_error.ProgramError :=
   solana_program_error.ProgramError.InvalidInstructionData
 
 /-- [basalt::entry::begin]:
-    Source: 'src/entry.rs', lines 594:0-620:1 -/
+    Source: 'src/entry.rs', lines 638:0-664:1 -/
 def entry.begin
   {H : Type _} {Clause0_Account : Type _} {Clause0_Call : Type _} {Clause0_Rent
   : Type _} {Clause0_ReadGuard : Type _} {Clause0_WriteGuard : Type _}
@@ -571,7 +644,8 @@ def entry.begin
         else
           let (context, message) ←
             core.slice.Slice.split_at rest3 context_len
-          let (r2, h1) ← entry.sponsored RuntimeInst h sponsor receipt val
+          let s ← lift (Array.to_slice val)
+          let (r2, h1) ← entry.sponsored RuntimeInst h sponsor receipt s
           let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
           match cf2 with
           | core.ops.control_flow.ControlFlow.Continue _ =>
@@ -579,10 +653,10 @@ def entry.begin
             let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
             match cf3 with
             | core.ops.control_flow.ControlFlow.Continue val2 =>
-              let (s, bytes_mut_back) ← RuntimeInst.bytes_mut val2
-              let (result, s1) ←
-                RuntimeInst.receipt_start s val1 context message head
-              let val3 := bytes_mut_back s1
+              let (s1, bytes_mut_back) ← RuntimeInst.bytes_mut val2
+              let (result, s2) ←
+                RuntimeInst.receipt_start s1 val1 context message head
+              let val3 := bytes_mut_back s2
               let h3 ← RuntimeInst.release_mut h2 val3
               ok (result, h3)
             | core.ops.control_flow.ControlFlow.Break residual =>
@@ -611,7 +685,7 @@ def entry.begin
       ok (result, h)
 
 /-- [basalt::entry::word]:
-    Source: 'src/entry.rs', lines 240:0-242:1 -/
+    Source: 'src/entry.rs', lines 270:0-272:1 -/
 def entry.word
   (bytes : Slice Std.U8) :
   Result (core.result.Result Std.U64 solana_program_error.ProgramError)
@@ -628,7 +702,7 @@ def entry.word
       residual
 
 /-- [basalt::entry::plan_fields]:
-    Source: 'src/entry.rs', lines 488:0-495:1 -/
+    Source: 'src/entry.rs', lines 524:0-531:1 -/
 def entry.plan_fields
   (fields : Slice Std.U8) :
   Result (core.result.Result (Std.U64 × Std.U64 × (Array Std.U8 32#usize))
@@ -668,8 +742,108 @@ def entry.plan_fields
         (Std.U64 × Std.U64 × (Array Std.U8 32#usize)) (core.convert.FromSame
         solana_program_error.ProgramError) residual
 
+set_option linter.unusedVariables false in
+/-- [basalt::entry::rent_floor::{impl core::ops::function::FnOnce<(Clause0_Rent,),
+    core::option::Option<u64>> for basalt::entry::rent_floor::{closure#1}<'a, '_1, '_2, '_3, H,
+    Clause0_Account, Clause0_Call, Clause0_Rent, Clause0_ReadGuard,
+    Clause0_WriteGuard>}::call_once]:
+    Source: 'src/entry.rs', lines 266:18-266:54 -/
+def
+  entry.rent_floor.closure_1.Insts.CoreOpsFunctionFnOnceTupleClause0_RentOptionU64.call_once
+  {H : Type _} {Clause0_Account : Type _} {Clause0_Call : Type _} {Clause0_Rent
+  : Type _} {Clause0_ReadGuard : Type _} {Clause0_WriteGuard : Type _}
+  (RuntimeInst : entry.Runtime H Clause0_Account Clause0_Call Clause0_Rent
+  Clause0_ReadGuard Clause0_WriteGuard)
+  (c : entry.rent_floor.closure_1 H Clause0_Account Clause0_Call Clause0_Rent
+  Clause0_ReadGuard Clause0_WriteGuard) (tupled_args : Clause0_Rent) :
+  Result (Option Std.U64)
+  := do
+  let (t, i) := c
+  let r ← RuntimeInst.minimum t tupled_args i
+  core.result.Result.ok r
+
+/-- Trait implementation: [basalt::entry::rent_floor::{impl
+    core::ops::function::FnOnce<(Clause0_Rent,), core::option::Option<u64>> for
+    basalt::entry::rent_floor::{closure#1}<'a, '_1, '_2, '_3, H, Clause0_Account, Clause0_Call,
+    Clause0_Rent, Clause0_ReadGuard, Clause0_WriteGuard>}]
+    Source: 'src/entry.rs', lines 266:18-266:54 -/
+@[reducible]
+def
+  entry.rent_floor.closure_1.Insts.CoreOpsFunctionFnOnceTupleClause0_RentOptionU64
+  {H : Type _} {Clause0_Account : Type _} {Clause0_Call : Type _} {Clause0_Rent
+  : Type _} {Clause0_ReadGuard : Type _} {Clause0_WriteGuard : Type _}
+  (RuntimeInst : entry.Runtime H Clause0_Account Clause0_Call Clause0_Rent
+  Clause0_ReadGuard Clause0_WriteGuard) : core.ops.function.FnOnce
+  (entry.rent_floor.closure_1 H Clause0_Account Clause0_Call Clause0_Rent
+  Clause0_ReadGuard Clause0_WriteGuard) Clause0_Rent (Option Std.U64) := {
+  call_once :=
+    entry.rent_floor.closure_1.Insts.CoreOpsFunctionFnOnceTupleClause0_RentOptionU64.call_once
+    RuntimeInst
+}
+
+set_option linter.unusedVariables false in
+/-- [basalt::entry::rent_floor::{impl core::ops::function::FnOnce<(&'_4 Clause0_Rent,), bool> for
+    basalt::entry::rent_floor::{closure}<'a, '_1, '_2, '_3, H, Clause0_Account, Clause0_Call,
+    Clause0_Rent, Clause0_ReadGuard, Clause0_WriteGuard>}::call_once]:
+    Source: 'src/entry.rs', lines 265:16-265:84 -/
+def
+  entry.rent_floor.closure.Insts.CoreOpsFunctionFnOnceTupleShared3Clause0_RentBool.call_once
+  {H : Type _} {Clause0_Account : Type _} {Clause0_Call : Type _} {Clause0_Rent
+  : Type _} {Clause0_ReadGuard : Type _} {Clause0_WriteGuard : Type _}
+  (RuntimeInst : entry.Runtime H Clause0_Account Clause0_Call Clause0_Rent
+  Clause0_ReadGuard Clause0_WriteGuard)
+  (c : entry.rent_floor.closure H Clause0_Account Clause0_Call Clause0_Rent
+  Clause0_ReadGuard Clause0_WriteGuard) (tupled_args : Clause0_Rent) :
+  Result Bool
+  := do
+  let (i, t) := c
+  let i1 ← lift (UScalar.cast .U64 i)
+  let i2 ← 128#u64 + i1
+  let i3 ← RuntimeInst.per_byte t tupled_args
+  let o ← lift (U64.checked_mul i2 i3)
+  ok (core.option.Option.is_some o)
+
+/-- Trait implementation: [basalt::entry::rent_floor::{impl core::ops::function::FnOnce<(&'_4
+    Clause0_Rent,), bool> for basalt::entry::rent_floor::{closure}<'a, '_1, '_2, '_3, H,
+    Clause0_Account, Clause0_Call, Clause0_Rent, Clause0_ReadGuard, Clause0_WriteGuard>}]
+    Source: 'src/entry.rs', lines 265:16-265:84 -/
+@[reducible]
+def
+  entry.rent_floor.closure.Insts.CoreOpsFunctionFnOnceTupleShared3Clause0_RentBool
+  {H : Type _} {Clause0_Account : Type _} {Clause0_Call : Type _} {Clause0_Rent
+  : Type _} {Clause0_ReadGuard : Type _} {Clause0_WriteGuard : Type _}
+  (RuntimeInst : entry.Runtime H Clause0_Account Clause0_Call Clause0_Rent
+  Clause0_ReadGuard Clause0_WriteGuard) : core.ops.function.FnOnce
+  (entry.rent_floor.closure H Clause0_Account Clause0_Call Clause0_Rent
+  Clause0_ReadGuard Clause0_WriteGuard) Clause0_Rent Bool := {
+  call_once :=
+    entry.rent_floor.closure.Insts.CoreOpsFunctionFnOnceTupleShared3Clause0_RentBool.call_once
+    RuntimeInst
+}
+
+/-- [basalt::entry::rent_floor]:
+    Source: 'src/entry.rs', lines 262:0-268:1 -/
+def entry.rent_floor
+  {H : Type _} {Clause0_Account : Type _} {Clause0_Call : Type _} {Clause0_Rent
+  : Type _} {Clause0_ReadGuard : Type _} {Clause0_WriteGuard : Type _}
+  (RuntimeInst : entry.Runtime H Clause0_Account Clause0_Call Clause0_Rent
+  Clause0_ReadGuard Clause0_WriteGuard) (h : H) (length : Std.Usize) :
+  Result Std.U64
+  := do
+  let r ← RuntimeInst.rent h
+  let o ← core.result.Result.ok r
+  let o1 ←
+    core.option.Option.filter
+      (entry.rent_floor.closure.Insts.CoreOpsFunctionFnOnceTupleShared3Clause0_RentBool
+      RuntimeInst) o (length, h)
+  let o2 ←
+    core.option.Option.and_then
+      (entry.rent_floor.closure_1.Insts.CoreOpsFunctionFnOnceTupleClause0_RentOptionU64
+      RuntimeInst) o1 (h, length)
+  ok (core.option.Option.unwrap_or o2 0#u64)
+
 /-- [basalt::entry::payee]:
-    Source: 'src/entry.rs', lines 233:0-238:1 -/
+    Source: 'src/entry.rs', lines 248:0-253:1 -/
 def entry.payee
   {H : Type _} {Clause0_Account : Type _} {Clause0_Call : Type _} {Clause0_Rent
   : Type _} {Clause0_ReadGuard : Type _} {Clause0_WriteGuard : Type _}
@@ -698,7 +872,7 @@ def entry.payee
       solana_program_error.ProgramError.InvalidArgument)
 
 /-- [basalt::entry::store]:
-    Source: 'src/entry.rs', lines 203:0-212:1 -/
+    Source: 'src/entry.rs', lines 218:0-227:1 -/
 def entry.store
   {H : Type _} {Clause0_Account : Type _} {Clause0_Call : Type _} {Clause0_Rent
   : Type _} {Clause0_ReadGuard : Type _} {Clause0_WriteGuard : Type _}
@@ -727,7 +901,7 @@ def entry.store
     ok (r1, h1)
 
 /-- [basalt::entry::load]:
-    Source: 'src/entry.rs', lines 173:0-201:1 -/
+    Source: 'src/entry.rs', lines 188:0-216:1 -/
 def entry.load
   {H : Type _} {Clause0_Account : Type _} {Clause0_Call : Type _} {Clause0_Rent
   : Type _} {Clause0_ReadGuard : Type _} {Clause0_WriteGuard : Type _}
@@ -739,87 +913,80 @@ def entry.load
   let b ← RuntimeInst.owned h account
   if b
   then
-    let b1 ← RuntimeInst.executable h account
-    if b1
-    then
-      ok (core.result.Result.Err
-        solana_program_error.ProgramError.InvalidAccountData, h)
-    else
-      let (r, h1) ← RuntimeInst.borrow h account
-      let cf ← core.result.Result.Insts.CoreOpsTry.branch r
-      match cf with
-      | core.ops.control_flow.ControlFlow.Continue val =>
-        let s ← RuntimeInst.bytes val
-        let record ← basalt_core.decode s
-        let h2 ← RuntimeInst.release h1 val
-        let r1 ←
-          core.option.Option.ok_or record
-            solana_program_error.ProgramError.InvalidAccountData
-        let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
-        match cf1 with
-        | core.ops.control_flow.ControlFlow.Continue val1 =>
-          let s1 ← lift (Array.to_slice val1.domain)
-          let s2 ← lift (Array.to_slice val1.key)
-          let s3 ← lift (Array.to_slice (Array.make 1#usize [ val1.bump ]))
-          let s4 ←
-            lift (Array.to_slice
-              (Array.make 4#usize [ entry.SEED, s1, s2, s3 ]))
-          let o ← RuntimeInst.derive h2 s4
-          let r2 ←
-            core.option.Option.ok_or o
-              solana_program_error.ProgramError.InvalidSeeds
-          let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
-          match cf2 with
-          | core.ops.control_flow.ControlFlow.Continue val2 =>
-            let a ← RuntimeInst.address h2 account
-            let b2 ←
-              core.cmp.impls.PartialEqShared.ne
-                (Array.Insts.CoreCmpPartialEqArray 32#usize
-                core.cmp.PartialEqU8) a val2
-            if b2
-            then
-              ok (core.result.Result.Err
-                solana_program_error.ProgramError.InvalidSeeds, h2)
-            else
-              let i ← RuntimeInst.lamports h2 account
-              ok (core.result.Result.Ok
-                {
-                  vault :=
-                    {
-                      lamports := i,
-                      nonce := val1.nonce,
-                      extended := val1.extended,
-                      head := val1.head,
-                      expiry := val1.expiry
-                    },
-                  domain := val1.domain,
-                  key := val1.key,
-                  bump := (Array.make 1#usize [ val1.bump ])
-                }, h2)
-          | core.ops.control_flow.ControlFlow.Break residual =>
-            let r3 ←
-              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                entry.Loaded (core.convert.FromSame
-                solana_program_error.ProgramError) residual
-            ok (r3, h2)
+    let (r, h1) ← RuntimeInst.borrow h account
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      let s ← RuntimeInst.bytes val
+      let record ← basalt_core.decode s
+      let h2 ← RuntimeInst.release h1 val
+      let r1 ←
+        core.option.Option.ok_or record
+          solana_program_error.ProgramError.InvalidAccountData
+      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+      match cf1 with
+      | core.ops.control_flow.ControlFlow.Continue val1 =>
+        let s1 ← lift (Array.to_slice val1.domain)
+        let s2 ← lift (Array.to_slice val1.key)
+        let s3 ← lift (Array.to_slice (Array.make 1#usize [ val1.bump ]))
+        let s4 ←
+          lift (Array.to_slice (Array.make 4#usize [ entry.SEED, s1, s2, s3 ]))
+        let o ← RuntimeInst.derive h2 s4
+        let r2 ←
+          core.option.Option.ok_or o
+            solana_program_error.ProgramError.InvalidSeeds
+        let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+        match cf2 with
+        | core.ops.control_flow.ControlFlow.Continue val2 =>
+          let a ← RuntimeInst.address h2 account
+          let b1 ←
+            core.cmp.impls.PartialEqShared.ne
+              (Array.Insts.CoreCmpPartialEqArray 32#usize core.cmp.PartialEqU8)
+              a val2
+          if b1
+          then
+            ok (core.result.Result.Err
+              solana_program_error.ProgramError.InvalidSeeds, h2)
+          else
+            let i ← RuntimeInst.lamports h2 account
+            ok (core.result.Result.Ok
+              {
+                vault :=
+                  {
+                    lamports := i,
+                    nonce := val1.nonce,
+                    extended := val1.extended,
+                    head := val1.head,
+                    expiry := val1.expiry
+                  },
+                domain := val1.domain,
+                key := val1.key,
+                bump := (Array.make 1#usize [ val1.bump ])
+              }, h2)
         | core.ops.control_flow.ControlFlow.Break residual =>
-          let r2 ←
+          let r3 ←
             core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
               entry.Loaded (core.convert.FromSame
               solana_program_error.ProgramError) residual
-          ok (r2, h2)
+          ok (r3, h2)
       | core.ops.control_flow.ControlFlow.Break residual =>
-        let r1 ←
+        let r2 ←
           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
             entry.Loaded (core.convert.FromSame
             solana_program_error.ProgramError) residual
-        ok (r1, h1)
+        ok (r2, h2)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          entry.Loaded (core.convert.FromSame
+          solana_program_error.ProgramError) residual
+      ok (r1, h1)
   else
     ok (core.result.Result.Err
       solana_program_error.ProgramError.InvalidAccountData, h)
 
 /-- [basalt::entry::{basalt::entry::Loaded}::scope]:
-    Source: 'src/entry.rs', lines 162:4-169:5 -/
+    Source: 'src/entry.rs', lines 177:4-184:5 -/
 def entry.Loaded.scope
   {H : Type _} {Clause0_Account : Type _} {Clause0_Call : Type _} {Clause0_Rent
   : Type _} {Clause0_ReadGuard : Type _} {Clause0_WriteGuard : Type _}
@@ -833,7 +1000,7 @@ def entry.Loaded.scope
   ok { domain := self.domain, program := a, vault := a1, key := self.key }
 
 /-- [basalt::entry::claim]:
-    Source: 'src/entry.rs', lines 526:0-561:1 -/
+    Source: 'src/entry.rs', lines 570:0-605:1 -/
 def entry.claim
   {H : Type _} {Clause0_Account : Type _} {Clause0_Call : Type _} {Clause0_Rent
   : Type _} {Clause0_ReadGuard : Type _} {Clause0_WriteGuard : Type _}
@@ -860,67 +1027,46 @@ def entry.claim
         let message ←
           basalt_core.pay_message s a amount nonce val.vault.expiry next
         let i ← RuntimeInst.lamports h1 recipient
-        let r3 ← RuntimeInst.rent h1
+        let i1 ← RuntimeInst.data_len h1 vault
+        let i2 ← entry.rent_floor RuntimeInst h1 i1
+        let r3 ← RuntimeInst.clock h1
         let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
         match cf3 with
         | core.ops.control_flow.ControlFlow.Continue val1 =>
-          let i1 ← RuntimeInst.data_len h1 vault
-          let r4 ← RuntimeInst.minimum h1 val1 i1
-          let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r4
+          let s1 ← lift (Array.to_slice message)
+          let s2 ← lift (Array.to_slice (Array.make 1#usize [ s1 ]))
+          let a1 ← RuntimeInst.hash h1 s2
+          let r4 ←
+            basalt_core.claim val.vault
+              { amount, nonce, recipient_lamports := i, rent_floor := i2 } next
+              val1 a1
+          let r5 ←
+            core.result.Result.map_err
+              P.Insts.CoreOpsFunctionFnOnceTupleRefusalProgramError r4
+              (entry.refuse)
+          let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r5
           match cf4 with
           | core.ops.control_flow.ControlFlow.Continue val2 =>
-            let r5 ← RuntimeInst.clock h1
-            let cf5 ← core.result.Result.Insts.CoreOpsTry.branch r5
+            let (r6, h2) ← entry.store RuntimeInst h1 vault val2.vault
+            let cf5 ← core.result.Result.Insts.CoreOpsTry.branch r6
             match cf5 with
-            | core.ops.control_flow.ControlFlow.Continue val3 =>
-              let s1 ← lift (Array.to_slice message)
-              let s2 ← lift (Array.to_slice (Array.make 1#usize [ s1 ]))
-              let a1 ← RuntimeInst.hash h1 s2
-              let r6 ←
-                basalt_core.claim val.vault
-                  { amount, nonce, recipient_lamports := i, rent_floor := val2
-                  } next val3 a1
-              let r7 ←
-                core.result.Result.map_err
-                  P.Insts.CoreOpsFunctionFnOnceTupleRefusalProgramError r6
-                  (entry.refuse)
-              let cf6 ← core.result.Result.Insts.CoreOpsTry.branch r7
-              match cf6 with
-              | core.ops.control_flow.ControlFlow.Continue val4 =>
-                let (r8, h2) ← entry.store RuntimeInst h1 vault val4.vault
-                let cf7 ← core.result.Result.Insts.CoreOpsTry.branch r8
-                match cf7 with
-                | core.ops.control_flow.ControlFlow.Continue _ =>
-                  let h3 ←
-                    RuntimeInst.set_lamports h2 vault val4.vault.lamports
-                  let h4 ←
-                    RuntimeInst.set_lamports h3 recipient
-                      val4.recipient_lamports
-                  ok (core.result.Result.Ok (), h4)
-                | core.ops.control_flow.ControlFlow.Break residual =>
-                  let r9 ←
-                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                      Unit (core.convert.FromSame
-                      solana_program_error.ProgramError) residual
-                  ok (r9, h2)
-              | core.ops.control_flow.ControlFlow.Break residual =>
-                let r8 ←
-                  core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                    Unit (core.convert.FromSame
-                    solana_program_error.ProgramError) residual
-                ok (r8, h1)
+            | core.ops.control_flow.ControlFlow.Continue _ =>
+              let h3 ← RuntimeInst.set_lamports h2 vault val2.vault.lamports
+              let h4 ←
+                RuntimeInst.set_lamports h3 recipient val2.recipient_lamports
+              ok (core.result.Result.Ok (), h4)
             | core.ops.control_flow.ControlFlow.Break residual =>
-              let r6 ←
+              let r7 ←
                 core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
                   Unit (core.convert.FromSame
                   solana_program_error.ProgramError) residual
-              ok (r6, h1)
+              ok (r7, h2)
           | core.ops.control_flow.ControlFlow.Break residual =>
-            let r5 ←
+            let r6 ←
               core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
                 Unit (core.convert.FromSame solana_program_error.ProgramError)
                 residual
-            ok (r5, h1)
+            ok (r6, h1)
         | core.ops.control_flow.ControlFlow.Break residual =>
           let r4 ←
             core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
@@ -945,8 +1091,24 @@ def entry.claim
         Unit (core.convert.FromSame solana_program_error.ProgramError) residual
     ok (r1, h)
 
+/-- [basalt::entry::sponsor_signs]:
+    Source: 'src/entry.rs', lines 255:0-260:1 -/
+def entry.sponsor_signs
+  {H : Type _} {Clause0_Account : Type _} {Clause0_Call : Type _} {Clause0_Rent
+  : Type _} {Clause0_ReadGuard : Type _} {Clause0_WriteGuard : Type _}
+  (RuntimeInst : entry.Runtime H Clause0_Account Clause0_Call Clause0_Rent
+  Clause0_ReadGuard Clause0_WriteGuard) (h : H) (sponsor : Clause0_Account) :
+  Result (core.result.Result Unit solana_program_error.ProgramError)
+  := do
+  let b ← RuntimeInst.signer h sponsor
+  if b
+  then ok (core.result.Result.Ok ())
+  else
+    ok (core.result.Result.Err
+      solana_program_error.ProgramError.MissingRequiredSignature)
+
 /-- [basalt::entry::signed]:
-    Source: 'src/entry.rs', lines 215:0-231:1 -/
+    Source: 'src/entry.rs', lines 230:0-246:1 -/
 def entry.signed
   {H : Type _} {Clause0_Account : Type _} {Clause0_Call : Type _} {Clause0_Rent
   : Type _} {Clause0_ReadGuard : Type _} {Clause0_WriteGuard : Type _}
@@ -991,13 +1153,14 @@ def entry.signed
   else ok (core.result.Result.Ok false, h)
 
 /-- [basalt::entry::authorize]:
-    Source: 'src/entry.rs', lines 497:0-524:1 -/
+    Source: 'src/entry.rs', lines 533:0-568:1 -/
 def entry.authorize
   {H : Type _} {Clause0_Account : Type _} {Clause0_Call : Type _} {Clause0_Rent
   : Type _} {Clause0_ReadGuard : Type _} {Clause0_WriteGuard : Type _}
   (RuntimeInst : entry.Runtime H Clause0_Account Clause0_Call Clause0_Rent
   Clause0_ReadGuard Clause0_WriteGuard) (h : H) (vault : Clause0_Account)
-  (receipt : Clause0_Account) (fields : Slice Std.U8) :
+  (receipt : Clause0_Account) (sponsor : Clause0_Account)
+  (fields : Slice Std.U8) :
   Result ((core.result.Result Unit solana_program_error.ProgramError) × H)
   := do
   let r ← entry.plan_fields fields
@@ -1008,71 +1171,63 @@ def entry.authorize
     let b ← RuntimeInst.writable h vault
     if b
     then
-      let (r1, h1) ← entry.load RuntimeInst h vault
+      let r1 ← entry.sponsor_signs RuntimeInst h sponsor
       let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
       match cf1 with
-      | core.ops.control_flow.ControlFlow.Continue val =>
-        let s ← entry.Loaded.scope RuntimeInst val h1 vault
-        let message ← basalt_core.plan_message s nonce expiry head
-        let s1 ← lift (Array.to_slice message)
-        let s2 ← lift (Array.to_slice (Array.make 1#usize [ s1 ]))
-        let (r2, h2) ← entry.signed RuntimeInst h1 receipt val.key s2
+      | core.ops.control_flow.ControlFlow.Continue _ =>
+        let (r2, h1) ← entry.load RuntimeInst h vault
         let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
         match cf2 with
-        | core.ops.control_flow.ControlFlow.Continue val1 =>
-          let r3 ← RuntimeInst.clock h2
+        | core.ops.control_flow.ControlFlow.Continue val =>
+          let s ← entry.Loaded.scope RuntimeInst val h1 vault
+          let a ← RuntimeInst.address h1 sponsor
+          let message ← basalt_core.plan_message s a nonce expiry head
+          let s1 ← lift (Array.to_slice message)
+          let s2 ← lift (Array.to_slice (Array.make 1#usize [ s1 ]))
+          let (r3, h2) ← entry.signed RuntimeInst h1 receipt val.key s2
           let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
           match cf3 with
-          | core.ops.control_flow.ControlFlow.Continue val2 =>
-            let r4 ← RuntimeInst.rent h2
+          | core.ops.control_flow.ControlFlow.Continue val1 =>
+            let r4 ← RuntimeInst.clock h2
             let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r4
             match cf4 with
-            | core.ops.control_flow.ControlFlow.Continue val3 =>
-              let r5 ← RuntimeInst.minimum h2 val3 basalt_core.PLAN_VAULT_LEN
-              let cf5 ← core.result.Result.Insts.CoreOpsTry.branch r5
+            | core.ops.control_flow.ControlFlow.Continue val2 =>
+              let i ←
+                entry.rent_floor RuntimeInst h2 basalt_core.PLAN_VAULT_LEN
+              let r5 ←
+                basalt_core.authorize val.vault nonce expiry head val2 i val1
+              let r6 ←
+                core.result.Result.map_err
+                  P.Insts.CoreOpsFunctionFnOnceTupleRefusalProgramError r5
+                  (entry.refuse)
+              let cf5 ← core.result.Result.Insts.CoreOpsTry.branch r6
               match cf5 with
-              | core.ops.control_flow.ControlFlow.Continue val4 =>
-                let r6 ←
-                  basalt_core.authorize val.vault nonce expiry head val2 val4
-                    val1
-                let r7 ←
-                  core.result.Result.map_err
-                    P.Insts.CoreOpsFunctionFnOnceTupleRefusalProgramError r6
-                    (entry.refuse)
-                let cf6 ← core.result.Result.Insts.CoreOpsTry.branch r7
-                match cf6 with
-                | core.ops.control_flow.ControlFlow.Continue val5 =>
-                  if val5.extended
+              | core.ops.control_flow.ControlFlow.Continue val3 =>
+                if val3.extended
+                then
+                  let i1 ← RuntimeInst.data_len h2 vault
+                  if i1 = basalt_core.VAULT_LEN
                   then
-                    let i ← RuntimeInst.data_len h2 vault
-                    if i = basalt_core.VAULT_LEN
-                    then
-                      let (r8, h3) ←
-                        RuntimeInst.resize h2 vault basalt_core.PLAN_VAULT_LEN
-                      let cf7 ← core.result.Result.Insts.CoreOpsTry.branch r8
-                      match cf7 with
-                      | core.ops.control_flow.ControlFlow.Continue _ =>
-                        entry.store RuntimeInst h3 vault val5
-                      | core.ops.control_flow.ControlFlow.Break residual =>
-                        let r9 ←
-                          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                            Unit (core.convert.FromSame
-                            solana_program_error.ProgramError) residual
-                        ok (r9, h3)
-                    else entry.store RuntimeInst h2 vault val5
-                  else entry.store RuntimeInst h2 vault val5
-                | core.ops.control_flow.ControlFlow.Break residual =>
-                  let r8 ←
-                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                      Unit (core.convert.FromSame
-                      solana_program_error.ProgramError) residual
-                  ok (r8, h2)
+                    let (r7, h3) ←
+                      RuntimeInst.resize h2 vault basalt_core.PLAN_VAULT_LEN
+                    let cf6 ← core.result.Result.Insts.CoreOpsTry.branch r7
+                    match cf6 with
+                    | core.ops.control_flow.ControlFlow.Continue _ =>
+                      entry.store RuntimeInst h3 vault val3
+                    | core.ops.control_flow.ControlFlow.Break residual =>
+                      let r8 ←
+                        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                          Unit (core.convert.FromSame
+                          solana_program_error.ProgramError) residual
+                      ok (r8, h3)
+                  else entry.store RuntimeInst h2 vault val3
+                else entry.store RuntimeInst h2 vault val3
               | core.ops.control_flow.ControlFlow.Break residual =>
-                let r6 ←
+                let r7 ←
                   core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
                     Unit (core.convert.FromSame
                     solana_program_error.ProgramError) residual
-                ok (r6, h2)
+                ok (r7, h2)
             | core.ops.control_flow.ControlFlow.Break residual =>
               let r5 ←
                 core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
@@ -1090,13 +1245,13 @@ def entry.authorize
             core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
               Unit (core.convert.FromSame solana_program_error.ProgramError)
               residual
-          ok (r3, h2)
+          ok (r3, h1)
       | core.ops.control_flow.ControlFlow.Break residual =>
         let r2 ←
           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
             Unit (core.convert.FromSame solana_program_error.ProgramError)
             residual
-        ok (r2, h1)
+        ok (r2, h)
     else
       ok (core.result.Result.Err
         solana_program_error.ProgramError.InvalidArgument, h)
@@ -1107,7 +1262,7 @@ def entry.authorize
     ok (r1, h)
 
 /-- [basalt::entry::initialize]:
-    Source: 'src/entry.rs', lines 429:0-486:1 -/
+    Source: 'src/entry.rs', lines 465:0-522:1 -/
 def entry.initialize
   {H : Type _} {Clause0_Account : Type _} {Clause0_Call : Type _} {Clause0_Rent
   : Type _} {Clause0_ReadGuard : Type _} {Clause0_WriteGuard : Type _}
@@ -1141,471 +1296,205 @@ def entry.initialize
             let b2 ← RuntimeInst.writable h vault
             if b2
             then
-              let b3 ← RuntimeInst.writable h system
+              let a ← RuntimeInst.address h system
+              let a1 ← RuntimeInst.system_id h
+              let b3 ←
+                core.cmp.impls.PartialEqShared.ne
+                  (Array.Insts.CoreCmpPartialEqArray 32#usize
+                  core.cmp.PartialEqU8) a a1
               if b3
               then
                 ok (core.result.Result.Err
-                  solana_program_error.ProgramError.InvalidArgument, h)
+                  solana_program_error.ProgramError.IncorrectProgramId, h)
               else
-                let a ← RuntimeInst.address h system
-                let a1 ← RuntimeInst.system_id h
-                let b4 ←
-                  core.cmp.impls.PartialEqShared.ne
-                    (Array.Insts.CoreCmpPartialEqArray 32#usize
-                    core.cmp.PartialEqU8) a a1
+                let b4 ← RuntimeInst.system_owned h vault
                 if b4
                 then
-                  ok (core.result.Result.Err
-                    solana_program_error.ProgramError.IncorrectProgramId, h)
-                else
-                  let b5 ← RuntimeInst.executable h system
-                  if b5
+                  let i1 ← RuntimeInst.data_len h vault
+                  if i1 != 0#usize
                   then
-                    let b6 ← RuntimeInst.system_owned h vault
-                    if b6
+                    ok (core.result.Result.Err
+                      solana_program_error.ProgramError.InvalidAccountData, h)
+                  else
+                    let a2 := Array.repeat 32#usize 0#u8
+                    let b5 ←
+                      core.array.equality.PartialEqArray.eq
+                        core.cmp.PartialEqU8 val a2
+                    if b5
                     then
-                      let i1 ← RuntimeInst.data_len h vault
-                      if i1 != 0#usize
+                      ok (core.result.Result.Err
+                        solana_program_error.ProgramError.InvalidArgument, h)
+                    else
+                      let a3 := Array.repeat 32#usize 0#u8
+                      let b6 ←
+                        core.array.equality.PartialEqArray.eq
+                          core.cmp.PartialEqU8 val1 a3
+                      if b6
                       then
                         ok (core.result.Result.Err
-                          solana_program_error.ProgramError.InvalidAccountData,
-                          h)
+                          solana_program_error.ProgramError.InvalidArgument, h)
                       else
-                        let b7 ← RuntimeInst.executable h vault
-                        if b7
-                        then
-                          ok (core.result.Result.Err
-                            solana_program_error.ProgramError.InvalidAccountData,
-                            h)
-                        else
-                          let a2 := Array.repeat 32#usize 0#u8
-                          let b8 ←
-                            core.array.equality.PartialEqArray.eq
-                              core.cmp.PartialEqU8 val a2
-                          if b8
+                        let s ← lift (Array.to_slice val)
+                        let s1 ← lift (Array.to_slice val1)
+                        let s2 ←
+                          lift (Array.to_slice
+                            (Array.make 3#usize [ entry.SEED, s, s1 ]))
+                        let o ← RuntimeInst.find h s2
+                        let r2 ←
+                          core.option.Option.ok_or o
+                            solana_program_error.ProgramError.InvalidSeeds
+                        let cf2 ←
+                          core.result.Result.Insts.CoreOpsTry.branch r2
+                        match cf2 with
+                        | core.ops.control_flow.ControlFlow.Continue val2 =>
+                          let (address, bump) := val2
+                          let a4 ← RuntimeInst.address h vault
+                          let b7 ←
+                            core.cmp.impls.PartialEqShared.ne
+                              (Array.Insts.CoreCmpPartialEqArray 32#usize
+                              core.cmp.PartialEqU8) a4 address
+                          if b7
                           then
                             ok (core.result.Result.Err
-                              solana_program_error.ProgramError.InvalidArgument,
+                              solana_program_error.ProgramError.InvalidSeeds,
                               h)
                           else
-                            let a3 := Array.repeat 32#usize 0#u8
-                            let b9 ←
-                              core.array.equality.PartialEqArray.eq
-                                core.cmp.PartialEqU8 val1 a3
-                            if b9
+                            let s3 ← lift (Array.to_slice val)
+                            let s4 ← lift (Array.to_slice val1)
+                            let s5 ←
+                              lift (Array.to_slice
+                                (Array.make 1#usize [ bump ]))
+                            let i2 ←
+                              entry.rent_floor RuntimeInst h
+                                basalt_core.VAULT_LEN
+                            let rent ←
+                              lift (core.cmp.impls.OrdU64.max i2 1#u64)
+                            let i3 ← RuntimeInst.lamports h vault
+                            let top_up ←
+                              lift (core.num.U64.saturating_sub rent i3)
+                            if top_up > 0#u64
                             then
-                              ok (core.result.Result.Err
-                                solana_program_error.ProgramError.InvalidArgument,
-                                h)
-                            else
-                              let s ← lift (Array.to_slice val)
-                              let s1 ← lift (Array.to_slice val1)
-                              let s2 ←
-                                lift (Array.to_slice
-                                  (Array.make 3#usize [ entry.SEED, s, s1 ]))
-                              let o ← RuntimeInst.find h s2
-                              let r2 ←
-                                core.option.Option.ok_or o
-                                  solana_program_error.ProgramError.InvalidSeeds
-                              let cf2 ←
-                                core.result.Result.Insts.CoreOpsTry.branch r2
-                              match cf2 with
-                              | core.ops.control_flow.ControlFlow.Continue val2
-                                =>
-                                let (address, bump) := val2
-                                let a4 ← RuntimeInst.address h vault
-                                let b10 ←
-                                  core.cmp.impls.PartialEqShared.ne
-                                    (Array.Insts.CoreCmpPartialEqArray 32#usize
-                                    core.cmp.PartialEqU8) a4 address
-                                if b10
-                                then
-                                  ok (core.result.Result.Err
-                                    solana_program_error.ProgramError.InvalidSeeds,
-                                    h)
-                                else
-                                  let s3 ← lift (Array.to_slice val)
-                                  let s4 ← lift (Array.to_slice val1)
-                                  let s5 ←
-                                    lift (Array.to_slice
-                                      (Array.make 1#usize [ bump ]))
-                                  let r3 ← RuntimeInst.rent h
-                                  let cf3 ←
+                              let (r3, h1) ←
+                                RuntimeInst.transfer h payer vault top_up
+                              let cf3 ←
+                                core.result.Result.Insts.CoreOpsTry.branch r3
+                              match cf3 with
+                              | core.ops.control_flow.ControlFlow.Continue _ =>
+                                let i4 ←
+                                  lift (UScalar.cast .U64
+                                    basalt_core.VAULT_LEN)
+                                let (r4, h2) ←
+                                  RuntimeInst.allocate h1 vault i4
+                                    (Array.make 4#usize [
+                                      entry.SEED, s3, s4, s5
+                                      ])
+                                let cf4 ←
+                                  core.result.Result.Insts.CoreOpsTry.branch r4
+                                match cf4 with
+                                | core.ops.control_flow.ControlFlow.Continue _
+                                  =>
+                                  let (r5, h3) ←
+                                    RuntimeInst.assign h2 vault
+                                      (Array.make 4#usize [
+                                        entry.SEED, s3, s4, s5
+                                        ])
+                                  let cf5 ←
                                     core.result.Result.Insts.CoreOpsTry.branch
-                                      r3
-                                  match cf3 with
+                                      r5
+                                  match cf5 with
                                   | core.ops.control_flow.ControlFlow.Continue
-                                    val3 =>
-                                    let r4 ←
-                                      RuntimeInst.minimum h val3
-                                        basalt_core.VAULT_LEN
-                                    let cf4 ←
-                                      core.result.Result.Insts.CoreOpsTry.branch
-                                        r4
-                                    match cf4 with
-                                    |
-                                      core.ops.control_flow.ControlFlow.Continue
-                                      val4 =>
-                                      let rent ←
-                                        lift (core.cmp.impls.OrdU64.max val4
-                                          1#u64)
-                                      let i2 ← RuntimeInst.lamports h vault
-                                      let top_up ←
-                                        lift (core.num.U64.saturating_sub rent
-                                          i2)
-                                      if top_up > 0#u64
+                                    _ =>
+                                    let b8 ← RuntimeInst.owned h3 vault
+                                    if b8
+                                    then
+                                      let i5 ← RuntimeInst.data_len h3 vault
+                                      if i5 != basalt_core.VAULT_LEN
                                       then
-                                        let (r5, h1) ←
-                                          RuntimeInst.transfer h payer vault
-                                            top_up
-                                        let cf5 ←
-                                          core.result.Result.Insts.CoreOpsTry.branch
-                                            r5
-                                        match cf5 with
-                                        |
-                                          core.ops.control_flow.ControlFlow.Continue
-                                          _ =>
-                                          let i3 ←
-                                            lift (UScalar.cast .U64
-                                              basalt_core.VAULT_LEN)
-                                          let (r6, h2) ←
-                                            RuntimeInst.allocate h1 vault i3
-                                              (Array.make 4#usize [
-                                                entry.SEED, s3, s4, s5
-                                                ])
-                                          let cf6 ←
-                                            core.result.Result.Insts.CoreOpsTry.branch
-                                              r6
-                                          match cf6 with
-                                          |
-                                            core.ops.control_flow.ControlFlow.Continue
-                                            _ =>
-                                            let (r7, h3) ←
-                                              RuntimeInst.assign h2 vault
-                                                (Array.make 4#usize [
-                                                  entry.SEED, s3, s4, s5
-                                                  ])
-                                            let cf7 ←
-                                              core.result.Result.Insts.CoreOpsTry.branch
-                                                r7
-                                            match cf7 with
-                                            |
-                                              core.ops.control_flow.ControlFlow.Continue
-                                              _ =>
-                                              let b11 ←
-                                                RuntimeInst.owned h3 vault
-                                              if b11
-                                              then
-                                                let i4 ←
-                                                  RuntimeInst.data_len h3 vault
-                                                if i4 != basalt_core.VAULT_LEN
-                                                then
-                                                  ok (core.result.Result.Err
-                                                    InvalidAccountData,
-                                                    h3)
-                                                else
-                                                  let i5 ←
-                                                    RuntimeInst.lamports h3
-                                                      vault
-                                                  if i5 < rent
-                                                  then
-                                                    ok (core.result.Result.Err
-                                                      InvalidAccountData,
-                                                      h3)
-                                                  else
-                                                    let (r8, h4) ←
-                                                      RuntimeInst.borrow_mut h3
-                                                        vault
-                                                    let cf8 ←
-                                                      core.result.Result.Insts.CoreOpsTry.branch
-                                                        r8
-                                                    match cf8 with
-                                                    |
-                                                      core.ops.control_flow.ControlFlow.Continue
-                                                      val5 =>
-                                                      let (state,
-                                                        bytes_mut_back) ←
-                                                        RuntimeInst.bytes_mut
-                                                          val5
-                                                      let (s6, index_mut_back)
-                                                        ←
-                                                        core.slice.index.Slice.index_mut
-                                                          (SliceIndexRangeToUsizeSlice
-                                                          Std.U8) state
-                                                          { «end» := 8#usize
-                                                          }
-                                                      let s7 ←
-                                                        lift (Array.to_slice
-                                                          basalt_core.MAGIC)
-                                                      let s8 ←
-                                                        core.slice.Slice.copy_from_slice
-                                                          core.marker.CopyU8 s6
-                                                          s7
-                                                      let state1 :=
-                                                        index_mut_back s8
-                                                      let (s9, index_mut_back1)
-                                                        ←
-                                                        core.slice.index.Slice.index_mut
-                                                          (SliceIndexRangeUsizeSlice
-                                                          Std.U8) state1
-                                                          {
-                                                            start := 8#usize,
-                                                            «end» := 40#usize
-                                                          }
-                                                      let s10 ←
-                                                        lift (Array.to_slice
-                                                          val)
-                                                      let s11 ←
-                                                        core.slice.Slice.copy_from_slice
-                                                          core.marker.CopyU8 s9
-                                                          s10
-                                                      let state2 :=
-                                                        index_mut_back1 s11
-                                                      let (s12,
-                                                        index_mut_back2) ←
-                                                        core.slice.index.Slice.index_mut
-                                                          (SliceIndexRangeUsizeSlice
-                                                          Std.U8) state2
-                                                          {
-                                                            start := 40#usize,
-                                                            «end» := 72#usize
-                                                          }
-                                                      let s13 ←
-                                                        lift (Array.to_slice
-                                                          val1)
-                                                      let s14 ←
-                                                        core.slice.Slice.copy_from_slice
-                                                          core.marker.CopyU8
-                                                          s12 s13
-                                                      let state3 :=
-                                                        index_mut_back2 s14
-                                                      let (s15,
-                                                        index_mut_back3) ←
-                                                        core.slice.index.Slice.index_mut
-                                                          (SliceIndexRangeUsizeSlice
-                                                          Std.U8) state3
-                                                          {
-                                                            start := 72#usize,
-                                                            «end» := 80#usize
-                                                          }
-                                                      let s16 ←
-                                                        core.slice.Slice.fill
-                                                          core.clone.CloneU8
-                                                          s15 0#u8
-                                                      let i6 ←
-                                                        Array.index_usize
-                                                          (Array.make 1#usize [
-                                                            bump
-                                                            ]) 0#usize
-                                                      let state4 :=
-                                                        index_mut_back3 s16
-                                                      let state5 ←
-                                                        Slice.update state4
-                                                          80#usize i6
-                                                      let val6 :=
-                                                        bytes_mut_back state5
-                                                      let h5 ←
-                                                        RuntimeInst.release_mut
-                                                          h4 val6
-                                                      ok (core.result.Result.Ok
-                                                        (), h5)
-                                                    |
-                                                      core.ops.control_flow.ControlFlow.Break
-                                                      residual =>
-                                                      let r9 ←
-                                                        from_residual
-                                                          Unit
-                                                          (core.convert.FromSame
-                                                          solana_program_error.ProgramError)
-                                                          residual
-                                                      ok (r9, h4)
-                                              else
-                                                ok (core.result.Result.Err
-                                                  InvalidAccountData,
-                                                  h3)
-                                            |
-                                              core.ops.control_flow.ControlFlow.Break
-                                              residual =>
-                                              let r8 ←
-                                                from_residual
-                                                  Unit (core.convert.FromSame
-                                                  solana_program_error.ProgramError)
-                                                  residual
-                                              ok (r8, h3)
-                                          |
-                                            core.ops.control_flow.ControlFlow.Break
-                                            residual =>
-                                            let r7 ←
-                                              from_residual
-                                                Unit (core.convert.FromSame
-                                                solana_program_error.ProgramError)
-                                                residual
-                                            ok (r7, h2)
-                                        |
-                                          core.ops.control_flow.ControlFlow.Break
-                                          residual =>
-                                          let r6 ←
-                                            from_residual
-                                              Unit (core.convert.FromSame
-                                              solana_program_error.ProgramError)
-                                              residual
-                                          ok (r6, h1)
+                                        ok (core.result.Result.Err
+                                          solana_program_error.ProgramError.InvalidAccountData,
+                                          h3)
                                       else
-                                        let i3 ←
-                                          lift (UScalar.cast .U64
-                                            basalt_core.VAULT_LEN)
-                                        let (r5, h1) ←
-                                          RuntimeInst.allocate h vault i3
-                                            (Array.make 4#usize [
-                                              entry.SEED, s3, s4, s5
-                                              ])
-                                        let cf5 ←
-                                          core.result.Result.Insts.CoreOpsTry.branch
-                                            r5
-                                        match cf5 with
-                                        |
-                                          core.ops.control_flow.ControlFlow.Continue
-                                          _ =>
-                                          let (r6, h2) ←
-                                            RuntimeInst.assign h1 vault
-                                              (Array.make 4#usize [
-                                                entry.SEED, s3, s4, s5
-                                                ])
+                                        let i6 ←
+                                          RuntimeInst.lamports h3 vault
+                                        if i6 < rent
+                                        then
+                                          ok (core.result.Result.Err
+                                            solana_program_error.ProgramError.InvalidAccountData,
+                                            h3)
+                                        else
+                                          let (r6, h4) ←
+                                            RuntimeInst.borrow_mut h3 vault
                                           let cf6 ←
                                             core.result.Result.Insts.CoreOpsTry.branch
                                               r6
                                           match cf6 with
                                           |
                                             core.ops.control_flow.ControlFlow.Continue
-                                            _ =>
-                                            let b11 ←
-                                              RuntimeInst.owned h2 vault
-                                            if b11
-                                            then
-                                              let i4 ←
-                                                RuntimeInst.data_len h2 vault
-                                              if i4 != basalt_core.VAULT_LEN
-                                              then
-                                                ok (core.result.Result.Err
-                                                  InvalidAccountData,
-                                                  h2)
-                                              else
-                                                let i5 ←
-                                                  RuntimeInst.lamports h2 vault
-                                                if i5 < rent
-                                                then
-                                                  ok (core.result.Result.Err
-                                                    InvalidAccountData,
-                                                    h2)
-                                                else
-                                                  let (r7, h3) ←
-                                                    RuntimeInst.borrow_mut h2
-                                                      vault
-                                                  let cf7 ←
-                                                    core.result.Result.Insts.CoreOpsTry.branch
-                                                      r7
-                                                  match cf7 with
-                                                  |
-                                                    core.ops.control_flow.ControlFlow.Continue
-                                                    val5 =>
-                                                    let (state, bytes_mut_back)
-                                                      ←
-                                                      RuntimeInst.bytes_mut
-                                                        val5
-                                                    let (s6, index_mut_back)
-                                                      ←
-                                                      core.slice.index.Slice.index_mut
-                                                        (SliceIndexRangeToUsizeSlice
-                                                        Std.U8) state
-                                                        { «end» := 8#usize }
-                                                    let s7 ←
-                                                      lift (Array.to_slice
-                                                        basalt_core.MAGIC)
-                                                    let s8 ←
-                                                      core.slice.Slice.copy_from_slice
-                                                        core.marker.CopyU8 s6
-                                                        s7
-                                                    let state1 :=
-                                                      index_mut_back s8
-                                                    let (s9, index_mut_back1)
-                                                      ←
-                                                      core.slice.index.Slice.index_mut
-                                                        (core.slice.index.SliceIndexRangeUsizeSlice
-                                                        Std.U8) state1
-                                                        {
-                                                          start := 8#usize,
-                                                          «end» := 40#usize
-                                                        }
-                                                    let s10 ←
-                                                      lift (Array.to_slice val)
-                                                    let s11 ←
-                                                      core.slice.Slice.copy_from_slice
-                                                        core.marker.CopyU8 s9
-                                                        s10
-                                                    let state2 :=
-                                                      index_mut_back1 s11
-                                                    let (s12, index_mut_back2)
-                                                      ←
-                                                      core.slice.index.Slice.index_mut
-                                                        (core.slice.index.SliceIndexRangeUsizeSlice
-                                                        Std.U8) state2
-                                                        {
-                                                          start := 40#usize,
-                                                          «end» := 72#usize
-                                                        }
-                                                    let s13 ←
-                                                      lift (Array.to_slice
-                                                        val1)
-                                                    let s14 ←
-                                                      core.slice.Slice.copy_from_slice
-                                                        core.marker.CopyU8 s12
-                                                        s13
-                                                    let state3 :=
-                                                      index_mut_back2 s14
-                                                    let (s15, index_mut_back3)
-                                                      ←
-                                                      core.slice.index.Slice.index_mut
-                                                        (core.slice.index.SliceIndexRangeUsizeSlice
-                                                        Std.U8) state3
-                                                        {
-                                                          start := 72#usize,
-                                                          «end» := 80#usize
-                                                        }
-                                                    let s16 ←
-                                                      core.slice.Slice.fill
-                                                        core.clone.CloneU8 s15
-                                                        0#u8
-                                                    let i6 ←
-                                                      Array.index_usize
-                                                        (Array.make 1#usize [
-                                                          bump
-                                                          ]) 0#usize
-                                                    let state4 :=
-                                                      index_mut_back3 s16
-                                                    let state5 ←
-                                                      Slice.update state4
-                                                        80#usize i6
-                                                    let val6 :=
-                                                      bytes_mut_back state5
-                                                    let h4 ←
-                                                      RuntimeInst.release_mut
-                                                        h3 val6
-                                                    ok (core.result.Result.Ok
-                                                      (), h4)
-                                                  |
-                                                    core.ops.control_flow.ControlFlow.Break
-                                                    residual =>
-                                                    let r8 ←
-                                                      from_residual
-                                                        Unit
-                                                        (core.convert.FromSame
-                                                        solana_program_error.ProgramError)
-                                                        residual
-                                                    ok (r8, h3)
-                                            else
-                                              ok (core.result.Result.Err
-                                                InvalidAccountData,
-                                                h2)
+                                            val3 =>
+                                            let (state, bytes_mut_back) ←
+                                              RuntimeInst.bytes_mut val3
+                                            let (s6, index_mut_back) ←
+                                              core.slice.index.Slice.index_mut
+                                                (core.slice.index.SliceIndexRangeToUsizeSlice
+                                                Std.U8) state
+                                                { «end» := 8#usize }
+                                            let s7 ←
+                                              lift (Array.to_slice
+                                                basalt_core.MAGIC)
+                                            let s8 ←
+                                              core.slice.Slice.copy_from_slice
+                                                core.marker.CopyU8 s6 s7
+                                            let state1 := index_mut_back s8
+                                            let (s9, index_mut_back1) ←
+                                              core.slice.index.Slice.index_mut
+                                                (core.slice.index.SliceIndexRangeUsizeSlice
+                                                Std.U8) state1
+                                                {
+                                                  start := 8#usize,
+                                                  «end» := 40#usize
+                                                }
+                                            let s10 ←
+                                              lift (Array.to_slice val)
+                                            let s11 ←
+                                              core.slice.Slice.copy_from_slice
+                                                core.marker.CopyU8 s9 s10
+                                            let state2 := index_mut_back1 s11
+                                            let (s12, index_mut_back2) ←
+                                              core.slice.index.Slice.index_mut
+                                                (core.slice.index.SliceIndexRangeUsizeSlice
+                                                Std.U8) state2
+                                                {
+                                                  start := 40#usize,
+                                                  «end» := 72#usize
+                                                }
+                                            let s13 ←
+                                              lift (Array.to_slice val1)
+                                            let s14 ←
+                                              core.slice.Slice.copy_from_slice
+                                                core.marker.CopyU8 s12 s13
+                                            let state3 := index_mut_back2 s14
+                                            let (s15, index_mut_back3) ←
+                                              core.slice.index.Slice.index_mut
+                                                (core.slice.index.SliceIndexRangeUsizeSlice
+                                                Std.U8) state3
+                                                {
+                                                  start := 72#usize,
+                                                  «end» := 80#usize
+                                                }
+                                            let s16 ←
+                                              core.slice.Slice.fill
+                                                core.clone.CloneU8 s15 0#u8
+                                            let i7 ←
+                                              Array.index_usize
+                                                (Array.make 1#usize [ bump ])
+                                                0#usize
+                                            let state4 := index_mut_back3 s16
+                                            let state5 ←
+                                              Slice.update state4 80#usize i7
+                                            let val4 := bytes_mut_back state5
+                                            let h5 ←
+                                              RuntimeInst.release_mut h4 val4
+                                            ok (core.result.Result.Ok (), h5)
                                           |
                                             core.ops.control_flow.ControlFlow.Break
                                             residual =>
@@ -1614,46 +1503,182 @@ def entry.initialize
                                                 Unit (core.convert.FromSame
                                                 solana_program_error.ProgramError)
                                                 residual
-                                            ok (r7, h2)
-                                        |
-                                          core.ops.control_flow.ControlFlow.Break
-                                          residual =>
-                                          let r6 ←
-                                            from_residual
-                                              Unit (core.convert.FromSame
-                                              solana_program_error.ProgramError)
-                                              residual
-                                          ok (r6, h1)
-                                    | core.ops.control_flow.ControlFlow.Break
-                                      residual =>
-                                      let r5 ←
-                                        from_residual
-                                          Unit (core.convert.FromSame
-                                          solana_program_error.ProgramError)
-                                          residual
-                                      ok (r5, h)
+                                            ok (r7, h4)
+                                    else
+                                      ok (core.result.Result.Err
+                                        solana_program_error.ProgramError.InvalidAccountData,
+                                        h3)
                                   | core.ops.control_flow.ControlFlow.Break
                                     residual =>
-                                    let r4 ←
+                                    let r6 ←
                                       from_residual
                                         Unit (core.convert.FromSame
                                         solana_program_error.ProgramError)
                                         residual
-                                    ok (r4, h)
+                                    ok (r6, h3)
+                                | core.ops.control_flow.ControlFlow.Break
+                                  residual =>
+                                  let r5 ←
+                                    from_residual
+                                      Unit (core.convert.FromSame
+                                      solana_program_error.ProgramError)
+                                      residual
+                                  ok (r5, h2)
                               | core.ops.control_flow.ControlFlow.Break
                                 residual =>
-                                let r3 ←
+                                let r4 ←
                                   from_residual
                                     Unit (core.convert.FromSame
                                     solana_program_error.ProgramError) residual
-                                ok (r3, h)
-                    else
-                      ok (core.result.Result.Err
-                        solana_program_error.ProgramError.InvalidAccountData,
-                        h)
-                  else
-                    ok (core.result.Result.Err
-                      solana_program_error.ProgramError.IncorrectProgramId, h)
+                                ok (r4, h1)
+                            else
+                              let i4 ←
+                                lift (UScalar.cast .U64 basalt_core.VAULT_LEN)
+                              let (r3, h1) ←
+                                RuntimeInst.allocate h vault i4
+                                  (Array.make 4#usize [
+                                    entry.SEED, s3, s4, s5
+                                    ])
+                              let cf3 ←
+                                core.result.Result.Insts.CoreOpsTry.branch r3
+                              match cf3 with
+                              | core.ops.control_flow.ControlFlow.Continue _ =>
+                                let (r4, h2) ←
+                                  RuntimeInst.assign h1 vault
+                                    (Array.make 4#usize [
+                                      entry.SEED, s3, s4, s5
+                                      ])
+                                let cf4 ←
+                                  core.result.Result.Insts.CoreOpsTry.branch r4
+                                match cf4 with
+                                | core.ops.control_flow.ControlFlow.Continue _
+                                  =>
+                                  let b8 ← RuntimeInst.owned h2 vault
+                                  if b8
+                                  then
+                                    let i5 ← RuntimeInst.data_len h2 vault
+                                    if i5 != basalt_core.VAULT_LEN
+                                    then
+                                      ok (core.result.Result.Err
+                                        solana_program_error.ProgramError.InvalidAccountData,
+                                        h2)
+                                    else
+                                      let i6 ← RuntimeInst.lamports h2 vault
+                                      if i6 < rent
+                                      then
+                                        ok (core.result.Result.Err
+                                          solana_program_error.ProgramError.InvalidAccountData,
+                                          h2)
+                                      else
+                                        let (r5, h3) ←
+                                          RuntimeInst.borrow_mut h2 vault
+                                        let cf5 ←
+                                          core.result.Result.Insts.CoreOpsTry.branch
+                                            r5
+                                        match cf5 with
+                                        |
+                                          core.ops.control_flow.ControlFlow.Continue
+                                          val3 =>
+                                          let (state, bytes_mut_back) ←
+                                            RuntimeInst.bytes_mut val3
+                                          let (s6, index_mut_back) ←
+                                            core.slice.index.Slice.index_mut
+                                              (core.slice.index.SliceIndexRangeToUsizeSlice
+                                              Std.U8) state
+                                              { «end» := 8#usize }
+                                          let s7 ←
+                                            lift (Array.to_slice
+                                              basalt_core.MAGIC)
+                                          let s8 ←
+                                            core.slice.Slice.copy_from_slice
+                                              core.marker.CopyU8 s6 s7
+                                          let state1 := index_mut_back s8
+                                          let (s9, index_mut_back1) ←
+                                            core.slice.index.Slice.index_mut
+                                              (core.slice.index.SliceIndexRangeUsizeSlice
+                                              Std.U8) state1
+                                              {
+                                                start := 8#usize,
+                                                «end» := 40#usize
+                                              }
+                                          let s10 ← lift (Array.to_slice val)
+                                          let s11 ←
+                                            core.slice.Slice.copy_from_slice
+                                              core.marker.CopyU8 s9 s10
+                                          let state2 := index_mut_back1 s11
+                                          let (s12, index_mut_back2) ←
+                                            core.slice.index.Slice.index_mut
+                                              (core.slice.index.SliceIndexRangeUsizeSlice
+                                              Std.U8) state2
+                                              {
+                                                start := 40#usize,
+                                                «end» := 72#usize
+                                              }
+                                          let s13 ←
+                                            lift (Array.to_slice val1)
+                                          let s14 ←
+                                            core.slice.Slice.copy_from_slice
+                                              core.marker.CopyU8 s12 s13
+                                          let state3 := index_mut_back2 s14
+                                          let (s15, index_mut_back3) ←
+                                            core.slice.index.Slice.index_mut
+                                              (core.slice.index.SliceIndexRangeUsizeSlice
+                                              Std.U8) state3
+                                              {
+                                                start := 72#usize,
+                                                «end» := 80#usize
+                                              }
+                                          let s16 ←
+                                            core.slice.Slice.fill
+                                              core.clone.CloneU8 s15 0#u8
+                                          let i7 ←
+                                            Array.index_usize
+                                              (Array.make 1#usize [ bump ])
+                                              0#usize
+                                          let state4 := index_mut_back3 s16
+                                          let state5 ←
+                                            Slice.update state4 80#usize i7
+                                          let val4 := bytes_mut_back state5
+                                          let h4 ←
+                                            RuntimeInst.release_mut h3 val4
+                                          ok (core.result.Result.Ok (), h4)
+                                        |
+                                          core.ops.control_flow.ControlFlow.Break
+                                          residual =>
+                                          let r6 ←
+                                            from_residual
+                                              Unit (core.convert.FromSame
+                                              solana_program_error.ProgramError)
+                                              residual
+                                          ok (r6, h3)
+                                  else
+                                    ok (core.result.Result.Err
+                                      solana_program_error.ProgramError.InvalidAccountData,
+                                      h2)
+                                | core.ops.control_flow.ControlFlow.Break
+                                  residual =>
+                                  let r5 ←
+                                    from_residual
+                                      Unit (core.convert.FromSame
+                                      solana_program_error.ProgramError)
+                                      residual
+                                  ok (r5, h2)
+                              | core.ops.control_flow.ControlFlow.Break
+                                residual =>
+                                let r4 ←
+                                  from_residual
+                                    Unit (core.convert.FromSame
+                                    solana_program_error.ProgramError) residual
+                                ok (r4, h1)
+                        | core.ops.control_flow.ControlFlow.Break residual =>
+                          let r3 ←
+                            from_residual
+                              Unit (core.convert.FromSame
+                              solana_program_error.ProgramError) residual
+                          ok (r3, h)
+                else
+                  ok (core.result.Result.Err
+                    solana_program_error.ProgramError.InvalidAccountData, h)
             else
               ok (core.result.Result.Err
                 solana_program_error.ProgramError.InvalidArgument, h)
@@ -1677,7 +1702,7 @@ def entry.initialize
       ok (r1, h)
 
 /-- [basalt::entry::fill_call]: loop body 0:
-    Source: 'src/entry.rs', lines 397:4-406:1 -/
+    Source: 'src/entry.rs', lines 433:4-442:1 -/
 @[rust_loop_body]
 def entry.fill_call_loop.body
   {H : Type _} {Clause0_Account : Type _} {Clause0_Call : Type _} {Clause0_Rent
@@ -1732,7 +1757,7 @@ def entry.fill_call_loop.body
   else ok (done (core.result.Result.Ok (), call))
 
 /-- [basalt::entry::fill_call]: loop 0:
-    Source: 'src/entry.rs', lines 397:4-406:1 -/
+    Source: 'src/entry.rs', lines 433:4-442:1 -/
 @[rust_loop]
 def entry.fill_call_loop
   {H : Type _} {Clause0_Account : Type _} {Clause0_Call : Type _} {Clause0_Rent
@@ -1749,7 +1774,7 @@ def entry.fill_call_loop
     (call, i)
 
 /-- [basalt::entry::fill_call]:
-    Source: 'src/entry.rs', lines 391:0-406:1 -/
+    Source: 'src/entry.rs', lines 427:0-442:1 -/
 @[reducible]
 def entry.fill_call
   {H : Type _} {Clause0_Account : Type _} {Clause0_Call : Type _} {Clause0_Rent
@@ -1763,7 +1788,7 @@ def entry.fill_call
   entry.fill_call_loop RuntimeInst call accounts metas 0#usize
 
 /-- [basalt::entry::call]:
-    Source: 'src/entry.rs', lines 410:0-421:1 -/
+    Source: 'src/entry.rs', lines 446:0-457:1 -/
 def entry.call
   {H : Type _} {Clause0_Account : Type _} {Clause0_Call : Type _} {Clause0_Rent
   : Type _} {Clause0_ReadGuard : Type _} {Clause0_WriteGuard : Type _}
@@ -1787,7 +1812,7 @@ def entry.call
     ok (r1, h)
 
 /-- [basalt::entry::fill_parts]: loop body 0:
-    Source: 'src/entry.rs', lines 353:4-364:1 -/
+    Source: 'src/entry.rs', lines 389:4-400:1 -/
 @[rust_loop_body]
 def entry.fill_parts_loop.body
   {H : Type _} {T3 : Type _} {Clause0_Account : Type _} {Clause0_Call : Type _}
@@ -1852,7 +1877,7 @@ def entry.fill_parts_loop.body
   else ok (done (core.result.Result.Ok used, parts))
 
 /-- [basalt::entry::fill_parts]: loop 0:
-    Source: 'src/entry.rs', lines 353:4-364:1 -/
+    Source: 'src/entry.rs', lines 389:4-400:1 -/
 @[rust_loop]
 def entry.fill_parts_loop
   {H : Type _} {T3 : Type _} {Clause0_Account : Type _} {Clause0_Call : Type _}
@@ -1871,7 +1896,7 @@ def entry.fill_parts_loop
     (parts, i, used)
 
 /-- [basalt::entry::fill_parts]:
-    Source: 'src/entry.rs', lines 344:0-364:1 -/
+    Source: 'src/entry.rs', lines 380:0-400:1 -/
 @[reducible]
 def entry.fill_parts
   {H : Type _} {T3 : Type _} {Clause0_Account : Type _} {Clause0_Call : Type _}
@@ -1887,7 +1912,7 @@ def entry.fill_parts
     0#usize 1#usize
 
 /-- [basalt::entry::read_flags]: loop body 0:
-    Source: 'src/entry.rs', lines 337:4-342:1 -/
+    Source: 'src/entry.rs', lines 373:4-378:1 -/
 @[rust_loop_body]
 def entry.read_flags_loop.body
   (metas : Slice Std.U8) (count : Std.Usize) (flags : Array Std.U8 61#usize)
@@ -1924,7 +1949,7 @@ def entry.read_flags_loop.body
   else ok (done (core.result.Result.Ok (), flags))
 
 /-- [basalt::entry::read_flags]: loop 0:
-    Source: 'src/entry.rs', lines 337:4-342:1 -/
+    Source: 'src/entry.rs', lines 373:4-378:1 -/
 @[rust_loop]
 def entry.read_flags_loop
   (flags : Array Std.U8 61#usize) (metas : Slice Std.U8) (count : Std.Usize)
@@ -1937,7 +1962,7 @@ def entry.read_flags_loop
     (flags, i)
 
 /-- [basalt::entry::read_flags]:
-    Source: 'src/entry.rs', lines 335:0-342:1 -/
+    Source: 'src/entry.rs', lines 371:0-378:1 -/
 @[reducible]
 def entry.read_flags
   (flags : Array Std.U8 61#usize) (metas : Slice Std.U8) (count : Std.Usize) :
@@ -1947,7 +1972,7 @@ def entry.read_flags
   entry.read_flags_loop flags metas count 0#usize
 
 /-- [basalt::entry::execute_signed]:
-    Source: 'src/entry.rs', lines 368:0-389:1 -/
+    Source: 'src/entry.rs', lines 404:0-425:1 -/
 def entry.execute_signed
   {H : Type _} {Clause0_Account : Type _} {Clause0_Call : Type _} {Clause0_Rent
   : Type _} {Clause0_ReadGuard : Type _} {Clause0_WriteGuard : Type _}
@@ -2006,20 +2031,21 @@ def entry.execute_signed
     ok (r1, h)
 
 /-- [basalt::entry::execute::MALFORMED]
-    Source: 'src/entry.rs', lines 289:4-289:73 -/
+    Source: 'src/entry.rs', lines 323:4-323:73 -/
 @[global_simps, irreducible]
 def entry.execute.MALFORMED : solana_program_error.ProgramError :=
   solana_program_error.ProgramError.InvalidInstructionData
 
 /-- [basalt::entry::execute]:
-    Source: 'src/entry.rs', lines 281:0-333:1 -/
+    Source: 'src/entry.rs', lines 314:0-369:1 -/
 def entry.execute
   {H : Type _} {Clause0_Account : Type _} {Clause0_Call : Type _} {Clause0_Rent
   : Type _} {Clause0_ReadGuard : Type _} {Clause0_WriteGuard : Type _}
   (RuntimeInst : entry.Runtime H Clause0_Account Clause0_Call Clause0_Rent
   Clause0_ReadGuard Clause0_WriteGuard) (h : H) (vault : Clause0_Account)
   (receipt : Clause0_Account) (target : Clause0_Account)
-  (accounts : Slice Clause0_Account) (fields : Slice Std.U8) :
+  (sponsor : Clause0_Account) (accounts : Slice Clause0_Account)
+  (fields : Slice Std.U8) :
   Result ((core.result.Result Unit solana_program_error.ProgramError) × H)
   := do
   let i := Slice.len fields
@@ -2064,117 +2090,122 @@ def entry.execute
               let b1 ← RuntimeInst.writable h vault
               if b1
               then
-                let b2 ← RuntimeInst.executable h target
+                let a ← RuntimeInst.address h target
+                let a1 ← RuntimeInst.program_id h
+                let b2 ←
+                  core.array.equality.PartialEqArray.eq core.cmp.PartialEqU8 a
+                    a1
                 if b2
                 then
-                  let a ← RuntimeInst.address h target
-                  let a1 ← RuntimeInst.program_id h
-                  let b3 ←
-                    core.array.equality.PartialEqArray.eq core.cmp.PartialEqU8
-                      a a1
-                  if b3
-                  then
-                    ok (core.result.Result.Err
-                      solana_program_error.ProgramError.IncorrectProgramId, h)
-                  else
-                    let (r2, h1) ← entry.load RuntimeInst h vault
-                    let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
-                    match cf2 with
+                  ok (core.result.Result.Err
+                    solana_program_error.ProgramError.IncorrectProgramId, h)
+                else
+                  let r2 ← entry.sponsor_signs RuntimeInst h sponsor
+                  let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+                  match cf2 with
+                  | core.ops.control_flow.ControlFlow.Continue _ =>
+                    let (r3, h1) ← entry.load RuntimeInst h vault
+                    let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+                    match cf3 with
                     | core.ops.control_flow.ControlFlow.Continue val2 =>
                       let s2 ← entry.Loaded.scope RuntimeInst val2 h1 vault
-                      let a2 ← RuntimeInst.address h1 target
+                      let a2 ← RuntimeInst.address h1 sponsor
+                      let a3 ← RuntimeInst.address h1 target
                       let header ←
-                        basalt_core.execute_header s2 val val1 a2 count
+                        basalt_core.execute_header s2 a2 val val1 a3 count
                       let s3 ← lift (Array.to_slice header)
-                      let (r3, h2) ←
+                      let (r4, h2) ←
                         entry.execute_signed RuntimeInst h1 receipt val2.key s3
                           accounts metas data
-                      let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
-                      match cf3 with
+                      let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r4
+                      match cf4 with
                       | core.ops.control_flow.ControlFlow.Continue val3 =>
-                        let r4 ← RuntimeInst.clock h2
-                        let cf4 ←
-                          core.result.Result.Insts.CoreOpsTry.branch r4
-                        match cf4 with
+                        let r5 ← RuntimeInst.clock h2
+                        let cf5 ←
+                          core.result.Result.Insts.CoreOpsTry.branch r5
+                        match cf5 with
                         | core.ops.control_flow.ControlFlow.Continue val4 =>
-                          let r5 ←
-                            basalt_core.execute val2.vault val val1 val4 val3
                           let r6 ←
+                            basalt_core.execute val2.vault val val1 val4 val3
+                          let r7 ←
                             core.result.Result.map_err
                               P.Insts.CoreOpsFunctionFnOnceTupleRefusalProgramError
-                              r5 (entry.refuse)
-                          let cf5 ←
-                            core.result.Result.Insts.CoreOpsTry.branch r6
-                          match cf5 with
+                              r6 (entry.refuse)
+                          let cf6 ←
+                            core.result.Result.Insts.CoreOpsTry.branch r7
+                          match cf6 with
                           | core.ops.control_flow.ControlFlow.Continue val5 =>
-                            let (r7, h3) ←
+                            let (r8, h3) ←
                               entry.store RuntimeInst h2 vault val5
-                            let cf6 ←
-                              core.result.Result.Insts.CoreOpsTry.branch r7
-                            match cf6 with
+                            let cf7 ←
+                              core.result.Result.Insts.CoreOpsTry.branch r8
+                            match cf7 with
                             | core.ops.control_flow.ControlFlow.Continue _ =>
                               let before ← RuntimeInst.lamports h3 vault
                               let s4 ← lift (Array.to_slice val2.domain)
                               let s5 ← lift (Array.to_slice val2.key)
                               let s6 ← lift (Array.to_slice val2.bump)
-                              let (r8, h4) ←
+                              let (r9, h4) ←
                                 entry.call RuntimeInst h3 target accounts metas
                                   data
                                   (Array.make 4#usize [
                                     entry.SEED, s4, s5, s6
                                     ])
-                              let cf7 ←
-                                core.result.Result.Insts.CoreOpsTry.branch r8
-                              match cf7 with
+                              let cf8 ←
+                                core.result.Result.Insts.CoreOpsTry.branch r9
+                              match cf8 with
                               | core.ops.control_flow.ControlFlow.Continue _ =>
                                 let i5 ← RuntimeInst.lamports h4 vault
-                                let r9 ← basalt_core.held before i5
-                                let r10 ←
+                                let r10 ← basalt_core.held before i5
+                                let r11 ←
                                   core.result.Result.map_err
                                     P.Insts.CoreOpsFunctionFnOnceTupleRefusalProgramError
-                                    r9 (entry.refuse)
-                                ok (r10, h4)
+                                    r10 (entry.refuse)
+                                ok (r11, h4)
                               | core.ops.control_flow.ControlFlow.Break
                                 residual =>
-                                let r9 ←
+                                let r10 ←
                                   from_residual
                                     Unit (core.convert.FromSame
                                     solana_program_error.ProgramError) residual
-                                ok (r9, h4)
+                                ok (r10, h4)
                             | core.ops.control_flow.ControlFlow.Break residual
                               =>
-                              let r8 ←
+                              let r9 ←
                                 from_residual
                                   Unit (core.convert.FromSame
                                   solana_program_error.ProgramError) residual
-                              ok (r8, h3)
+                              ok (r9, h3)
                           | core.ops.control_flow.ControlFlow.Break residual =>
-                            let r7 ←
+                            let r8 ←
                               from_residual
                                 Unit (core.convert.FromSame
                                 solana_program_error.ProgramError) residual
-                            ok (r7, h2)
+                            ok (r8, h2)
                         | core.ops.control_flow.ControlFlow.Break residual =>
-                          let r5 ←
+                          let r6 ←
                             from_residual
                               Unit (core.convert.FromSame
                               solana_program_error.ProgramError) residual
-                          ok (r5, h2)
+                          ok (r6, h2)
                       | core.ops.control_flow.ControlFlow.Break residual =>
-                        let r4 ←
+                        let r5 ←
                           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
                             Unit (core.convert.FromSame
                             solana_program_error.ProgramError) residual
-                        ok (r4, h2)
+                        ok (r5, h2)
                     | core.ops.control_flow.ControlFlow.Break residual =>
-                      let r3 ←
+                      let r4 ←
                         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
                           Unit (core.convert.FromSame
                           solana_program_error.ProgramError) residual
-                      ok (r3, h1)
-                else
-                  ok (core.result.Result.Err
-                    solana_program_error.ProgramError.IncorrectProgramId, h)
+                      ok (r4, h1)
+                  | core.ops.control_flow.ControlFlow.Break residual =>
+                    let r3 ←
+                      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                        Unit (core.convert.FromSame
+                        solana_program_error.ProgramError) residual
+                    ok (r3, h)
               else
                 ok (core.result.Result.Err
                   solana_program_error.ProgramError.InvalidArgument, h)
@@ -2195,14 +2226,14 @@ def entry.execute
       ok (r1, h)
 
 /-- [basalt::entry::withdraw]:
-    Source: 'src/entry.rs', lines 244:0-279:1 -/
+    Source: 'src/entry.rs', lines 274:0-312:1 -/
 def entry.withdraw
   {H : Type _} {Clause0_Account : Type _} {Clause0_Call : Type _} {Clause0_Rent
   : Type _} {Clause0_ReadGuard : Type _} {Clause0_WriteGuard : Type _}
   (RuntimeInst : entry.Runtime H Clause0_Account Clause0_Call Clause0_Rent
   Clause0_ReadGuard Clause0_WriteGuard) (h : H) (vault : Clause0_Account)
   (recipient : Clause0_Account) (receipt : Clause0_Account)
-  (fields : Slice Std.U8) :
+  (sponsor : Clause0_Account) (fields : Slice Std.U8) :
   Result ((core.result.Result Unit solana_program_error.ProgramError) × H)
   := do
   let i := Slice.len fields
@@ -2239,81 +2270,72 @@ def entry.withdraw
           let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
           match cf3 with
           | core.ops.control_flow.ControlFlow.Continue _ =>
-            let (r4, h1) ← entry.load RuntimeInst h vault
+            let r4 ← entry.sponsor_signs RuntimeInst h sponsor
             let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r4
             match cf4 with
-            | core.ops.control_flow.ControlFlow.Continue val3 =>
-              let s3 ← entry.Loaded.scope RuntimeInst val3 h1 vault
-              let a ← RuntimeInst.address h1 recipient
-              let message ← basalt_core.withdraw_message s3 a val val1 val2
-              let i1 ← RuntimeInst.lamports h1 recipient
-              let r5 ← RuntimeInst.rent h1
+            | core.ops.control_flow.ControlFlow.Continue _ =>
+              let (r5, h1) ← entry.load RuntimeInst h vault
               let cf5 ← core.result.Result.Insts.CoreOpsTry.branch r5
               match cf5 with
-              | core.ops.control_flow.ControlFlow.Continue val4 =>
+              | core.ops.control_flow.ControlFlow.Continue val3 =>
+                let s3 ← entry.Loaded.scope RuntimeInst val3 h1 vault
+                let a ← RuntimeInst.address h1 sponsor
+                let a1 ← RuntimeInst.address h1 recipient
+                let message ←
+                  basalt_core.withdraw_message s3 a a1 val val1 val2
+                let i1 ← RuntimeInst.lamports h1 recipient
                 let i2 ← RuntimeInst.data_len h1 vault
-                let r6 ← RuntimeInst.minimum h1 val4 i2
+                let i3 ← entry.rent_floor RuntimeInst h1 i2
+                let s4 ← lift (Array.to_slice message)
+                let s5 ← lift (Array.to_slice (Array.make 1#usize [ s4 ]))
+                let (r6, h2) ←
+                  entry.signed RuntimeInst h1 receipt val3.key s5
                 let cf6 ← core.result.Result.Insts.CoreOpsTry.branch r6
                 match cf6 with
-                | core.ops.control_flow.ControlFlow.Continue val5 =>
-                  let s4 ← lift (Array.to_slice message)
-                  let s5 ← lift (Array.to_slice (Array.make 1#usize [ s4 ]))
-                  let (r7, h2) ←
-                    entry.signed RuntimeInst h1 receipt val3.key s5
+                | core.ops.control_flow.ControlFlow.Continue val4 =>
+                  let r7 ← RuntimeInst.clock h2
                   let cf7 ← core.result.Result.Insts.CoreOpsTry.branch r7
                   match cf7 with
-                  | core.ops.control_flow.ControlFlow.Continue val6 =>
-                    let r8 ← RuntimeInst.clock h2
-                    let cf8 ← core.result.Result.Insts.CoreOpsTry.branch r8
+                  | core.ops.control_flow.ControlFlow.Continue val5 =>
+                    let r8 ←
+                      basalt_core.withdraw val3.vault
+                        {
+                          amount := val,
+                          nonce := val1,
+                          recipient_lamports := i1,
+                          rent_floor := i3
+                        } val2 val5 val4
+                    let r9 ←
+                      core.result.Result.map_err
+                        P.Insts.CoreOpsFunctionFnOnceTupleRefusalProgramError
+                        r8 (entry.refuse)
+                    let cf8 ← core.result.Result.Insts.CoreOpsTry.branch r9
                     match cf8 with
-                    | core.ops.control_flow.ControlFlow.Continue val7 =>
-                      let r9 ←
-                        basalt_core.withdraw val3.vault
-                          {
-                            amount := val,
-                            nonce := val1,
-                            recipient_lamports := i1,
-                            rent_floor := val5
-                          } val2 val7 val6
-                      let r10 ←
-                        core.result.Result.map_err
-                          P.Insts.CoreOpsFunctionFnOnceTupleRefusalProgramError
-                          r9 (entry.refuse)
+                    | core.ops.control_flow.ControlFlow.Continue val6 =>
+                      let (r10, h3) ←
+                        entry.store RuntimeInst h2 vault val6.vault
                       let cf9 ←
                         core.result.Result.Insts.CoreOpsTry.branch r10
                       match cf9 with
-                      | core.ops.control_flow.ControlFlow.Continue val8 =>
-                        let (r11, h3) ←
-                          entry.store RuntimeInst h2 vault val8.vault
-                        let cf10 ←
-                          core.result.Result.Insts.CoreOpsTry.branch r11
-                        match cf10 with
-                        | core.ops.control_flow.ControlFlow.Continue _ =>
-                          let h4 ←
-                            RuntimeInst.set_lamports h3 vault
-                              val8.vault.lamports
-                          let h5 ←
-                            RuntimeInst.set_lamports h4 recipient
-                              val8.recipient_lamports
-                          ok (core.result.Result.Ok (), h5)
-                        | core.ops.control_flow.ControlFlow.Break residual =>
-                          let r12 ←
-                            from_residual
-                              Unit (core.convert.FromSame
-                              solana_program_error.ProgramError) residual
-                          ok (r12, h3)
+                      | core.ops.control_flow.ControlFlow.Continue _ =>
+                        let h4 ←
+                          RuntimeInst.set_lamports h3 vault val6.vault.lamports
+                        let h5 ←
+                          RuntimeInst.set_lamports h4 recipient
+                            val6.recipient_lamports
+                        ok (core.result.Result.Ok (), h5)
                       | core.ops.control_flow.ControlFlow.Break residual =>
                         let r11 ←
                           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
                             Unit (core.convert.FromSame
                             solana_program_error.ProgramError) residual
-                        ok (r11, h2)
+                        ok (r11, h3)
                     | core.ops.control_flow.ControlFlow.Break residual =>
-                      let r9 ←
+                      let r10 ←
                         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
                           Unit (core.convert.FromSame
                           solana_program_error.ProgramError) residual
-                      ok (r9, h2)
+                      ok (r10, h2)
                   | core.ops.control_flow.ControlFlow.Break residual =>
                     let r8 ←
                       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
@@ -2325,7 +2347,7 @@ def entry.withdraw
                     core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
                       Unit (core.convert.FromSame
                       solana_program_error.ProgramError) residual
-                  ok (r7, h1)
+                  ok (r7, h2)
               | core.ops.control_flow.ControlFlow.Break residual =>
                 let r6 ←
                   core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
@@ -2337,7 +2359,7 @@ def entry.withdraw
                 core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
                   Unit (core.convert.FromSame
                   solana_program_error.ProgramError) residual
-              ok (r5, h1)
+              ok (r5, h)
           | core.ops.control_flow.ControlFlow.Break residual =>
             let r4 ←
               core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
@@ -2364,7 +2386,7 @@ def entry.withdraw
       ok (r1, h)
 
 /-- [basalt::entry::dispatch]:
-    Source: 'src/entry.rs', lines 112:0-140:1 -/
+    Source: 'src/entry.rs', lines 111:0-155:1 -/
 def entry.dispatch
   {H : Type _} {Clause0_Account : Type _} {Clause0_Call : Type _} {Clause0_Rent
   : Type _} {Clause0_ReadGuard : Type _} {Clause0_WriteGuard : Type _}
@@ -2408,11 +2430,17 @@ def entry.dispatch
             solana_program_error.ProgramError.InvalidInstructionData, h)
     | 1#uscalar =>
       match i1.val with
+      | 4 =>
+        let t ← Slice.index_usize accounts 0#usize
+        let t1 ← Slice.index_usize accounts 1#usize
+        let t2 ← Slice.index_usize accounts 2#usize
+        let t3 ← Slice.index_usize accounts 3#usize
+        entry.withdraw RuntimeInst h t t1 t2 t3 fields
       | 3 =>
         let t ← Slice.index_usize accounts 0#usize
         let t1 ← Slice.index_usize accounts 1#usize
         let t2 ← Slice.index_usize accounts 2#usize
-        entry.withdraw RuntimeInst h t t1 t2 fields
+        entry.withdraw RuntimeInst h t t1 t2 t1 fields
       | _ =>
         if 0#u8 <= i
         then
@@ -2428,10 +2456,11 @@ def entry.dispatch
             solana_program_error.ProgramError.InvalidInstructionData, h)
     | 2#uscalar =>
       match i1.val with
-      | 2 =>
+      | 3 =>
         let t ← Slice.index_usize accounts 0#usize
         let t1 ← Slice.index_usize accounts 1#usize
-        entry.authorize RuntimeInst h t t1 fields
+        let t2 ← Slice.index_usize accounts 2#usize
+        entry.authorize RuntimeInst h t t1 t2 fields
       | _ =>
         if 0#u8 <= i
         then
@@ -2465,12 +2494,13 @@ def entry.dispatch
           ok (core.result.Result.Err
             solana_program_error.ProgramError.InvalidInstructionData, h)
     | 4#uscalar =>
-      if 3#usize <= i1
+      if 4#usize <= i1
       then
         let t ← Slice.index_usize accounts 0#usize
         let t1 ← Slice.index_usize accounts 1#usize
         let t2 ← Slice.index_usize accounts 2#usize
-        entry.execute RuntimeInst h t t1 t2 accounts fields
+        let t3 ← Slice.index_usize accounts 3#usize
+        entry.execute RuntimeInst h t t1 t2 t3 accounts fields
       else
         if 0#u8 <= i
         then
@@ -2556,7 +2586,7 @@ def entry.dispatch
           solana_program_error.ProgramError.InvalidInstructionData, h)
 
 /-- [basalt::entry::fault]:
-    Source: 'src/entry.rs', lines 563:0-569:1 -/
+    Source: 'src/entry.rs', lines 607:0-613:1 -/
 def entry.fault
   (fault : basalt_slh.receipt.Fault) :
   Result solana_program_error.ProgramError

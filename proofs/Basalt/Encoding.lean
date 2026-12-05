@@ -54,28 +54,28 @@ theorem pay_message_total (scope : basalt_core.Scope) (recipient : Array U8 32#u
     unfold basalt_core.pay_message
     repeat' step
   cases he : basalt_core.pay_message scope recipient amount nonce expiry next <;> simp_all
-/-- Withdrawal message encoding succeeds for every scope, recipient, amount, nonce, and expiry. -/
-theorem withdraw_message_total (scope : basalt_core.Scope) (recipient : Array U8 32#usize)
+/-- Withdrawal message encoding succeeds for every scope, sponsor, recipient, amount, nonce, and expiry. -/
+theorem withdraw_message_total (scope : basalt_core.Scope) (sponsor : Array U8 32#usize) (recipient : Array U8 32#usize)
     (amount nonce expiry : U64) :
-    ∃ out, basalt_core.withdraw_message scope recipient amount nonce expiry = ok out := by
-  have h : basalt_core.withdraw_message scope recipient amount nonce expiry ⦃ _ => True ⦄ := by
+    ∃ out, basalt_core.withdraw_message scope sponsor recipient amount nonce expiry = ok out := by
+  have h : basalt_core.withdraw_message scope sponsor recipient amount nonce expiry ⦃ _ => True ⦄ := by
     unfold basalt_core.withdraw_message
     repeat' step
-  cases he : basalt_core.withdraw_message scope recipient amount nonce expiry <;> simp_all
-/-- Plan message encoding succeeds for every scope, nonce, expiry, and head. -/
-theorem plan_message_total (scope : basalt_core.Scope) (nonce expiry : U64)
+  cases he : basalt_core.withdraw_message scope sponsor recipient amount nonce expiry <;> simp_all
+/-- Plan message encoding succeeds for every scope, sponsor, nonce, expiry, and head. -/
+theorem plan_message_total (scope : basalt_core.Scope) (sponsor : Array U8 32#usize) (nonce expiry : U64)
     (head : Array U8 32#usize) :
-    ∃ out, basalt_core.plan_message scope nonce expiry head = ok out := by
-  have h : basalt_core.plan_message scope nonce expiry head ⦃ _ => True ⦄ := by
+    ∃ out, basalt_core.plan_message scope sponsor nonce expiry head = ok out := by
+  have h : basalt_core.plan_message scope sponsor nonce expiry head ⦃ _ => True ⦄ := by
     unfold basalt_core.plan_message
     repeat' step
-  cases he : basalt_core.plan_message scope nonce expiry head <;> simp_all
-/-- Execution header encoding succeeds for every scope, nonce, expiry, target, and account count. -/
-theorem execute_header_total (scope : basalt_core.Scope) (nonce expiry : U64)
+  cases he : basalt_core.plan_message scope sponsor nonce expiry head <;> simp_all
+/-- Execution header encoding succeeds for every scope, sponsor, nonce, expiry, target, and account count. -/
+theorem execute_header_total (scope : basalt_core.Scope) (sponsor : Array U8 32#usize) (nonce expiry : U64)
     (target : Array U8 32#usize) (count : U8) :
-    ∃ out, basalt_core.execute_header scope nonce expiry target count = ok out := by
-  have h : basalt_core.execute_header scope nonce expiry target count ⦃ _ => True ⦄ := by
+    ∃ out, basalt_core.execute_header scope sponsor nonce expiry target count = ok out := by
+  have h : basalt_core.execute_header scope sponsor nonce expiry target count ⦃ _ => True ⦄ := by
     unfold basalt_core.execute_header
     repeat' step
-  cases he : basalt_core.execute_header scope nonce expiry target count <;> simp_all
+  cases he : basalt_core.execute_header scope sponsor nonce expiry target count <;> simp_all
 end Basalt

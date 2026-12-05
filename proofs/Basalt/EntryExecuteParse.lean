@@ -123,16 +123,16 @@ set_option maxHeartbeats 2000000 in
 set_option linter.unusedSimpArgs false in
 /-- Every refused field layout returns the instruction error and leaves state untouched. -/
 theorem execute_parse_refusal {H A C T R W : Type}
-    (rt : entry.Runtime H A C T R W) (l : H) (v receipt target : A)
+    (rt : entry.Runtime H A C T R W) (l : H) (v receipt target sponsor : A)
     (refs : Slice A) (fields : Slice U8) (e : Err)
     (refused : Shell.readExecute fields.val = .error e) :
-    e = .instruction ∧ entry.execute rt l v receipt target refs fields =
+    e = .instruction ∧ entry.execute rt l v receipt target sponsor refs fields =
       .ok (.Err solana_program_error.ProgramError.InvalidInstructionData, l) := by
   by_cases short : fields.length < 17
   · have err := execute_shell_short fields.val short
     rw [err] at refused
     exact ⟨(Except.error.inj refused).symm,
-      execute_short rt l v receipt target refs fields short⟩
+      execute_short rt l v receipt target sponsor refs fields short⟩
   · have h : 17 ≤ fields.val.length := by change ¬ fields.val.length < 17 at short; omega
     have h0 : 8 ≤ fields.val.length := by omega
     have h1 : 8 ≤ (fields.val.drop 8).length := by simp only [List.length_drop]; omega

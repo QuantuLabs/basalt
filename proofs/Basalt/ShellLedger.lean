@@ -48,9 +48,10 @@ theorem Success.frame (x : Success w c l slot) (i : Fin n)
     exact ⟨r, hr, eq.symm⟩
   cases x with
   | init d x => exact x.frame i (away _ (by simp [Success.inputs])) (away _ (by simp [Success.inputs]))
-  | withdraw d x =>
-    exact paymentLedger_frame _ _ _ _ _ i
-      (away _ (by simp [Success.inputs])) (away _ (by simp [Success.inputs]))
+  | @withdraw v r t s d x =>
+    apply paymentLedger_frame
+    all_goals apply away
+    all_goals by_cases self : s.idx = r.idx <;> simp [Success.inputs, self]
   | authorize x => exact put_other _ _ _ _ (away _ (by simp [Success.inputs]))
   | claim d x =>
     exact paymentLedger_frame _ _ _ _ _ i
@@ -144,7 +145,7 @@ theorem Success.vault_resize (x : Success w c l slot) (i : Fin n)
     cases active
     exact False.elim (changed (by
       simpa only [Success.ledger, x.vault_data] using encoded_same_length _ _ _ x.store_eq))
-  | @authorize v t x =>
+  | @authorize v t sponsor x =>
     cases active
     have enc : encode (storeInput (l v.idx).data true x.next) x.next = .ok (true,x.data) := x.encode_eq
     have h := store_resize_only_authorize _ _ _ true enc (by
@@ -152,7 +153,7 @@ theorem Success.vault_resize (x : Success w c l slot) (i : Fin n)
     exact ⟨rfl, rfl, h.2.2.1, by simpa [Success.ledger, Authorized.ledger] using h.2.2.2⟩
 
 /-- Payments retain a positive balance covering rent at the exit allocation. -/
-theorem Withdrawn.exit_rent {v r t : Ref n} (x : Withdrawn w l slot v r t) (d : v.idx ≠ r.idx) :
+theorem Withdrawn.exit_rent {v r t sponsor : Ref n} (x : Withdrawn w l slot v r t sponsor) (d : v.idx ≠ r.idx) :
     0 < (x.ledger v.idx).lamports.val ∧
       (w.rent (x.ledger v.idx).data.length).val ≤ (x.ledger v.idx).lamports.val := by
   have size : (x.ledger v.idx).data.length = (l v.idx).data.length := by

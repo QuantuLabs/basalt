@@ -113,6 +113,9 @@ structure Crypto where
   sha256 : Bytes → Addr
   start : Slice U8 → Addr → Bytes → Bytes → Bytes → Res (Slice U8)
   step : Slice U8 → Bytes → Res (Slice U8)
+  start_input_length : ∀ old k ctx msg head out,
+    start old k ctx msg head = .ok out → old.length = 93
+  step_input_length : ∀ old layers out, step old layers = .ok out → old.length = 93
   proves : Slice U8 → Addr → Addr → Bool
   binding : Bytes → Bytes → Option Addr
   slhVerify : Addr → Bytes → Bytes → Bytes → Bool
@@ -154,7 +157,15 @@ structure World (n : Nat) where
   crypto : Crypto
   findPda : Addr → Addr → Addr → Option (Addr × U8)
   derivePda : Addr → Addr → Addr → U8 → Option Addr
-  rent : Nat → U64
+  rentRate : Option U64
+  minimum : Nat → Option U64
+
+/-- Effective rent floor after reading Rent, checking the byte product, and querying the SDK. -/
+def World.rent (w : World n) (size : Nat) : U64 :=
+  match w.rentRate with
+  | none => 0#u64
+  | some rate =>
+    if (128 + size) * rate.val ≤ U64.max then (w.minimum size).getD 0#u64 else 0#u64
 
 /-- A successful PDA search is canonical when its returned bump derives the returned address and is
 at least every other successful bump for the same inputs. -/

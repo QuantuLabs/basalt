@@ -23,11 +23,11 @@ def sponsor : Shell.Ref 3 := ⟨⟨0, by decide⟩, true, true⟩
 /-- The writable, nonsigner receipt reference. -/
 def receipt : Shell.Ref 3 := ⟨⟨1, by decide⟩, true, false⟩
 
-/-- The fixed sixteen-byte close seed. -/
-def seed : Shell.ReceiptSeed := Array.from (List.replicate 16 0#u8) (by decide)
+/-- The fixture close seed, within the generic 32-byte bound. -/
+def seed : Shell.Bytes := List.replicate 16 0#u8
 
 /-- The close frame with the program at transaction index two. -/
-def frame : Frame := closeFrame 2 (7 :: Slh.bytes seed.val)
+def frame : Frame := closeFrame 2 (7 :: Slh.bytes seed)
   (instrAcct sponsor) (instrAcct receipt)
 
 /-- The executable loader-owned program account selected by runtime dispatch. -/
@@ -67,7 +67,7 @@ theorem checked_reads (P : Prims) :
   · decide
   · rfl
   · rfl
-  · rfl
+  · decide
   · decide
 
 /-- The fresh runtime account-view store has no active receipt lease. -/
@@ -151,10 +151,11 @@ theorem store_header : storeRegion context second (MM_INPUT_START + 10384)
 set_option maxRecDepth 50000 in
 /-- The executed stores agree with the general ordered buffer theorem. -/
 theorem last_buffer : last.buf = closeBuffer mainnet entry frame 1007 := by
+  have counter : closeResizeCounter entry frame = 2^32 - 93 := by decide
   have exactStores := close_buffer_store_region mainnet entry frame 1007 context start
     first second last rfl rfl
     (by simpa only [offsets.1] using store_sponsor)
-    (by simpa only [offsets.2] using store_counter)
+    (by simpa only [offsets.2, counter] using store_counter)
     (by simpa only [offsets.2] using store_header)
   exact congrArg InvState.buf exactStores
 

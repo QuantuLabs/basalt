@@ -23,22 +23,22 @@ def count {n : Nat} (refs : List (Shell.Ref n)) (small : refs.length ≤ Shell.m
 /-- Source observations up to and including the vault encode. The second metadata loop calls the
 same resolver on the same bytes. This witness contains no called ledger or permission. -/
 structure Reads {n : Nat} (w : Shell.World n) (l : Shell.Ledger n) (slot : U64)
-    (v r target : Shell.Ref n) (xs : List (Shell.Ref n)) (fields : Shell.Bytes)
-    (bound : (v :: r :: target :: xs).length ≤ Shell.maxAccounts) where
+    (v r target sponsor : Shell.Ref n) (xs : List (Shell.Ref n)) (fields : Shell.Bytes)
+    (bound : (v :: r :: target :: sponsor :: xs).length ≤ Shell.maxAccounts) where
   request : Shell.ExecuteFields
   parsed : Shell.readExecute fields = .ok request
   uniform : basalt_core.uniform request.metas = .ok true
   writable : v.writable = true
-  executable : (l target.idx).executable = true
   other : w.addr target.idx ≠ w.program
+  sponsorSigner : sponsor.signer = true
   loaded : Shell.Loaded w l v.idx
-  header : Array U8 193#usize
-  headerEq : execute_header loaded.scope request.nonce request.expiry
+  header : Array U8 225#usize
+  headerEq : execute_header loaded.scope (w.addr sponsor.idx) request.nonce request.expiry
     (w.addr target.idx) request.count = .ok header
   flags : Shell.FlagReads (count _ bound) request.metas.val
   flagsEq : Shell.readFlags (count _ bound) request.metas.val = .ok flags
-  resolved : Shell.MetaReads (v :: r :: target :: xs) (count _ bound) request.metas.val
-  resolvedEq : Shell.resolveMetas (v :: r :: target :: xs) (count _ bound) request.metas.val =
+  resolved : Shell.MetaReads (v :: r :: target :: sponsor :: xs) (count _ bound) request.metas.val
+  resolvedEq : Shell.resolveMetas (v :: r :: target :: sponsor :: xs) (count _ bound) request.metas.val =
     .ok resolved
   signature : Bool
   signedEq : Shell.signed w (l r.idx) loaded.record.key
@@ -49,36 +49,36 @@ structure Reads {n : Nat} (w : Shell.World n) (l : Shell.Ledger n) (slot : U64)
   stored : Slice U8
   storedEq : encode (l v.idx).data next = .ok (true,stored)
 
-variable {n : Nat} {w : Shell.World n} {l : Shell.Ledger n} {slot : U64} {v r t : Shell.Ref n}
+variable {n : Nat} {w : Shell.World n} {l : Shell.Ledger n} {slot : U64} {v r t sponsor : Shell.Ref n}
   {xs : List (Shell.Ref n)} {fields : Shell.Bytes} {bound :
-    (v :: r :: t :: xs).length ≤ Shell.maxAccounts}
+    (v :: r :: t :: sponsor :: xs).length ≤ Shell.maxAccounts}
 
 /-- The exact signed target, ordered occurrences, payload and vault seeds of the request. -/
-def Reads.call (q : Reads w l slot v r t xs fields bound) : Shell.Call n :=
+def Reads.call (q : Reads w l slot v r t sponsor xs fields bound) : Shell.Call n :=
   ⟨t.idx,v.idx,q.loaded.record.domain,q.loaded.record.key,q.loaded.record.bump,
     q.resolved.entries,q.request.data⟩
 
 /-- Real source encode for execute has the admitted nonce and optional head/expiry stores; its
 result is their bytewise action on the old allocation without any SDK growth. -/
-theorem Reads.encoder (q : Reads w l slot v r t xs fields bound) (cap : Nat) :
+theorem Reads.encoder (q : Reads w l slot v r t sponsor xs fields bound) (cap : Nat) :
     UpdateBytes.Admitted cap (Slh.bytes (l v.idx).data.val) (Authorization.encoder q.next) ∧
       (Authorization.encoder q.next).foldl UpdateBytes.Edit.apply (Slh.bytes (l v.idx).data.val) =
         Slh.bytes q.stored.val := Authorization.encode_edits _ _ _ _ q.storedEq
 
 /-- With the runtime-selected child and a successful held check, execute returns the concrete
 child ledger through public dispatch, ledger entry, and the translated Rust dispatcher. -/
-theorem returned (q : Reads w l slot v r t xs fields bound) {c : Shell.Callee n}
+theorem returned (q : Reads w l slot v r t sponsor xs fields bound) {c : Shell.Callee n}
     (o : Shell.Oracle w c)
     (inv : Shell.Invoked w c q.call (Shell.executeStored l v.idx q.stored))
     (selected : o q.call (Shell.executeStored l v.idx q.stored) = .ok inv)
     (balance : (l v.idx).lamports.val ≤ (inv.ledger v.idx).lamports.val)
-    (refs : Slice (Shell.Ref n)) (wire : Slice U8) (roles : refs.val = v :: r :: t :: xs)
+    (refs : Slice (Shell.Ref n)) (wire : Slice U8) (roles : refs.val = v :: r :: t :: sponsor :: xs)
     (tag : wire.val = 4#u8 :: fields) (fresh : (refs.val.map Shell.Ref.idx).Nodup) :
     UpdateBytes.Returned w o l inv.ledger slot refs wire := by
   apply UpdateBytes.from_dispatch
   rw [roles] at fresh ⊢
   rw [tag]
-  have admitted : 0 < (v :: r :: t :: xs).length ∧ (v :: r :: t :: xs).length ≤ Shell.maxAccounts :=
+  have admitted : 0 < (v :: r :: t :: sponsor :: xs).length ∧ (v :: r :: t :: sponsor :: xs).length ≤ Shell.maxAccounts :=
     ⟨by simp,bound⟩
   have held : basalt_core.held ((Shell.executeStored l v.idx q.stored) v.idx).lamports
       (inv.ledger v.idx).lamports = .ok (.Ok ()) :=
@@ -91,7 +91,7 @@ theorem returned (q : Reads w l slot v r t xs fields bound) {c : Shell.Callee n}
   simp only [Shell.dispatch,Shell.run,Shell.route,Shell.check,dite_eq_left admitted,
     dite_eq_left fresh,show (4#u8).val = 4 from rfl,Shell.walletExecute,
     Shell.observe_of_ok q.parsed,Shell.extracted_ok q.uniform,_root_.dite_true,
-    dite_eq_left q.writable,dite_eq_left q.executable,dite_eq_left q.other,
+    dite_eq_left q.writable,dite_eq_left q.other,dite_eq_left q.sponsorSigner,
       Shell.load_complete q.loaded,
     Shell.extracted_ok q.headerEq,flags,resolved,
     signed,Shell.decision_ok q.coreEq,Shell.store_ok q.storedEq,

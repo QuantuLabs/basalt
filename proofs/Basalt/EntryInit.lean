@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Lean Colada Engine Contributors
 -/
 import Basalt.EntryInitOps
+import Basalt.EntryRent
 import Basalt.EntryBytes
 import Basalt.EntryAccess
 
@@ -180,26 +181,31 @@ theorem initialize_result {n : Nat} (w : World n) {c : Callee n} (o : Oracle w c
     rw [key_eq]
     simp +zetaHave only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
     simp +zetaHave only [Shell.initialize, Shell.observe_of_ok parsed, Bind.bind, Except.bind]
+    have rent_bound : 128 + basalt_core.VAULT_LEN.val ≤ U64.max := by
+      simp [U64.max_eq, basalt_core.VAULT_LEN]
+    have rent_result : entry.rent_floor (runtime w o slot i) l basalt_core.VAULT_LEN =
+        .ok (w.rent 81) := by
+      simpa only [basalt_core.VAULT_LEN, show (81#usize).val = 81 from rfl] using
+        rent_floor_result w o slot i l basalt_core.VAULT_LEN rent_bound
+    simp only [rent_result]
     simp +zetaHave only [runtime, array_ne_result, Basalt.wallet_array_eq, lift, Array.val_to_slice,
       Array.make_val, bind_ok, uncurry_apply_pair]
     by_cases signer : p.signer = true
     · simp +zetaHave only [signer, ↓reduceIte, check, ↓reduceDIte, Bind.bind, Except.bind]
-      by_cases flags : p.writable = true ∧ v.writable = true ∧ s.writable = false
+      by_cases flags : p.writable = true ∧ v.writable = true
       · simp +zetaHave only [flags, ↓reduceDIte, Bind.bind, Except.bind]
         have pf := flags.1
-        have vf := flags.2.1
-        have sf := flags.2.2
-        simp +zetaHave only [pf, vf, sf, Bool.false_eq_true, ↓reduceIte]
-        by_cases sys : w.addr s.idx = systemId ∧ (l s.idx).executable = true
+        have vf := flags.2
+        simp +zetaHave only [pf, vf, Bool.false_eq_true, ↓reduceIte]
+        by_cases sys : w.addr s.idx = systemId
         · simp +zetaHave only [sys, ↓reduceDIte, Bind.bind, Except.bind,
-            sys.1, sys.2, ne_self_iff_false, decide_false, Bool.false_eq_true, ↓reduceIte]
-          by_cases empty : (l v.idx).owner = systemId ∧ (l v.idx).data.length = 0 ∧
-              (l v.idx).executable = false
+            ne_self_iff_false, decide_false, Bool.false_eq_true, ↓reduceIte]
+          by_cases empty : (l v.idx).owner = systemId ∧ (l v.idx).data.length = 0
           · have length_zero : (l v.idx).data.len = 0#usize := by
               apply UScalar.eq_of_val_eq
-              exact empty.2.1
+              exact empty.2
             simp +zetaHave only [empty, ↓reduceDIte, Bind.bind, Except.bind, empty.1, decide_true,
-              length_zero, bne_self_eq_false, empty.2.2, Bool.false_eq_true, ↓reduceIte]
+              length_zero, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
             by_cases nonzero : domain ≠ systemId ∧ key ≠ systemId
             · simp +zetaHave only [nonzero.1, nonzero.2, not_false_eq_true, true_and, and_true,
                 ↓reduceDIte, Bind.bind, Except.bind]
@@ -239,7 +245,6 @@ theorem initialize_result {n : Nat} (w : World n) {c : Callee n} (o : Oracle w c
                   have len_val : (81#usize).val = 81 := by scalar_tac
                   simp +zetaHave only [cast_len, check, ↓reduceDIte,
                     pure, Except.pure, Bind.bind, Except.bind, transfer, Option.elim, len_val]
-                  erw [len_val]
                   let topup := UScalar.saturating_sub (max 1#u64 (w.rent 81)) (l v.idx).lamports
                   obtain ⟨e, moved_eq⟩ | ⟨moved, moved_eq⟩ :=
                     Basalt.Shell.error_or_ok (initTransfer (l p.idx) (l v.idx) topup)
@@ -347,25 +352,17 @@ theorem initialize_result {n : Nat} (w : World n) {c : Callee n} (o : Oracle w c
                   outcome_err, errorClass, Except.map]
           · simp +zetaHave only [empty, ↓reduceDIte, Bind.bind, Except.bind, Except.map]
             by_cases owner : (l v.idx).owner = systemId
-            · by_cases length : (l v.idx).data.len = 0#usize
-              · have ex : (l v.idx).executable = true := by
-                  have hz : (l v.idx).data.length = 0 := congrArg UScalar.val length
-                  cases hx : (l v.idx).executable <;> simp_all
-                simp +zetaHave [owner, length, ex, empty, check,
-                  outcome_err, errorClass, Except.map]
-              · simp +zetaHave [owner, length, empty, check, outcome_err, errorClass, Except.map]
+            · have length : (l v.idx).data.len ≠ 0#usize := by
+                intro h
+                apply empty
+                exact ⟨owner, congrArg UScalar.val h⟩
+              simp +zetaHave [owner, length, empty, check, outcome_err, errorClass, Except.map]
             · simp +zetaHave [owner, empty, check, outcome_err, errorClass, Except.map]
-        · by_cases address : w.addr s.idx = systemId
-          · have ex : (l s.idx).executable = false := by
-              cases hx : (l s.idx).executable <;> simp_all
-            simp +zetaHave [address, ex, sys, check, outcome_err, errorClass, Except.map]
-          · simp +zetaHave [address, sys, check, outcome_err, errorClass, Except.map]
+        · simp +zetaHave [sys, check, outcome_err, errorClass, Except.map]
       · simp +zetaHave only [flags, ↓reduceDIte, Bind.bind, Except.bind, Except.map]
         by_cases hp : p.writable = true
-        · by_cases hv : v.writable = true
-          · have hs : s.writable = true := by cases h : s.writable <;> simp_all
-            simp +zetaHave [hp, hv, hs, outcome_err, errorClass]
-          · simp +zetaHave [hp, hv, outcome_err, errorClass]
+        · have hv : v.writable = false := by cases h : v.writable <;> simp_all
+          simp +zetaHave [hp, hv, outcome_err, errorClass]
         · simp +zetaHave [hp, outcome_err, errorClass]
     · simp +zetaHave [signer, check, outcome_err, errorClass, Except.map]
   · have bad := init_fields_bad fields size

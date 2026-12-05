@@ -42,63 +42,57 @@ theorem load_result (w : World n) {c : Callee n} (o : Oracle w c)
     cases decoded
     rfl
   by_cases owned : (l a.idx).owner = w.program
-  · cases executable : (l a.idx).executable with
-    | true =>
-      simp [entry.load, runtime, Shell.load, check, owned, executable, code,
+  · cases record with
+    | none =>
+      simp [entry.load, runtime, Shell.load, check, owned, decoded, hx,
+        code, core.option.Option.ok_or, core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
         Bind.bind, Except.bind]
-    | false =>
-      cases record with
+    | some r =>
+      have bump_bytes : (Array.make 1#usize [r.bump]).to_slice.val = [r.bump] := by
+        simp
+      cases derived : w.derivePda w.program r.domain r.key r.bump with
       | none =>
-        simp [entry.load, runtime, Shell.load, check, owned, executable, decoded, hx,
-          code, core.option.Option.ok_or, core.result.Result.Insts.CoreOpsTry.branch,
+        have hs : Shell.load w l a.idx = .error .seeds := by
+          simp only [Shell.load, check, dite_eq_left owned,
+            hx, Bind.bind, Except.bind]
+          split
+          · rfl
+          · rename_i address hd
+            rw [derived] at hd
+            contradiction
+        simp [entry.load, runtime, owned, decoded, hs, derived, code,
+          core.option.Option.ok_or, core.result.Result.Insts.CoreOpsTry.branch,
           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-          Bind.bind, Except.bind]
-      | some r =>
-        have bump_bytes : (Array.make 1#usize [r.bump]).to_slice.val = [r.bump] := by
-          simp
-        cases derived : w.derivePda w.program r.domain r.key r.bump with
-        | none =>
-          have hs : Shell.load w l a.idx = .error .seeds := by
-            simp only [Shell.load, check, dite_eq_left owned, executable,
-              _root_.dite_true, hx, Bind.bind, Except.bind]
-            split
-            · rfl
-            · rename_i address hd
-              rw [derived] at hd
-              contradiction
-          simp [entry.load, runtime, owned, executable, decoded, hs, derived, code,
+          lift]
+      | some address =>
+        have ne_result := array_ne_result 32#usize (w.addr a.idx) address
+        simp only [core.cmp.impls.PartialEqShared.ne] at ne_result
+        by_cases same : w.addr a.idx = address
+        · rw [same] at ne_result
+          let x : Shell.Loaded w l a.idx := {
+            record := r
+            owned := owned
+            decoded := decoded
+            derived := derived.trans (congrArg some same.symm)
+          }
+          rw [Shell.load_complete x]
+          simp [entry.load, runtime, owned, decoded, derived,
             core.option.Option.ok_or, core.result.Result.Insts.CoreOpsTry.branch,
-            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-            lift]
-        | some address =>
-          have ne_result := array_ne_result 32#usize (w.addr a.idx) address
-          simp only [core.cmp.impls.PartialEqShared.ne] at ne_result
-          by_cases same : w.addr a.idx = address
-          · rw [same] at ne_result
-            let x : Shell.Loaded w l a.idx := {
-              record := r
-              owned := owned
-              nonExecutable := executable
-              decoded := decoded
-              derived := derived.trans (congrArg some same.symm)
-            }
-            rw [Shell.load_complete x]
-            simp [entry.load, runtime, owned, executable, decoded, derived,
-              core.option.Option.ok_or, core.result.Result.Insts.CoreOpsTry.branch,
-              lift, ne_result, same, loadedRecord, Shell.Loaded.vault, x]
-          · have hs : Shell.load w l a.idx = .error .seeds := by
-              simp only [Shell.load, check, dite_eq_left owned, executable,
-                _root_.dite_true, hx, Bind.bind, Except.bind]
-              split
-              · rename_i hd
-                rw [derived] at hd
-              · rename_i address' hd
-                have he := Option.some.inj (hd.symm.trans derived)
-                subst address'
-                simp [same]
-            simp [entry.load, runtime, owned, executable, decoded, derived, hs, code,
-              core.option.Option.ok_or, core.result.Result.Insts.CoreOpsTry.branch,
-              lift, ne_result, same]
+            lift, ne_result, same, loadedRecord, Shell.Loaded.vault, x]
+        · have hs : Shell.load w l a.idx = .error .seeds := by
+            simp only [Shell.load, check, dite_eq_left owned,
+              hx, Bind.bind, Except.bind]
+            split
+            · rename_i hd
+              rw [derived] at hd
+            · rename_i address' hd
+              have he := Option.some.inj (hd.symm.trans derived)
+              subst address'
+              simp [same]
+          simp [entry.load, runtime, owned, decoded, derived, hs, code,
+            core.option.Option.ok_or, core.result.Result.Insts.CoreOpsTry.branch,
+            lift, ne_result, same]
   · simp [entry.load, runtime, Shell.load, check, owned, code, Bind.bind, Except.bind]
 
 /-- The production scope uses the successful shell record and the same runtime identity. -/

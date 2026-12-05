@@ -32,6 +32,11 @@ def funding (a b : Account) : List Operation → Prop
 def programCalls (amount : U64) (owner : Pubkey) : List Operation :=
   (if amount.val = 0 then [] else [.transfer amount]) ++ [.allocate, .assign owner]
 
+/-- Enrollment always emits allocation and assignment. -/
+theorem program_calls_nonempty (amount : U64) (owner : Pubkey) :
+    programCalls amount owner ≠ [] := by
+  by_cases zero : amount.val = 0 <;> simp [programCalls, zero]
+
 /-- Every issued top-up is positive, and the two vault instructions are always issued. -/
 theorem program_calls_issued (amount : U64) (owner : Pubkey) :
     ∀ op ∈ programCalls amount owner, op.Issued := by
@@ -69,10 +74,9 @@ structure Reads (w : Shell.World n) (l : Shell.Ledger n) (p v sys : Shell.Ref n)
   parse : Shell.initFields fields = .ok (domain, key)
   distinct : ([p, v, sys].map Shell.Ref.idx).Nodup
   signer : p.signer = true
-  flags : p.writable = true ∧ v.writable = true ∧ sys.writable = false
-  system : w.addr sys.idx = Shell.systemId ∧ (l sys.idx).executable = true
-  empty : (l v.idx).owner = Shell.systemId ∧ (l v.idx).data.length = 0 ∧
-    (l v.idx).executable = false
+  flags : p.writable = true ∧ v.writable = true
+  system : w.addr sys.idx = Shell.systemId
+  empty : (l v.idx).owner = Shell.systemId ∧ (l v.idx).data.length = 0
   nonzero : domain ≠ Shell.systemId ∧ key ≠ Shell.systemId
   found : w.findPda w.program domain key = some (w.addr v.idx, bump)
   topup : amount = UScalar.saturating_sub (max 1#u64 (w.rent 81)) (l v.idx).lamports
@@ -98,7 +102,8 @@ records, including every enrollment byte. -/
 theorem initialized {fields : Shell.Bytes} {domain key : Shell.Addr} {bump : U8} {amount : U64}
     (reads : Reads w l p v sys fields domain key bump amount) (canonical : Shell.Canonical w)
     {a b : Account} (rp : CellRep (l p.idx) a) (rv : CellRep (l v.idx) b)
-    (funds : funding a b (programCalls amount (pubkey w.program))) :
+    (funds : funding a b (programCalls amount (pubkey w.program)))
+    (nativeVault : b.executable = false) :
     ∃ x : Shell.Initialized w l p v sys, Shell.initialize w l p v sys fields = .ok x ∧
       CellRep x.payerCell {a with lamports := a.lamports - amount.val} ∧
       CellRep x.vaultCell {b with
@@ -110,8 +115,9 @@ theorem initialized {fields : Shell.Bytes} {domain key : Shell.Addr} {bump : U8}
   let allocated := {credited with data := Slice.from (List.replicate 81 0#u8) (by scalar_tac)}
   let assigned := {allocated with owner := w.program}
   have derived := (canonical _ _ _ _ _ reads.found).1
+  have plain : (l v.idx).executable = false := rv.executable.symm.trans nativeVault
   have ca : Shell.initAllocate w (w.addr v.idx) domain key bump credited = .ok allocated := by
-    simp [credited, allocated, Shell.initAllocate, Shell.check, derived, reads.empty,
+    simp [credited, allocated, Shell.initAllocate, Shell.check, derived, reads.empty, plain,
       Bind.bind, Except.bind, pure, Except.pure]
   have cs : Shell.initAssign w (w.addr v.idx) domain key bump allocated = .ok assigned := by
     simp [allocated, credited, assigned, Shell.initAssign, Shell.check, derived, reads.empty.1,

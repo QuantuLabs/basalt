@@ -5,6 +5,7 @@ Authors: Lean Colada Engine Contributors
 -/
 import Basalt.ShellBase
 import Basalt.Helpers
+import Basalt.CodecDecode
 
 /-! # Sponsored receipt lifecycle
 
@@ -21,31 +22,27 @@ variable {n : Nat} {w : World n} {l : Ledger n} {sponsor receipt : Ref n}
 
 
 
-/-- The sixteen-byte sponsorship seed used by the receipt handlers. -/
+/-- The sixteen-byte seed used by begin and advance. -/
 abbrev ReceiptSeed := Aeneas.Std.Array U8 16#usize
 
-/-- Collects the signer, address, writable, ownership and data checks required for the specified
-sponsorship. -/
+/-- Requires the signing sponsor, writable program-owned target and the derived address. -/
 structure SponsoredReceipt (w : World n) (l : Ledger n) (sponsor receipt : Ref n)
-    (seed : ReceiptSeed) : Type where
+    (seed : Bytes) : Type where
   signer : sponsor.signer = true
   writable : receipt.writable = true
   owner : (l receipt.idx).owner = w.program
-  length : (l receipt.idx).data.length = 93
-  nonexec : (l receipt.idx).executable = false
   derived : w.addr receipt.idx =
-    w.crypto.sha256 ((w.addr sponsor.idx).val ++ seed.val ++ w.program.val)
+    w.crypto.sha256 ((w.addr sponsor.idx).val ++ seed ++ w.program.val)
 
 /-- Retains the checks in the order used by sponsored. -/
 def sponsoredReceipt (w : World n) (l : Ledger n) (sponsor receipt : Ref n)
-    (seed : ReceiptSeed) : Res (SponsoredReceipt w l sponsor receipt seed) := do
+    (seed : Bytes) : Res (SponsoredReceipt w l sponsor receipt seed) := do
   let hs ← check (sponsor.signer = true) .signer
   let hw ← check (receipt.writable = true) .argument
-  let ha ← check ((l receipt.idx).owner = w.program ∧
-    (l receipt.idx).data.length = 93 ∧ (l receipt.idx).executable = false) .account
+  let ha ← check ((l receipt.idx).owner = w.program) .account
   let hd ← check (w.addr receipt.idx =
-    w.crypto.sha256 ((w.addr sponsor.idx).val ++ seed.val ++ w.program.val)) .seeds
-  return ⟨hs.down, hw.down, ha.down.1, ha.down.2.1, ha.down.2.2, hd.down⟩
+    w.crypto.sha256 ((w.addr sponsor.idx).val ++ seed ++ w.program.val)) .seeds
+  return ⟨hs.down, hw.down, ha.down, hd.down⟩
 
 /-- Carries a sixteen-byte sponsorship seed, 32-byte key, 2928-byte signature head, context bytes
 and message bytes for receipt begin. -/
@@ -77,19 +74,21 @@ inductive ReceiptKind where
 inductive ReceiptChange (w : World n) (l : Ledger n) (sponsor receipt : Ref n) where
   | begin (fields : Bytes) (parsed : ReceiptBeginFields)
       (parse : parseReceiptBegin fields = .ok parsed)
-      (checks : SponsoredReceipt w l sponsor receipt parsed.seed)
+      (checks : SponsoredReceipt w l sponsor receipt parsed.seed.val)
       (out : Slice U8)
       (started : w.crypto.start (l receipt.idx).data parsed.key parsed.context parsed.message
         parsed.head.val = .ok out)
   | advance (fields : Bytes) (seed : ReceiptSeed) (layers : Bytes)
       (parse : chunk 16#usize fields = .ok (seed, layers))
-      (checks : SponsoredReceipt w l sponsor receipt seed)
+      (checks : SponsoredReceipt w l sponsor receipt seed.val)
       (out : Slice U8)
       (stepped : w.crypto.step (l receipt.idx).data layers = .ok out)
-  | close (fields : Bytes) (seed : ReceiptSeed)
-      (parse : fixed 16#usize fields = .ok seed)
-      (checks : SponsoredReceipt w l sponsor receipt seed)
+  | close (fields : Bytes) (bound : fields.length ≤ 32)
+      (checks : SponsoredReceipt w l sponsor receipt fields)
       (sponsorWritable : sponsor.writable = true)
+      (noWallet : ¬ (((l receipt.idx).data.length = 81 ∨
+        (l receipt.idx).data.length = 121) ∧
+        (l receipt.idx).data.val.take 8 = basalt_core.MAGIC.val))
       (credited : U64)
       (refunded : basalt_core.refund (l sponsor.idx).lamports (l receipt.idx).lamports =
         .ok (.Ok credited))
@@ -120,7 +119,7 @@ def ReceiptChange.ledger : ReceiptChange w l sponsor receipt → Ledger n
 def beginReceipt (w : World n) (l : Ledger n) (sponsor receipt : Ref n)
     (fields : Bytes) : Res (ReceiptChange w l sponsor receipt) := do
   let p ← observe (parseReceiptBegin fields)
-  let checks ← sponsoredReceipt w l sponsor receipt p.val.seed
+  let checks ← sponsoredReceipt w l sponsor receipt p.val.seed.val
   let out ← observe (w.crypto.start (l receipt.idx).data p.val.key p.val.context p.val.message
     p.val.head.val)
   return .begin fields p.val p.property checks out.val out.property
@@ -129,18 +128,21 @@ def beginReceipt (w : World n) (l : Ledger n) (sponsor receipt : Ref n)
 def advanceReceipt (w : World n) (l : Ledger n) (sponsor receipt : Ref n)
     (fields : Bytes) : Res (ReceiptChange w l sponsor receipt) := do
   let p ← observe (chunk 16#usize fields)
-  let checks ← sponsoredReceipt w l sponsor receipt p.val.1
+  let checks ← sponsoredReceipt w l sponsor receipt p.val.1.val
   let out ← observe (w.crypto.step (l receipt.idx).data p.val.2)
   return .advance fields p.val.1 p.val.2 p.property checks out.val out.property
 
 /-- A close certificate records the checked refund and the closed receipt. -/
 def closeReceipt (w : World n) (l : Ledger n) (sponsor receipt : Ref n)
     (fields : Bytes) : Res (ReceiptChange w l sponsor receipt) := do
-  let seed ← observe (fixed 16#usize fields)
-  let checks ← sponsoredReceipt w l sponsor receipt seed.val
+  let bound ← check (fields.length ≤ 32) .instruction
+  let checks ← sponsoredReceipt w l sponsor receipt fields
   let hw ← check (sponsor.writable = true) .argument
+  let noWallet ← check (¬ (((l receipt.idx).data.length = 81 ∨
+    (l receipt.idx).data.length = 121) ∧
+    (l receipt.idx).data.val.take 8 = basalt_core.MAGIC.val)) .account
   let out ← decision (basalt_core.refund (l sponsor.idx).lamports (l receipt.idx).lamports)
-  return .close fields seed.val seed.property checks hw.down out.val out.property
+  return .close fields bound.down checks hw.down noWallet.down out.val out.property
 
 /-- Addresses outside the two handler positions retain their complete cell. -/
 theorem ReceiptChange.others (change : ReceiptChange w l sponsor receipt)
@@ -148,23 +150,36 @@ theorem ReceiptChange.others (change : ReceiptChange w l sponsor receipt)
     change.ledger i = l i := by
   cases change <;> simp [ReceiptChange.ledger, hr, hs]
 
-/-- Successful receipt writes always carry the original receipt owner and size checks. -/
+/-- Successful receipt writes retain the program-owner check. -/
 theorem ReceiptChange.receipt_input (change : ReceiptChange w l sponsor receipt) :
-    (l receipt.idx).owner = w.program ∧ (l receipt.idx).data.length = 93 := by
+    (l receipt.idx).owner = w.program := by
   cases change with
-  | begin _ _ _ checks _ _ => exact ⟨checks.owner, checks.length⟩
-  | advance _ _ _ _ checks _ _ => exact ⟨checks.owner, checks.length⟩
-  | close _ _ _ checks _ _ _ => exact ⟨checks.owner, checks.length⟩
+  | begin _ _ _ checks _ _ => exact checks.owner
+  | advance _ _ _ _ checks _ _ => exact checks.owner
+  | close _ _ checks _ _ _ _ => exact checks.owner
 
-/-- Existing 81/121-byte vaults keep owner and data, including a sponsor receiving a refund. -/
+/-- Neither verifier input nor a close target can decode as a wallet. -/
+theorem ReceiptChange.target_not_decodable (change : ReceiptChange w l sponsor receipt) :
+    ¬ (∃ rec, decode (l receipt.idx).data = .ok (some rec)) := by
+  intro valid
+  have facts := (Basalt.decode_accepts_iff _).mp valid
+  cases change with
+  | begin _ _ _ _ _ started =>
+    have len := w.crypto.start_input_length _ _ _ _ _ _ started
+    omega
+  | advance _ _ _ _ _ _ stepped =>
+    have len := w.crypto.step_input_length _ _ _ stepped
+    omega
+  | close _ _ _ _ noWallet _ _ => exact noWallet facts
+
+/-- Decoded wallets keep owner and data, including a sponsor receiving a refund. -/
 theorem ReceiptChange.vault_unchanged (change : ReceiptChange w l sponsor receipt)
-    (i : Fin n) (size : (l i).data.length = 81 ∨ (l i).data.length = 121) :
+    (i : Fin n) (valid : ∃ rec, decode (l i).data = .ok (some rec)) :
     (change.ledger i).owner = (l i).owner ∧ (change.ledger i).data = (l i).data := by
   have hr : i ≠ receipt.idx := by
     intro h
     subst i
-    have := change.receipt_input.2
-    omega
+    exact change.target_not_decodable valid
   cases change with
   | begin => simp [ReceiptChange.ledger, hr]
   | advance => simp [ReceiptChange.ledger, hr]
@@ -207,7 +222,7 @@ theorem ReceiptChange.integrity (change : ReceiptChange w l sponsor receipt)
       exact initial i owner size
   | advance fields seed layers parse checks out stepped =>
     have reachable : ReceiptReach w.crypto (l receipt.idx).data := by
-      rcases initial receipt.idx checks.owner checks.length with blanked | reached
+      rcases initial receipt.idx checks.owner (w.crypto.step_input_length _ _ _ stepped) with blanked | reached
       · exact False.elim (layout.blank_step layers out (blanked ▸ stepped))
       · exact reached
     by_cases hr : i = receipt.idx
@@ -216,7 +231,7 @@ theorem ReceiptChange.integrity (change : ReceiptChange w l sponsor receipt)
       simpa [ReceiptChange.ledger] using ReceiptReach.step reachable stepped
     · simp only [ReceiptChange.ledger, put_other _ _ _ _ hr] at owner size ⊢
       exact initial i owner size
-  | close fields seed parse checks writable credited refunded =>
+  | close fields bound checks writable noWallet credited refunded =>
     by_cases hr : i = receipt.idx
     · subst i
       have impossible : systemId = w.program := by
@@ -244,10 +259,10 @@ theorem ReceiptChange.conservation (change : ReceiptChange w l sponsor receipt)
     rw [change.others i hs hr]
 
 /-- Common seed and sponsorship projections used by dispatch. -/
-def ReceiptChange.seed : ReceiptChange w l sponsor receipt → ReceiptSeed
-  | .begin _ p .. => p.seed
-  | .advance _ seed .. => seed
-  | .close _ seed .. => seed
+def ReceiptChange.seed : ReceiptChange w l sponsor receipt → Bytes
+  | .begin _ p .. => p.seed.val
+  | .advance _ seed .. => seed.val
+  | .close fields .. => fields
 
 /-- Projects the sponsorship certificate already carried by a successful receipt change. -/
 def ReceiptChange.sponsored (change : ReceiptChange w l sponsor receipt) :
@@ -255,7 +270,7 @@ def ReceiptChange.sponsored (change : ReceiptChange w l sponsor receipt) :
   match change with
   | .begin _ _ _ checks .. => checks
   | .advance _ _ _ _ checks .. => checks
-  | .close _ _ _ checks .. => checks
+  | .close _ _ checks .. => checks
 
 /-- A successful begin handler can only return the begin constructor. -/
 theorem beginReceipt_kind (h : beginReceipt w l sponsor receipt fields = .ok change) :
@@ -285,12 +300,13 @@ theorem advanceReceipt_kind (h : advanceReceipt w l sponsor receipt fields = .ok
 theorem closeReceipt_kind (h : closeReceipt w l sponsor receipt fields = .ok change) :
     change.kind = .close := by
   unfold closeReceipt at h
-  obtain ⟨seed, _, h⟩ := exists_ok_of_bind_ok h
+  obtain ⟨bound, _, h⟩ := exists_ok_of_bind_ok h
   obtain ⟨checks, _, h⟩ := exists_ok_of_bind_ok h
   obtain ⟨hw, _, h⟩ := exists_ok_of_bind_ok h
+  obtain ⟨noWallet, _, h⟩ := exists_ok_of_bind_ok h
   obtain ⟨out, _, h⟩ := exists_ok_of_bind_ok h
-  have same : ReceiptChange.close fields seed.val seed.property checks hw.down out.val out.property =
-      change := Except.ok.inj h
+  have same : ReceiptChange.close fields bound.down checks hw.down noWallet.down
+      out.val out.property = change := Except.ok.inj h
   rw [← same]
   rfl
 
@@ -313,7 +329,7 @@ theorem ReceiptChange.transition (change : ReceiptChange w l sponsor receipt)
     exact ⟨parsed, by simpa [ReceiptChange.ledger] using started⟩
   | advance fields seed layers parse checks out stepped =>
     exact ⟨layers, by simpa [ReceiptChange.ledger] using stepped⟩
-  | close fields seed parse checks writable credited refunded =>
+  | close fields bound checks writable noWallet credited refunded =>
     simpa [ReceiptChange.kind, ReceiptChange.ledger, distinct, closedReceipt] using
       And.intro refunded writable
 
@@ -325,8 +341,17 @@ theorem beginReceipt_empty : beginReceipt w l sponsor receipt [] = .error .instr
 theorem advanceReceipt_empty : advanceReceipt w l sponsor receipt [] = .error .instruction := by
   simp [advanceReceipt, observe, chunk, fixed, Bind.bind, Except.bind]
 
-/-- Empty close data cannot supply the exact 16-byte seed. -/
-theorem closeReceipt_empty : closeReceipt w l sponsor receipt [] = .error .instruction := by
-  simp [closeReceipt, observe, fixed, Bind.bind, Except.bind]
+/-- Close refuses seeds exceeding Solana's 32-byte bound before account access. -/
+theorem closeReceipt_overlength (fields : Bytes) (over : 32 < fields.length) :
+    closeReceipt w l sponsor receipt fields = .error .instruction := by
+  simp [closeReceipt, check, Nat.not_le.mpr over, Bind.bind, Except.bind]
+
+/-- Every successful receipt change uses a seed within Solana's bound. -/
+theorem ReceiptChange.seed_length (change : ReceiptChange w l sponsor receipt) :
+    change.seed.length ≤ 32 := by
+  cases change with
+  | begin => simp [ReceiptChange.seed]
+  | advance => simp [ReceiptChange.seed]
+  | close _ bound _ _ _ _ _ => exact bound
 
 end Basalt.Shell

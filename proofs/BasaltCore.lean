@@ -71,7 +71,7 @@ def WALLET_CONTEXT : Array Std.U8 15#usize :=
 def WITHDRAW_TAG : Array Std.U8 17#usize :=
   Array.make 17#usize [
     66#u8, 97#u8, 115#u8, 97#u8, 108#u8, 116#u8, 47#u8, 119#u8, 105#u8, 116#u8,
-    104#u8, 100#u8, 114#u8, 97#u8, 119#u8, 47#u8, 50#u8
+    104#u8, 100#u8, 114#u8, 97#u8, 119#u8, 47#u8, 51#u8
     ]
 
 /-- [basalt_core::PLAN_TAG]
@@ -81,7 +81,7 @@ def WITHDRAW_TAG : Array Std.U8 17#usize :=
 def PLAN_TAG : Array Std.U8 13#usize :=
   Array.make 13#usize [
     66#u8, 97#u8, 115#u8, 97#u8, 108#u8, 116#u8, 47#u8, 112#u8, 108#u8, 97#u8,
-    110#u8, 47#u8, 50#u8
+    110#u8, 47#u8, 51#u8
     ]
 
 /-- [basalt_core::PAY_TAG]
@@ -101,7 +101,7 @@ def PAY_TAG : Array Std.U8 12#usize :=
 def EXECUTE_TAG : Array Std.U8 16#usize :=
   Array.make 16#usize [
     66#u8, 97#u8, 115#u8, 97#u8, 108#u8, 116#u8, 47#u8, 101#u8, 120#u8, 101#u8,
-    99#u8, 117#u8, 116#u8, 101#u8, 47#u8, 50#u8
+    99#u8, 117#u8, 116#u8, 101#u8, 47#u8, 51#u8
     ]
 
 /-- [basalt_core::Refusal]
@@ -781,14 +781,15 @@ def put_scope
   put out3 at3 s3
 
 /-- [basalt_core::withdraw_message]:
-    Source: 'src/lib.rs', lines 352:0-367:1
+    Source: 'src/lib.rs', lines 352:0-369:1
     Visibility: public -/
 def withdraw_message
-  (scope : Scope) (recipient : Array Std.U8 32#usize) (amount : Std.U64)
-  (nonce : Std.U64) (expiry : Std.U64) :
-  Result (Array Std.U8 201#usize)
+  (scope : Scope) (sponsor : Array Std.U8 32#usize)
+  (recipient : Array Std.U8 32#usize) (amount : Std.U64) (nonce : Std.U64)
+  (expiry : Std.U64) :
+  Result (Array Std.U8 233#usize)
   := do
-  let out := Array.repeat 201#usize 0#u8
+  let out := Array.repeat 233#usize 0#u8
   let (s, to_slice_mut_back) ← lift (Array.to_slice_mut out)
   let s1 ← lift (Array.to_slice WITHDRAW_TAG)
   let («at», s2) ← put s 0#usize s1
@@ -797,34 +798,38 @@ def withdraw_message
   let (at1, s4) ← put_scope s3 «at» scope
   let out2 := to_slice_mut_back1 s4
   let (s5, to_slice_mut_back2) ← lift (Array.to_slice_mut out2)
-  let s6 ← lift (Array.to_slice recipient)
+  let s6 ← lift (Array.to_slice sponsor)
   let (at2, s7) ← put s5 at1 s6
   let out3 := to_slice_mut_back2 s7
   let (s8, to_slice_mut_back3) ← lift (Array.to_slice_mut out3)
-  let a ← lift (core.num.U64.to_le_bytes amount)
-  let s9 ← lift (Array.to_slice a)
+  let s9 ← lift (Array.to_slice recipient)
   let (at3, s10) ← put s8 at2 s9
   let out4 := to_slice_mut_back3 s10
   let (s11, to_slice_mut_back4) ← lift (Array.to_slice_mut out4)
-  let a1 ← lift (core.num.U64.to_le_bytes nonce)
-  let s12 ← lift (Array.to_slice a1)
+  let a ← lift (core.num.U64.to_le_bytes amount)
+  let s12 ← lift (Array.to_slice a)
   let (at4, s13) ← put s11 at3 s12
   let out5 := to_slice_mut_back4 s13
   let (s14, to_slice_mut_back5) ← lift (Array.to_slice_mut out5)
+  let a1 ← lift (core.num.U64.to_le_bytes nonce)
+  let s15 ← lift (Array.to_slice a1)
+  let (at5, s16) ← put s14 at4 s15
+  let out6 := to_slice_mut_back5 s16
+  let (s17, to_slice_mut_back6) ← lift (Array.to_slice_mut out6)
   let a2 ← lift (core.num.U64.to_le_bytes expiry)
-  let s15 ← lift (Array.to_slice a2)
-  let (_, s16) ← put s14 at4 s15
-  ok (to_slice_mut_back5 s16)
+  let s18 ← lift (Array.to_slice a2)
+  let (_, s19) ← put s17 at5 s18
+  ok (to_slice_mut_back6 s19)
 
 /-- [basalt_core::plan_message]:
-    Source: 'src/lib.rs', lines 369:0-382:1
+    Source: 'src/lib.rs', lines 371:0-386:1
     Visibility: public -/
 def plan_message
-  (scope : Scope) (nonce : Std.U64) (expiry : Std.U64)
-  (head : Array Std.U8 32#usize) :
-  Result (Array Std.U8 189#usize)
+  (scope : Scope) (sponsor : Array Std.U8 32#usize) (nonce : Std.U64)
+  (expiry : Std.U64) (head : Array Std.U8 32#usize) :
+  Result (Array Std.U8 221#usize)
   := do
-  let out := Array.repeat 189#usize 0#u8
+  let out := Array.repeat 221#usize 0#u8
   let (s, to_slice_mut_back) ← lift (Array.to_slice_mut out)
   let s1 ← lift (Array.to_slice PLAN_TAG)
   let («at», s2) ← put s 0#usize s1
@@ -833,22 +838,26 @@ def plan_message
   let (at1, s4) ← put_scope s3 «at» scope
   let out2 := to_slice_mut_back1 s4
   let (s5, to_slice_mut_back2) ← lift (Array.to_slice_mut out2)
-  let a ← lift (core.num.U64.to_le_bytes nonce)
-  let s6 ← lift (Array.to_slice a)
+  let s6 ← lift (Array.to_slice sponsor)
   let (at2, s7) ← put s5 at1 s6
   let out3 := to_slice_mut_back2 s7
   let (s8, to_slice_mut_back3) ← lift (Array.to_slice_mut out3)
-  let a1 ← lift (core.num.U64.to_le_bytes expiry)
-  let s9 ← lift (Array.to_slice a1)
+  let a ← lift (core.num.U64.to_le_bytes nonce)
+  let s9 ← lift (Array.to_slice a)
   let (at3, s10) ← put s8 at2 s9
   let out4 := to_slice_mut_back3 s10
   let (s11, to_slice_mut_back4) ← lift (Array.to_slice_mut out4)
-  let s12 ← lift (Array.to_slice head)
-  let (_, s13) ← put s11 at3 s12
-  ok (to_slice_mut_back4 s13)
+  let a1 ← lift (core.num.U64.to_le_bytes expiry)
+  let s12 ← lift (Array.to_slice a1)
+  let (at4, s13) ← put s11 at3 s12
+  let out5 := to_slice_mut_back4 s13
+  let (s14, to_slice_mut_back5) ← lift (Array.to_slice_mut out5)
+  let s15 ← lift (Array.to_slice head)
+  let (_, s16) ← put s14 at4 s15
+  ok (to_slice_mut_back5 s16)
 
 /-- [basalt_core::pay_message]:
-    Source: 'src/lib.rs', lines 384:0-401:1
+    Source: 'src/lib.rs', lines 388:0-405:1
     Visibility: public -/
 def pay_message
   (scope : Scope) (recipient : Array Std.U8 32#usize) (amount : Std.U64)
@@ -888,14 +897,14 @@ def pay_message
   ok (to_slice_mut_back6 s19)
 
 /-- [basalt_core::execute_header]:
-    Source: 'src/lib.rs', lines 405:0-420:1
+    Source: 'src/lib.rs', lines 409:0-426:1
     Visibility: public -/
 def execute_header
-  (scope : Scope) (nonce : Std.U64) (expiry : Std.U64)
-  (target : Array Std.U8 32#usize) (count : Std.U8) :
-  Result (Array Std.U8 193#usize)
+  (scope : Scope) (sponsor : Array Std.U8 32#usize) (nonce : Std.U64)
+  (expiry : Std.U64) (target : Array Std.U8 32#usize) (count : Std.U8) :
+  Result (Array Std.U8 225#usize)
   := do
-  let out := Array.repeat 193#usize 0#u8
+  let out := Array.repeat 225#usize 0#u8
   let (s, to_slice_mut_back) ← lift (Array.to_slice_mut out)
   let s1 ← lift (Array.to_slice EXECUTE_TAG)
   let («at», s2) ← put s 0#usize s1
@@ -904,19 +913,23 @@ def execute_header
   let (at1, s4) ← put_scope s3 «at» scope
   let out2 := to_slice_mut_back1 s4
   let (s5, to_slice_mut_back2) ← lift (Array.to_slice_mut out2)
-  let a ← lift (core.num.U64.to_le_bytes nonce)
-  let s6 ← lift (Array.to_slice a)
+  let s6 ← lift (Array.to_slice sponsor)
   let (at2, s7) ← put s5 at1 s6
   let out3 := to_slice_mut_back2 s7
   let (s8, to_slice_mut_back3) ← lift (Array.to_slice_mut out3)
-  let a1 ← lift (core.num.U64.to_le_bytes expiry)
-  let s9 ← lift (Array.to_slice a1)
+  let a ← lift (core.num.U64.to_le_bytes nonce)
+  let s9 ← lift (Array.to_slice a)
   let (at3, s10) ← put s8 at2 s9
   let out4 := to_slice_mut_back3 s10
   let (s11, to_slice_mut_back4) ← lift (Array.to_slice_mut out4)
-  let s12 ← lift (Array.to_slice target)
+  let a1 ← lift (core.num.U64.to_le_bytes expiry)
+  let s12 ← lift (Array.to_slice a1)
   let (at4, s13) ← put s11 at3 s12
   let out5 := to_slice_mut_back4 s13
-  Array.update out5 at4 count
+  let (s14, to_slice_mut_back5) ← lift (Array.to_slice_mut out5)
+  let s15 ← lift (Array.to_slice target)
+  let (at5, s16) ← put s14 at4 s15
+  let out6 := to_slice_mut_back5 s16
+  Array.update out6 at5 count
 
 end basalt_core

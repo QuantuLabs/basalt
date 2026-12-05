@@ -124,7 +124,7 @@ def nominalJourney : Res (Ledger 6) := do
   let l ← dispatch w unchangedCallee unusedOracle l 90#u64 [sponsorRef, receiptRef] fiveData
   let l ← dispatch w unchangedCallee unusedOracle l 90#u64 [sponsorRef, receiptRef] twoData
   let l ← dispatch w unchangedCallee unusedOracle l 90#u64
-    [vaultRef, recipientRef, receiptRef] withdrawData
+    [vaultRef, recipientRef, receiptRef, sponsorRef] withdrawData
   dispatch w unchangedCallee unusedOracle l 90#u64 [sponsorRef, receiptRef] closeData
 
 theorem raw_empty_accounts_refused :

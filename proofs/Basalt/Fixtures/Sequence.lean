@@ -39,7 +39,7 @@ def witnessFinal : State 1 :=
   ⟨⟨10#u64, 2#u64, false, Array.repeat 32#usize 0#u8, 0#u64⟩, fun _ => 200#u64⟩
 /-- Requests a withdrawal of 100 lamports to recipient zero using the supplied nonce and expiry 10.
 -/
-def witnessRequest (nonce : U64) : Request 1 := .withdraw 0 100#u64 nonce 10#u64 []
+def witnessRequest (nonce : U64) : Request 1 := .withdraw zeroHead 0 100#u64 nonce 10#u64 []
 /-- The head used by the Rust `claim` fixture is nonzero. Its test hash is supplied explicitly. -/
 private theorem nonzero_head : Array.repeat 32#usize 1#u8 ≠ Array.repeat 32#usize 0#u8 := by
   decide +kernel
@@ -73,7 +73,7 @@ attribute [local simp] witnessContext witnessInitial witnessFirst witnessFinal
 balance 110, recipient balance 100, and nonce one. -/
 theorem witness_first_success :
     attempt witnessContext witnessInitial 1#u64 (witnessRequest 0#u64) = .ok (some witnessFirst) := by
-  obtain ⟨msg,hm⟩ := withdraw_message_total witnessContext.scope (witnessContext.address 0)
+  obtain ⟨msg,hm⟩ := withdraw_message_total witnessContext.scope zeroHead (witnessContext.address 0)
     100#u64 0#u64 10#u64
   simp only [attempt, witnessRequest, hm]
   simp
@@ -90,7 +90,7 @@ theorem witness_transfer :
 ten, the recipient at 200, and the nonce at two. -/
 theorem witness_rent_boundary :
     step witnessContext witnessFirst (2#u64, witnessRequest 1#u64) = .ok witnessFinal := by
-  obtain ⟨msg,hm⟩ := withdraw_message_total witnessContext.scope (witnessContext.address 0)
+  obtain ⟨msg,hm⟩ := withdraw_message_total witnessContext.scope zeroHead (witnessContext.address 0)
     100#u64 1#u64 10#u64
   simp only [step, attempt, witnessRequest, hm]
   simp
@@ -99,7 +99,7 @@ theorem witness_rent_boundary :
 withdrawal at slot three after two withdrawals is refused. -/
 theorem witness_replay_refusal :
     attempt witnessContext witnessFinal 3#u64 (witnessRequest 0#u64) = .ok none := by
-  obtain ⟨msg,hm⟩ := withdraw_message_total witnessContext.scope (witnessContext.address 0)
+  obtain ⟨msg,hm⟩ := withdraw_message_total witnessContext.scope zeroHead (witnessContext.address 0)
     100#u64 0#u64 10#u64
   simp only [attempt, witnessRequest, hm]
   simp
@@ -131,8 +131,8 @@ attribute [local simp] witnessPlanContext witnessPlan witnessClaimed
 /-- In the plan fixture, authorization at slot one expands the 210-lamport base vault, installs the
 nonzero head with expiry ten, and advances the nonce to one. -/
 theorem witness_authorize : step witnessPlanContext witnessInitial
-    (1#u64, .authorize 0#u64 10#u64 (Array.repeat 32#usize 1#u8) []) = .ok witnessPlan := by
-  obtain ⟨msg,hm⟩ := plan_message_total witnessPlanContext.scope 0#u64 10#u64
+    (1#u64, .authorize zeroHead 0#u64 10#u64 (Array.repeat 32#usize 1#u8) []) = .ok witnessPlan := by
+  obtain ⟨msg,hm⟩ := plan_message_total witnessPlanContext.scope zeroHead 0#u64 10#u64
     (Array.repeat 32#usize 1#u8)
   simp only [step, attempt, hm]
   simp
@@ -163,8 +163,8 @@ attribute [local simp] witnessExecuted
 
 /-- Rust execute nonvacuity proves only its authenticated pre-CPI wallet transition. -/
 theorem witness_execute : step witnessContext witnessInitial
-    (1#u64, .execute 0#u64 10#u64 zeroHead 0#u8 [] []) = .ok witnessExecuted := by
-  obtain ⟨msg,hm⟩ := execute_header_total witnessContext.scope 0#u64 10#u64 zeroHead 0#u8
+    (1#u64, .execute zeroHead 0#u64 10#u64 zeroHead 0#u8 [] []) = .ok witnessExecuted := by
+  obtain ⟨msg,hm⟩ := execute_header_total witnessContext.scope zeroHead 0#u64 10#u64 zeroHead 0#u8
   simp only [step, attempt, hm]
   simp [execute]
 

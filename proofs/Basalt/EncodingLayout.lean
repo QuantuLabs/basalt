@@ -23,10 +23,10 @@ def leBytes (x : U64) : List U8 := x.bv.toLEBytes.map (@UScalar.mk UScalarTy.U8)
 
 set_option maxRecDepth 8192 in
 /-- Rust `withdraw_message`: exact preimage bytes, before hashing. -/
-@[step] theorem withdraw_message_bytes (s : basalt_core.Scope) (r : Array U8 32#usize)
+@[step] theorem withdraw_message_bytes (s : basalt_core.Scope) (sponsor : Array U8 32#usize) (r : Array U8 32#usize)
     (a n e : U64) :
-    basalt_core.withdraw_message s r a n e ⦃ out =>
-      out.val = basalt_core.WITHDRAW_TAG.val ++ scopeBytes s ++ r.val ++
+    basalt_core.withdraw_message s sponsor r a n e ⦃ out =>
+      out.val = basalt_core.WITHDRAW_TAG.val ++ scopeBytes s ++ sponsor.val ++ r.val ++
         leBytes a ++ leBytes n ++ leBytes e ⦄ := by
   unfold basalt_core.withdraw_message
   repeat' step
@@ -35,8 +35,8 @@ set_option maxRecDepth 8192 in
     List.take_of_length_le, List.append_assoc]
 set_option maxRecDepth 8192 in
 /-- Rust `plan_message`: exact preimage bytes, before hashing. -/
-@[step] theorem plan_message_bytes (s : basalt_core.Scope) (n e : U64) (h : Array U8 32#usize) :
-    basalt_core.plan_message s n e h ⦃ out => out.val = basalt_core.PLAN_TAG.val ++ scopeBytes s ++ leBytes n ++ leBytes e ++ h.val ⦄ := by
+@[step] theorem plan_message_bytes (s : basalt_core.Scope) (sponsor : Array U8 32#usize) (n e : U64) (h : Array U8 32#usize) :
+    basalt_core.plan_message s sponsor n e h ⦃ out => out.val = basalt_core.PLAN_TAG.val ++ scopeBytes s ++ sponsor.val ++ leBytes n ++ leBytes e ++ h.val ⦄ := by
   unfold basalt_core.plan_message
   repeat' step
   simp_all [scopeBytes, leBytes, Array.to_slice, Slice.length, Array.from_slice,
@@ -55,8 +55,8 @@ set_option maxRecDepth 8192 in
 
 set_option maxRecDepth 8192 in
 /-- Rust `execute_header`: exact preimage bytes, before hashing. -/
-@[step] theorem execute_header_bytes (s : basalt_core.Scope) (n e : U64) (t : Array U8 32#usize) (c : U8) :
-    basalt_core.execute_header s n e t c ⦃ out => out.val = basalt_core.EXECUTE_TAG.val ++ scopeBytes s ++ leBytes n ++ leBytes e ++ t.val ++ [c] ⦄ := by
+@[step] theorem execute_header_bytes (s : basalt_core.Scope) (sponsor : Array U8 32#usize) (n e : U64) (t : Array U8 32#usize) (c : U8) :
+    basalt_core.execute_header s sponsor n e t c ⦃ out => out.val = basalt_core.EXECUTE_TAG.val ++ scopeBytes s ++ sponsor.val ++ leBytes n ++ leBytes e ++ t.val ++ [c] ⦄ := by
   unfold basalt_core.execute_header
   repeat' step
   simp_all [scopeBytes, leBytes, Array.to_slice, Slice.length, Array.from_slice,
