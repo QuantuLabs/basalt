@@ -687,6 +687,13 @@ fn close<'a, H: Runtime<'a>>(
     if !h.writable(sponsor) {
         return Err(ProgramError::InvalidArgument);
     }
+    let guard = h.borrow(receipt)?;
+    let data = H::bytes(&guard);
+    let record = matches!(data.len(), 81 | 121) && data[..8] == logic::MAGIC;
+    h.release(guard);
+    if record {
+        return Err(ProgramError::InvalidAccountData);
+    }
     h.set_lamports(
         sponsor,
         logic::refund(h.lamports(sponsor), h.lamports(receipt)).map_err(refuse)?,

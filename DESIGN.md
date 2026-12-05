@@ -168,7 +168,8 @@ sponsor alone: create the receipt and `begin`; `advance`; then `advance`,
 `withdraw` and `close`. Any other split into whole layers is valid.
 Only the sponsor whose address derives the receipt can start it, advance it or
 close it, and closing returns all its lamports to that sponsor. `close` takes
-any account Basalt owns at that address, whatever its length.
+any account Basalt owns at that address, except one of 81 or 121 bytes that
+starts with the wallet magic.
 
 `withdraw`, `authorize` and `execute` accept a receipt owned by Basalt, at
 stage 8, for the vault's key, whose binding is that of the current request

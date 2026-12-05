@@ -465,7 +465,7 @@ fn entry_rules(demo: &mut Demo, key: &SlhKey) -> Result<()> {
     result?;
 
     let p = key.wallet(&r, &wallet.withdrawal_digest(payer, sa, AMOUNT, 4, EXPIRY))?;
-    for (i, len) in [0usize, 92, 94].into_iter().enumerate() {
+    for (i, len) in [0usize, 92, 94, 81, 121].into_iter().enumerate() {
         let w = Receipt::new(payer, &format!("basalt-recpt-N7{i}"));
         demo.send(&format!("N_d7_create_{len}"), &[create_account_with_seed(&payer, &w.address, &payer, &w.seed, demo.rent(len), len as u64, &BASALT)])?;
         let tw = [w.address];
@@ -477,6 +477,14 @@ fn entry_rules(demo: &mut Demo, key: &SlhKey) -> Result<()> {
             equal(demo.svm.get_account(&w.address).map(|a| a.lamports).unwrap_or(0), 0)?;
             equal(demo.balance(payer) + meta.fee, before + rent).map(|_| Value::Null)
         })?;
+    }
+    for (i, len) in [81usize, 121].into_iter().enumerate() {
+        let w = Receipt::new(payer, &format!("basalt-recpt-N9{i}"));
+        demo.send(&format!("N_d9_create_{len}"), &[create_account_with_seed(&payer, &w.address, &payer, &w.seed, demo.rent(len), len as u64, &BASALT)])?;
+        let mut account = demo.svm.get_account(&w.address).ok_or("record absent")?;
+        account.data[..8].copy_from_slice(&basalt_core::MAGIC);
+        demo.svm.set_account(w.address, account).map_err(|e| format!("{e:?}"))?;
+        demo.reject_ix(&format!("N_d9_close_record_{len}_refused"), w.close(), InvalidAccountData, &[w.address])?;
     }
 
     let rx = Receipt::new(payer, "basalt-recpt-N80");
