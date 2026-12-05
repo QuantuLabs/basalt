@@ -175,6 +175,7 @@ theorem message_refused (request : Bytes) :
     (crypto request).slhVerify key WALLET_CONTEXT.val [] signature = false := by
   simp [crypto, WALLET_CONTEXT, digest, address, Array.repeat]
 
+/-- The synthetic crypto starts on the blank 93-byte receipt, then advances the actual five-layer and two-layer fragments to the verified state. -/
 theorem stages (request : Bytes) :
     (crypto request).start blank key WALLET_CONTEXT.val digest.val head = .ok started ∧
     (crypto request).step started fiveLayers = .ok intermediate ∧
@@ -265,6 +266,7 @@ def withdrawBytes : Bytes :=
   WITHDRAW_TAG.val ++ Basalt.scopeBytes scope ++ (address 1).val ++ (address 3).val ++
     Basalt.leBytes 3#u64 ++ Basalt.leBytes 0#u64 ++ Basalt.leBytes 90#u64
 
+/-- Canonical withdrawal encoding succeeds for the concrete scope, sponsor and recipient and equals the fixture request bytes. -/
 theorem withdraw_message_result : ∃ out,
     withdraw_message scope (address 1) (address 3) 3#u64 0#u64 90#u64 = .ok out ∧
     out.val = withdrawBytes := by
@@ -273,6 +275,7 @@ theorem withdraw_message_result : ∃ out,
   simp only [ho, WP.spec_ok] at hb
   exact ⟨out, ho, hb⟩
 
+/-- The nominal sponsor-bound withdrawal message is exactly 233 bytes. -/
 theorem nominal_request_length : withdrawBytes.length = 233 := by
   obtain ⟨out, _, bytes⟩ := withdraw_message_result
   rw [← bytes]
@@ -339,6 +342,7 @@ theorem other_scope_different : otherScopeBytes ≠ withdrawBytes := by
   unfold otherScopeBytes withdrawBytes WITHDRAW_TAG Basalt.scopeBytes scope domain
   decide
 
+/-- Changing the fixture signing domain preserves the sponsor-bound withdrawal message length of 233 bytes. -/
 theorem other_scope_length : otherScopeBytes.length = 233 := by
   obtain ⟨out, ho⟩ := Basalt.withdraw_message_total {scope with domain := address 9} (address 1)
     (address 3) 3#u64 0#u64 90#u64

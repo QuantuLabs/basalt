@@ -64,6 +64,7 @@ theorem initial_reachable : Reachable world callee initial := by
 
 -- The fixture unfolds the same account and dispatch equations across its concrete cases.
 set_option linter.unusedSimpArgs false in
+/-- Raw initialization with payer, vault and System roles produces the concrete initialized ledger. -/
 theorem initialize_dispatch :
     dispatch world callee oracle initial 90#u64
       [sponsorRef, vaultRef, systemRef] initializeData = .ok initializedLedger := by
@@ -119,6 +120,7 @@ def sponsorChecks : SponsoredReceipt world initializedLedger sponsorRef receiptR
 
 -- The fixture unfolds the same account and dispatch equations across its concrete cases.
 set_option linter.unusedSimpArgs false in
+/-- The nominal sponsored begin instruction installs the concrete started receipt bytes. -/
 theorem begin_dispatch :
     dispatch world callee oracle initializedLedger 90#u64 [sponsorRef, receiptRef]
       (5#u8 :: beginFields) = .ok begunLedger := by
@@ -179,6 +181,7 @@ theorem auth_core : authorize loaded.vault 0#u64 90#u64 Cases.digest 90#u64 10#u
 
 -- The fixture unfolds the same account and dispatch equations across its concrete cases.
 set_option linter.unusedSimpArgs false in
+/-- The sponsor-bearing authorization handler succeeds and identifies the loaded vault and installed plan. -/
 theorem authorize_handler : ∃ x : Authorized world begunLedger 90#u64 vaultRef receiptRef sponsorRef,
     walletAuthorize world begunLedger 90#u64 vaultRef receiptRef sponsorRef Cases.authFields = .ok x ∧
     x.loaded = loaded ∧ x.next = Cases.nextVault ∧
@@ -218,6 +221,7 @@ theorem authorize_handler : ∃ x : Authorized world begunLedger 90#u64 vaultRef
 noncomputable def plan : Authorized world begunLedger 90#u64 vaultRef receiptRef sponsorRef :=
   Classical.choose authorize_handler
 
+/-- The selected concrete plan certificate is returned by the sponsor-bearing authorization handler. -/
 theorem plan_handler :
     walletAuthorize world begunLedger 90#u64 vaultRef receiptRef sponsorRef Cases.authFields = .ok plan :=
   (Classical.choose_spec authorize_handler).1
@@ -229,6 +233,7 @@ theorem plan_next : plan.next = Cases.nextVault := (Classical.choose_spec author
 theorem plan_request : plan.nonce = 0#u64 ∧ plan.expiry = 90#u64 ∧ plan.head = Cases.digest :=
   (Classical.choose_spec authorize_handler).2.2.2
 
+/-- The accepted plan message is exactly the canonical encoding for the concrete scope, sponsor, nonce, expiry and head. -/
 theorem exact_plan_message :
     plan_message Fixture.scope (world.addr sponsorRef.idx) 0#u64 90#u64 Cases.digest = .ok plan.message := by
   have h := plan.message_eq
@@ -238,6 +243,7 @@ theorem exact_plan_message :
 /-- Projects the ledger after authorizing the active-plan fixture. -/
 noncomputable def planned : Ledger 6 := plan.ledger
 
+/-- Raw authorization with vault, receipt and signing sponsor returns the concrete planned ledger. -/
 theorem authorize_dispatch :
     dispatch world callee oracle begunLedger 90#u64 [vaultRef, receiptRef, sponsorRef]
       (2#u8 :: Cases.authFields) = .ok planned := by
@@ -246,6 +252,7 @@ theorem authorize_dispatch :
   simp [dispatch, run, route, check, vaultRef, receiptRef, hh, planned, Success.ledger,
     Bind.bind, Except.bind, pure, Except.pure, sponsorRef]
 
+/-- The concrete initialized, begun and authorized ledger is reachable by the stated raw instructions. -/
 theorem planned_reachable : Reachable world callee planned := by
   have hi := Reachable.dispatch initial_reachable oracle 90#u64
     [sponsorRef, vaultRef, systemRef] initializeData
@@ -275,6 +282,7 @@ theorem planned_length : (planned 1).data.length = 121 := by
   change plan.data.length = 121
   simpa only [plan_next, Cases.nextVault, Bool.true_and, fresh_vault, ite_true] using read.2
 
+/-- The accepted plan bytes concatenate the plan tag, scope, sponsor, nonce, expiry and head exactly. -/
 theorem plan_preimage : plan.message.val = PLAN_TAG.val ++ Basalt.scopeBytes Fixture.scope ++ (world.addr sponsorRef.idx).val ++
     Basalt.leBytes 0#u64 ++ Basalt.leBytes 90#u64 ++ Cases.digest.val := by
   have h := Basalt.plan_message_bytes Fixture.scope (world.addr sponsorRef.idx) 0#u64 90#u64 Cases.digest
@@ -288,6 +296,7 @@ theorem planned_nonempty : Cases.digest ≠ Basalt.zeroHead ∧
     (Cases.record 1#u64 Cases.digest 90#u64).expiry = 90#u64 ∧
     (Cases.record 1#u64 Cases.digest 90#u64).nonce = 1#u64 := by decide
 
+/-- Execute opcode-only data with four role accounts returns an instruction error. -/
 theorem malformed_dispatch :
     dispatch world callee oracle planned 90#u64 [vaultRef, receiptRef, Cases.targetRef, sponsorRef]
       [4#u8] = .error .instruction := by
@@ -295,6 +304,7 @@ theorem malformed_dispatch :
     walletExecute, readExecute, Basalt.Shell.word, chunk, fixed, observe,
     Bind.bind, Except.bind, pure, Except.pure, sponsorRef]
 
+/-- Committing the malformed execute result leaves the entire input ledger unchanged. -/
 theorem malformed_rollback :
     commit planned (dispatch world callee oracle planned 90#u64
       [vaultRef, receiptRef, Cases.targetRef, sponsorRef] [4#u8]) = planned :=

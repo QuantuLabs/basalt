@@ -34,6 +34,7 @@ private theorem fold_at (amount : U64) :
   change plan.head = digest
   exact plan_fields_read.2.2
 
+/-- The fixture dispatches the three-role authorization and installs its chosen plan. -/
 private theorem authorize_run :
     run world identityCallee identityOracle entry 90#u64 [vaultRef,receiptRef,sponsorRef] (2#u8 :: authFields) =
       .ok (.authorize plan) := by

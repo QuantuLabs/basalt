@@ -22,6 +22,7 @@ namespace Basalt.RuntimeBridge
 variable {n : Nat} {w : Shell.World n} {l : Shell.Ledger n} {slot : U64}
   {v r t sponsor : Shell.Ref n} {post : TxState} {p : Profile}
 
+/-- A represented positive vault covers the effective floor at its actual runtime data length. -/
 private theorem cell_rent {c : Shell.Cell} {a : Account} (rep : CellRep c a)
     (rent : 0 < c.lamports.val ∧ (w.rent c.data.length).val ≤ c.lamports.val) :
     0 < a.lamports ∧ (w.rent a.data.length).val ≤ a.lamports := by

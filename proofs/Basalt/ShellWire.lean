@@ -33,6 +33,7 @@ theorem initialize_fields {x : Initialized w l p v t}
   cases same
   rfl
 
+/-- A successful withdrawal certificate retains exactly the supplied raw field bytes. -/
 theorem withdraw_fields {x : Withdrawn w l slot v r t s}
     (h : walletWithdraw w l slot v r t s fields = .ok x) : x.fields = fields := by
   unfold walletWithdraw at h
@@ -41,6 +42,7 @@ theorem withdraw_fields {x : Withdrawn w l slot v r t s}
   cases same
   rfl
 
+/-- A successful authorization certificate retains exactly the supplied raw field bytes. -/
 theorem authorize_fields {x : Authorized w l slot v t s}
     (h : walletAuthorize w l slot v t s fields = .ok x) : x.fields = fields := by
   unfold walletAuthorize at h
@@ -73,6 +75,7 @@ theorem advance_fields {x : ReceiptChange w l p r}
   cases same
   rfl
 
+/-- A successful close certificate retains exactly the supplied raw seed bytes. -/
 theorem close_fields {x : ReceiptChange w l p r}
     (h : closeReceipt w l p r fields = .ok x) : x.fieldBytes = fields := by
   unfold closeReceipt at h

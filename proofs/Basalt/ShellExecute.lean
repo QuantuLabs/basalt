@@ -313,6 +313,7 @@ theorem Executed.same_resolution (x : Executed w callee l slot vault receipt tar
     x.signedMetas = x.callMetas :=
   Except.ok.inj (x.signedMetas_eq.symm.trans x.callMetas_eq)
 
+/-- A successful execute conserves total ledger lamports. -/
 theorem Executed.conservation (x : Executed w callee l slot vault receipt target sponsor extras fields) :
     total x.ledger = total l :=
   x.invoked.permitted.conserved.trans (executeStored_total ..)
@@ -329,6 +330,7 @@ theorem Executed.owned_nondecrease (x : Executed w callee l slot vault receipt t
   simpa only [Executed.ledger, executeStored_lamports] using
     (x.invoked.permitted.owned x.otherProgram i ((executeStored_owner ..).trans owned)).2.2
 
+/-- The successful execution certificate satisfies the extracted core execute-success facts. -/
 theorem Executed.core_facts (x : Executed w callee l slot vault receipt target sponsor extras fields) :
     Basalt.WalletExecuteFacts x.loaded.vault x.request.nonce x.request.expiry slot x.signature x.next :=
   Basalt.wallet_execute_success _ _ _ _ _ _ x.core_eq
@@ -348,6 +350,7 @@ theorem Executed.signed_invocation (x : Executed w callee l slot vault receipt t
   rw [← x.same_resolution]
   exact x.receipt_eq.trans (congrArg Except.ok x.core_facts.authorized)
 
+/-- The successful execute output retains the stored vault bytes despite the permitted CPI. -/
 theorem Executed.vault_data (x : Executed w callee l slot vault receipt target sponsor extras fields) :
     (x.ledger vault.idx).data = x.stored := by
   have h := (x.basalt_preserved vault.idx x.loaded.owned).2
@@ -361,6 +364,7 @@ theorem Executed.decoder (x : Executed w callee l slot vault receipt target spon
   rw [x.vault_data]
   exact x.decoded
 
+/-- During a permitted execute, any other Basalt-owned account retains owner and bytes. -/
 theorem Executed.basalt_other (x : Executed w callee l slot vault receipt target sponsor extras fields)
     (i : Fin n) (owned : (l i).owner = w.program) (other : i ≠ vault.idx) :
     (x.ledger i).owner = (l i).owner ∧ (x.ledger i).data = (l i).data := by

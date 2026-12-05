@@ -1,5 +1,5 @@
-6565f3d4b1e7ec5114760b69afa965dad6bf561dc21b801ef6c847b9c57728da  ../core/src/lib.rs
+cccde836a17fd0e31656ab15dff042cbcddd6c325d98271641334b41a1896eaf  ../core/src/lib.rs
 616118e4a616784d5625da4d87ebeb89dac7534dffae57b9862a0c4b24fb5935  ../program/src/lib.rs
-17235294f2dd99cce8a92a0dd726cacf35a4077a3f20f7853a784207a2931b4c  ../program/src/entry.rs
-cd7bf29fa8c2cbe10902b3890255ba3bbded0351e8b6d77686f0ccc72e313ace  ../program/src/adapter.rs
+abc1070a83d3a8e2fefca2ceac10ad35bbf89a1e0946257852b72eb2671b67eb  ../program/src/entry.rs
+601b22949a19b7f5c67b000beedbc59822ad1e01d16ad529ec7936d07470f615  ../program/src/adapter.rs
 f6c9277594bb74ffa65873dcae1ba9eea7f37c33cb5d86c8ae3fb1ceedea2b6d  ../slh/src/receipt.rs

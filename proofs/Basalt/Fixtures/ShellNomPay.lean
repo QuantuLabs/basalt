@@ -54,6 +54,7 @@ private theorem withdraw_core :
 
 -- The fixture unfolds the same account and dispatch equations across its concrete cases.
 set_option linter.unusedSimpArgs false in
+/-- The fixture accepts the withdrawal with its separate signing sponsor. -/
 private theorem withdraw_handler :
     ∃ x : Withdrawn (world withdrawBytes) verifiedLedger 90#u64 vaultRef recipientRef receiptRef sponsorRef,
       walletWithdraw (world withdrawBytes) verifiedLedger 90#u64
@@ -92,6 +93,7 @@ private theorem withdraw_handler :
 
 -- The fixture unfolds the same account and dispatch equations across its concrete cases.
 set_option linter.unusedSimpArgs false in
+/-- The four-role nominal withdrawal leaves vault 97, recipient 43, and encoded nonce one. -/
 theorem nominal_withdraw : ∃ (out : Ledger 6) (bytes : Slice U8),
     dispatch (world withdrawBytes) unchangedCallee unusedOracle verifiedLedger 90#u64
       [vaultRef,recipientRef,receiptRef,sponsorRef] withdrawData = .ok out ∧

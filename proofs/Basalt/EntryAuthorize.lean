@@ -108,6 +108,7 @@ set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
 -- The extracted branches share a simp list for their Rust result and ledger equations.
 set_option linter.unusedSimpArgs false in
+/-- The extracted authorization handler agrees with the account model given its parse and load correspondences. -/
 private theorem authorize_result_of_helpers (w : World n) {c : Callee n}
     (o : Oracle w c) (slot : U64) (first : Option (Fin n)) (l : Ledger n)
     (vault receipt sponsor : Ref n) (fields : Slice U8)

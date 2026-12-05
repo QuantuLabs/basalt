@@ -39,6 +39,7 @@ def crypto (context message : Bytes) : Crypto where
     if ctx.length ≤ 255 ∧ msg.length ≤ 256 then some Basalt.zeroHead else none
   slhVerify := fun _ ctx msg sig => decide (ctx = context ∧ msg = message ∧ sig = [7#u8])
 
+/-- The concrete test crypto satisfies receipt layout, uniqueness of accepted binding and blank-state rejection, using guarded 93-byte verifier inputs. -/
 theorem layout (context message : Bytes) : ReceiptLayout (crypto context message) where
   proves_length := by
     intro s k b h
@@ -93,6 +94,7 @@ zero lamports. -/
 def ledger (context message : Bytes) : Ledger 1 := fun _ =>
   ⟨(world context message).program, 0#u64, data, false⟩
 
+/-- The concrete fixture ledger satisfies receipt integrity under its guarded synthetic crypto. -/
 theorem integrity (context message : Bytes) :
     Integrity (crypto context message) (world context message).program (ledger context message) := by
   intro i _ _

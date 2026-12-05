@@ -147,6 +147,7 @@ theorem execute_preimage_injective
     s t sp sp' n n' e e' target target' count count' out hx hy
   exact ⟨h0, hp, h1, h2, h3, h4, hs⟩
 
+/-- Two canonical signed requests producing identical bytes are equal as complete requests, including their sponsor. -/
 theorem canonical_signed_injective {r r' : SignedRequest} {msg msg' : Bytes}
     (hx : CanonicalSigned r msg) (hy : CanonicalSigned r' msg') (h : msg = msg') : r = r' := by
   cases hx with

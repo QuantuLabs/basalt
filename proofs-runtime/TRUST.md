@@ -40,11 +40,26 @@ operations may refuse the instruction. An interrupted computation has refusal cl
 `runtime`. During initialization, an underfunded System top-up returns custom 1 with
 class `funds`. [Linked verifier refusals](../proofs/TRUST.md#linked-receipts-and-cryptographic-interpretation)
 
-Clock and rent are runtime inputs. In a coherent world with unique transaction keys
-and a non-System program, `Basalt.RuntimeBridge.rent_clock` recovers the selected rent
-and slot exactly when both fit below 2⁶⁴. It also identifies the cached Clock and Rent
-byte prefixes and the agreement between the rent sysvar and the profile. Successful
-SDK reads require their stated bounds.
+Clock and rent are separate runtime inputs. Clock uses its own eight-byte generic
+cached-data getter independently of the Rent result. Rent reads the
+16-byte object prefix, then the entry checks `(128 + length) * rate` for u64 overflow,
+then calls the SDK minimum operation on the same decoded object. A failed read,
+checked-product overflow or modeled supported SDK refusal yields an effective floor
+of zero. A successful SDK minimum can itself be zero. A claim of positive reserve requires a positive minimum. Initialization still holds at least one lamport through `max 1 floor`.
+
+The supported SDK threshold bits represent 1.0 or 2.0. The ordered rate and length
+validation follows Pinocchio 0.10.2, including its unreachable second rate-test branch.
+For other threshold values the model returns `none`. Rust takes a native floating-point
+or BPF panic branch outside this correspondence. Syscall registration, pointer translation
+and metering success remain prerequisites of the normalized getter observations.
+
+`rent_clock` derives the successful Rent read, supported threshold and SDK result
+from world coherence. Exact profile rent requires the actual SDK length bound, the
+separate checked-product bound, the threshold-two rate bound and the necessary
+u64 output bounds. `clock_get_sysvar_decoded` independently decodes the coherent
+eight-byte Clock reply to the bank slot under its own u64 bound. Payment theorems first prove
+coverage of the program-computed floor. Their reserve specializations require explicit
+agreement with the mathematical profile minimum.
 
 ## Primitives and PDA
 
@@ -73,33 +88,35 @@ or `Basalt.RuntimeBridge.PerformsPayment` for the relevant invocation. The instr
 theorems take a supplied Shell callee and oracle. Applying them to concrete outcomes,
 including nested calls, requires the wallet callee contract. [Callee contract](../proofs/TRUST.md#pda-and-callee-contracts)
 
-`PerformsClose` constrains successful traces of the selected program after an admitted
-push. It requires the accepted close inputs and the ordered stores to the sponsor
-balance, receipt resize counter and receipt header. The close guard reads the free
-marker. Given successful instruction execution, represented entry accounts, coherent
-indices, matching program and hash, and a sponsor data length below 2⁶⁴,
-`Basalt.RuntimeBridge.close_proc_instruction` derives a successful Shell dispatch,
-represented post-pop accounts, conservation of loaded lamports and a touched receipt.
+`PerformsClose` constrains successful traces after an admitted push. Close checks a
+seed of at most 32 bytes, sponsor signature, writable references, target ownership and
+seeded derivation. It excludes wallet-shaped bytes: allocation 81 or 121 with the wallet
+magic prefix. It does not impose a fixed 93-byte target or a source executable guard.
+The stores credit the sponsor, write minus the original target length modulo 2^32 to
+the resize counter and zero the target owner/balance/length header. Runtime setter and
+loader checks still govern whether those stores can succeed. Successful correspondence
+retains refund, conservation, touched-target and framing conclusions. Bank deletion
+requires the separate final zero-balance, touched and save-eligible commit conditions.
 
-`PerformsPayment` specifies the distinct, ordered account roles. Each successful trace
-must match the parser, vault load, verifier or message hash, decision and encoder for
-that invocation. `PaymentWrites` constrains the prefix stores to leave the encoded vault
-bytes and preserve the vault owner, balance and length, plus the owner, balance, length
-and data of the recipient and optional receipt. The vault and recipient balance stores
-follow in order. Normalized memory copies use loader store events. For unique keys,
-a non-System program, represented input accounts, coherent indices and rent below 2⁶⁴
-at the entry vault length, `Basalt.RuntimeBridge.payment_proc_instruction` derives from
-successful execution a matching Shell dispatch, represented post-pop accounts and a
-positive, rent-covered vault. The runtime model executes the stores, checks the account
-setters and reads the buffers back through the loader.
+`PerformsPayment` covers all three distinct-role shapes: two-account permissionless
+claim, three-account withdrawal whose recipient is the acting sponsor, and four-account
+withdrawal with a separate acting sponsor. The withdrawal sponsor signs before vault
+loading and is bound into the signed message. Every peer record, including a writable
+receipt or sponsor, is preserved by the prefix contract and actual read-back. The two
+balance stores remain ordered after encoding. ABI v1 copied-memory execution, represented
+input, coherent indices and source observations produce matching dispatch and post-pop
+accounts with a positive vault covering the effective floor. Mathematical profile
+reserve coverage additionally requires the explicit floor-equality premise.
 
 ## Authorization and sponsored receipts
 
 The compiled SDK and selected program must meet the copied ABI-v1 event contract
-`Basalt.RuntimeBridge.UpdateBytes.Emits`. Account reads use the original two frame
-slots. Loads and pure syscalls carry their actual replies. Normalized source copies
-issue the specified input-region stores, with optional borrow-marker writes to either
-account. Event normalization and compilation to SBF remain external.
+`Basalt.RuntimeBridge.UpdateBytes.Emits`. Authorization uses three distinct frame slots: vault, receipt and acting sponsor.
+The sponsor signs before vault loading and is bound into the signed message. Receipt
+begin and advance retain their original two slots. Loads and pure syscalls carry their actual replies. Normalized source copies
+issue the specified input-region stores, with borrow-marker writes confined to the admitted marker locations.
+The three-role update theorem preserves both peers as complete records, even when
+the sponsor is writable. Event normalization and compilation to SBF remain external.
 
 `Basalt.RuntimeBridge.Authorization.proc_instruction` uses the parser, loaded vault,
 signed-message result, authorization decision and encoder observations for the bank
@@ -132,11 +149,12 @@ connect the supplied address to the selected vault. [Abstract external System st
 `Basalt.RuntimeBridge.InitStages.initialize_from_subcalls` composes successful native
 subcalls on one account table. It takes represented accounts, parsed nonzero domain and
 key, distinct payer/vault/System roles, a signing payer, writable payer and vault, a
-readonly executable System account, an empty nonexecutable System-owned vault, linked
+System-program identity and an empty System-owned vault, linked
 PDA operations with successful search, the specified top-up, native account bounds,
 the System key at assignment and the `max 1 (rent 81)` post-balance check. It proves
 successful Shell initialization and matching native payer and assigned-vault records
-before enrollment bytes are written.
+before enrollment bytes are written. Nonexecutable vault evidence remains an
+explicit native-allocation premise, separate from the source entry guards.
 
 For ABI v1 in copied memory, `Basalt.RuntimeBridge.initialize_proc_instruction`
 takes a represented input ledger, three distinct transaction roles and the
@@ -152,7 +170,10 @@ vault borrow-marker writes.
 For each successful invocation the runtime supplies privilege preparation,
 copy-in, native processing, copy-back and returned lengths. The 81-byte
 vault stays in its original serialized reservation. Loader read-back and pop
-produce the two complete runtime records and preserve every other account.
+produce the two complete runtime records and preserve every other account, including
+the System reference even if writable. The source accepts either writable or readonly System views without an entry
+executable guard. The nonexecutable vault fact used by native allocation comes
+from the successful SDK-call trace. The runtime supplies its own privilege and executable checks.
 The public initializer produces the certificate for this ledger. Public
 dispatch and the translated dispatcher under the ledger runtime return it.
 
@@ -179,6 +200,14 @@ caller buffer. `ExecuteCopyBack.ordered_return` identifies the writes and
 length replies at return. The individual copy-back field theorem also covers
 shortening. `ExecuteTrace.failed_transaction` connects an actual failed
 instruction to the bank's rollback after an arbitrary successful prefix.
+
+`ExecuteSource.Reads` uses fixed roles vault, receipt, target, acting sponsor at indices
+0, 1, 2 and 3, followed by extras. The full list remains available to metadata selectors,
+including selection of the sponsor itself. Target inequality and sponsor signature
+precede loading. Runtime invocation checks govern the target. The 225-byte header
+binds the sponsor address. Runtime CPI preparation still imposes its actual executable
+and privilege checks. Ordered metadata, outer-signer-or-vault authority, conservation,
+owner/data protection and held-balance conclusions keep their existing scope.
 
 `ExecuteSource.returned` derives public and translated dispatch for a selector
 returning the witnessed child ledger and the successful held comparison. Connecting

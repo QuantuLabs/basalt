@@ -16,6 +16,7 @@ open Aeneas Aeneas.Std basalt_core
 
 namespace Basalt.Shell.Fixture
 
+/-- The raw nominal initialize instruction produces the expected initialized ledger. -/
 theorem nominal_initialize :
     dispatch (world withdrawBytes) unchangedCallee unusedOracle initial 90#u64
       [sponsorRef, vaultRef, systemRef] initializeData = .ok initializedLedger := by

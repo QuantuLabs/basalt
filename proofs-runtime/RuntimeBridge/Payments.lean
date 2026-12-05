@@ -39,6 +39,7 @@ inductive PaymentAction (w : Shell.World n) (l : Shell.Ledger n) (slot : U64)
 private theorem payment_peer_count (act : PaymentAction w l slot v r tail payload paid data) :
     tail.length ≤ 2 := by cases act <;> simp
 
+/-- Every successful payment certificate yields the corresponding public dispatcher ledger. -/
 private theorem payment_dispatch (act : PaymentAction w l slot v r tail payload paid data)
     (distinct : ((v :: r :: tail).map Shell.Ref.idx).Nodup)
     (c : Shell.Callee n) (o : Shell.Oracle w c) :
@@ -49,6 +50,7 @@ private theorem payment_dispatch (act : PaymentAction w l slot v r tail payload 
   | withdrawSelf _ x => exact withdraw_self_dispatch c o x distinct
   | claim x => exact claim_dispatch c o x distinct
 
+/-- Withdrawal and claim preserve the vault allocation across encoding. -/
 private theorem payment_length (act : PaymentAction w l slot v r tail payload paid data) :
     data.length = (l v.idx).data.length := by
   by_contra changed
@@ -61,6 +63,7 @@ private theorem payment_length (act : PaymentAction w l slot v r tail payload pa
   | withdrawSelf _ x => cases wrong x.encode_eq changed
   | claim x => cases wrong x.encode_eq changed
 
+/-- Each payment action leaves the represented vault positive and covering its effective floor. -/
 private theorem payment_rent (act : PaymentAction w l slot v r tail payload paid data)
     {ts : TxState} (distinct : v.idx ≠ r.idx)
     (rep : Represents w (Shell.paymentLedger l v r paid data) ts) :
@@ -110,6 +113,7 @@ theorem stores_append {c : InvCtx} {st out : InvState} {xs ys : List (Nat × Byt
       obtain ⟨mid, a, b⟩ := ih run
       exact ⟨mid, by simpa only [PaymentBuffer.stores, foldE, step] using a, b⟩
 
+/-- Every payment role has a valid account index and representable balance and length. -/
 private theorem frame_indices {ts : TxState} {f : Frame}
     (refs : f.accounts = (v :: r :: tail).map instrAcct) (rep : Represents w l ts) :
     ∀ a ∈ f.accounts, a.txIdx < ts.accts.length ∧
@@ -148,6 +152,7 @@ private theorem expected_cell {ts : TxState} (rep : Represents w l ts) (i : Fin 
       rw [Shell.paymentLedger_frame _ _ _ _ _ _ vault payee]
       simpa only [PaymentBuffer.expected, off, off', ite_false, applied] using rep.cell i
 
+/-- Loader readback reconstructs the paid vault and recipient and preserves every other represented cell. -/
 private theorem payment_readback {W : World} {ts out : TxState} {f : Frame} {buf : Bytes}
     (act : PaymentAction w l slot v r tail payload paid data) (rep : Represents w l ts)
     (refs : f.accounts = (v :: r :: tail).map instrAcct) (distinct : v.idx ≠ r.idx)

@@ -49,6 +49,7 @@ def crypto : Crypto where
     · cases success
   step_input_length := by intros; contradiction
 
+/-- The concrete test crypto satisfies receipt layout, uniqueness of accepted binding and blank-state rejection, using guarded 93-byte verifier inputs. -/
 theorem layout : ReceiptLayout crypto where
   proves_length := by
     intro s k b h
@@ -193,6 +194,7 @@ theorem auth_encoded : ∃ out, encode (entry 1).data nextVault = .ok (true, out
 
 -- The fixture unfolds the same account and dispatch equations across its concrete cases.
 set_option linter.unusedSimpArgs false in
+/-- The sponsor-bearing authorization handler succeeds and identifies the loaded vault and installed plan. -/
 theorem authorize_handler : ∃ x : Authorized world entry 90#u64 vaultRef receiptRef sponsorRef,
     walletAuthorize world entry 90#u64 vaultRef receiptRef sponsorRef authFields = .ok x ∧
     x.loaded = loaded ∧ x.next = nextVault := by
@@ -225,6 +227,7 @@ theorem. -/
 noncomputable def plan : Authorized world entry 90#u64 vaultRef receiptRef sponsorRef :=
   Classical.choose authorize_handler
 
+/-- The selected concrete plan certificate is returned by the sponsor-bearing authorization handler. -/
 theorem plan_handler : walletAuthorize world entry 90#u64 vaultRef receiptRef sponsorRef authFields = .ok plan :=
   (Classical.choose_spec authorize_handler).1
 
@@ -247,6 +250,7 @@ noncomputable def plannedLoad : Loaded world planned 1 where
 
 theorem planned_balance : (planned 1).lamports = 100#u64 := plan.balances 1
 
+/-- The synthetic receipt in the planned ledger accepts any supplied message under the fixture key. -/
 theorem planned_signature (msg : Bytes) : signed world (planned 4) key msg = .ok true := by
   have same : planned 4 = entry 4 := by simp [planned, Authorized.ledger, vaultRef, sponsorRef]
   rw [same]
@@ -268,6 +272,7 @@ theorem claim_parse : planFields claimFields = .ok (3#u64, 1#u64, Basalt.zeroHea
 balance 43. -/
 def paid : Paid := ⟨⟨97#u64, 2#u64, true, Basalt.zeroHead, 0#u64⟩, 43#u64⟩
 
+/-- The concrete three-lamport claim returns the stated updated vault and recipient balances. -/
 theorem claim_core : claim plannedLoad.vault
     (paymentAt world planned vaultRef recipientRef 3#u64 1#u64) Basalt.zeroHead 90#u64 digest =
     .ok (.Ok paid) := by
@@ -282,6 +287,7 @@ theorem claim_core : claim plannedLoad.vault
     paid, lift, core.result.Result.Insts.CoreOpsTry.branch,
     Basalt.wallet_array_eq, Basalt.wallet_array_ne, hz, hn, hd, hc]
 
+/-- The concrete claim handler succeeds and produces the stated payment certificate. -/
 theorem claim_handler : ∃ x : Claimed world planned 90#u64 vaultRef recipientRef,
     walletClaim world planned 90#u64 vaultRef recipientRef claimFields = .ok x ∧ x.paid = paid := by
   obtain ⟨msg, hm⟩ := Basalt.pay_message_total plannedLoad.scope (world.addr recipientRef.idx)
@@ -364,6 +370,7 @@ theorem execute_parse : readExecute executeFields = .ok executeParsed := by
 
 /-- Requests outer account index zero as both writable and signer for the fixture invocation. -/
 def metaValue : Meta := ⟨0#usize, true, true⟩
+/-- Metadata byte 192 selects outer index zero, requesting writability and signer privilege among four outer accounts. -/
 theorem meta_result : basalt_core.meta 192#u8 4#usize = .ok (.Ok metaValue) := by
   have hi : UScalar.cast .Usize (192#u8 &&& 63#u8) = 0#usize := by
     apply UScalar.eq_imp
@@ -394,6 +401,7 @@ def flagReads : FlagReads 4#usize [192#u8] :=
 def metaReads : MetaReads [vaultRef, receiptRef, targetRef, sponsorRef] 4#usize [192#u8] :=
   .cons ⟨metaValue, meta_result, vaultRef, by simp [metaValue]⟩ .nil
 
+/-- Metadata byte 192 resolves to the stated writable/signer flags for a four-account outer list. -/
 theorem flags_result : readFlags 4#usize [192#u8] = .ok flagReads := by
   simp only [readFlags, Basalt.Shell.decision_ok meta_result, Basalt.Shell.extracted_ok flag_result, Bind.bind,
     Except.bind, pure, Except.pure]
@@ -401,6 +409,7 @@ theorem flags_result : readFlags 4#usize [192#u8] = .ok flagReads := by
 
 -- The fixture unfolds the same account and dispatch equations across its concrete cases.
 set_option linter.unusedSimpArgs false in
+/-- The four-account outer list resolves the concrete metadata byte to its vault reference. -/
 theorem metas_result : resolveMetas [vaultRef, receiptRef, targetRef, sponsorRef] 4#usize [192#u8] = .ok metaReads := by
   simp only [resolveMetas, Basalt.Shell.decision_ok meta_result, Bind.bind, Except.bind]
   simp only [metaValue, show (0#usize).val = 0 from rfl, List.getElem?_cons_zero]
@@ -416,6 +425,7 @@ theorem execute_core : execute plannedLoad.vault 1#u64 90#u64 90#u64 true = .ok 
 
 -- The fixture unfolds the same account and dispatch equations across its concrete cases.
 set_option linter.unusedSimpArgs false in
+/-- The four-role execution handler succeeds with the single writable/signing vault CPI entry and the stated stored ledger. -/
 theorem execute_handler : ∃ x : Executed world identityCallee planned 90#u64
     vaultRef receiptRef targetRef sponsorRef [] executeFields,
     walletExecute world identityCallee identityOracle planned 90#u64
@@ -510,6 +520,7 @@ theorem execute_dispatch : ∃ x : Executed world identityCallee planned 90#u64
   simp [dispatch, run, route, check, vaultRef, receiptRef, targetRef, h,
     Success.ledger, Bind.bind, Except.bind, pure, Except.pure, sponsorRef]
 
+/-- The accepted plan bytes concatenate the plan tag, scope, sponsor, nonce, expiry and head exactly. -/
 theorem plan_preimage : plan.message.val = PLAN_TAG.val ++ Basalt.scopeBytes plan.loaded.scope ++ (world.addr sponsorRef.idx).val ++
     Basalt.leBytes plan.nonce ++ Basalt.leBytes plan.expiry ++ plan.head.val := by
   have h := Basalt.plan_message_bytes plan.loaded.scope (world.addr sponsorRef.idx) plan.nonce plan.expiry plan.head
@@ -523,6 +534,7 @@ theorem claim_preimage (x : Claimed world planned 90#u64 vaultRef recipientRef) 
     x.amount x.nonce x.loaded.vault.expiry x.next
   simpa only [x.message_eq, WP.spec_ok] using h
 
+/-- The concrete execution header concatenates its tag, scope, signing sponsor, nonce, expiry, target and metadata count. -/
 theorem execute_preimage (x : Executed world identityCallee planned 90#u64
     vaultRef receiptRef targetRef sponsorRef [] executeFields) :
     x.header.val = EXECUTE_TAG.val ++ Basalt.scopeBytes x.loaded.scope ++ (world.addr sponsorRef.idx).val ++

@@ -15,6 +15,7 @@ open Aeneas Aeneas.Std basalt_core
 
 namespace Basalt.Shell.Fixture
 
+/-- The concrete signed sponsor and derived target satisfy the shared sponsorship check. -/
 private theorem sponsored_ok {w : World n} {l : Ledger n} {s r : Ref n} {sd : Bytes}
     (q : SponsoredReceipt w l s r sd) : sponsoredReceipt w l s r sd = .ok q := by
   simp only [sponsoredReceipt, check, dite_eq_left q.signer, dite_eq_left q.writable,
@@ -64,6 +65,7 @@ private theorem repeat_put (l : Ledger n) (i : Fin n) (a b : Cell) :
   · subst j; simp
   · simp [eq]
 
+/-- The raw nominal sponsored begin installs the concrete started receipt state. -/
 theorem nominal_begin :
     dispatch (world withdrawBytes) unchangedCallee unusedOracle initializedLedger 90#u64
       [sponsorRef,receiptRef] beginData = .ok begunLedger := by
@@ -126,6 +128,7 @@ theorem nominal_two :
     (by simp [intermediateLedger]) (receipt_length _) (stages withdrawBytes).2.2
   simpa only [intermediateLedger, repeat_put, verifiedLedger, twoData] using h
 
+/-- Given the stated sponsor/verified-receipt cells, raw close credits sponsor 1007 and clears the receipt. -/
 theorem nominal_close (l : Ledger 6) (s : l 0 = initial 0)
     (r : l 4 = {initial 4 with data := verified}) :
     dispatch (world withdrawBytes) unchangedCallee unusedOracle l 90#u64 [sponsorRef,receiptRef]

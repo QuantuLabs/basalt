@@ -183,11 +183,13 @@ def walletClaim (w : World n) (l : Ledger n) (slot : U64)
     loaded := loaded, message := message.val, message_eq := message.property,
     paid := paid.val, decision_eq := paid.property, data := data.val, encode_eq := data.property }
 
+/-- The successful account certificate satisfies the corresponding extracted core success facts. -/
 theorem Withdrawn.core (x : Withdrawn w l slot vault recipient receipt sponsor) :
     Basalt.WalletWithdrawFacts x.loaded.vault (paymentAt w l vault recipient x.amount x.nonce)
       x.expiry slot x.verified x.paid :=
   Basalt.wallet_withdraw_success _ _ _ _ _ _ x.decision_eq
 
+/-- The successful account certificate satisfies the corresponding extracted core success facts. -/
 theorem Authorized.core (x : Authorized w l slot vault receipt sponsor) :
     Basalt.WalletAuthorizeFacts x.loaded.vault x.nonce x.expiry x.head slot
       (w.rent 121) x.verified x.next :=
@@ -249,18 +251,21 @@ theorem paymentLedger_total (l : Ledger n) (vault recipient : Ref n) (paid : Pai
       paid.recipient_lamports.val at second
   omega
 
+/-- Successful signed action evidence identifies Basalt ownership of its receipt and the accepted key/binding proof for the canonical message digest. -/
 theorem Withdrawn.authentication (x : Withdrawn w l slot vault recipient receipt sponsor) :
     (l receipt.idx).owner = w.program ∧
       ∃ b, w.crypto.binding WALLET_CONTEXT.val (w.crypto.sha256 x.message.val).val = some b ∧
         w.crypto.proves (l receipt.idx).data x.loaded.record.key b = true :=
   Basalt.Shell.signed_true x.signed_true
 
+/-- Successful signed action evidence identifies Basalt ownership of its receipt and the accepted key/binding proof for the canonical message digest. -/
 theorem Authorized.authentication (x : Authorized w l slot vault receipt sponsor) :
     (l receipt.idx).owner = w.program ∧
       ∃ b, w.crypto.binding WALLET_CONTEXT.val (w.crypto.sha256 x.message.val).val = some b ∧
         w.crypto.proves (l receipt.idx).data x.loaded.record.key b = true :=
   Basalt.Shell.signed_true x.signed_true
 
+/-- With distinct vault and recipient indices, the updated withdrawal record decodes with the new nonce and preserves its enrollment identity. -/
 theorem Withdrawn.decoded (x : Withdrawn w l slot vault recipient receipt sponsor)
     (distinct : vault.idx ≠ recipient.idx) :
     decode (x.ledger vault.idx).data = .ok (some { x.loaded.record with
@@ -272,6 +277,7 @@ theorem Withdrawn.decoded (x : Withdrawn w l slot vault recipient receipt sponso
     (Basalt.wallet_withdraw_base _ _ _ _ _ _ x.decision_eq)).1
   simpa only [Withdrawn.ledger, paymentLedger_vault _ _ _ _ _ distinct] using read
 
+/-- The installed vault decodes to the authorized nonce, head, expiry and allocation while retaining its enrollment identity. -/
 theorem Authorized.decoded (x : Authorized w l slot vault receipt sponsor) :
     decode (x.ledger vault.idx).data = .ok (some { x.loaded.record with
       nonce := x.next.nonce, extended := x.next.extended,
@@ -319,6 +325,7 @@ theorem Claimed.balances (x : Claimed w l slot vault recipient)
   simpa only [Claimed.ledger, paymentLedger_vault _ _ _ _ _ distinct,
     paymentLedger_recipient, paymentAt, Loaded.vault] using ⟨f.spent, f.credited, f.retained, f.rent⟩
 
+/-- With distinct vault and recipient indices, withdrawal conserves total ledger lamports. -/
 theorem Withdrawn.total (x : Withdrawn w l slot vault recipient receipt sponsor)
     (distinct : vault.idx ≠ recipient.idx) : total x.ledger = total l := by
   apply paymentLedger_total _ _ _ _ _ distinct
@@ -329,12 +336,14 @@ theorem Claimed.total (x : Claimed w l slot vault recipient)
   apply paymentLedger_total _ _ _ _ _ distinct
   exact Basalt.wallet_claim_conservation _ _ _ _ _ _ x.decision_eq
 
+/-- Successful plan authorization preserves every account balance. -/
 theorem Authorized.balances (x : Authorized w l slot vault receipt sponsor) (i : Fin n) :
     (x.ledger i).lamports = (l i).lamports := by
   by_cases hi : i = vault.idx
   · subst i; simp [Authorized.ledger]
   · simp [Authorized.ledger, hi]
 
+/-- Successful plan authorization conserves total finite-ledger lamports. -/
 theorem Authorized.total (x : Authorized w l slot vault receipt sponsor) : total x.ledger = total l := by
   unfold Basalt.Shell.total
   apply Finset.sum_congr rfl

@@ -161,6 +161,7 @@ def Success.authority : Success w c l slot → Prop
     x.loaded.record.head ≠ Basalt.zeroHead ∧ x.loaded.record.head = w.crypto.sha256 x.message.val
   | .init .. | .receipt .. => False
 
+/-- For an active successful instruction, input receipt integrity, layout and soundness establish canonical authority and the explicit signature/collision alternatives. -/
 theorem Success.active_authority (x : Success w c l slot) {i : Fin n}
     (active : x.active = some i) (integrity : Integrity w.crypto w.program l)
     (layout : ReceiptLayout w.crypto) (sound : ReceiptSound w.crypto) : x.authority := by
