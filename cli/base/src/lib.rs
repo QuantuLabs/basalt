@@ -117,17 +117,29 @@ pub trait Reader {
     }
 }
 
+/// A path for a message: full length, with control and direction characters shown as `?`.
+pub fn shown_path(path: &std::path::Path) -> String {
+    path.display()
+        .to_string()
+        .chars()
+        .map(|c| {
+            let direction = matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+            if c.is_control() || direction {
+                '?'
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+
 /// Opens a file for reading without following a final link and without waiting on a pipe.
 #[cfg(unix)]
 pub fn open_plain(path: &std::path::Path) -> std::io::Result<std::fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
-    #[cfg(target_os = "linux")]
-    let flags = 0o400000 | 0o4000;
-    #[cfg(not(target_os = "linux"))]
-    let flags = 0x0100 | 0x0004;
     std::fs::OpenOptions::new()
         .read(true)
-        .custom_flags(flags)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(path)
 }
 
@@ -143,6 +155,21 @@ pub fn open_plain(path: &std::path::Path) -> std::io::Result<std::fs::File> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_final_link_is_not_opened() {
+        let dir = std::env::temp_dir().join(format!("basalt-open-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("file");
+        let link = dir.join("link");
+        std::fs::write(&file, b"x").unwrap();
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        assert!(open_plain(&file).is_ok());
+        assert!(open_plain(&link).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn derives_the_associated_token_address() {

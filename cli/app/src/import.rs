@@ -2,6 +2,7 @@
 
 use crate::session::tilde;
 use crate::{refuse, Fail};
+use basalt_base::shown_path;
 use basalt_keys::{public_key, read_backup, read_fee_key, read_key, save_key, vault_address};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -14,8 +15,8 @@ pub struct Key {
     public: [u8; 32],
 }
 
-/// A typed or dragged path without its quotes, escapes and leading `~/`.
-pub fn clean_path(text: &str, windows: bool) -> PathBuf {
+/// A typed or dragged path without its quotes, escapes and leading `~/`; refused when the typed and unescaped spellings name two different files.
+pub fn clean_path(text: &str, windows: bool) -> Result<PathBuf, Fail> {
     let text = text.trim();
     let quoted = text.len() >= 2
         && (text.starts_with('"') && text.ends_with('"')
@@ -25,8 +26,9 @@ pub fn clean_path(text: &str, windows: bool) -> PathBuf {
     } else {
         text
     };
-    if windows || quoted || crate::expand(text).exists() {
-        return crate::expand(text);
+    let typed = crate::expand(text);
+    if windows || quoted {
+        return Ok(typed);
     }
     let mut out = String::new();
     let mut chars = text.chars();
@@ -36,29 +38,24 @@ pub fn clean_path(text: &str, windows: bool) -> PathBuf {
             c => out.push(c),
         }
     }
-    crate::expand(&out)
-}
-
-/// A path for a message, with control and direction characters shown as `?` and its full length kept.
-fn named(path: &Path) -> String {
-    path.display()
-        .to_string()
-        .chars()
-        .map(|c| {
-            let direction = matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
-            if c.is_control() || direction {
-                '?'
-            } else {
-                c
-            }
-        })
-        .collect()
+    let unescaped = crate::expand(&out);
+    if !typed.exists() {
+        return Ok(unescaped);
+    }
+    match (typed.canonicalize(), unescaped.canonicalize()) {
+        (Ok(a), Ok(b)) if a != b => refuse(format!(
+            "Both {} and {} exist. Put the path of the one to import in quotes.",
+            shown_path(&typed),
+            shown_path(&unescaped)
+        )),
+        _ => Ok(typed),
+    }
 }
 
 fn not_a_key(path: &Path) -> Fail {
     Fail::from(basalt_base::Error::Refused(format!(
         "{} is not a Basalt wallet key or a fee key.",
-        named(path)
+        shown_path(path)
     )))
 }
 
@@ -94,11 +91,14 @@ pub fn sources(paths: &[PathBuf]) -> Result<(Option<Key>, Option<Key>), Fail> {
                 .filter(|file| file.exists())
                 .collect();
             if inside.is_empty() {
-                return refuse(format!("{} holds no key.pem or fees.json.", named(path)));
+                return refuse(format!(
+                    "{} holds no key.pem or fees.json.",
+                    shown_path(path)
+                ));
             }
             files.extend(inside);
         } else if std::fs::symlink_metadata(path).is_err() {
-            return refuse(format!("Nothing is at {}.", named(path)));
+            return refuse(format!("Nothing is at {}.", shown_path(path)));
         } else {
             files.push(path.clone());
         }
@@ -108,11 +108,11 @@ pub fn sources(paths: &[PathBuf]) -> Result<(Option<Key>, Option<Key>), Fail> {
         let key = read(file)?;
         let slot = if key.wallet { &mut wallet } else { &mut fee };
         if slot.is_some() {
-            return refuse(if key.wallet {
-                "Give one wallet key, not two."
-            } else {
-                "Give one fee key, not two."
-            });
+            let kind = if key.wallet { "wallet" } else { "fee" };
+            return refuse(format!(
+                "Give one {kind} key, not two: {} is a second one.",
+                shown_path(file)
+            ));
         }
         *slot = Some(key);
     }
@@ -126,11 +126,14 @@ fn already_here(key: &Key, dest: &Path) -> Result<bool, Fail> {
     }
     match read(dest) {
         Ok(found) if found.wallet == key.wallet && found.public == key.public => {
-            if key.wallet {
-                read_key(dest)?;
+            let live = if key.wallet {
+                read_key(dest).map(drop)
             } else {
-                read_fee_key(dest)?;
-            }
+                read_fee_key(dest).map(drop)
+            };
+            live.map_err(|e| about(dest, "read", e))?;
+            let folder = folder_of(dest);
+            basalt_keys::key_folder(folder).map_err(|e| about(folder, "use", e))?;
             Ok(true)
         }
         _ => refuse(format!(
@@ -140,27 +143,35 @@ fn already_here(key: &Key, dest: &Path) -> Result<bool, Fail> {
     }
 }
 
-/// Writes the key at its destination and reads it back.
-fn write(key: &Key, dest: &Path) -> Result<(), Fail> {
-    let folder = match dest.parent() {
+/// The error as it is when it names the path, else `Could not <verb> <path>: <error>`.
+fn about(path: &Path, verb: &str, error: basalt_base::Error) -> Fail {
+    let text = error.to_string();
+    if text.contains(&shown_path(path)) {
+        Fail::from(error)
+    } else {
+        Fail::from(basalt_base::Error::Refused(format!(
+            "Could not {verb} {}: {text}",
+            tilde(path)
+        )))
+    }
+}
+
+/// The folder a destination file is in.
+fn folder_of(dest: &Path) -> &Path {
+    match dest.parent() {
         Some(folder) if !folder.as_os_str().is_empty() => folder,
         _ => Path::new("."),
-    };
-    if std::fs::symlink_metadata(folder).is_err() {
-        basalt_keys::private_directory(folder, true)?;
     }
-    basalt_keys::key_folder(folder)?;
-    save_key(dest, &key.data).map_err(|e| {
-        let text = e.to_string();
-        if text.contains(&dest.display().to_string()) {
-            Fail::from(e)
-        } else {
-            Fail::from(basalt_base::Error::Refused(format!(
-                "Could not write {}: {text}",
-                tilde(dest)
-            )))
-        }
-    })?;
+}
+
+/// Writes the key at its destination and reads it back.
+fn write(key: &Key, dest: &Path) -> Result<(), Fail> {
+    let folder = folder_of(dest);
+    if std::fs::symlink_metadata(folder).is_err() {
+        basalt_keys::private_directory(folder, true).map_err(|e| about(folder, "create", e))?;
+    }
+    basalt_keys::key_folder(folder).map_err(|e| about(folder, "use", e))?;
+    save_key(dest, &key.data).map_err(|e| about(dest, "write", e))?;
     match read(dest) {
         Ok(found) if found.wallet == key.wallet && found.public == key.public => Ok(()),
         _ => refuse(format!(
@@ -264,24 +275,27 @@ mod tests {
     fn paths_typed_or_dragged() {
         let home = crate::expand("~");
         assert_eq!(
-            clean_path("'/a b/k.pem'", false),
+            clean_path("'/a b/k.pem'", false).unwrap(),
             PathBuf::from("/a b/k.pem")
         );
         assert_eq!(
-            clean_path(" \"/a b/k.pem\" ", false),
+            clean_path(" \"/a b/k.pem\" ", false).unwrap(),
             PathBuf::from("/a b/k.pem")
         );
         assert_eq!(
-            clean_path("/a\\ b/k.pem", false),
+            clean_path("/a\\ b/k.pem", false).unwrap(),
             PathBuf::from("/a b/k.pem")
         );
-        assert_eq!(clean_path("~/x/key.pem", false), home.join("x/key.pem"));
         assert_eq!(
-            clean_path("\"C:\\Backup\\My keys\"", true),
+            clean_path("~/x/key.pem", false).unwrap(),
+            home.join("x/key.pem")
+        );
+        assert_eq!(
+            clean_path("\"C:\\Backup\\My keys\"", true).unwrap(),
             PathBuf::from("C:\\Backup\\My keys")
         );
         assert_eq!(
-            clean_path("C:\\Backup\\keys", true),
+            clean_path("C:\\Backup\\keys", true).unwrap(),
             PathBuf::from("C:\\Backup\\keys")
         );
     }
@@ -350,10 +364,16 @@ mod tests {
         assert!(!key.exists());
         let two = [src.0.join("fees.json"), src.0.join("other.json")];
         let e = import(&two, &key, &fees, &profile()).err().unwrap();
-        assert_eq!(e.text, "Give one fee key, not two.");
+        assert_eq!(
+            e.text,
+            format!(
+                "Give one fee key, not two: {} is a second one.",
+                src.0.join("other.json").display()
+            )
+        );
         let two = [src.0.clone(), src.0.join("key.pem")];
         let e = import(&two, &key, &fees, &profile()).err().unwrap();
-        assert_eq!(e.text, "Give one wallet key, not two.");
+        assert!(e.text.starts_with("Give one wallet key, not two: "));
         let e = import(
             &[src.0.join("key.pem"), src.0.join("notes")],
             &key,
@@ -375,15 +395,31 @@ mod tests {
         let literal = d.0.join("Team\\A");
         std::fs::create_dir(&literal).unwrap();
         std::fs::create_dir(d.0.join("TeamA")).unwrap();
-        assert_eq!(clean_path(&literal.display().to_string(), false), literal);
+        let e = clean_path(&literal.display().to_string(), false).unwrap_err();
+        assert_eq!(
+            e.text,
+            format!(
+                "Both {} and {} exist. Put the path of the one to import in quotes.",
+                literal.display(),
+                d.0.join("TeamA").display()
+            )
+        );
+        let quoted = format!("'{}'", literal.display());
+        assert_eq!(clean_path(&quoted, false).unwrap(), literal);
+        let alone = d.0.join("Solo\\C");
+        std::fs::create_dir(&alone).unwrap();
+        assert_eq!(
+            clean_path(&alone.display().to_string(), false).unwrap(),
+            alone
+        );
         let other = d.0.join("Team\\B").display().to_string();
-        assert_eq!(clean_path(&other, false), d.0.join("TeamB"));
+        assert_eq!(clean_path(&other, false).unwrap(), d.0.join("TeamB"));
     }
 
     #[test]
     fn typed_paths_are_shown_literally() {
         let path = Path::new("/tmp/a\u{1b}[2J\u{202e}b/key.pem");
-        assert_eq!(named(path), "/tmp/a?[2J?b/key.pem");
+        assert_eq!(shown_path(path), "/tmp/a?[2J?b/key.pem");
         let e = sources(&[path.to_path_buf()]).err().unwrap();
         assert_eq!(e.text, "Nothing is at /tmp/a?[2J?b/key.pem.");
     }
@@ -401,6 +437,13 @@ mod tests {
             .unwrap();
         assert!(e.text.contains("chmod go-w"), "{}", e.text);
         assert!(!key.exists());
+        std::fs::set_permissions(&home.0, std::fs::Permissions::from_mode(0o700)).unwrap();
+        import(&[src.0.join("key.pem")], &key, &fees, &profile()).unwrap();
+        std::fs::set_permissions(&home.0, std::fs::Permissions::from_mode(0o777)).unwrap();
+        let e = import(&[src.0.join("key.pem")], &key, &fees, &profile())
+            .err()
+            .unwrap();
+        assert!(e.text.contains("chmod go-w"), "{}", e.text);
     }
 
     #[test]

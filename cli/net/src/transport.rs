@@ -403,7 +403,7 @@ fn brief() -> &'static Brief {
     BRIEF_ANSWERS.get_or_init(Default::default)
 }
 
-/// The slot of the latest confirmation this process saw on each endpoint.
+/// The slot of the latest confirmation this process saw on each endpoint and genesis hash.
 fn floors() -> &'static std::sync::Mutex<HashMap<String, u64>> {
     static FLOORS: OnceLock<std::sync::Mutex<HashMap<String, u64>>> = OnceLock::new();
     FLOORS.get_or_init(Default::default)
@@ -455,16 +455,29 @@ fn kept() -> &'static Kept {
 pub fn forget() {
     brief().lock().unwrap().clear();
     kept().lock().unwrap().clear();
+    floors().lock().unwrap().clear();
 }
 
 impl Rpc {
-    /// Records a confirmation seen in `slot`: later reads on this endpoint are not served from an earlier slot.
+    /// Records a confirmation seen in `slot`: later reads on this endpoint and chain are not served from an earlier slot.
     pub(crate) fn confirmed_in(&self, slot: u64) {
-        if let Some((endpoint, _)) = self.paced() {
+        if let Some(chain) = self.chain() {
             let mut floors = floors().lock().unwrap();
-            let floor = floors.entry(endpoint).or_insert(0);
+            let floor = floors.entry(chain).or_insert(0);
             *floor = (*floor).max(slot);
         }
+    }
+
+    /// The endpoint and the genesis hash already read from it, when both are known.
+    fn chain(&self) -> Option<String> {
+        let (endpoint, _) = self.paced()?;
+        let key = (
+            format!("{:?}", self.target().ok()),
+            "getGenesisHash".to_string(),
+            py_json(&json!([])),
+        );
+        let genesis = kept().lock().unwrap().get(&key)?.as_str()?.to_string();
+        Some(format!("{endpoint} {genesis}"))
     }
 
     /// A client for this profile; nothing is sent until the first call.
@@ -625,13 +638,8 @@ impl Rpc {
             }
             return self.call_once(method, params, timeout);
         }
-        let floor = self.paced().map_or(0, |(endpoint, _)| {
-            floors()
-                .lock()
-                .unwrap()
-                .get(&endpoint)
-                .copied()
-                .unwrap_or(0)
+        let floor = self.chain().map_or(0, |chain| {
+            floors().lock().unwrap().get(&chain).copied().unwrap_or(0)
         });
         let current = || {
             let strict = !matches!(method, "getLatestBlockhash" | "getFeeForMessage");
@@ -768,6 +776,31 @@ impl Reader for Rpc {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_floor_belongs_to_one_endpoint_and_genesis() {
+        let rpc = Rpc::new(
+            crate::local()
+                .with_endpoint("http://127.0.0.1:1/floor")
+                .unwrap(),
+        );
+        rpc.confirmed_in(50);
+        let key = (
+            format!("{:?}", rpc.target().ok()),
+            "getGenesisHash".to_string(),
+            py_json(&json!([])),
+        );
+        let set = |genesis: &str| kept().lock().unwrap().insert(key.clone(), json!(genesis));
+        set("A");
+        assert_eq!(rpc.chain(), Some("127.0.0.1-1 A".into()));
+        rpc.confirmed_in(50);
+        let floor = |rpc: &Rpc| floors().lock().unwrap().get(&rpc.chain()?).copied();
+        assert_eq!(floor(&rpc), Some(50));
+        set("B");
+        assert_eq!(floor(&rpc), None);
+        kept().lock().unwrap().remove(&key);
+        assert_eq!(rpc.chain(), None);
+    }
 
     #[test]
     fn a_read_from_before_the_confirmation_is_asked_again() {

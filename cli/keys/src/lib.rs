@@ -1,6 +1,6 @@
 //! Wallet key file, SLH-DSA-SHA2-128s request signing and the fee key.
 
-use basalt_base::{Error, Pubkey};
+use basalt_base::{shown_path, Error, Pubkey};
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use ed25519_dalek::{Signer as _, SigningKey};
@@ -153,13 +153,13 @@ fn owned_private(path: &Path, info: &fs::Metadata) -> Result<(), Error> {
     if info.uid() != unsafe { getuid() } {
         return Err(invalid(format!(
             "The key file {} belongs to another user. Use a key file you own.",
-            path.display()
+            shown_path(path)
         )));
     }
     if info.mode() & 0o077 != 0 {
         return Err(invalid(format!(
             "The key file {0} must be closed to other users. Fix it with: chmod 600 {0}",
-            path.display()
+            shown_path(path)
         )));
     }
     Ok(())
@@ -192,24 +192,25 @@ pub fn save_key(path: &Path, data: &[u8]) -> Result<(), Error> {
     if fs::symlink_metadata(path).is_ok() {
         return Err(invalid(format!(
             "A file already exists at {}. Choose a new path.",
-            path.display()
+            shown_path(path)
         )));
     }
     let directory = match path.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent,
         _ => Path::new("."),
     };
-    remove_stale(directory);
     let temporary = loop {
         let name = directory.join(format!(".tmp{:016x}", u64::from_le_bytes(*random()?)));
         match private_file(OpenOptions::new().write(true).create_new(true)).open(&name) {
             Ok(file) => {
                 #[cfg(windows)]
                 if !restrict(&name, false) {
-                    eprintln!(
-                        "The key file {} keeps the access rights of its folder.",
-                        path.display()
-                    );
+                    drop(file);
+                    fs::remove_file(&name).ok();
+                    return Err(invalid(format!(
+                        "Could not restrict {} to your account, so no key was written.",
+                        shown_path(path)
+                    )));
                 }
                 break (name, file);
             }
@@ -232,43 +233,19 @@ pub fn save_key(path: &Path, data: &[u8]) -> Result<(), Error> {
         (Err(e), Ok(())) => Err(os(e)),
         (Err(e), Err(r)) => Err(invalid(format!(
             "{e}. The temporary file {} could not be removed ({r}); delete it.",
-            name.display()
+            shown_path(&name)
         ))),
         (Ok(()), Err(r)) => Err(invalid(format!(
             "The key was written to {}, but the temporary file {} could not be removed ({r}); delete it.",
-            path.display(),
-            name.display()
+            shown_path(path),
+            shown_path(&name)
         ))),
         (Ok(()), Ok(())) => synced.map_err(|e| {
             invalid(format!(
                 "The key was written to {}, but its folder could not be saved to disk ({e}). Keep this key; do not create another.",
-                path.display()
+                shown_path(path)
             ))
         }),
-    }
-}
-
-/// Removes staging files of an earlier key write in this folder, left for more than a minute.
-fn remove_stale(directory: &Path) {
-    let Ok(entries) = fs::read_dir(directory) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        let staged = name.len() == 20
-            && name.starts_with(".tmp")
-            && name[4..].bytes().all(|b| b.is_ascii_hexdigit());
-        let old = entry
-            .metadata()
-            .ok()
-            .filter(|info| info.is_file())
-            .and_then(|info| info.modified().ok())
-            .and_then(|time| time.elapsed().ok())
-            .is_some_and(|age| age.as_secs() > 60);
-        if staged && old {
-            fs::remove_file(entry.path()).ok();
-        }
     }
 }
 
@@ -311,7 +288,7 @@ pub fn key_folder(path: &Path) -> Result<(), Error> {
     if !info.is_dir() || !owned {
         return Err(invalid(format!(
             "{0} must be a folder you own that other users cannot change. Fix it with: chmod go-w {0}",
-            path.display()
+            shown_path(path)
         )));
     }
     Ok(())
@@ -332,7 +309,7 @@ pub fn create_key(path: &Path) -> Result<[u8; 32], Error> {
     if fs::symlink_metadata(path).is_ok() {
         return Err(invalid(format!(
             "A file already exists at {}. Choose another path with --key.",
-            path.display()
+            shown_path(path)
         )));
     }
     let (_, secret) = KG::keygen_from_seed::<16>(&*random()?, &*random()?, &*random()?);
@@ -461,10 +438,11 @@ pub fn private_directory(path: &Path, create: bool) -> Result<(), Error> {
             Ok(()) => {
                 #[cfg(windows)]
                 if !restrict(path, true) {
-                    eprintln!(
-                        "The folder {} keeps the access rights of its parent folder.",
-                        path.display()
-                    );
+                    fs::remove_dir(path).ok();
+                    return Err(invalid(format!(
+                        "Could not restrict the folder {} to your account, so it was not kept.",
+                        shown_path(path)
+                    )));
                 }
                 sync_directory(match path.parent() {
                     Some(parent) if !parent.as_os_str().is_empty() => parent,
@@ -489,7 +467,7 @@ pub fn private_directory(path: &Path, create: bool) -> Result<(), Error> {
     if !info.is_dir() || !private {
         return Err(invalid(format!(
             "{} must be a private directory you own with mode 0700.",
-            path.display()
+            shown_path(path)
         )));
     }
     Ok(())
@@ -505,7 +483,7 @@ pub fn read_fee_key(path: &Path) -> Result<SigningKey, Error> {
     let refused = || {
         invalid(format!(
             "Could not open the fee key at {}. Check --fees or run basalt new.",
-            path.display()
+            shown_path(path)
         ))
     };
     let mut file = open_file(path).map_err(|_| refused())?;

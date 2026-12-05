@@ -271,6 +271,62 @@ pub fn read_answer(input: &mut impl std::io::BufRead) -> Option<String> {
     Some(line)
 }
 
+/// One answer line from standard input; on Unix read a byte at a time, so nothing after the newline is taken.
+pub fn answer() -> Option<String> {
+    #[cfg(unix)]
+    {
+        read_answer(&mut Unbuffered(0, 0, false))
+    }
+    #[cfg(windows)]
+    {
+        read_answer(&mut std::io::stdin().lock())
+    }
+}
+
+/// Standard input read one byte per call, never ahead of the line asked for.
+#[cfg(unix)]
+struct Unbuffered(i32, u8, bool);
+
+#[cfg(unix)]
+impl std::io::Read for Unbuffered {
+    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+        let byte = std::io::BufRead::fill_buf(self)?;
+        let n = byte.len().min(out.len());
+        out[..n].copy_from_slice(&byte[..n]);
+        std::io::BufRead::consume(self, n);
+        Ok(n)
+    }
+}
+
+#[cfg(unix)]
+impl std::io::BufRead for Unbuffered {
+    fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
+        use std::os::fd::FromRawFd;
+        if !self.2 {
+            // SAFETY: the descriptor stays open while read; ManuallyDrop never closes it.
+            let mut input =
+                std::mem::ManuallyDrop::new(unsafe { std::fs::File::from_raw_fd(self.0) });
+            let mut byte = [0u8];
+            loop {
+                match std::io::Read::read(&mut *input, &mut byte) {
+                    Ok(0) => return Ok(&[]),
+                    Ok(_) => break,
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(e) => return Err(e),
+                }
+            }
+            (self.1, self.2) = (byte[0], true);
+        }
+        Ok(std::slice::from_ref(&self.1))
+    }
+
+    fn consume(&mut self, n: usize) {
+        if n > 0 {
+            self.2 = false;
+        }
+    }
+}
+
 /// Marks the start of a new line after an answer typed on the terminal.
 pub fn line_read() {
     FRESH.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -447,23 +503,69 @@ pub fn settings_apart<'a>(
     Ok(())
 }
 
-/// Refuses before the settings are read or written when the chosen key paths name the settings file.
+/// Refuses before the settings are read or written when any configured key path names the settings file.
 pub fn settings_checked(args: &Args) -> Result<PathBuf, Fail> {
-    let fees = chosen(&[
-        args.text("fees").map(str::to_string),
-        std::env::var("BASALT_FEES").ok(),
-    ])
-    .unwrap_or("~/.basalt/fees.json".into());
-    let network_fees = [basalt_net::devnet(), basalt_net::mainnet()]
-        .into_iter()
-        .filter_map(|profile| std::env::var(profile.payer_env).ok())
-        .map(|path| absolute(&expand(&path)));
-    let paths: Vec<PathBuf> = [chosen_key(args), absolute(&expand(&fees))]
-        .into_iter()
-        .chain(network_fees)
-        .collect();
-    settings_apart(args, &paths)?;
+    settings_apart(
+        args,
+        &configured_keys(args, |name| std::env::var(name).ok()),
+    )?;
     Ok(settings_path(args))
+}
+
+/// Every key path the options and environment name, for every network, used or not.
+fn configured_keys(args: &Args, env: impl Fn(&str) -> Option<String>) -> Vec<PathBuf> {
+    let networks = [
+        basalt_net::local(),
+        basalt_net::devnet(),
+        basalt_net::mainnet(),
+    ];
+    [
+        args.text("key").map(str::to_string),
+        env("BASALT_KEY"),
+        args.text("fees").map(str::to_string),
+        env("BASALT_FEES"),
+    ]
+    .into_iter()
+    .chain(networks.iter().map(|profile| env(profile.payer_env)))
+    .flatten()
+    .filter(|path| !path.is_empty())
+    .map(|path| absolute(&expand(&path)))
+    .chain([chosen_key(args), absolute(&expand("~/.basalt/fees.json"))])
+    .collect()
+}
+
+/// Refuses to replace an existing file that is not a settings file: only comments and known `name=value` lines.
+pub fn settings_replaceable(path: &Path) -> Result<(), Fail> {
+    let mut file = match basalt_base::open_plain(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Ok(file) => file,
+        Err(_) => return not_settings(path),
+    };
+    let mut text = String::new();
+    if std::io::Read::read_to_string(&mut std::io::Read::take(&mut file, 65536), &mut text).is_err()
+    {
+        return not_settings(path);
+    }
+    let settings_line = |line: &str| {
+        let line = line.trim();
+        line.is_empty()
+            || line.starts_with('#')
+            || line.split_once('=').is_some_and(|(name, _)| {
+                matches!(name.trim(), "network" | "rpc.mainnet" | "rpc.devnet")
+            })
+    };
+    if text.lines().all(settings_line) {
+        Ok(())
+    } else {
+        not_settings(path)
+    }
+}
+
+fn not_settings(path: &Path) -> Result<(), Fail> {
+    refuse(format!(
+        "{} is not a settings file, so it is left as it is.",
+        basalt_base::shown_path(path)
+    ))
 }
 
 /// The saved settings; none when the file is missing, refused when it is not a plain file under 64 KiB or a value is invalid.
@@ -631,6 +733,40 @@ mod tests {
     }
 
     #[test]
+    fn a_key_at_the_settings_path_is_never_replaced() {
+        let folder = std::env::temp_dir().join(format!("basalt-keyset-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let settings = folder.join("settings").display().to_string();
+        let mut args = Args::default();
+        let key = folder.join("key.pem").display().to_string();
+        args.values.insert("key", args::Value::Text(key));
+        args.values.insert(
+            "fees",
+            args::Value::Text(folder.join("f.json").display().to_string()),
+        );
+        for name in ["PQS_LOCAL_FEE_PAYER", "BASALT_FEES", "BASALT_KEY"] {
+            let env = |asked: &str| (asked == name).then(|| settings.clone());
+            let paths = configured_keys(&args, env);
+            assert_eq!(
+                settings_apart(&args, &paths).unwrap_err().text,
+                "Choose a key path other than the settings file beside the keys.",
+                "{name}"
+            );
+        }
+        let path = folder.join("settings");
+        std::fs::write(&path, "# basalt\nnetwork=devnet\n").unwrap();
+        assert!(settings_replaceable(&path).is_ok());
+        for text in ["[1,2,3]", "-----BEGIN PRIVATE KEY-----\nMC4CAQAw==\n", "x"] {
+            std::fs::write(&path, text).unwrap();
+            assert_eq!(
+                settings_replaceable(&path).unwrap_err().text,
+                format!("{settings} is not a settings file, so it is left as it is.")
+            );
+        }
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
     fn an_overlong_answer_reads_as_one_invalid_line() {
         let long = format!("{}\ny\n", "a".repeat(LINE_LIMIT + 1));
         let mut input = std::io::Cursor::new(long.into_bytes());
@@ -639,6 +775,20 @@ mod tests {
         assert_eq!(read_answer(&mut input), None);
         let mut short = std::io::Cursor::new(b"no newline".to_vec());
         assert_eq!(read_answer(&mut short).as_deref(), Some("no newline"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_answer_is_read_without_reading_ahead() {
+        use std::io::Seek;
+        use std::os::fd::AsRawFd;
+        let path = std::env::temp_dir().join(format!("basalt-answer-{}", std::process::id()));
+        std::fs::write(&path, "y\nn\n").unwrap();
+        let mut file = std::fs::File::open(&path).unwrap();
+        let line = read_answer(&mut Unbuffered(file.as_raw_fd(), 0, false));
+        assert_eq!(line.as_deref(), Some("y\n"));
+        assert_eq!(file.stream_position().unwrap(), 2);
+        std::fs::remove_file(&path).unwrap();
     }
 
     #[cfg(unix)]

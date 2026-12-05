@@ -26,7 +26,7 @@ Windows, in the PowerShell that ships with Windows 10 and 11:
 irm https://raw.githubusercontent.com/QuantuLabs/basalt/main/scripts/install.ps1 | iex
 ```
 
-The Windows executable is statically linked: it runs on a stock Windows 10 or 11 (x64). On Windows, the key files it creates are readable by your account only.
+The Windows executable is statically linked: it runs on a stock Windows 10 or 11 (x64). On Windows, basalt restricts the key files and the folder it creates to your account; a file you place yourself keeps the rights of its folder.
 
 To install a given release with that release's own installer:
 
@@ -38,7 +38,7 @@ curl -fsSL https://raw.githubusercontent.com/QuantuLabs/basalt/v1.0.0/scripts/in
 $env:BASALT_VERSION = '1.0.0'; irm https://raw.githubusercontent.com/QuantuLabs/basalt/v1.0.0/scripts/install.ps1 | iex
 ```
 
-The script downloads the binary for your platform from the latest GitHub release, checks its SHA-256 against the release's `SHA256SUMS`, and refuses to install on a mismatch. On macOS and Linux, when the GitHub CLI `gh` is installed, `install.sh` also verifies the release's build attestation and refuses to install if it does not verify. Both scripts print the checks they ran. It downloads into the install directory and moves the file into place only after the check, so a failed install keeps the previous `basalt`. It installs to `~/.local/bin/basalt` (Windows: `%LOCALAPPDATA%\Programs\basalt\basalt.exe`), and prints the full path it installed. On Windows it adds that folder to your user `Path`, so `basalt` works in this window and in new ones. On macOS and Linux it tells you if the directory is not on your `PATH`. On every system it tells you if another `basalt` comes first. It never uses `sudo` or administrator rights.
+The script downloads the binary for your platform from the latest GitHub release, checks its SHA-256 against the release's `SHA256SUMS`, and refuses to install on a mismatch. When the GitHub CLI `gh` is installed, both scripts also verify the release's build attestation and refuse to install if it does not verify; a download override skips that check. Both scripts print the checks they ran. It downloads into the install directory and moves the file into place only after the check, so a failed install keeps the previous `basalt`. It installs to `~/.local/bin/basalt` (Windows: `%LOCALAPPDATA%\Programs\basalt\basalt.exe`), and prints the full path it installed. On Windows it adds that folder to your user `Path`, so `basalt` works in this window and in new ones. On macOS and Linux it tells you if the directory is not on your `PATH`. On every system it tells you if another `basalt` comes first. It never uses `sudo` or administrator rights.
 
 `BASALT_DOWNLOAD_URL` sets another download location; it must start with `https://`.
 

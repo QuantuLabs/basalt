@@ -211,10 +211,10 @@ pub fn ask(args: &Args, question: &str) -> Result<(), Error> {
             "Add --yes to run this command without a prompt.".into(),
         ));
     }
-    discard_typed_ahead();
+    discard_typed_ahead()?;
     print!("{question}");
     std::io::stdout().flush().ok();
-    let line = crate::read_answer(&mut std::io::stdin().lock());
+    let line = crate::answer();
     crate::line_read();
     let Some(line) = line else {
         return Err(Error::Invalid(STOPPED.into()));
@@ -225,13 +225,13 @@ pub fn ask(args: &Args, question: &str) -> Result<(), Error> {
     Ok(())
 }
 
-/// Drops what was typed on the terminal before the question was shown.
-fn discard_typed_ahead() {
+/// Drops what was typed on the terminal before the question was shown; refuses when that fails.
+fn discard_typed_ahead() -> Result<(), Error> {
     if crate::session::test_session() || !std::io::stdin().is_terminal() {
-        return;
+        return Ok(());
     }
     #[cfg(unix)]
-    {
+    let cleared = {
         #[cfg(target_os = "linux")]
         const TCIFLUSH: i32 = 0;
         #[cfg(not(target_os = "linux"))]
@@ -240,18 +240,24 @@ fn discard_typed_ahead() {
             fn tcflush(fd: i32, action: i32) -> i32;
         }
         // SAFETY: tcflush on standard input has no memory preconditions.
-        unsafe { tcflush(0, TCIFLUSH) };
-    }
+        unsafe { tcflush(0, TCIFLUSH) == 0 }
+    };
     #[cfg(windows)]
-    {
+    let cleared = {
         const STD_INPUT_HANDLE: u32 = -10i32 as u32;
         extern "system" {
             fn GetStdHandle(which: u32) -> *mut std::ffi::c_void;
             fn FlushConsoleInputBuffer(handle: *mut std::ffi::c_void) -> i32;
         }
         // SAFETY: both calls take a standard handle and no buffers.
-        unsafe { FlushConsoleInputBuffer(GetStdHandle(STD_INPUT_HANDLE)) };
+        unsafe { FlushConsoleInputBuffer(GetStdHandle(STD_INPUT_HANDLE)) != 0 }
+    };
+    if !cleared {
+        return Err(Error::Refused(
+            "Could not clear earlier typing on the terminal, so nothing was sent.".into(),
+        ));
     }
+    Ok(())
 }
 
 /// The text Python prints for an interrupted prompt or send.

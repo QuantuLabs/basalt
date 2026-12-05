@@ -110,8 +110,8 @@ impl Wallet {
     }
 }
 
-/// The Receive text: the address and the network it was read on.
-pub fn receive_text(wallet: &Wallet) -> String {
+/// The Receive text: the address and the network it was read on, and the fee key line when `fee_checked`.
+pub fn receive_text(wallet: &Wallet, fee_checked: bool) -> String {
     if wallet.unread {
         return format!("{UNREAD}\n");
     }
@@ -124,10 +124,29 @@ pub fn receive_text(wallet: &Wallet) -> String {
         "  {}\n\n  Send SOL, tokens and NFTs to this address on {network}.\n",
         wallet.address
     );
-    if let Some(fee) = &wallet.fee {
+    if let Some(fee) = wallet.fee.as_ref().filter(|_| fee_checked) {
         out += &format!("  Network fees are paid by your fee key: {}\n", fee.address);
     }
     out
+}
+
+/// The Receive text once the keys in place are read: no address unless the wallet key gives it, no fee line unless the fee key does.
+pub fn receive_checked(
+    wallet: &Wallet,
+    now: Result<String, Fail>,
+    fee_now: Option<String>,
+) -> Result<String, Fail> {
+    if wallet.unread {
+        return Ok(receive_text(wallet, false));
+    }
+    if now? != wallet.address {
+        return Ok(format!("  {CHANGED}\n"));
+    }
+    let fee_checked = wallet
+        .fee
+        .as_ref()
+        .is_some_and(|fee| fee_now.as_deref() == Some(fee.address.as_str()));
+    Ok(receive_text(wallet, fee_checked))
 }
 
 /// What the screen shows of the fee key.
@@ -518,8 +537,10 @@ pub fn tilde(path: &std::path::Path) -> String {
         .filter(|_| cfg!(unix))
         .map(std::path::PathBuf::from);
     match home.as_deref().and_then(|h| path.strip_prefix(h).ok()) {
-        Some(rest) if !rest.as_os_str().is_empty() => format!("~/{}", rest.display()),
-        _ => path.display().to_string(),
+        Some(rest) if !rest.as_os_str().is_empty() => {
+            format!("~/{}", basalt_base::shown_path(rest))
+        }
+        _ => basalt_base::shown_path(path),
     }
 }
 
@@ -994,9 +1015,7 @@ impl Session {
     fn read(&mut self, prompt: &str) -> Option<String> {
         print!("{prompt}");
         std::io::stdout().flush().ok();
-        let line = (!self.ended)
-            .then(|| crate::read_answer(&mut std::io::stdin().lock()))
-            .flatten();
+        let line = (!self.ended).then(crate::answer).flatten();
         let Some(line) = line else {
             self.ended = true;
             println!();
@@ -1150,6 +1169,7 @@ impl Session {
         let saved = self.args().map(|args| {
             let path = crate::settings_checked(&args).map_err(|f| f.text)?;
             let mut settings = crate::read_settings(&path).map_err(|f| f.text)?;
+            crate::settings_replaceable(&path).map_err(|f| f.text)?;
             match value {
                 Some(value) => settings.insert(name.into(), value.into()),
                 None => settings.remove(name),
@@ -1355,14 +1375,19 @@ impl Session {
 
     fn receive(&self, wallet: &Wallet) {
         self.title(RECEIVE_TITLE);
-        let now = self.paths("assets").and_then(|(key, _)| {
-            crate::commands::wallet_key(&key, &wallet.profile).map(|(_, _, address)| address)
-        });
-        if !wallet.unread && now.is_ok_and(|address| address.to_string() != wallet.address) {
-            println!("  {CHANGED}");
-            return;
+        let (now, fee_now) = match self.paths("assets") {
+            Err(fail) => (Err(fail), None),
+            Ok((key, fees)) => (
+                crate::commands::wallet_key(&key, &wallet.profile).map(|(_, _, a)| a.to_string()),
+                basalt_keys::read_fee_key(&fees)
+                    .ok()
+                    .map(|payer| crate::commands::fee_pubkey(&payer).to_string()),
+            ),
+        };
+        match receive_checked(wallet, now, fee_now) {
+            Ok(text) => print!("{text}"),
+            Err(fail) => self.fail(&fail),
         }
-        print!("{}", receive_text(wallet));
     }
 
     fn more(&mut self, wallet: &Wallet) -> Option<()> {
@@ -1539,7 +1564,13 @@ impl Session {
 
     /// Runs `import PATH` on a typed or dragged path; whether it succeeded.
     fn import(&mut self, line: &str) -> bool {
-        let path = crate::import::clean_path(line, cfg!(windows));
+        let path = match crate::import::clean_path(line, cfg!(windows)) {
+            Ok(path) => path,
+            Err(fail) => {
+                self.fail(&fail);
+                return false;
+            }
+        };
         match command(
             &words(&["import", &path.display().to_string()]),
             &self.options,
@@ -1575,8 +1606,9 @@ impl Session {
         if std::fs::symlink_metadata(&wallet_key).is_err() {
             return Ok(false);
         }
+        let fee_in_place = || basalt_keys::read_fee_key(&fees);
         for _ in 0..3 {
-            if std::fs::symlink_metadata(&fees).is_ok() {
+            if fee_in_place().is_ok() {
                 break;
             }
             println!();
@@ -1590,8 +1622,13 @@ impl Session {
             }
             self.import(&line);
         }
-        if std::fs::symlink_metadata(&fees).is_err() {
-            println!("\n{}", crate::import::missing_fee(&fees));
+        if let Err(e) = fee_in_place() {
+            if std::fs::symlink_metadata(&fees).is_ok() {
+                println!();
+                self.fail(&Fail::from(e));
+            } else {
+                println!("\n{}", crate::import::missing_fee(&fees));
+            }
             return Ok(false);
         }
         println!();
@@ -1806,6 +1843,26 @@ mod tests {
     }
 
     #[test]
+    fn receive_shows_only_what_the_keys_in_place_give() {
+        let mut shown = wallet(5, vec![], 0);
+        shown.fee = Some(Fee {
+            address: M.into(),
+            sol: 1,
+            missing: 0,
+        });
+        let unreadable = Fail {
+            text: "No wallet key.".into(),
+            detail: String::new(),
+        };
+        let e = receive_checked(&shown, Err(unreadable), Some(M.into())).unwrap_err();
+        assert_eq!(e.text, "No wallet key.");
+        let text = receive_checked(&shown, Ok(A.into()), None).unwrap();
+        assert!(text.contains(A) && !text.contains(M), "{text}");
+        let text = receive_checked(&shown, Ok(A.into()), Some(M.into())).unwrap();
+        assert!(text.contains(A) && text.contains(M), "{text}");
+    }
+
+    #[test]
     fn switched_network_hides_addresses_until_read() {
         let mut shown = wallet(5, vec![], 0);
         shown.fee = Some(Fee {
@@ -1813,13 +1870,13 @@ mod tests {
             sol: 1,
             missing: 0,
         });
-        assert!(receive_text(&shown).contains("on devnet (test SOL only)"));
+        assert!(receive_text(&shown, true).contains("on devnet (test SOL only)"));
         shown.after_failure(Ok(basalt_net::devnet()));
-        assert!(shown.stale && !shown.unread && receive_text(&shown).contains(A));
+        assert!(shown.stale && !shown.unread && receive_text(&shown, true).contains(A));
         shown.after_failure(Ok(basalt_net::mainnet()));
         assert!(shown.unread && shown.profile == basalt_net::mainnet());
-        let text =
-            receive_text(&shown) + &screen(&shown, &network(&shown.profile), Level::None, false);
+        let text = receive_text(&shown, true)
+            + &screen(&shown, &network(&shown.profile), Level::None, false);
         assert!(!text.contains(A) && !text.contains(M), "{text}");
         assert!(text.contains(UNREAD) && !text.contains("Receive"), "{text}");
         shown.after_failure(Ok(basalt_net::mainnet()));

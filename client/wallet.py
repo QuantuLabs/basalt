@@ -92,6 +92,7 @@ def create_key(path):
         raise ValueError(f"A file already exists at {path}. Choose another path with --key.")
     pem = openssl("genpkey", "-algorithm", SCHEME)
     key = public_key(pem)
+    check_signature(key, bytes(32), sign_digest(pem, bytes(32)))
     save_key(path, pem)
     return key
 
@@ -274,6 +275,13 @@ def request_digest(key, message):
 
 def sign_request(pem, key, message):
     digest = request_digest(key, message)
+    signature = sign_digest(pem, digest)
+    check_signature(key, digest, signature)
+    return digest, signature
+
+
+def sign_digest(pem, digest):
+    """Signs a digest under the wallet context."""
     # The PEM travels on standard input; the digest is a regular file, whose size OpenSSL reads.
     with tempfile.TemporaryDirectory() as folder:
         name = os.path.join(folder, "digest")
@@ -285,8 +293,7 @@ def sign_request(pem, key, message):
         )
     if len(signature) != SIGNATURE_BYTES:
         raise ValueError(f"expected a {SIGNATURE_BYTES}-byte signature")
-    check_signature(key, digest, signature)
-    return digest, signature
+    return signature
 
 
 def check_signature(key, digest, signature):

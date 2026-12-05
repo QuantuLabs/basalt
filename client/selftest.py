@@ -166,4 +166,9 @@ if __name__ == "__main__":
         assert read_fee_key(fees).pubkey() == payer.pubkey()
         os.chmod(pem, 0o600)
         assert text(lambda: wallet.read_key(pem)) == wallet.NOT_A_KEY
+        made = os.path.join(folder, "made.pem")
+        with patch.object(wallet, "sign_digest", lambda pem, digest: bytes(wallet.SIGNATURE_BYTES)):
+            assert "did not produce a valid signature" in text(lambda: wallet.create_key(made))
+        assert not os.path.lexists(made)
+        assert len(wallet.create_key(made)) == 32
     print("Basalt client self-test passed")

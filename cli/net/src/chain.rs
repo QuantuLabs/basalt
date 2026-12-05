@@ -413,6 +413,7 @@ pub fn wait(rpc: &Rpc, signatures: &[String], processed: bool) -> Result<Vec<Val
             }) {
                 if let Some(slot) = values
                     .iter()
+                    .filter(|value| value["confirmationStatus"] != "processed")
                     .filter_map(|value| value["slot"].as_u64())
                     .max()
                 {

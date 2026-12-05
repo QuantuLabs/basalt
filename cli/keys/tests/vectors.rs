@@ -372,12 +372,10 @@ fn key_files_open_to_others_are_refused() {
 }
 
 #[test]
-fn old_staging_files_are_removed_by_the_next_write() {
+fn a_write_removes_only_its_own_staging_file() {
     let dir = scratch("stale");
     let old = dir.join(".tmp0123456789abcdef");
-    let fresh = dir.join(".tmp00000000000000ff");
-    fs::write(&old, b"x").unwrap();
-    fs::write(&fresh, b"x").unwrap();
+    write_private(&old, b"x");
     let past = std::time::SystemTime::now() - std::time::Duration::from_secs(120);
     fs::File::options()
         .write(true)
@@ -386,7 +384,12 @@ fn old_staging_files_are_removed_by_the_next_write() {
         .set_modified(past)
         .unwrap();
     save_key(&dir.join("fees.json"), b"[]").unwrap();
-    assert!(!old.exists() && fresh.exists());
+    let mut names: Vec<_> = fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    names.sort();
+    assert_eq!(names, [".tmp0123456789abcdef", "fees.json"]);
     fs::remove_dir_all(dir).unwrap();
 }
 
