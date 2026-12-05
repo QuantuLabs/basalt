@@ -314,7 +314,7 @@ theorem rent_read_failure (rt : World) (ks : List Pubkey) (u : ks.Nodup) (pid : 
     (shellWorld rt ks u pid p).rent len = 0#u64 := by
   simp [Shell.World.rent, shellWorld, failed]
 
-/-- A successful read does not imply a floor: the entry checked product may refuse it. -/
+/-- If the storage charge overflows after a successful Rent read, the effective floor is zero. -/
 theorem rent_product_failure (rt : World) (ks : List Pubkey) (u : ks.Nodup) (pid : Pubkey)
     (p : pid ≠ Ids.systemProgram) (len : Nat) (rate : U64) (bits : Nat)
     (read : readRent rt = some (rate, bits))
@@ -330,7 +330,8 @@ theorem rent_sdk_failure (rt : World) (ks : List Pubkey) (u : ks.Nodup) (pid : P
     (shellWorld rt ks u pid p).rent len = 0#u64 := by
   simp [Shell.World.rent, shellWorld, read, runtimeMinimum, failed]
 
-/-- A floor equals the SDK result only after its independent product check succeeds. -/
+/-- After a successful Rent read and product check, the floor equals the returned supported
+minimum. -/
 theorem rent_success (rt : World) (ks : List Pubkey) (u : ks.Nodup) (pid : Pubkey)
     (p : pid ≠ Ids.systemProgram) (len : Nat) (rate floor : U64) (bits : Nat)
     (read : readRent rt = some (rate, bits)) (_supported : RentSupported bits)
@@ -339,7 +340,8 @@ theorem rent_success (rt : World) (ks : List Pubkey) (u : ks.Nodup) (pid : Pubke
     (shellWorld rt ks u pid p).rent len = floor := by
   simp [Shell.World.rent, shellWorld, read, runtimeMinimum, product, sdk]
 
-/-- A positive supported minimum and a fitting checked product yield a positive effective floor. -/
+/-- After a successful Rent read and product check, a positive supported minimum gives a
+positive effective floor. -/
 theorem rent_positive (rt : World) (ks : List Pubkey) (u : ks.Nodup) (pid : Pubkey)
     (p : pid ≠ Ids.systemProgram) (len : Nat) (rate floor : U64) (bits : Nat)
     (read : readRent rt = some (rate, bits)) (supported : RentSupported bits)

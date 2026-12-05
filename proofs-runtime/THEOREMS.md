@@ -425,7 +425,7 @@ The close fixture uses a constant test digest.
 | `Basalt.RuntimeBridge.clock_get_sysvar_decoded` | Under the full cache invariant and a slot below 2⁶⁴, the eight-byte Clock reply decodes to that natural slot. |
 | `Basalt.RuntimeBridge.read_rent_coherent` | With the full cache invariant and representable rate and threshold fields, the Rent read returns the rate word and the natural threshold bits. |
 | `Basalt.RuntimeBridge.rent_get_sysvar` | The full sysvar cache invariant supplies the rate and threshold bytes for the 16-byte Rent getter. |
-| `Basalt.RuntimeBridge.rent_positive` | A successful supported minimum with a fitting checked product and a strictly positive result gives a strictly positive effective floor. |
+| `Basalt.RuntimeBridge.rent_positive` | After a successful Rent read and a fitting checked product, a strictly positive minimum returned at a supported threshold gives a strictly positive effective floor. |
 | `Basalt.RuntimeBridge.rent_product_failure` | Overflow of the preliminary checked product yields effective floor zero after successful Rent read. |
 | `Basalt.RuntimeBridge.rent_read_failure` | Failure to read the Rent object yields effective floor zero. |
 | `Basalt.RuntimeBridge.rent_sdk_failure` | Supported SDK refusal yields effective floor zero even if preliminary multiplication fits. |

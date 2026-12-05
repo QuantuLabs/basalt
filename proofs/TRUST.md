@@ -118,7 +118,9 @@ distinct requests with the same digest.
 Close accepts raw seeds of zero through 32 bytes. It checks the sponsor signature,
 the derived target address, Basalt ownership and both writable roles. It rejects a
 target of length 81 or 121 whose first eight bytes equal the wallet magic before
-refunding the sponsor. This protects every decodable wallet record. Begin and
+refunding the sponsor. Close preserves every decodable wallet's owner and bytes.
+Such a wallet can receive the refund as sponsor. Every other decodable wallet
+retains its complete cell. Begin and
 advance parse a 16-byte seed and their successful verifier calls require a 93-byte input.
 The shared receipt-input theorem establishes ownership. The refund and complete-cell
 equations retain their participant-distinctness conditions.

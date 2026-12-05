@@ -246,9 +246,9 @@ program’s dispatcher and eight handlers into Lean. On every representable acco
 and instruction slice, the dispatcher agrees with the ledger model under its
 supplied slot, callee oracle and normal borrow operations. Under ABI v1 with
 copied account memory, the runtime bridge relates successful outer `initialize`,
-`withdraw` (both account shapes),
-`authorize`, `claim`, `begin`, `advance` and `close` to their exit ledgers given
-represented inputs and the instruction-specific event contracts. The compiled code
+both forms of `withdraw`, `authorize`, `claim`, `begin`, `advance` and `close` to
+their exit ledgers on represented, index-coherent inputs satisfying each instruction's
+account, source-read and event conditions. The compiled code
 must produce the prescribed System calls and enrollment stores, payment stores,
 authorization and receipt writes, or close refund and clearing stores for the
 instruction it runs. For `execute`, the bridge proves child permissions for a
