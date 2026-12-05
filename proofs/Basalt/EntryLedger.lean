@@ -105,7 +105,7 @@ def resizeData (s : Slice U8) (size : Usize) : Slice U8 :=
 /-- Pinocchio's account and invocation operations interpreted on a finite ledger. -/
 def runtime (w : World n) {c : Callee n} (o : Oracle w c) (slot : U64)
     (vault : Option (Fin n)) :
-    entry.Runtime (Ledger n) (Ref n) (List (CallEntry n)) Unit (Slice U8)
+    entry.Runtime (Ledger n) (Ref n) (List (CallEntry n)) U64 (Slice U8)
       (Ref n × Slice U8) where
   program_id _ := .ok w.program
   address _ a := .ok (w.addr a.idx)
@@ -122,8 +122,13 @@ def runtime (w : World n) {c : Callee n} (o : Oracle w c) (slot : U64)
   bytes_mut g := .ok (g.2, fun s => (g.1, s))
   release_mut l g := .ok (put l g.1.idx { l g.1.idx with data := g.2 })
   clock _ := .ok (.Ok slot)
-  rent _ := .ok (.Ok ())
-  minimum _ _ len := .ok (.Ok (w.rent len.val))
+  rent _ := .ok (match w.rentRate with
+    | some rate => .Ok rate
+    | none => .Err .AccountBorrowFailed)
+  per_byte _ rate := .ok rate
+  minimum _ _ len := .ok (match w.minimum len.val with
+    | some value => .Ok value
+    | none => .Err .InvalidArgument)
   derive _ seeds := .ok (do
     let (d, k, b) ← signerSeeds seeds.val
     w.derivePda w.program d k b)

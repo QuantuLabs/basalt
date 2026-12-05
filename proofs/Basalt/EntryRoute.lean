@@ -57,19 +57,28 @@ theorem dispatch_initialize (p v s : A) (f : Slice U8) (fits : f.length < Usize.
   simp [Slice.index_usize]
   rfl
 
-/-- Opcode 1 passes its account views and field slice to `entry::withdraw`. -/
-theorem dispatch_withdraw (v r t : A) (f : Slice U8) (fits : f.length < Usize.max) :
-    entry.dispatch rt h (Slice.from [v, r, t] (by scalar_tac)) (instruction 1#u8 f fits) =
-      entry.withdraw rt h v r t f := by
+/-- Four-account withdrawal retains its explicit sponsor. -/
+theorem dispatch_withdraw (v r t s : A) (f : Slice U8) (fits : f.length < Usize.max) :
+    entry.dispatch rt h (Slice.from [v, r, t, s] (by scalar_tac)) (instruction 1#u8 f fits) =
+      entry.withdraw rt h v r t s f := by
   simp only [entry.dispatch, instruction_nonempty, instruction_fields, instruction_tag,
     bind_ok, Bool.false_eq_true, ↓reduceIte]
   simp [Slice.index_usize]
   rfl
 
-/-- Opcode 2 passes its account views and field slice to `entry::authorize`. -/
-theorem dispatch_authorize (v t : A) (f : Slice U8) (fits : f.length < Usize.max) :
-    entry.dispatch rt h (Slice.from [v, t] (by scalar_tac)) (instruction 2#u8 f fits) =
-      entry.authorize rt h v t f := by
+/-- Three-account withdrawal uses its recipient as sponsor. -/
+theorem dispatch_withdraw_self (v r t : A) (f : Slice U8) (fits : f.length < Usize.max) :
+    entry.dispatch rt h (Slice.from [v, r, t] (by scalar_tac)) (instruction 1#u8 f fits) =
+      entry.withdraw rt h v r t r f := by
+  simp only [entry.dispatch, instruction_nonempty, instruction_fields, instruction_tag,
+    bind_ok, Bool.false_eq_true, ↓reduceIte]
+  simp [Slice.index_usize]
+  rfl
+
+/-- Opcode 2 retains its explicit sponsor. -/
+theorem dispatch_authorize (v t s : A) (f : Slice U8) (fits : f.length < Usize.max) :
+    entry.dispatch rt h (Slice.from [v, t, s] (by scalar_tac)) (instruction 2#u8 f fits) =
+      entry.authorize rt h v t s f := by
   simp only [entry.dispatch, instruction_nonempty, instruction_fields, instruction_tag,
     bind_ok, Bool.false_eq_true, ↓reduceIte]
   simp [Slice.index_usize]
@@ -112,12 +121,12 @@ theorem dispatch_close (s r : A) (f : Slice U8) (fits : f.length < Usize.max) :
   rfl
 
 /-- Execute receives the entire account slice, including every extra account in order. -/
-theorem dispatch_execute (v r t : A) (xs : List A) (bound : (v :: r :: t :: xs).length ≤ Usize.max)
+theorem dispatch_execute (v r t s : A) (xs : List A) (bound : (v :: r :: t :: s :: xs).length ≤ Usize.max)
     (f : Slice U8) (fits : f.length < Usize.max) :
-    entry.dispatch rt h (Slice.from (v :: r :: t :: xs) bound) (instruction 4#u8 f fits) =
-      entry.execute rt h v r t (Slice.from (v :: r :: t :: xs) bound) f := by
-  have enough : 3#usize ≤ Slice.len (Slice.from (v :: r :: t :: xs) bound) := by
-    change (3#usize).val ≤ (Slice.len _).val
+    entry.dispatch rt h (Slice.from (v :: r :: t :: s :: xs) bound) (instruction 4#u8 f fits) =
+      entry.execute rt h v r t s (Slice.from (v :: r :: t :: s :: xs) bound) f := by
+  have enough : 4#usize ≤ Slice.len (Slice.from (v :: r :: t :: s :: xs) bound) := by
+    change (4#usize).val ≤ (Slice.len _).val
     simp
   simp only [entry.dispatch, instruction_nonempty, instruction_fields, instruction_tag,
     bind_ok, Bool.false_eq_true, ↓reduceIte]
@@ -125,8 +134,8 @@ theorem dispatch_execute (v r t : A) (xs : List A) (bound : (v :: r :: t :: xs).
   rfl
 
 /-- Short execute fields always return the instruction-data error before account access. -/
-theorem execute_short (v r t : A) (accounts : Slice A) (f : Slice U8) (short : f.length < 17) :
-    entry.execute rt h v r t accounts f = .ok (.Err .InvalidInstructionData, h) := by
+theorem execute_short (v r t s : A) (accounts : Slice A) (f : Slice U8) (short : f.length < 17) :
+    entry.execute rt h v r t s accounts f = .ok (.Err .InvalidInstructionData, h) := by
   have lt : Slice.len f < 17#usize := by simpa using short
   simp only [entry.execute, lt, ↓reduceIte, entry.execute.MALFORMED]
 

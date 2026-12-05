@@ -26,8 +26,14 @@ def data : Slice U8 := Slice.from (List.replicate 93 1#u8) (by scalar_tac)
 context and message with signature byte 7. -/
 def crypto (context message : Bytes) : Crypto where
   sha256 := fun _ => Basalt.zeroHead
-  start := fun _ _ _ _ _ => .ok data
+  start := fun old _ _ _ _ => if old.length = 93 then .ok data else .error .account
   step := fun _ _ => .error .argument
+  start_input_length := by
+    intro old k ctx msg head out h
+    split at h
+    · assumption
+    · contradiction
+  step_input_length := by intros; contradiction
   proves := fun s _ b => decide (s.val = data.val ∧ b = Basalt.zeroHead)
   binding := fun ctx msg =>
     if ctx.length ≤ 255 ∧ msg.length ≤ 256 then some Basalt.zeroHead else none
@@ -51,7 +57,11 @@ theorem layout (context message : Bytes) : ReceiptLayout (crypto context message
   blank_step := by intros; simp [crypto]
   start_length := by
     intro old k ctx msg head out h
-    have he : data = out := Except.ok.inj h
+    have he : data = out := by
+      simp only [crypto] at h
+      split at h
+      · exact Except.ok.inj h
+      · contradiction
     subst out
     simp [data, Slice.length]
   step_length := by intros; contradiction
@@ -75,7 +85,8 @@ def world (context message : Bytes) : World 1 where
   crypto := crypto context message
   findPda := fun _ _ _ => none
   derivePda := fun _ _ _ _ => none
-  rent := fun _ => 0#u64
+  rentRate := some 0#u64
+  minimum := fun _ => some 0#u64
 
 /-- Places the fixed reachable test receipt in the sole program-owned, nonexecutable account with
 zero lamports. -/
@@ -86,7 +97,7 @@ theorem integrity (context message : Bytes) :
     Integrity (crypto context message) (world context message).program (ledger context message) := by
   intro i _ _
   exact Or.inr (.start (old := blank) (key := Basalt.zeroHead) (ctx := context)
-    (msg := message) (head := [7#u8]) rfl)
+    (msg := message) (head := [7#u8]) (by simp [crypto, blank, Slice.length, ledger]))
 
 theorem accepted (context message request : Bytes) :
     signed (world context message) (ledger context message 0) Basalt.zeroHead request = .ok true := by
@@ -132,17 +143,17 @@ theorem other_context_collision :
 
 /-- Different actions use actual extracted bytes and the same accepted receipt. -/
 theorem action_crossing :
-    ∃ (withdrawBytes : Aeneas.Std.Array U8 201#usize)
-      (planBytes : Aeneas.Std.Array U8 189#usize),
-      withdraw_message Basalt.encodingScope Basalt.encodingZero 1#u64 0#u64 100#u64 = .ok withdrawBytes ∧
-      plan_message Basalt.encodingScope 0#u64 100#u64 Basalt.encodingZero = .ok planBytes ∧
-      CanonicalSigned (.withdraw Basalt.encodingScope Basalt.encodingZero 1#u64 0#u64 100#u64) withdrawBytes.val ∧
-      CanonicalSigned (.plan Basalt.encodingScope 0#u64 100#u64 Basalt.encodingZero) planBytes.val ∧
+    ∃ (withdrawBytes : Aeneas.Std.Array U8 233#usize)
+      (planBytes : Aeneas.Std.Array U8 221#usize),
+      withdraw_message Basalt.encodingScope Basalt.encodingZero Basalt.encodingZero 1#u64 0#u64 100#u64 = .ok withdrawBytes ∧
+      plan_message Basalt.encodingScope Basalt.encodingZero 0#u64 100#u64 Basalt.encodingZero = .ok planBytes ∧
+      CanonicalSigned (.withdraw Basalt.encodingScope Basalt.encodingZero Basalt.encodingZero 1#u64 0#u64 100#u64) withdrawBytes.val ∧
+      CanonicalSigned (.plan Basalt.encodingScope Basalt.encodingZero 0#u64 100#u64 Basalt.encodingZero) planBytes.val ∧
       signed (world [] []) (ledger [] [] 0) Basalt.zeroHead withdrawBytes.val = .ok true ∧
       signed (world [] []) (ledger [] [] 0) Basalt.zeroHead planBytes.val = .ok true ∧
       HashCollision (crypto [] []) withdrawBytes.val planBytes.val := by
-  obtain ⟨wb, hw⟩ := Basalt.withdraw_message_total Basalt.encodingScope Basalt.encodingZero 1#u64 0#u64 100#u64
-  obtain ⟨pb, hp⟩ := Basalt.plan_message_total Basalt.encodingScope 0#u64 100#u64 Basalt.encodingZero
+  obtain ⟨wb, hw⟩ := Basalt.withdraw_message_total Basalt.encodingScope Basalt.encodingZero Basalt.encodingZero 1#u64 0#u64 100#u64
+  obtain ⟨pb, hp⟩ := Basalt.plan_message_total Basalt.encodingScope Basalt.encodingZero 0#u64 100#u64 Basalt.encodingZero
   refine ⟨wb, pb, hw, hp, .withdraw hw, .plan hp, accepted _ _ _, accepted _ _ _, ?_, rfl⟩
   intro he
   have hl := congrArg List.length he

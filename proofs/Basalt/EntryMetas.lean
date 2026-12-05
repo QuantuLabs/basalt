@@ -464,9 +464,9 @@ theorem fill_parts_empty (w : World n) {c : Callee n} (o : Oracle w c)
 /-- The production execute handler refuses a truncated header without changing the ledger. -/
 theorem execute_short_fields (w : World n) {c : Callee n} (o : Oracle w c)
     (slot : U64) (vaultIndex : Option (Fin n)) (l : Ledger n)
-    (vault receipt target : Ref n) (accounts : Slice (Ref n)) (fields : Slice U8)
+    (vault receipt target sponsor : Ref n) (accounts : Slice (Ref n)) (fields : Slice U8)
     (hlen : fields.length < 17) :
-    entry.execute (runtime w o slot vaultIndex) l vault receipt target accounts fields =
+    entry.execute (runtime w o slot vaultIndex) l vault receipt target sponsor accounts fields =
       .ok (.Err .InvalidInstructionData, l) := by
   have hlt : fields.len < 17#usize := by simpa using hlen
   simp [entry.execute, hlt, entry.execute.MALFORMED]
