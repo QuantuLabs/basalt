@@ -10,6 +10,7 @@ import Basalt.CodecRoundTrip
 import Basalt.EncodingSeparation
 import Basalt.Link
 import Basalt.EntryCorrespondence
+import Basalt.Sponsor
 import Basalt.Fixtures.AccountIntegrity
 import Basalt.Fixtures.AccountLedger
 import Basalt.Fixtures.AccountPlan
