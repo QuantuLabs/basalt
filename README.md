@@ -199,25 +199,20 @@ working [example](examples/session) that opens a trading session.
 
 ## What is checked
 
-- **Lean 4, on the Rust that ships.** The wallet decisions, message encoders
-  and vault codec ([core](core/src/lib.rs)) and the verifier with its receipt
-  ([slh](slh/src/lib.rs)) are extracted with Aeneas. The extracted `verify`
-  returns the result of FIPS 205 SHA2-128s verification for every key,
-  signature, context up to 255 bytes and message up to 256 bytes, and every
-  split of the seven layers into consecutive groups gives the same result as
-  the whole signature. A verified receipt reached through the program's steps
-  implies a valid signature for its key, context and message.
-  [Verifier theorems](slh/proofs/THEOREMS.md) and
-  [assumptions](slh/proofs/TRUST.md).
-- **Account level.** A Lean model of the eight instructions calls those
-  extracted functions: an existing vault changes its data, pays or lends its
-  signature only under a receipt for exactly that request, or a plan link it
-  stored.
-  [Wallet theorems](proofs/THEOREMS.md) and [assumptions](proofs/TRUST.md).
-- **Kernel audit.** 6,573 declarations, each audited down to the kernel for
-  the three standard axioms. `bash proofs/scripts/check.sh` re-extracts the
-  Rust, rebuilds everything and prints the count for each module
-  ([how](proofs/CHECKING.md)).
+- **Verifier.** Under a shared hash model, the extracted Rust verifier agrees
+  with the mathematical SHA2-128s predicate, and a reachable accepting receipt
+  admits a sequence of start and step calls whose bytes assemble a valid signature
+  for its key and binding.
+  [Verifier theorems and layer groupings](slh/proofs/THEOREMS.md) ·
+  [FIPS and hashing assumptions](slh/proofs/TRUST.md)
+- **Wallet.** On a reachable ledger under the modeled runtime, a successful
+  non-initialization instruction that changes a vault’s data, debits it or lends
+  its signer privilege follows a stored payment link or binds the acting signer
+  to a canonical request whose digest has a wallet-context signature under the
+  enrolled key unless the receipt exhibits a framing collision.
+  [Agreement of the eight extracted handlers on representable inputs](proofs/THEOREMS.md) ·
+  [Request-digest collision exclusion for identifying original bytes](proofs/TRUST.md#linked-receipts-and-cryptographic-interpretation)
+- **Lean kernel checks** · [Both proof gates, axiom checks and per-module declaration counts](proofs/CHECKING.md)
 - **Tests.** 375 program cases in LiteSVM, counted by `scripts/demo.sh`, 240
   finalized transactions on a local validator, signatures made by OpenSSL in
   every grouping of layers, and 200,000 verdicts compared with an independent

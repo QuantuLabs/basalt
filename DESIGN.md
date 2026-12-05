@@ -241,14 +241,23 @@ wrote.
 The decisions and arithmetic of `withdraw`, `authorize`, `claim` and `execute`,
 the message encoders and the vault byte codec live in the dependency-free
 crate [core](core/src/lib.rs). The verifier and the receipt live in the crate
-[slh](slh/src/lib.rs), in safe Rust. The Lean proofs are stated on those Rust
-sources, extracted with Aeneas. The program's dispatcher and its eight
-handlers are extracted the same way and proved equal to the ledger model of
-initialization and account effects on every input
-(`Basalt.EntryLedger.raw_eq_dispatch`). Outside the proofs remain the
-209-line adapter to the Solana SDK, the compiler and the runtime; for
-`close`, `withdraw` and `claim` the runtime is covered by the bridge in
-[proofs-runtime](proofs-runtime/TRUST.md). Wallet
-[theorems](proofs/THEOREMS.md) and [assumptions](proofs/TRUST.md),
-verifier [theorems](slh/proofs/THEOREMS.md) and
-[assumptions](slh/proofs/TRUST.md).
+[slh](slh/src/lib.rs), in safe Rust. Aeneas extracts these sources and the
+program’s dispatcher and eight handlers into Lean. On every representable account
+and instruction slice, the dispatcher agrees with the ledger model under its
+supplied slot, callee oracle and normal borrow operations. Under ABI v1 with
+copied account memory, the runtime bridge relates successful outer `initialize`,
+`withdraw` (both account shapes),
+`authorize`, `claim`, `begin`, `advance` and `close` to their exit ledgers given
+represented inputs and the instruction-specific event contracts. The compiled code
+must produce the prescribed System calls and enrollment stores, payment stores,
+authorization and receipt writes, or close refund and clearing stores for the
+instruction it runs. For `execute`, the bridge proves child permissions for a
+successful copied-memory call and identifies the ledger returned by dispatch given
+the selected child, its oracle equation and a successful held-balance check.
+Connecting the outer stores, every returned slot, loader read-back and frame pop
+to that ledger for arbitrary call metadata remains open. On-chain correspondence
+relies on the Solana SDK adapter, source-to-ELF compilation, the validator profile,
+signer provenance and bank save rules.
+[Wallet theorems](proofs/THEOREMS.md) · [Wallet assumptions](proofs/TRUST.md) ·
+[Verifier theorems](slh/proofs/THEOREMS.md) · [Verifier assumptions](slh/proofs/TRUST.md) ·
+[Runtime event contracts](proofs-runtime/TRUST.md)
