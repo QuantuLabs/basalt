@@ -73,7 +73,7 @@ It shows the workflow, commit and tag that built the file.
 
 ## What the client checks about the network
 
-`basalt` checks the genesis hash of the network and that the wallet program account is executable and owned by the upgradeable loader; on mainnet it also compares the program bytes with the digest it was built with before each send. It takes balances, rent and simulation results from the RPC endpoint you give it. Until the final release removes it, the upgrade authority can upgrade the program.
+`basalt` checks the genesis hash of the network. On mainnet it compares the program bytes with the digest it was built with, once per command before it asks; on devnet and local networks it checks that an account exists at the program address. It takes balances, rent and simulation results from the RPC endpoint you give it. Until the final release removes it, the upgrade authority can upgrade the program.
 
 ## Build it yourself
 

@@ -23,7 +23,7 @@ The sponsor uses System `CreateAccountWithSeed` with itself as payer and base, a
 | --- | --- |
 | 5 `begin` | Seed (16 bytes), public key (32), signature head (2,928), context length (one byte), context, message (0–256 bytes) |
 | 6 `advance` | Seed (16 bytes), one or more consecutive whole layers |
-| 7 `close` | Seed (16 bytes) |
+| 7 `close` | Seed (0 to 32 bytes) |
 
 `begin` sets stage 1. `advance` sets stage 8 when the seventh layer produces the public root. The final transaction can call the integrating program immediately after verification and then return the receipt deposit to the sponsor with `close`.
 

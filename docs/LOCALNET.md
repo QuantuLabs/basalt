@@ -109,14 +109,19 @@ signature names the fee key that must sign the transaction that acts on it.
 A relay gives its fee address to the signer and signs the acting transaction
 with that key. See the [authorization contract](../DESIGN.md).
 
-An interrupted send prints its signatures, its last slot and the `reclaim`
-command for its deposit. Repeat the send, or run `reclaim` with the same fee
-key to take the deposit back. A repeated send first closes the receipt of
-the earlier attempt and waits for that close to be confirmed, so the earlier
-last transaction can no longer act. It then reads the wallet's request
-number again and stops if the earlier attempt used it; only then does it
-sign. `reclaim WALLET REQUEST` targets an
-earlier request.
+When a send's outcome is unknown, the client watches the network every two
+seconds, for at most 90 seconds, until the request's last slot passes or the
+wallet's request number moves past it. It then reports one of two outcomes:
+`Request N of this wallet was used by an earlier attempt or another
+transaction. Check balances with ./basalt assets before sending again.`, or
+that the request expired unused and can no longer act. While the outcome is
+still open, a file `pending-WALLET` beside the wallet key holds the wallet,
+the network, the request number and its last slot; the next send of that
+wallet waits on it the same way before it signs. Ctrl-C during a send prints
+`Stopped. Check the last send before trying again.` with the `reclaim`
+command for its deposit. `reclaim WALLET REQUEST` with the same fee key takes
+a deposit back, also for an earlier request. A later send that finds the
+receipt of an earlier attempt closes it first and uses its deposit.
 
 ## Transaction costs and proof
 

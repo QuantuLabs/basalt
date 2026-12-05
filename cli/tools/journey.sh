@@ -282,6 +282,7 @@ while kill -0 "$PID" 2>/dev/null && ! grep -q '^2/3' "$WORK/interrupted.out"; do
 kill -9 "$PID" 2>/dev/null || true
 wait "$PID" 2>/dev/null || true
 grep -q '^2/3' "$WORK/interrupted.out" || fail "the send finished before it could be stopped"
+[ -f "$HOME/.basalt/pending-$VAULT" ] || fail "no pending send file after the stop"
 echo - > "$WORK/label"
 # A step sent just before the stop can still land: wait until the fee address history stops changing.
 history > "$WORK/settled.txt"
@@ -391,6 +392,7 @@ if [ "$NETWORK" != local ]; then
   step send-back 0 "$BASALT" "${NET[@]}" send "$FUNDER" "$(awk -v l="$BACK" 'BEGIN { printf "%.9f", l / 1e9 }')" --yes
   [ "$(lamports "$VAULT")" = "$KEEP" ] || fail "the wallet kept $(lamports "$VAULT"), expected its rent $KEEP"
   chain finalized $(cat "$WORK/send-back.sigs") >/dev/null || fail "the send back is not finalized without error"
+  [ ! -e "$HOME/.basalt/pending-$VAULT" ] || fail "the pending send file is still there after the send back"
   echo - > "$WORK/label"
   for name in r1 r2 p1 p2; do
     [ "$(lamports "$(solana-keygen pubkey "$WORK/$name.json")")" = 0 ] ||

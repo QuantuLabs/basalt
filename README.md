@@ -218,7 +218,7 @@ working [example](examples/session) that opens a trading session.
   the three standard axioms. `bash proofs/scripts/check.sh` re-extracts the
   Rust, rebuilds everything and prints the count for each module
   ([how](proofs/CHECKING.md)).
-- **Tests.** 375 program cases in LiteSVM, counted by `scripts/demo.sh`, 240
+- **Tests.** 524 program cases in LiteSVM, counted by `scripts/demo.sh`, 240
   finalized transactions on a local validator, signatures made by OpenSSL in
   every grouping of layers, and 200,000 verdicts compared with an independent
   C implementation by `pqs/tests/differential.py`.
