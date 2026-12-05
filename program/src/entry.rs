@@ -120,14 +120,22 @@ pub(crate) fn dispatch<'a, H: Runtime<'a>>(
     let fields = &data[1..];
     match (data[0], accounts.len()) {
         (0, 3) => initialize(h, &accounts[0], &accounts[1], &accounts[2], fields),
-        (1, 3) => withdraw(h, &accounts[0], &accounts[1], &accounts[2], fields),
-        (2, 2) => authorize(h, &accounts[0], &accounts[1], fields),
-        (3, 2) => claim(h, &accounts[0], &accounts[1], fields),
-        (4, 3..) => execute(
+        (1, 4) => withdraw(
             h,
             &accounts[0],
             &accounts[1],
             &accounts[2],
+            &accounts[3],
+            fields,
+        ),
+        (2, 3) => authorize(h, &accounts[0], &accounts[1], &accounts[2], fields),
+        (3, 2) => claim(h, &accounts[0], &accounts[1], fields),
+        (4, 4..) => execute(
+            h,
+            &accounts[0],
+            &accounts[1],
+            &accounts[2],
+            &accounts[3],
             accounts,
             fields,
         ),
@@ -237,6 +245,13 @@ fn payee<'a, H: Runtime<'a>>(h: &H, vault: &H::Account, recipient: &H::Account) 
     Ok(())
 }
 
+fn sponsor_signs<'a, H: Runtime<'a>>(h: &H, sponsor: &H::Account) -> Done {
+    if !h.signer(sponsor) {
+        return Err(ProgramError::MissingRequiredSignature);
+    }
+    Ok(())
+}
+
 fn word(bytes: &[u8]) -> ResultOf<u64> {
     Ok(u64::from_le_bytes(*array::<8>(bytes)?))
 }
@@ -246,6 +261,7 @@ fn withdraw<'a, H: Runtime<'a>>(
     vault: &'a H::Account,
     recipient: &H::Account,
     receipt: &'a H::Account,
+    sponsor: &H::Account,
     fields: &[u8],
 ) -> Done {
     if fields.len() != 24 {
@@ -255,10 +271,11 @@ fn withdraw<'a, H: Runtime<'a>>(
     let nonce = word(&fields[8..16])?;
     let expiry = word(&fields[16..])?;
     payee(h, vault, recipient)?;
+    sponsor_signs(h, sponsor)?;
     let loaded = load(h, vault)?;
     let message = logic::withdraw_message(
         &loaded.scope(h, vault),
-        h.address(receipt),
+        h.address(sponsor),
         h.address(recipient),
         amount,
         nonce,
@@ -284,6 +301,7 @@ fn execute<'a, H: Runtime<'a>>(
     vault: &'a H::Account,
     receipt: &'a H::Account,
     target: &'a H::Account,
+    sponsor: &H::Account,
     accounts: &'a [H::Account],
     fields: &[u8],
 ) -> Done {
@@ -308,11 +326,12 @@ fn execute<'a, H: Runtime<'a>>(
     if h.address(target) == h.program_id() {
         return Err(ProgramError::IncorrectProgramId);
     }
+    sponsor_signs(h, sponsor)?;
 
     let loaded = load(h, vault)?;
     let header = logic::execute_header(
         &loaded.scope(h, vault),
-        h.address(receipt),
+        h.address(sponsor),
         nonce,
         expiry,
         h.address(target),
@@ -500,16 +519,18 @@ fn authorize<'a, H: Runtime<'a>>(
     h: &mut H,
     vault: &'a H::Account,
     receipt: &'a H::Account,
+    sponsor: &H::Account,
     fields: &[u8],
 ) -> Done {
     let (nonce, expiry, head) = plan_fields(fields)?;
     if !h.writable(vault) {
         return Err(ProgramError::InvalidArgument);
     }
+    sponsor_signs(h, sponsor)?;
     let loaded = load(h, vault)?;
     let message = logic::plan_message(
         &loaded.scope(h, vault),
-        h.address(receipt),
+        h.address(sponsor),
         nonce,
         expiry,
         head,

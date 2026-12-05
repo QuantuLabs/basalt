@@ -5,7 +5,7 @@ SLH-DSA-SHA2-128s signatures. A 7,856-byte signature crosses in the data of
 three transactions and no account stores it: the program keeps a 93-byte
 receipt of the verification in progress. A vault obeys one key: the 32-byte SLH-DSA public
 key its address is derived from. The fee sponsor's Ed25519 key pays and
-transports. It holds no authority over a vault.
+transports. It cannot move funds by itself.
 
 ## Accounts
 
@@ -35,16 +35,16 @@ only through the sponsor that signs the instruction.
 ## Instructions
 
 The first data byte selects the instruction. Account counts are exact, except
-the 0 to 61 call accounts of `execute`, and an account appears once in the
+the 0 to 60 call accounts of `execute`, and an account appears once in the
 list.
 
 | Op | Name | Accounts | Data |
 | --- | --- | --- | --- |
 | 0 | `initialize` | payer (signer, writable), vault (writable), System program | domain, key |
-| 1 | `withdraw` | vault (writable), recipient (writable), receipt | amount, nonce, expiry |
-| 2 | `authorize` | vault (writable), receipt | nonce, expiry, head |
+| 1 | `withdraw` | vault (writable), recipient (writable), receipt, sponsor (signer) | amount, nonce, expiry |
+| 2 | `authorize` | vault (writable), receipt, sponsor (signer) | nonce, expiry, head |
 | 3 | `claim` | vault (writable), recipient (writable) | amount, nonce, next |
-| 4 | `execute` | vault (writable), receipt, target program, up to 61 more | nonce, expiry, count, one byte per call account, call data |
+| 4 | `execute` | vault (writable), receipt, target program, sponsor (signer), up to 60 more | nonce, expiry, count, one byte per call account, call data |
 | 5 | `begin` | sponsor (signer), receipt (writable) | seed, key, signature head (2,928 bytes), context length, context, message |
 | 6 | `advance` | sponsor (signer), receipt (writable) | seed, one or more whole layers (704 bytes each) |
 | 7 | `close` | sponsor (signer, writable), receipt (writable) | seed |
@@ -60,14 +60,14 @@ digest, under the context string `Basalt/wallet/2`. A signature made under
 another context, including the empty one, is refused by the wallet
 instructions. A tool that holds the key signs under this context only after
 decoding a complete wallet request. `scope` is domain ∥ program id ∥ vault address ∥ key;
-`receipt` is the address of the receipt account the instruction reads.
+`sponsor` is the address of the sponsor account of the instruction that acts.
 
 | Action | Digest input |
 | --- | --- |
-| Withdraw | `Basalt/withdraw/3` ∥ scope ∥ receipt ∥ recipient ∥ amount ∥ nonce ∥ expiry |
-| Plan | `Basalt/plan/3` ∥ scope ∥ receipt ∥ nonce ∥ expiry ∥ head |
+| Withdraw | `Basalt/withdraw/3` ∥ scope ∥ sponsor ∥ recipient ∥ amount ∥ nonce ∥ expiry |
+| Plan | `Basalt/plan/3` ∥ scope ∥ sponsor ∥ nonce ∥ expiry ∥ head |
 | Plan link | `Basalt/pay/2` ∥ scope ∥ recipient ∥ amount ∥ nonce ∥ expiry ∥ next |
-| Execute | `Basalt/execute/3` ∥ scope ∥ receipt ∥ nonce ∥ expiry ∥ target ∥ count ∥ (address ∥ flags) per call account ∥ call data |
+| Execute | `Basalt/execute/3` ∥ scope ∥ sponsor ∥ nonce ∥ expiry ∥ target ∥ count ∥ (address ∥ flags) per call account ∥ call data |
 
 The nonce must equal the vault's nonce. The expiry is a slot, nonzero, valid
 through that slot inclusive. A signed success advances the nonce by one in the
@@ -103,7 +103,7 @@ asks for.
 
 Each call-account byte holds an index into the instruction's account list in
 bits 0 to 5, indexes 0 to 63 (0 is the vault, 1 the receipt, 2 the target, 3
-onward the further accounts), the writable flag in bit 6 and the signer flag in bit 7. The flags
+the sponsor, 4 onward the further accounts), the writable flag in bit 6 and the signer flag in bit 7. The flags
 hashed after each address are writable + 2 × signer. Two bytes that name the
 same account are identical. The target is not Basalt; the runtime refuses a call
 to an account that is not a program.
@@ -168,9 +168,10 @@ close it, and closing returns all its lamports to that sponsor.
 
 `withdraw`, `authorize` and `execute` accept a receipt owned by Basalt, at
 stage 8, for the vault's key, whose binding is that of the current request
-under the wallet context. A wallet signature names the receipt account that
-carries it, so only the fee key behind that receipt can bring it to the proved
-stage. A receipt proves that the key signed one context and
+under the wallet context. A wallet signature names the fee key that must sign
+the transaction that acts on it: these three instructions refuse a sponsor
+account that is not a signer and compute the message with its address. A
+receipt proves the signature, and any fee key may prove it. A receipt proves that the key signed one context and
 message. It grants nothing else. The 93 bytes carry that meaning only in an
 account owned by Basalt, whose instructions are their only writers.
 
@@ -183,7 +184,7 @@ own context and message. The context is its own string, never the wallet
 context. Its message binds its program id, accounts, action, amount, nonce and
 expiry, and it consumes its nonce itself. It reads the receipt in the
 instruction that acts: a receipt is not consumed by being read, anyone may pass
-it, and its sponsor may restart or close it afterwards. See the
+it to that program, and its sponsor may restart or close it afterwards. See the
 [integration guide](docs/INTEGRATION.md).
 
 ## Network trust

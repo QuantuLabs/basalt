@@ -351,7 +351,7 @@ fn put_scope(out: &mut [u8], at: usize, scope: &Scope) -> usize {
 
 pub fn withdraw_message(
     scope: &Scope,
-    receipt: &[u8; 32],
+    sponsor: &[u8; 32],
     recipient: &[u8; 32],
     amount: u64,
     nonce: u64,
@@ -360,7 +360,7 @@ pub fn withdraw_message(
     let mut out = [0; WITHDRAW_MESSAGE_LEN];
     let at = put(&mut out, 0, &WITHDRAW_TAG);
     let at = put_scope(&mut out, at, scope);
-    let at = put(&mut out, at, receipt);
+    let at = put(&mut out, at, sponsor);
     let at = put(&mut out, at, recipient);
     let at = put(&mut out, at, &amount.to_le_bytes());
     let at = put(&mut out, at, &nonce.to_le_bytes());
@@ -370,7 +370,7 @@ pub fn withdraw_message(
 
 pub fn plan_message(
     scope: &Scope,
-    receipt: &[u8; 32],
+    sponsor: &[u8; 32],
     nonce: u64,
     expiry: u64,
     head: &[u8; 32],
@@ -378,7 +378,7 @@ pub fn plan_message(
     let mut out = [0; PLAN_MESSAGE_LEN];
     let at = put(&mut out, 0, &PLAN_TAG);
     let at = put_scope(&mut out, at, scope);
-    let at = put(&mut out, at, receipt);
+    let at = put(&mut out, at, sponsor);
     let at = put(&mut out, at, &nonce.to_le_bytes());
     let at = put(&mut out, at, &expiry.to_le_bytes());
     put(&mut out, at, head);
@@ -408,7 +408,7 @@ pub fn pay_message(
 /// account, its 32-byte address and `meta_flags`, then the call data.
 pub fn execute_header(
     scope: &Scope,
-    receipt: &[u8; 32],
+    sponsor: &[u8; 32],
     nonce: u64,
     expiry: u64,
     target: &[u8; 32],
@@ -417,7 +417,7 @@ pub fn execute_header(
     let mut out = [0; EXECUTE_HEADER_LEN];
     let at = put(&mut out, 0, &EXECUTE_TAG);
     let at = put_scope(&mut out, at, scope);
-    let at = put(&mut out, at, receipt);
+    let at = put(&mut out, at, sponsor);
     let at = put(&mut out, at, &nonce.to_le_bytes());
     let at = put(&mut out, at, &expiry.to_le_bytes());
     let at = put(&mut out, at, target);

@@ -128,17 +128,17 @@ impl Wallet {
         Ok(logic::decode(&account.data).ok_or("vault account malformed")?.nonce)
     }
 
-    pub fn withdraw(&self, receipt: Address, recipient: Address, amount: u64, nonce: u64, expiry: u64) -> Instruction {
+    pub fn withdraw(&self, receipt: Address, sponsor: Address, recipient: Address, amount: u64, nonce: u64, expiry: u64) -> Instruction {
         ix(1, &[&amount.to_le_bytes(), &nonce.to_le_bytes(), &expiry.to_le_bytes()],
-            vec![rw(self.address), rw(recipient), ro(receipt)])
+            vec![rw(self.address), rw(recipient), ro(receipt), AccountMeta::new_readonly(sponsor, true)])
     }
 
-    pub fn authorize(&self, receipt: Address, nonce: u64, expiry: u64, head: &[u8; 32]) -> Instruction {
-        ix(2, &[&nonce.to_le_bytes(), &expiry.to_le_bytes(), head], vec![rw(self.address), ro(receipt)])
+    pub fn authorize(&self, receipt: Address, sponsor: Address, nonce: u64, expiry: u64, head: &[u8; 32]) -> Instruction {
+        ix(2, &[&nonce.to_le_bytes(), &expiry.to_le_bytes(), head], vec![rw(self.address), ro(receipt), AccountMeta::new_readonly(sponsor, true)])
     }
 
-    pub fn plan_digest(&self, receipt: Address, nonce: u64, expiry: u64, head: &[u8; 32]) -> [u8; 32] {
-        hash(&logic::plan_message(&self.scope(), receipt.as_array(), nonce, expiry, head))
+    pub fn plan_digest(&self, sponsor: Address, nonce: u64, expiry: u64, head: &[u8; 32]) -> [u8; 32] {
+        hash(&logic::plan_message(&self.scope(), sponsor.as_array(), nonce, expiry, head))
     }
 
     pub fn claim(&self, recipient: Address, amount: u64, nonce: u64, next: &[u8; 32]) -> Instruction {
@@ -150,9 +150,9 @@ impl Wallet {
         hash(&logic::pay_message(&self.scope(), recipient.as_array(), amount, nonce, expiry, next))
     }
 
-    /// `extra` follow vault, receipt, target; `metas` index that list.
-    pub fn execute(&self, receipt: Address, target: Address, nonce: u64, expiry: u64, metas: &[u8], data: &[u8], extra: Vec<AccountMeta>) -> Instruction {
-        let mut accounts = vec![rw(self.address), ro(receipt), ro(target)];
+    /// `extra` follow vault, receipt, target, sponsor; `metas` index that list.
+    pub fn execute(&self, receipt: Address, sponsor: Address, target: Address, nonce: u64, expiry: u64, metas: &[u8], data: &[u8], extra: Vec<AccountMeta>) -> Instruction {
+        let mut accounts = vec![rw(self.address), ro(receipt), ro(target), AccountMeta::new_readonly(sponsor, true)];
         accounts.extend(extra);
         ix(4, &[&nonce.to_le_bytes(), &expiry.to_le_bytes(), &[metas.len() as u8], metas, data], accounts)
     }
@@ -161,8 +161,8 @@ impl Wallet {
         execute_digest(&self.scope(), ix)
     }
 
-    pub fn withdrawal_digest(&self, receipt: Address, recipient: Address, amount: u64, nonce: u64, expiry: u64) -> [u8; 32] {
-        hash(&logic::withdraw_message(&self.scope(), receipt.as_array(), recipient.as_array(), amount, nonce, expiry))
+    pub fn withdrawal_digest(&self, sponsor: Address, recipient: Address, amount: u64, nonce: u64, expiry: u64) -> [u8; 32] {
+        hash(&logic::withdraw_message(&self.scope(), sponsor.as_array(), recipient.as_array(), amount, nonce, expiry))
     }
 }
 
@@ -173,7 +173,7 @@ pub(super) fn execute_digest(scope: &logic::Scope<'_>, ix: &Instruction) -> [u8;
     let expiry = u64::from_le_bytes(d[8..16].try_into().unwrap());
     let n = d[16] as usize;
     let (metas, data) = d[17..].split_at(n);
-    let mut bytes = logic::execute_header(scope, ix.accounts[1].pubkey.as_array(), nonce, expiry, ix.accounts[2].pubkey.as_array(), n as u8).to_vec();
+    let mut bytes = logic::execute_header(scope, ix.accounts[3].pubkey.as_array(), nonce, expiry, ix.accounts[2].pubkey.as_array(), n as u8).to_vec();
     for &m in metas {
         bytes.extend_from_slice(ix.accounts[(m & 0x3f) as usize].pubkey.as_ref());
         bytes.push((m >> 6 & 1) | (m >> 7) << 1);

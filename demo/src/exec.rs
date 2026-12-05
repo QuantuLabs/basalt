@@ -8,7 +8,7 @@ pub(super) const CORE: Address = address!("CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4
 const W: u8 = 0x40;
 const S: u8 = 0x80;
 
-/// One signed call: target, meta bytes, call data, and the accounts after vault, receipt, target.
+/// One signed call: target, meta bytes, call data, and the accounts after vault, receipt, target, sponsor.
 #[derive(Clone)]
 struct Call {
     target: Address,
@@ -18,8 +18,8 @@ struct Call {
 }
 
 impl Call {
-    fn ix(&self, wallet: &Wallet, receipt: Address, nonce: u64, expiry: u64) -> Instruction {
-        wallet.execute(receipt, self.target, nonce, expiry, &self.metas, &self.data, self.extra.clone())
+    fn ix(&self, wallet: &Wallet, receipt: &Receipt, nonce: u64, expiry: u64) -> Instruction {
+        wallet.execute(receipt.address, receipt.sponsor, self.target, nonce, expiry, &self.metas, &self.data, self.extra.clone())
     }
 }
 
@@ -72,7 +72,7 @@ fn amount(demo: &Demo, account: &Address) -> u64 {
 fn transfer_checked(program: Address, from: Address, mint: Address, to: Address, amount: u64, decimals: u8) -> Call {
     Call {
         target: program,
-        metas: vec![3 | W, 4, 5 | W, S],
+        metas: vec![4 | W, 5, 6 | W, S],
         data: [&[12u8][..], &amount.to_le_bytes(), &[decimals]].concat(),
         extra: vec![rw(from), ro(mint), rw(to)],
     }
@@ -88,7 +88,7 @@ impl Ctx<'_> {
     /// Sign and run `call` at the vault's nonce in three V1 transactions.
     fn run(&self, demo: &mut Demo, label: &str, call: &Call, check: impl FnOnce(&Demo) -> Result<Value>) -> Result<()> {
         let nonce = self.wallet.nonce(demo)?;
-        let ix = call.ix(&self.wallet, self.receipt.address, nonce, EXPIRY);
+        let ix = call.ix(&self.wallet, &self.receipt, nonce, EXPIRY);
         let p = self.key.wallet(&self.receipt, &self.wallet.execute_digest(&ix))?;
         let mut tx3 = p.stage(demo, label, vec![], 5, false)?;
         tx3.extend([ix, self.receipt.close()]);
@@ -160,14 +160,14 @@ fn tokens(demo: &mut Demo, key: &SlhKey, core: bool) -> Result<()> {
     }
     let empty = ata(&v, &nft, &TOKEN);
     let rent = demo.balance(empty);
-    let close = Call { target: TOKEN, metas: vec![3 | W, W | S, W | S], data: vec![9], extra: vec![rw(empty)] };
+    let close = Call { target: TOKEN, metas: vec![4 | W, W | S, W | S], data: vec![9], extra: vec![rw(empty)] };
     ctx.run(demo, "E_close_empty_token_account", &close, |demo| {
         equal((demo.balance(empty), demo.balance(v)), (0, DEPOSIT + rent))?;
         Ok(json!({"vault_gained": rent}))
     })?;
     if core {
         let new_owner = Keypair::new().pubkey();
-        let call = Call { target: CORE, metas: vec![3 | W, 2, W | S, 2, 4, 2, 2], data: vec![14, 0], extra: vec![rw(asset.pubkey()), ro(new_owner)] };
+        let call = Call { target: CORE, metas: vec![4 | W, 2, 3 | W | S, S, 5, 2, 2], data: vec![14, 0], extra: vec![rw(asset.pubkey()), ro(new_owner)] };
         ctx.run(demo, "E_core_transfer_v1", &call, |demo| {
             let a = demo.svm.get_account(&asset.pubkey()).ok_or("asset missing")?;
             equal(&a.data[1..33], new_owner.as_ref())?;
@@ -199,15 +199,16 @@ fn refusals(demo: &mut Demo, key: &SlhKey, other: &SlhKey, probe: bool) -> Resul
     let other_to = ata(&payer, &spl, &TOKEN);
     demo.send("E_ref_tokens", &[create_ata(payer, v, spl, TOKEN), mint_to(TOKEN, spl, from, payer, 1_000), create_ata(payer, owner, spl, TOKEN), create_ata(payer, payer, spl, TOKEN)])?;
     let ctx = Ctx { key, wallet, receipt: Receipt::new(payer, "basalt-receipt-R") };
-    let r = ctx.receipt.address;
+    let rc = ctx.receipt.clone();
+    let r = rc.address;
     let call = transfer_checked(TOKEN, from, spl, to, 10, 6);
-    let ix = call.ix(&wallet, r, 0, EXPIRY);
+    let ix = call.ix(&wallet, &rc, 0, EXPIRY);
     let t = [v, r, from, to, other_to];
     ctx.verify(demo, "E_ref_verify", wallet.execute_digest(&ix))?;
     let variant = |f: &dyn Fn(&mut Call)| {
         let mut c = call.clone();
         f(&mut c);
-        c.ix(&wallet, r, 0, EXPIRY)
+        c.ix(&wallet, &rc, 0, EXPIRY)
     };
     let cases: Vec<(&str, Instruction, InstructionError)> = vec![
         ("changed_call_data", variant(&|c| c.data[1] ^= 1), Custom(1)),
@@ -215,14 +216,14 @@ fn refusals(demo: &mut Demo, key: &SlhKey, other: &SlhKey, probe: bool) -> Resul
         ("changed_writable_flag", variant(&|c| c.metas[1] |= W), Custom(1)),
         ("changed_signer_flag", variant(&|c| c.metas[0] |= S), Custom(1)),
         ("reordered_metas", variant(&|c| c.metas.swap(0, 2)), Custom(1)),
-        ("extra_meta", variant(&|c| c.metas.push(4)), Custom(1)),
-        ("duplicate_meta_other_flags", variant(&|c| c.metas.push(3)), InvalidArgument),
+        ("extra_meta", variant(&|c| c.metas.push(5)), Custom(1)),
+        ("duplicate_meta_other_flags", variant(&|c| c.metas.push(4)), InvalidArgument),
         ("index_out_of_range", variant(&|c| c.metas[1] = 10), InvalidArgument),
         ("n_larger_than_provided", { let mut i = ix.clone(); i.data[17] = 15; i }, InvalidInstructionData),
         ("n_over_61", { let mut i = ix.clone(); i.data[17] = 62; i.data.extend([0u8; 80]); i }, InvalidInstructionData),
         ("target_is_basalt", variant(&|c| c.target = BASALT), IncorrectProgramId),
-        ("expired", call.ix(&wallet, r, 0, SLOT - 1), InvalidArgument),
-        ("wrong_nonce", call.ix(&wallet, r, 1, EXPIRY), InvalidAccountData),
+        ("expired", call.ix(&wallet, &rc, 0, SLOT - 1), InvalidArgument),
+        ("wrong_nonce", call.ix(&wallet, &rc, 1, EXPIRY), InvalidAccountData),
     ];
     for (name, ix, error) in cases {
         demo.reject_ix(&format!("E_refuse_{name}"), ix, error, &t)?;
@@ -232,7 +233,7 @@ fn refusals(demo: &mut Demo, key: &SlhKey, other: &SlhKey, probe: bool) -> Resul
     })?;
     demo.reject_ix("E_refuse_replay", ix, InvalidAccountData, &t)?;
 
-    let ix = call.ix(&wallet, r, 1, EXPIRY);
+    let ix = call.ix(&wallet, &rc, 1, EXPIRY);
     let program = Address::new_from_array([0x61; 32]);
     let other_vault = Wallet::new(domain(0xE2), key.public);
     let other_domain = Wallet::new(domain(0xE3), key.public);
@@ -248,13 +249,13 @@ fn refusals(demo: &mut Demo, key: &SlhKey, other: &SlhKey, probe: bool) -> Resul
     other.wallet(&ctx.receipt, &wallet.execute_digest(&ix))?.verify(demo, "E_sig_other_key")?;
     demo.reject_ix("E_refuse_signed_by_other_key", ix.clone(), Custom(1), &t)?;
 
-    let drain = Call { target: system::ID, metas: vec![W | S, 3 | W], data: transfer(&v, &owner, 1).data, extra: vec![rw(owner)] };
-    let dix = drain.ix(&wallet, r, 1, EXPIRY);
+    let drain = Call { target: system::ID, metas: vec![W | S, 4 | W], data: transfer(&v, &owner, 1).data, extra: vec![rw(owner)] };
+    let dix = drain.ix(&wallet, &rc, 1, EXPIRY);
     ctx.verify(demo, "E_sig_system_transfer", wallet.execute_digest(&dix))?;
     demo.reject_ix("E_refuse_system_transfer_from_vault", dix, InvalidArgument, &[v, r, owner])?;
 
-    let unsigned = Call { metas: vec![3 | W, 4, 5 | W, 6 | S], extra: vec![rw(from), ro(spl), rw(to), ro(owner)], ..call.clone() };
-    let uix = unsigned.ix(&wallet, r, 1, EXPIRY);
+    let unsigned = Call { metas: vec![4 | W, 5, 6 | W, 7 | S], extra: vec![rw(from), ro(spl), rw(to), ro(owner)], ..call.clone() };
+    let uix = unsigned.ix(&wallet, &rc, 1, EXPIRY);
     ctx.verify(demo, "E_sig_unsigned_signer", wallet.execute_digest(&uix))?;
     demo.reject_ix("E_refuse_signer_flag_not_signed", uix, PrivilegeEscalation, &t)?;
 
@@ -263,31 +264,31 @@ fn refusals(demo: &mut Demo, key: &SlhKey, other: &SlhKey, probe: bool) -> Resul
         return Ok(());
     }
     let extra: Vec<AccountMeta> = (0..59).map(|_| ro(Keypair::new().pubkey())).collect();
-    let wide = Call { target: PROBE, metas: (3..62).collect(), data: vec![0], extra: extra.clone() };
-    let wix = wide.ix(&wallet, r, 1, EXPIRY);
+    let wide = Call { target: PROBE, metas: (4..63).collect(), data: vec![0], extra: extra.clone() };
+    let wix = wide.ix(&wallet, &rc, 1, EXPIRY);
     ctx.verify(demo, "E_sig_59_accounts", wallet.execute_digest(&wix))?;
     demo.accept("E_59_accounts", Tx::v1(&[wix]), |demo, _| {
         equal(wallet.nonce(demo)?, 2).map(|_| Value::Null)
     })?;
     let mut over = wide.clone();
     over.extra.extend_from_slice(&extra[..3]);
-    demo.reject_ix("E_refuse_62_extra_accounts", over.ix(&wallet, r, 2, EXPIRY), InvalidArgument, &[v, r])?;
+    demo.reject_ix("E_refuse_62_extra_accounts", over.ix(&wallet, &rc, 2, EXPIRY), InvalidArgument, &[v, r])?;
 
     let mut extra = extra;
     extra[0].is_writable = true;
-    let mut metas: Vec<u8> = (3..62).collect();
+    let mut metas: Vec<u8> = (4..63).collect();
     metas[0] |= W;
-    metas.extend([3 | W, 4]);
-    let seen: Vec<u8> = metas.iter().flat_map(|&m| [extra[usize::from(m & 0x3f) - 3].pubkey.as_ref(), &[m >> 6 & 1 | (m >> 7) << 1]].concat()).collect();
+    metas.extend([4 | W, 5]);
+    let seen: Vec<u8> = metas.iter().flat_map(|&m| [extra[usize::from(m & 0x3f) - 4].pubkey.as_ref(), &[m >> 6 & 1 | (m >> 7) << 1]].concat()).collect();
     let full = Call { target: PROBE, metas, data: [&[2u8][..], &hash(&seen)].concat(), extra };
-    let fix = full.ix(&wallet, r, 2, EXPIRY);
+    let fix = full.ix(&wallet, &rc, 2, EXPIRY);
     ctx.verify(demo, "E_sig_61_entries", wallet.execute_digest(&fix))?;
     demo.accept("E_61_entries", Tx::v1(&[fix]), |demo, _| {
         equal(wallet.nonce(demo)?, 3).map(|_| Value::Null)
     })?;
     let mut count = full.clone();
-    count.metas.push(5);
-    let cix = count.ix(&wallet, r, 3, EXPIRY);
+    count.metas.push(6);
+    let cix = count.ix(&wallet, &rc, 3, EXPIRY);
     ctx.verify(demo, "E_sig_count_62", wallet.execute_digest(&cix))?;
     demo.reject_ix("E_refuse_count_62", cix, InvalidInstructionData, &[v, r])?;
     Ok(())
@@ -301,13 +302,13 @@ fn domains(demo: &mut Demo, key: &SlhKey) -> Result<()> {
     let ctx = Ctx { key, wallet, receipt: Receipt::new(payer, "basalt-receipt-G") };
     let r = ctx.receipt.address;
     let head = *recipient.as_array();
-    let withdraw = wallet.withdraw(r, recipient, AMOUNT, 0, EXPIRY);
-    let authorize = wallet.authorize(r, 0, EXPIRY, &head);
-    let execute = Call { target: PROBE, metas: vec![3 | W], data: vec![0], extra: vec![rw(recipient)] }.ix(&wallet, r, 0, EXPIRY);
+    let withdraw = wallet.withdraw(r, payer, recipient, AMOUNT, 0, EXPIRY);
+    let authorize = wallet.authorize(r, payer, 0, EXPIRY, &head);
+    let execute = Call { target: PROBE, metas: vec![4 | W], data: vec![0], extra: vec![rw(recipient)] }.ix(&wallet, &ctx.receipt, 0, EXPIRY);
     let t = [wallet.address, recipient, r];
     let digests = [
-        ("withdraw", wallet.withdrawal_digest(r, recipient, AMOUNT, 0, EXPIRY)),
-        ("authorize", wallet.plan_digest(r, 0, EXPIRY, &head)),
+        ("withdraw", wallet.withdrawal_digest(payer, recipient, AMOUNT, 0, EXPIRY)),
+        ("authorize", wallet.plan_digest(payer, 0, EXPIRY, &head)),
         ("execute", wallet.execute_digest(&execute)),
     ];
     let ixs = [("withdraw", withdraw), ("authorize", authorize), ("execute", execute)];
@@ -322,50 +323,77 @@ fn domains(demo: &mut Demo, key: &SlhKey) -> Result<()> {
     Ok(())
 }
 
-/// V: a signature names the receipt that carries it; the target and System program are checked by address only.
+/// V: a signature names the fee key that must sign the transaction that acts on it; the target and System program are checked by address only.
 fn receipt_named(demo: &mut Demo, key: &SlhKey) -> Result<()> {
     let payer = demo.payer.pubkey();
     let wallet = sol::vault(demo, "V", 0x71, key)?;
     let recipient = Keypair::new().pubkey();
-    let mut sponsor = Keypair::new();
-    demo.svm.airdrop(&sponsor.pubkey(), 1_000_000_000).map_err(|e| format!("{e:?}"))?;
+    let mut a = Keypair::new();
+    let sa = a.pubkey();
+    demo.svm.airdrop(&sa, 1_000_000_000).map_err(|e| format!("{e:?}"))?;
     let memo = Call { target: MEMO, metas: vec![], data: b"V".to_vec(), extra: vec![] };
-    for (n, name) in [(0u64, "withdraw"), (1, "authorize"), (2, "execute")] {
-        let a = Receipt::new(payer, &format!("basalt-recpt-VA{n}"));
-        let b = Receipt::new(sponsor.pubkey(), &format!("basalt-recpt-VB{n}"));
-        let through = |r: Address| match n {
-            0 => wallet.withdraw(r, recipient, AMOUNT, n, EXPIRY),
-            1 => wallet.authorize(r, n, EXPIRY, &EMPTY),
-            _ => memo.ix(&wallet, r, n, EXPIRY),
+    for (op, name) in [(0u64, "withdraw"), (1, "authorize"), (2, "execute")] {
+        let through = |r: Address, sponsor: Address, n: u64| match op {
+            0 => wallet.withdraw(r, sponsor, recipient, AMOUNT, n, EXPIRY),
+            1 => wallet.authorize(r, sponsor, n, EXPIRY, &EMPTY),
+            _ => wallet.execute(r, sponsor, memo.target, n, EXPIRY, &memo.metas, &memo.data, vec![]),
         };
-        let digest = match n {
-            0 => wallet.withdrawal_digest(a.address, recipient, AMOUNT, n, EXPIRY),
-            1 => wallet.plan_digest(a.address, n, EXPIRY, &EMPTY),
-            _ => wallet.execute_digest(&through(a.address)),
+        let unsigned = |r: Address, n: u64| {
+            let mut ix = through(r, sa, n);
+            ix.accounts.iter_mut().filter(|m| m.pubkey == sa).for_each(|m| m.is_signer = false);
+            ix
         };
-        let pa = key.wallet(&a, &digest)?;
-        let pb = wallet::Proof { receipt: &b, key: pa.key, context: pa.context.clone(), message: pa.message.clone(), signature: pa.signature.clone() };
-        std::mem::swap(&mut demo.payer, &mut sponsor);
-        let staged = pb.verify(demo, &format!("V_{name}_receipt_b"));
-        std::mem::swap(&mut demo.payer, &mut sponsor);
+        let digest = |n: u64| match op {
+            0 => wallet.withdrawal_digest(sa, recipient, AMOUNT, n, EXPIRY),
+            1 => wallet.plan_digest(sa, n, EXPIRY, &EMPTY),
+            _ => wallet.execute_digest(&through(Address::default(), sa, n)),
+        };
+        let n = wallet.nonce(demo)?;
+        let ra = Receipt::new(sa, &format!("basalt-recpt-VA{op}"));
+        let pa = key.wallet(&ra, &digest(n))?;
+        std::mem::swap(&mut demo.payer, &mut a);
+        let staged = pa.verify(demo, &format!("V_{name}_proved_by_a"));
+        std::mem::swap(&mut demo.payer, &mut a);
         staged?;
-        demo.reject_ix(&format!("V_{name}_signed_for_a_through_b_refused"), through(b.address), Custom(1), &[wallet.address, recipient, a.address, b.address])?;
-        pa.verify(demo, &format!("V_{name}_receipt_a"))?;
-        demo.accept(&format!("V_{name}_through_a_accepted"), Tx::v1(&[through(a.address)]), |demo, _| {
+        let t = [wallet.address, recipient, ra.address, sa];
+        demo.reject_ix(&format!("V_{name}_resting_sponsor_b_signing_refused"), through(ra.address, payer, n), Custom(1), &t)?;
+        demo.reject_ix(&format!("V_{name}_resting_sponsor_a_unsigned_refused"), unsigned(ra.address, n), MissingRequiredSignature, &t)?;
+        demo.accept(&format!("V_{name}_a_signing_receipt_of_a_accepted"), Tx::v1(&[through(ra.address, sa, n)]).cosigned(&[&a]), |demo, _| {
             equal(wallet.nonce(demo)?, n + 1).map(|_| Value::Null)
+        })?;
+        let rb = Receipt::new(payer, &format!("basalt-recpt-VB{op}"));
+        key.wallet(&rb, &digest(n + 1))?.verify(demo, &format!("V_{name}_proved_by_other_fee_key"))?;
+        let t = [wallet.address, recipient, rb.address, sa];
+        demo.reject_ix(&format!("V_{name}_sponsor_b_signing_refused"), through(rb.address, payer, n + 1), Custom(1), &t)?;
+        demo.reject_ix(&format!("V_{name}_sponsor_a_unsigned_refused"), unsigned(rb.address, n + 1), MissingRequiredSignature, &t)?;
+        demo.accept(&format!("V_{name}_a_signing_receipt_of_other_accepted"), Tx::v1(&[through(rb.address, sa, n + 1)]).cosigned(&[&a]), |demo, _| {
+            equal(wallet.nonce(demo)?, n + 2).map(|_| Value::Null)
         })?;
     }
 
-    let r = Receipt::new(payer, "basalt-recpt-VE0");
+    let n = wallet.nonce(demo)?;
     let s = wallet.scope();
-    let old = [&b"Basalt/withdraw/2"[..], s.domain, s.program, s.vault, s.key, recipient.as_ref(), &AMOUNT.to_le_bytes(), &3u64.to_le_bytes(), &EXPIRY.to_le_bytes()].concat();
-    key.wallet(&r, &hash(&old))?.verify(demo, "V_label_2_verify")?;
-    demo.reject_ix("V_label_2_refused", wallet.withdraw(r.address, recipient, AMOUNT, 3, EXPIRY), Custom(1), &[wallet.address, recipient, r.address])?;
+    let scope: Vec<u8> = [&s.domain[..], s.program, s.vault, s.key].concat();
+    let olds = [
+        ("withdraw", [&b"Basalt/withdraw/2"[..], &scope[..], recipient.as_ref(), &AMOUNT.to_le_bytes(), &n.to_le_bytes(), &EXPIRY.to_le_bytes()].concat()),
+        ("authorize", [&b"Basalt/plan/2"[..], &scope[..], &n.to_le_bytes(), &EXPIRY.to_le_bytes(), &EMPTY].concat()),
+        ("execute", [&b"Basalt/execute/2"[..], &scope[..], &n.to_le_bytes(), &EXPIRY.to_le_bytes(), MEMO.as_ref(), &[0], &memo.data].concat()),
+    ];
+    for (op, (name, old)) in olds.into_iter().enumerate() {
+        let r = Receipt::new(payer, &format!("basalt-recpt-VE{op}"));
+        key.wallet(&r, &hash(&old))?.verify(demo, &format!("V_{name}_label_2_verify"))?;
+        let ix = match op {
+            0 => wallet.withdraw(r.address, payer, recipient, AMOUNT, n, EXPIRY),
+            1 => wallet.authorize(r.address, payer, n, EXPIRY, &EMPTY),
+            _ => memo.ix(&wallet, &r, n, EXPIRY),
+        };
+        demo.reject_ix(&format!("V_{name}_label_2_refused"), ix, Custom(1), &[wallet.address, recipient, r.address])?;
+    }
 
     let plain = sol::put(demo, system::ID, vec![])?;
     let r = Receipt::new(payer, "basalt-recpt-VC0");
     let call = Call { target: plain, ..memo.clone() };
-    let ix = call.ix(&wallet, r.address, 3, EXPIRY);
+    let ix = call.ix(&wallet, &r, n, EXPIRY);
     key.wallet(&r, &wallet.execute_digest(&ix))?.verify(demo, "V_plain_target_verify")?;
     demo.reject_ix("V_plain_target_refused_by_runtime", ix, UnsupportedProgramId, &[wallet.address, r.address, plain])?;
 
