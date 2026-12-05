@@ -40,26 +40,35 @@ operations may refuse the instruction. An interrupted computation has refusal cl
 `runtime`. During initialization, an underfunded System top-up returns custom 1 with
 class `funds`. [Linked verifier refusals](../proofs/TRUST.md#linked-receipts-and-cryptographic-interpretation)
 
-Clock and rent are separate runtime inputs. Clock uses its own eight-byte generic
-cached-data getter independently of the Rent result. Rent reads the
-16-byte object prefix, then the entry checks `(128 + length) * rate` for u64 overflow,
-then calls the SDK minimum operation on the same decoded object. A failed read,
-checked-product overflow or modeled supported SDK refusal yields an effective floor
-of zero. A successful SDK minimum can itself be zero. A claim of positive reserve requires a positive minimum. Initialization still holds at least one lamport through `max 1 floor`.
+An eight-byte little-endian slot prefix at the Clock key suffices for the generic
+getter. It decodes to the natural slot when the slot fits in a u64. The entry
+interpreter supplies a successful slot read. The SDK adapter propagates a failed
+Clock read, which requires separate correspondence. At the Rent key, a 16-byte
+rate and threshold prefix suffices for the getter. The decoder returns the rate
+modulo 2⁶⁴ and the exact threshold bits when those bits fit in a u64. Each result
+uses only its own cache entry. Both getter observations assume successful syscall
+registration, pointer translation and metering.
+
+The entry checks `(128 + length) * rate` for u64 overflow before querying the
+minimum on the same Rent object. A failed read, an overflowing product or a
+refused minimum at a supported threshold gives a zero floor. A successful minimum
+can also be zero. A positive minimum establishes a positive floor when the read and
+product succeed. Initialization retains at least one lamport through `max 1 floor`.
 
 The supported SDK threshold bits represent 1.0 or 2.0. The ordered rate and length
 validation follows Pinocchio 0.10.2, including its unreachable second rate-test branch.
-For other threshold values the model returns `none`. Rust takes a native floating-point
-or BPF panic branch outside this correspondence. Syscall registration, pointer translation
-and metering success remain prerequisites of the normalized getter observations.
+At threshold one the model returns the u64 word of the product for lengths up to
+10,485,760. Agreement with the SDK's ordinary multiplication requires the product
+to fit. The wallet checks that condition before the call. For other, unsupported
+thresholds the model returns `none`. After the earlier checks pass, the SDK takes
+its native floating-point or BPF panic path for those thresholds.
 
-`rent_clock` derives the successful Rent read, supported threshold and SDK result
-from world coherence. Exact profile rent requires the actual SDK length bound, the
-separate checked-product bound, the threshold-two rate bound and the necessary
-u64 output bounds. `clock_get_sysvar_decoded` independently decodes the coherent
-eight-byte Clock reply to the bank slot under its own u64 bound. Payment theorems first prove
-coverage of the program-computed floor. Their reserve specializations require explicit
-agreement with the mathematical profile minimum.
+In `rent_clock`, world coherence supplies the Rent bytes and the supported
+threshold. The modeled minimum succeeds for lengths up to 10,485,760 and, at
+threshold two, rates up to 879,598,564,933. A u64 profile minimum bounds the
+preliminary product and gives equality with the effective floor. A u64 slot gives
+the Clock equality. Payment exits cover the program-computed floor. Their profile
+reserve specializations require agreement with the mathematical minimum.
 
 ## Primitives and PDA
 
@@ -90,11 +99,14 @@ including nested calls, requires the wallet callee contract. [Callee contract](.
 
 `PerformsClose` constrains successful traces after an admitted push. Close checks a
 seed of at most 32 bytes, sponsor signature, writable references, target ownership and
-seeded derivation. It excludes wallet-shaped bytes: allocation 81 or 121 with the wallet
-magic prefix. It does not impose a fixed 93-byte target or a source executable guard.
+seeded derivation. It refuses targets of length 81 or 121 with the wallet magic prefix.
 The stores credit the sponsor, write minus the original target length modulo 2^32 to
-the resize counter and zero the target owner/balance/length header. Runtime setter and
-loader checks still govern whether those stores can succeed. Successful correspondence
+the resize counter and zero the target owner/balance/length header. To apply this
+three-store contract to a compiled close, the SDK borrow and release around the
+discriminator read must leave no visible marker stores, or a proof must normalize
+the balanced marker writes while preserving the execution observations. This
+correspondence remains open. Runtime setter and loader checks govern whether the
+stores succeed. Successful correspondence
 retains refund, conservation, touched-target and framing conclusions. Bank deletion
 requires the separate final zero-balance, touched and save-eligible commit conditions.
 
@@ -171,9 +183,9 @@ For each successful invocation the runtime supplies privilege preparation,
 copy-in, native processing, copy-back and returned lengths. The 81-byte
 vault stays in its original serialized reservation. Loader read-back and pop
 produce the two complete runtime records and preserve every other account, including
-the System reference even if writable. The source accepts either writable or readonly System views without an entry
-executable guard. The nonexecutable vault fact used by native allocation comes
-from the successful SDK-call trace. The runtime supplies its own privilege and executable checks.
+the System reference even if writable. The source accepts either writable or readonly
+System views. The first call in the normalized SDK trace explicitly supplies the
+nonexecutable vault through its account-info premise.
 The public initializer produces the certificate for this ledger. Public
 dispatch and the translated dispatcher under the ledger runtime return it.
 
@@ -204,13 +216,16 @@ instruction to the bank's rollback after an arbitrary successful prefix.
 `ExecuteSource.Reads` uses fixed roles vault, receipt, target, acting sponsor at indices
 0, 1, 2 and 3, followed by extras. The full list remains available to metadata selectors,
 including selection of the sponsor itself. Target inequality and sponsor signature
-precede loading. Runtime invocation checks govern the target. The 225-byte header
-binds the sponsor address. Runtime CPI preparation still imposes its actual executable
-and privilege checks. Ordered metadata, outer-signer-or-vault authority, conservation,
-owner/data protection and held-balance conclusions keep their existing scope.
+precede loading. The 225-byte header binds the sponsor address. CPI preparation
+looks up the accounts and target and checks caller privileges and derived signers.
+The executable flag controls which account infos undergo copied-memory translation.
+The program account's owner selects native builtin or loader dispatch, using the
+builtin table or loaded program cache. Withdrawal and claim check the recipient's
+nonexecutable flag in the source.
 
-`ExecuteSource.returned` derives public and translated dispatch for a selector
-returning the witnessed child ledger and the successful held comparison. Connecting
+`ExecuteSource.returned` takes the child witness, its oracle-selection equation
+and a successful held comparison. Given its source reads, roles and wire, the
+public dispatcher, ledger entry and translated dispatcher return that child ledger. Connecting
 the pending outer stores, every returned slot, loader read-back and pop to that
 same ledger for arbitrary opcode-four metadata remains an external obligation.
 

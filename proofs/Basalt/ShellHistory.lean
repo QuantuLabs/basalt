@@ -109,7 +109,8 @@ theorem outside {s i intent} (h : State w s i l intent)
   exact ⟨r, f.1.trans owned, by rw [f.2.1]; exact dec, scope, fields⟩
 
 
-/-- Each success is handled once, including instructions on every other account. -/
+/-- Given a tracked pre-state and a valid plan annotation, success yields the next tracked state and
+a matching event, or a collision. -/
 theorem success_conformance {s i t} (x : Success w c l slot) (ps : Option (List Pay))
     (note : Annotation i x ps) (initial : State w s i l t) :
     (State w s i x.ledger (nextIntent i x ps t) ∧ Matches s i t x) ∨ Collision s i t x := by

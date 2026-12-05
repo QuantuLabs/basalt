@@ -64,7 +64,8 @@ inductive Trace (W : World) (c : InvCtx) (p v : SerAcct) (sys : Nat)
       (tail : ∀ r : Invocation W c st req ans, Trace W c p v sys group writes r.resumed ops evs) :
       Trace W c p v sys group writes st (op :: ops) ((.sys (.invoke req), .sys ans) :: evs)
 
-/-- A nonempty enrollment sequence obtains a nonexecutable vault from its first SDK info. -/
+/-- The first call in a supplied nonempty normalized enrollment trace carries the account-info
+premise that the vault is nonexecutable. -/
 theorem vault_plain_of_nonempty {W : World} {c : InvCtx} {p v : SerAcct} {sys : Nat}
     {group : List Bytes} {writes : List (Nat × Bytes)} {st : InvState}
     {ops : List Operation} {events : List (Event × Reply)}

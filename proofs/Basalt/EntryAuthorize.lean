@@ -51,7 +51,8 @@ def authorizeStore (w : World n) {c : Callee n} (o : Oracle w c)
 set_option backward.isDefEq.respectTransparency false in
 -- The extracted branches share a simp list for their Rust result and ledger equations.
 set_option linter.unusedSimpArgs false in
-/-- Optional resize and storage produce exactly the shell's input and final data on all returns. -/
+/-- Optional resize and storage agree with the shell on the refusal class or the complete successful
+ledger. -/
 theorem authorize_store_result (w : World n) {c : Callee n} (o : Oracle w c)
     (slot : U64) (first : Option (Fin n)) (l : Ledger n) (a : Ref n)
     (next : basalt_core.Vault) :

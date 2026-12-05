@@ -16,8 +16,8 @@ open Aeneas Aeneas.Std Result
 
 namespace Basalt
 
-/-- In the zero-field encoding fixture, the execution header followed by eight zero bytes differs
-from the withdrawal message. -/
+/-- With zero scope and a distinct sponsor, the fixed execute header followed by eight zero bytes
+differs from the withdrawal message. -/
 theorem execute_suffix_ne_withdraw_message_witness :
     ∃ (header : Std.Array U8 225#usize) (out : Std.Array U8 233#usize),
       basalt_core.execute_header encodingScope encodingSponsor 0#u64 0#u64 encodingZero 0#u8 = ok header ∧
@@ -29,8 +29,8 @@ theorem execute_suffix_ne_withdraw_message_witness :
     encodingScope encodingScope encodingSponsor encodingSponsor 0#u64 0#u64 0#u64 0#u64 encodingZero 0#u8
     encodingZero 0#u64 header out _ hh ho⟩
 
-/-- In the zero-field encoding fixture, the execution header with an empty suffix differs from the
-plan message. -/
+/-- With zero scope and a distinct sponsor, the fixed execute header with an empty suffix differs
+from the plan message. -/
 theorem execute_suffix_ne_plan_message_witness :
     ∃ (header : Std.Array U8 225#usize) (out : Std.Array U8 221#usize),
       basalt_core.execute_header encodingScope encodingSponsor 0#u64 0#u64 encodingZero 0#u8 = ok header ∧
@@ -42,8 +42,8 @@ theorem execute_suffix_ne_plan_message_witness :
     encodingScope encodingScope encodingSponsor encodingSponsor 0#u64 0#u64 0#u64 0#u64 encodingZero 0#u8
     encodingZero header out _ hh ho⟩
 
-/-- In the zero-field encoding fixture, the execution header followed by three zero bytes differs from
-the payment message. -/
+/-- With zero scope and a distinct execute sponsor, the 225-byte header followed by three zero bytes
+differs from the 228-byte payment. -/
 theorem execute_suffix_ne_pay_message_witness :
     ∃ (header : Std.Array U8 225#usize) (out : Std.Array U8 228#usize),
       basalt_core.execute_header encodingScope encodingSponsor 0#u64 0#u64 encodingZero 0#u8 = ok header ∧
@@ -55,8 +55,8 @@ theorem execute_suffix_ne_pay_message_witness :
     encodingScope encodingScope encodingSponsor 0#u64 0#u64 0#u64 0#u64 encodingZero 0#u8
     encodingZero encodingZero 0#u64 header out _ hh ho⟩
 
-/-- The fixture's zero-field withdrawal, plan, and payment messages encode successfully and are
-pairwise unequal. -/
+/-- With zero scope and a distinct sponsor for the signed requests, the fixed withdrawal, plan and
+payment encodings succeed and are pairwise unequal. -/
 theorem fixed_messages_distinct_witness :
     ∃ w p link,
       basalt_core.withdraw_message encodingScope encodingSponsor encodingZero 0#u64 0#u64 0#u64 = ok w ∧

@@ -308,7 +308,8 @@ theorem run_envelope {refs : List (Ref n)} {tag : U8} {fields : Bytes}
   have parts := List.cons.inj ha
   exact ⟨hao.symm.trans (congrArg UScalar.val parts.1.symm), hrefs, parts.2.symm⟩
 
-/-- The active wallet is the actual first raw account, preserving all its outer flags. -/
+/-- For a success with an active wallet index, the first reference in the certificate’s inputs has
+that index. -/
 theorem Success.active_role (x : Success w c l slot) (i : Fin n)
     (h : x.active = some i) :
     ∃ a rest, x.inputs = a :: rest ∧ a.idx = i := by

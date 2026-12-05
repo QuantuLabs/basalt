@@ -70,8 +70,9 @@ theorem sponsors_share_only_collision {w : World n} {l t : Ledger n}
   have same := w.distinct (Basalt.array_val_injective sponsors)
   exact different.elim (fun h => h same) (fun h => h seeds)
 
-/-- A receipt instruction preserves the complete vault cell. Close can credit its signing
-sponsor; that one position is accounted for separately by the refund equation. -/
+/-- Begin and advance preserve every decodable wallet cell in full. Close preserves each such cell
+away from the sponsor. For distinct sponsor and target indices,
+`Basalt.Shell.ReceiptChange.balances` gives the sponsor’s refund. -/
 theorem ReceiptChange.vault_cell {w : World n} {l : Ledger n} {s r : Ref n}
     (q : ReceiptChange w l s r) (i : Fin n) (valid : ∃ rec, decode (l i).data = .ok (some rec)) :
     match q.kind with

@@ -65,8 +65,9 @@ theorem Reads.encoder (q : Reads w l slot v r t sponsor xs fields bound) (cap : 
       (Authorization.encoder q.next).foldl UpdateBytes.Edit.apply (Slh.bytes (l v.idx).data.val) =
         Slh.bytes q.stored.val := Authorization.encode_edits _ _ _ _ q.storedEq
 
-/-- With the runtime-selected child and a successful held check, execute returns the concrete
-child ledger through public dispatch, ledger entry, and the translated Rust dispatcher. -/
+/-- Given the source reads, matching wire and ordered distinct roles within 64 accounts, the
+selected child witness, its oracle equation and a successful held comparison, public dispatch,
+ledger entry and the translated dispatcher all return that child’s ledger. -/
 theorem returned (q : Reads w l slot v r t sponsor xs fields bound) {c : Shell.Callee n}
     (o : Shell.Oracle w c)
     (inv : Shell.Invoked w c q.call (Shell.executeStored l v.idx q.stored))

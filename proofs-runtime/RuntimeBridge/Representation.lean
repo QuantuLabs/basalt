@@ -143,13 +143,13 @@ def word64 (v : Nat) : U64 := ⟨BitVec.ofNat 64 v⟩
 theorem word64_val {v : Nat} (fits : v < U64_LIMIT) : (word64 v).val = v :=
   Nat.mod_eq_of_lt fits
 
-/-- The SDK's supported integer threshold bytes. Other thresholds execute an unmodeled
-floating-point/native or panic/BPF branch; `none` outside this domain is not a Rust error claim. -/
+/-- The SDK’s two modeled integer threshold encodings. After the earlier validation checks pass,
+other thresholds use the native floating-point or BPF panic path. -/
 def RentSupported (bits : Nat) : Prop :=
   bits = 0x3ff0000000000000 ∨ bits = 0x4000000000000000
 
-/-- The exact ordered validation in Pinocchio 0.10.2. The second rate test is
-unreachable after the first `else`; keeping it here records the actual SDK behavior. -/
+/-- The supported-threshold model follows Pinocchio’s ordered checks and returns u64 words. The
+second rate test is unreachable after the first comparison. -/
 def sdkMinimum (rate : U64) (bits len : Nat) : Option U64 :=
   if len > 10485760 then none
   else if rate.val > 879598564933 then
@@ -179,7 +179,8 @@ def runtimeMinimum (rt : World) (len : Nat) : Option U64 :=
 theorem sdk_length_failure (rate : U64) (bits len : Nat) (large : 10485760 < len) :
     sdkMinimum rate bits len = none := by simp [sdkMinimum, large]
 
-/-- A non-default supported threshold does not acquire an invented rate cap. -/
+/-- For threshold one and length at most 10,485,760, the model returns the u64 word of (128 +
+length) times the rate. -/
 theorem sdk_threshold_one (rate : U64) (len : Nat) (size : len ≤ 10485760) :
     sdkMinimum rate 0x3ff0000000000000 len =
       some (word64 ((128 + len) * rate.val)) := by
@@ -192,7 +193,8 @@ theorem sdk_threshold_one (rate : U64) (len : Nat) (size : len ≤ 10485760) :
     · omega
     · simp
 
-/-- The current supported threshold requires the SDK's smaller rate bound. -/
+/-- For threshold two, length at most 10,485,760 and rate at most 879,598,564,933, the model returns
+the u64 word of twice (128 + length) times the rate. -/
 theorem sdk_threshold_two (rate : U64) (len : Nat) (size : len ≤ 10485760)
     (rateBound : rate.val ≤ 879598564933) :
     sdkMinimum rate 0x4000000000000000 len =
@@ -337,7 +339,7 @@ theorem rent_success (rt : World) (ks : List Pubkey) (u : ks.Nodup) (pid : Pubke
     (shellWorld rt ks u pid p).rent len = floor := by
   simp [Shell.World.rent, shellWorld, read, runtimeMinimum, product, sdk]
 
-/-- Positive reserves need an additional positivity premise; a successful SDK call may return zero. -/
+/-- A positive supported minimum and a fitting checked product yield a positive effective floor. -/
 theorem rent_positive (rt : World) (ks : List Pubkey) (u : ks.Nodup) (pid : Pubkey)
     (p : pid ≠ Ids.systemProgram) (len : Nat) (rate floor : U64) (bits : Nat)
     (read : readRent rt = some (rate, bits)) (supported : RentSupported bits)

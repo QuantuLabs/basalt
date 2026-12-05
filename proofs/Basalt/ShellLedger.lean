@@ -152,7 +152,8 @@ theorem Success.vault_resize (x : Success w c l slot) (i : Fin n)
       simpa only [Success.ledger, Authorized.ledger, put_here] using changed)
     exact ⟨rfl, rfl, h.2.2.1, by simpa [Success.ledger, Authorized.ledger] using h.2.2.2⟩
 
-/-- Payments retain a positive balance covering rent at the exit allocation. -/
+/-- For distinct vault and recipient indices, the withdrawal leaves a positive vault balance
+covering its effective floor at the exit data length. -/
 theorem Withdrawn.exit_rent {v r t sponsor : Ref n} (x : Withdrawn w l slot v r t sponsor) (d : v.idx ≠ r.idx) :
     0 < (x.ledger v.idx).lamports.val ∧
       (w.rent (x.ledger v.idx).data.length).val ≤ (x.ledger v.idx).lamports.val := by

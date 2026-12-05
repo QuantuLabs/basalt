@@ -100,7 +100,8 @@ private theorem payment_integrity (v r : Ref n) (paid : Paid) (data : Slice U8)
     · rw [paymentLedger_frame _ _ _ _ _ i hv hr] at owner size ⊢
       exact initial i owner size
 
-/-- Newly program-owned CPI outputs are zeroed by the runtime reassignment rule. -/
+/-- Execute preserves initial receipt integrity. Permitted.reassigned supplies zero-filled data for
+accounts newly assigned to Basalt. -/
 theorem Executed.integrity (x : Executed w c l slot v t g sponsor extras fields)
     (initial : Integrity w.crypto w.program l) : Integrity w.crypto w.program x.ledger := by
   intro i owner size
@@ -117,7 +118,8 @@ theorem Executed.integrity (x : Executed w c l slot v t g sponsor extras fields)
       exact Ne.symm old
     exact Or.inl (zero93 size (x.invoked.permitted.reassigned x.otherProgram i changed owner))
 
-/-- Aggregate integrity follows every actual successful handler's ledger. -/
+/-- Under ReceiptLayout, each successful handler preserves receipt integrity from its input ledger
+to its output. -/
 theorem Success.integrity (x : Success w c l slot) (layout : ReceiptLayout w.crypto)
     (initial : Integrity w.crypto w.program l) : Integrity w.crypto w.program x.ledger := by
   cases x with

@@ -207,7 +207,9 @@ theorem ReceiptChange.balances (change : ReceiptChange w l sponsor receipt)
     simpa [ReceiptChange.kind, ReceiptChange.ledger, distinct, closedReceipt] using
       Basalt.refund_exact refunded
 
-/-- Integrity follows actual start/step equations; close removes the receipt owner. -/
+/-- Given ReceiptLayout and initial receipt integrity, begin, advance and close preserve integrity.
+`Basalt.Shell.ReceiptChange.transition` gives the System owner after close for distinct sponsor and
+target indices. -/
 theorem ReceiptChange.integrity (change : ReceiptChange w l sponsor receipt)
     (layout : ReceiptLayout w.crypto) (initial : Integrity w.crypto w.program l) :
     Integrity w.crypto w.program change.ledger := by
@@ -310,7 +312,9 @@ theorem closeReceipt_kind (h : closeReceipt w l sponsor receipt fields = .ok cha
   rw [← same]
   rfl
 
-/-- The state installed by the handler is the output of its actual delegated operation. -/
+/-- For distinct sponsor and receipt indices, begin and advance install the bytes returned by start
+or step. Close gives the checked sponsor refund, an empty System-owned target and sponsor
+writability. -/
 theorem ReceiptChange.transition (change : ReceiptChange w l sponsor receipt)
     (distinct : sponsor.idx ≠ receipt.idx) :
     match change.kind with

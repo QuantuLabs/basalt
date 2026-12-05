@@ -144,7 +144,8 @@ theorem resolved_flags (f : MetaFlag count byte) (r : ResolvedMeta accounts coun
 
 /-- The maximum of 61 CPI account entries used by execute. -/
 @[simp] abbrev maxCpiAccounts : Nat := 61
-/-- The three fixed references plus the maximum CPI account count. -/
+/-- Execute accepts four fixed outer references and up to 60 further accounts. Its CPI limit is 61
+entries. -/
 @[simp] abbrev maxAccounts : Nat := 3 + maxCpiAccounts
 
 /-- The model’s two account limits equal the extracted CPI bound and the six-bit account index

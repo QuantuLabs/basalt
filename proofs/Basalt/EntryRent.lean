@@ -46,7 +46,8 @@ private theorem rent_filter_result (w : World n) {c : Callee n} (o : Oracle w c)
     simp only [hm, sumval] at mulspec
     simp [mulspec.1]
 
-/-- The extracted helper returns the effective floor of the represented account length. -/
+/-- For a representable length with 128 + length ≤ U64.max, the extracted helper returns the
+effective floor at that length. -/
 theorem rent_floor_result (w : World n) {c : Callee n} (o : Oracle w c)
     (slot : U64) (first : Option (Fin n)) (l : Ledger n) (len : Usize)
     (bound : 128 + len.val ≤ U64.max) :
@@ -79,7 +80,8 @@ theorem rent_read_failure (w : World n) {c : Callee n} (o : Oracle w c)
     basalt.core.option.Option.filter, basalt.core.option.Option.and_then,
     core.option.Option.unwrap_or]
 
-/-- An overflowing storage charge gives a zero floor. -/
+/-- For an available rate and 128 + length ≤ U64.max, the floor is zero when (128 + length) times
+that rate exceeds U64.max. -/
 theorem rent_product_overflow (w : World n) {c : Callee n} (o : Oracle w c)
     (slot : U64) (first : Option (Fin n)) (l : Ledger n) (len : Usize) (rate : U64)
     (bound : 128 + len.val ≤ U64.max) (hr : w.rentRate = some rate)
@@ -88,7 +90,8 @@ theorem rent_product_overflow (w : World n) {c : Callee n} (o : Oracle w c)
   rw [rent_floor_result w o slot first l len bound]
   simp [World.rent, hr, Nat.not_le.mpr hp]
 
-/-- A refused SDK minimum gives a zero floor. -/
+/-- For an available rate and 128 + length ≤ U64.max, an unavailable SDK minimum gives a zero floor.
+-/
 theorem rent_minimum_failure (w : World n) {c : Callee n} (o : Oracle w c)
     (slot : U64) (first : Option (Fin n)) (l : Ledger n) (len : Usize) (rate : U64)
     (bound : 128 + len.val ≤ U64.max) (hr : w.rentRate = some rate)
@@ -97,7 +100,8 @@ theorem rent_minimum_failure (w : World n) {c : Callee n} (o : Oracle w c)
   rw [rent_floor_result w o slot first l len bound]
   simp [World.rent, hr, hm]
 
-/-- A successful read, product and SDK minimum give the reported floor. -/
+/-- When 128 + length ≤ U64.max, the rate is available and its product with 128 + length fits a u64,
+the helper returns the available SDK minimum. -/
 theorem rent_floor_success (w : World n) {c : Callee n} (o : Oracle w c)
     (slot : U64) (first : Option (Fin n)) (l : Ledger n) (len : Usize)
     (rate floor : U64) (bound : 128 + len.val ≤ U64.max)
