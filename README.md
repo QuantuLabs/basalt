@@ -89,10 +89,7 @@ cargo build --release --locked -p basalt   # binary at cli/target/release/basalt
 start it creates the wallet key and a fee key in `~/.basalt`.
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/wallet-dark.svg">
-    <img alt="The Basalt wallet screen on mainnet" src="docs/wallet-light.svg" width="640">
-  </picture>
+  <img alt="The Basalt wallet screen on mainnet" src="docs/wallet.png" width="640">
 </p>
 
 - **Receiving** is an ordinary transfer: send SOL to the wallet address.
