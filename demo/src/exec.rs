@@ -1,5 +1,6 @@
 use super::*;
 use sol::{domain, put};
+use solana_system_interface::instruction::create_account_with_seed;
 
 const TOKEN: Address = address!("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
 const TOKEN_2022: Address = address!("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb");
@@ -110,6 +111,7 @@ pub(super) fn run(demo: &mut Demo, key: &SlhKey, other: &SlhKey, core: bool, pro
     demo.group("E_refusals", |demo| refusals(demo, key, other, probe));
     demo.group("G_domains", |demo| domains(demo, key));
     demo.group("V_receipt_named", |demo| receipt_named(demo, key));
+    demo.group("N_entry_rules", |demo| entry_rules(demo, key));
 }
 
 fn tokens(demo: &mut Demo, key: &SlhKey, core: bool) -> Result<()> {
@@ -403,4 +405,85 @@ fn receipt_named(demo: &mut Demo, key: &SlhKey) -> Result<()> {
     other.accounts[2] = ro(plain);
     demo.reject_ix("V_initialize_other_system_address", other, IncorrectProgramId, &[fresh.address, plain])?;
     demo.initialize("V_initialize_system_program", fresh, DEPOSIT)
+}
+
+fn sysvar(demo: &mut Demo, id: Address, edit: impl FnOnce(&mut Vec<u8>)) -> Result<solana_account::Account> {
+    let normal = demo.svm.get_account(&id).ok_or("sysvar missing")?;
+    let mut changed = normal.clone();
+    edit(&mut changed.data);
+    demo.svm.set_account(id, changed).map_err(|e| format!("{e:?}"))?;
+    Ok(normal)
+}
+
+/// N: the three-account withdraw, the slot read, any account at a sponsor's derived address, no executable-flag test.
+fn entry_rules(demo: &mut Demo, key: &SlhKey) -> Result<()> {
+    let payer = demo.payer.pubkey();
+    let a = Keypair::new();
+    let sa = a.pubkey();
+    demo.svm.airdrop(&sa, 1_000_000_000).map_err(|e| format!("{e:?}"))?;
+    let wallet = sol::vault(demo, "N", 0x80, key)?;
+    let t = [wallet.address, sa];
+    let three = |r: Address, n: u64, signer: bool| {
+        ix(1, &[&AMOUNT.to_le_bytes(), &n.to_le_bytes(), &EXPIRY.to_le_bytes()], vec![rw(wallet.address), AccountMeta::new(sa, signer), ro(r)])
+    };
+    let r = Receipt::new(payer, "basalt-recpt-N41");
+    key.wallet(&r, &wallet.withdrawal_digest(sa, sa, AMOUNT, 0, EXPIRY))?.verify(demo, "N_d4_verify")?;
+    demo.reject_ix("N_d4_three_accounts_recipient_unsigned_refused", three(r.address, 0, false), MissingRequiredSignature, &t)?;
+    let four = wallet.withdraw(r.address, sa, sa, AMOUNT, 0, EXPIRY);
+    demo.reject("N_d4_four_accounts_recipient_is_sponsor_refused", Tx::v1(&[four]).cosigned(&[&a]), InvalidArgument, &t)?;
+    let before = demo.balance(sa);
+    demo.accept("N_d4_three_accounts_recipient_signing_accepted", Tx::v1(&[three(r.address, 0, true)]).cosigned(&[&a]), |demo, _| {
+        wallet.check(demo, DEPOSIT - AMOUNT, 1, None)?;
+        equal(demo.balance(sa), before + AMOUNT).map(|_| Value::Null)
+    })?;
+    let rp = Receipt::new(payer, "basalt-recpt-N42");
+    key.wallet(&rp, &wallet.withdrawal_digest(payer, sa, AMOUNT, 1, EXPIRY))?.verify(demo, "N_d4_other_sponsor_verify")?;
+    demo.reject("N_d4_three_accounts_other_sponsor_signed_refused", Tx::v1(&[three(rp.address, 1, true)]).cosigned(&[&a]), Custom(1), &t)?;
+
+    let s2 = Receipt::new(payer, "basalt-recpt-N81");
+    key.wallet(&s2, &wallet.withdrawal_digest(payer, sa, AMOUNT, 1, EXPIRY))?.verify(demo, "N_a8_other_seed_verify")?;
+    demo.accept("N_a8_same_sponsor_other_seed_accepted", Tx::v1(&[wallet.withdraw(s2.address, payer, sa, AMOUNT, 1, EXPIRY)]), |demo, _| {
+        wallet.check(demo, DEPOSIT - 2 * AMOUNT, 2, None).map(|_| Value::Null)
+    })?;
+    let memo = Call { target: MEMO, metas: vec![3 | S], data: b"N".to_vec(), extra: vec![] };
+    let rc = Receipt::new(payer, "basalt-recpt-N82");
+    let call = memo.ix(&wallet, &rc, 2, EXPIRY);
+    key.wallet(&rc, &wallet.execute_digest(&call))?.verify(demo, "N_a8_sponsor_call_verify")?;
+    demo.accept("N_a8_sponsor_as_call_signer_accepted", Tx::v1(&[call]), move |demo, meta| {
+        equal(wallet.nonce(demo)?, 3)?;
+        equal(meta.logs.iter().any(|l| l.ends_with(&payer.to_string())), true).map(|_| Value::Null)
+    })?;
+
+    let clock = address!("SysvarC1ock11111111111111111111111111111111");
+    let rk = Receipt::new(payer, "basalt-recpt-N61");
+    key.wallet(&rk, &wallet.withdrawal_digest(payer, sa, AMOUNT, 3, EXPIRY))?.verify(demo, "N_d6_verify")?;
+    let normal = sysvar(demo, clock, |d| d[8..40].fill(0xff))?;
+    let result = demo.accept("N_d6_clock_bytes_after_slot_ignored", Tx::v1(&[wallet.withdraw(rk.address, payer, sa, AMOUNT, 3, EXPIRY)]), |demo, _| {
+        wallet.check(demo, DEPOSIT - 3 * AMOUNT, 4, None).map(|_| Value::Null)
+    });
+    demo.svm.set_account(clock, normal).map_err(|e| format!("{e:?}"))?;
+    result?;
+
+    let p = key.wallet(&r, &wallet.withdrawal_digest(payer, sa, AMOUNT, 4, EXPIRY))?;
+    for (i, len) in [0usize, 92, 94].into_iter().enumerate() {
+        let w = Receipt::new(payer, &format!("basalt-recpt-N7{i}"));
+        demo.send(&format!("N_d7_create_{len}"), &[create_account_with_seed(&payer, &w.address, &payer, &w.seed, demo.rent(len), len as u64, &BASALT)])?;
+        let tw = [w.address];
+        let q = wallet::Proof { receipt: &w, key: p.key, context: p.context.clone(), message: p.message.clone(), signature: p.signature.clone() };
+        demo.reject_ix(&format!("N_d7_begin_{len}_refused"), q.begin(), InvalidAccountData, &tw)?;
+        demo.reject_ix(&format!("N_d7_advance_{len}_refused"), q.advance(0, 1), InvalidAccountData, &tw)?;
+        let (before, rent) = (demo.balance(payer), demo.rent(len));
+        demo.accept(&format!("N_d7_close_{len}_accepted"), Tx::v1(&[w.close()]), move |demo, meta| {
+            equal(demo.svm.get_account(&w.address).map(|a| a.lamports).unwrap_or(0), 0)?;
+            equal(demo.balance(payer) + meta.fee, before + rent).map(|_| Value::Null)
+        })?;
+    }
+
+    let rx = Receipt::new(payer, "basalt-recpt-N80");
+    key.wallet(&rx, &wallet.withdrawal_digest(payer, MEMO, AMOUNT, 4, EXPIRY))?.verify(demo, "N_d8_verify")?;
+    let before = demo.balance(MEMO);
+    demo.accept("N_d8_withdraw_to_executable_recipient_accepted", Tx::v1(&[wallet.withdraw(rx.address, payer, MEMO, AMOUNT, 4, EXPIRY)]), |demo, _| {
+        wallet.check(demo, DEPOSIT - 4 * AMOUNT, 5, None)?;
+        equal(demo.balance(MEMO), before + AMOUNT).map(|_| Value::Null)
+    })
 }

@@ -35,16 +35,16 @@ only through the sponsor that signs the instruction.
 ## Instructions
 
 The first data byte selects the instruction. Account counts are exact, except
-the 0 to 60 call accounts of `execute`, and an account appears once in the
-list.
+for the two forms of `withdraw` and the 0 to 60 call accounts of `execute`, and
+an account appears once in the list.
 
 | Op | Name | Accounts | Data |
 | --- | --- | --- | --- |
 | 0 | `initialize` | payer (signer, writable), vault (writable), System program | domain, key |
-| 1 | `withdraw` | vault (writable), recipient (writable), receipt, sponsor (signer) | amount, nonce, expiry |
+| 1 | `withdraw` | vault (writable), recipient (writable), receipt, sponsor (signer); or vault (writable), recipient (writable, signer), receipt, the recipient being the sponsor | amount, nonce, expiry |
 | 2 | `authorize` | vault (writable), receipt, sponsor (signer) | nonce, expiry, head |
 | 3 | `claim` | vault (writable), recipient (writable) | amount, nonce, next |
-| 4 | `execute` | vault (writable), receipt, target program, sponsor (signer), up to 60 more | nonce, expiry, count, one byte per call account, call data |
+| 4 | `execute` | vault (writable), receipt, target program, sponsor (signer), 0 to 60 call accounts | nonce, expiry, count, one byte per call account, call data |
 | 5 | `begin` | sponsor (signer), receipt (writable) | seed, key, signature head (2,928 bytes), context length, context, message |
 | 6 | `advance` | sponsor (signer), receipt (writable) | seed, one or more whole layers (704 bytes each) |
 | 7 | `close` | sponsor (signer, writable), receipt (writable) | seed |
@@ -105,8 +105,9 @@ Each call-account byte holds an index into the instruction's account list in
 bits 0 to 5, indexes 0 to 63 (0 is the vault, 1 the receipt, 2 the target, 3
 the sponsor, 4 onward the further accounts), the writable flag in bit 6 and the signer flag in bit 7. The flags
 hashed after each address are writable + 2 × signer. Two bytes that name the
-same account are identical. The target is not Basalt; the runtime refuses a call
-to an account that is not a program.
+same account are identical. Outer accounts of `execute` that no call byte
+names are ignored. The target is not Basalt; the runtime refuses a call to an
+account that is not a program.
 
 The nonce advances and the plan clears before the call. After it, the vault
 holds at least the lamports it held before. A failed call reverts the whole
@@ -115,8 +116,8 @@ instruction.
 The signature authorizes that one call at the state it executes in. What the
 target does with accounts it owns follows the target's rules: a token
 delegate, a freeze authority or a Core plugin keeps the powers its program
-gives it. An account flagged as signer that also signed the transaction lends
-that signature to the target.
+gives it. Every signer of the transaction that a call byte flags as signer is
+passed as signer to the call.
 
 ## Ordered payments
 
@@ -131,8 +132,10 @@ uses the authorization nonce plus one.
 The first plan extends the vault from 81 to 121 bytes, and the balance must
 cover the rent of 121 bytes. The vault stays at 121 bytes afterwards and keeps
 that rent minimum. A zero head cancels. A new `authorize` at the current nonce
-replaces the plan. A cancellation or replacement applies to the links not yet
-claimed: a claim that lands first is paid. Claims stop at the signed expiry.
+replaces the plan. Every payment of a plan can be claimed from the slot the
+plan is installed, any number of them in one transaction, and each claim spends
+the request number, so a cancellation or replacement can arrive after the
+claims and is then refused. Claims stop at the signed expiry.
 A withdrawal or an `execute` also clears the plan, and the client says so
 before it asks. A claim needs the vault address and a fee key, not the wallet
 key.
@@ -164,7 +167,8 @@ The client makes a direct withdrawal in three transactions signed by the
 sponsor alone: create the receipt and `begin`; `advance`; then `advance`,
 `withdraw` and `close`. Any other split into whole layers is valid.
 Only the sponsor whose address derives the receipt can start it, advance it or
-close it, and closing returns all its lamports to that sponsor.
+close it, and closing returns all its lamports to that sponsor. `close` takes
+any account Basalt owns at that address, whatever its length.
 
 `withdraw`, `authorize` and `execute` accept a receipt owned by Basalt, at
 stage 8, for the vault's key, whose binding is that of the current request
@@ -196,6 +200,18 @@ given. On mainnet it also compares the program bytes with the digest it was
 built with before each send. Until the final release removes it, the upgrade
 authority can upgrade the program on both networks.
 
+## What the program relies on
+
+The program bytes rely on these for as long as they run: the slot, read as the
+first 8 bytes of the Clock sysvar; the rent minimum, read from the Rent sysvar,
+and when that read or the minimum fails the floor is 0 and the runtime's own
+rent rule decides what an account must keep; the syscalls `sol_get_sysvar`,
+`sol_sha256`, `sol_create_program_address`, `sol_try_find_program_address`,
+`sol_invoke_signed_c`, `sol_memcpy_`, `sol_memset_` and `sol_panic_`; SBPF v3
+under the upgradeable loader; a transaction format that carries 3,025 bytes of
+instruction data in one piece (the `begin` of a wallet signature); and the
+System program's `Transfer`, `Allocate` and `Assign` to open a wallet.
+
 ## Verification scope
 
 The decisions and arithmetic of `withdraw`, `authorize`, `claim` and `execute`,
@@ -206,7 +222,7 @@ sources, extracted with Aeneas. The program's dispatcher and its eight
 handlers are extracted the same way and proved equal to the ledger model of
 initialization and account effects on every input
 (`Basalt.EntryLedger.raw_eq_dispatch`). Outside the proofs remain the
-210-line adapter to the Solana SDK, the compiler and the runtime; for
+209-line adapter to the Solana SDK, the compiler and the runtime; for
 `close`, `withdraw` and `claim` the runtime is covered by the bridge in
 [proofs-runtime](proofs-runtime/TRUST.md). Wallet
 [theorems](proofs/THEOREMS.md) and [assumptions](proofs/TRUST.md),

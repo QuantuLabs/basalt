@@ -56,7 +56,7 @@ fn refusals(demo: &mut Demo, key: &SlhKey, other: &SlhKey) -> Result<()> {
     extra.accounts.push(ro(elsewhere));
     demo.reject_ix("B_extra_account", extra, InvalidArgument, &t)?;
     let mut missing = w(AMOUNT, 0, EXPIRY);
-    missing.accounts.pop();
+    missing.accounts.truncate(2);
     demo.reject_ix("B_missing_account", missing, InvalidArgument, &t)?;
     let verified = r.data(demo).ok_or("receipt missing")?;
     for (label, owner, data) in [

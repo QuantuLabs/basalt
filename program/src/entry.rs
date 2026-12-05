@@ -1,10 +1,7 @@
 use basalt_core::{
     self as logic, Payment, Refusal, Scope, Vault, MAX_CPI_ACCOUNTS, PLAN_VAULT_LEN, VAULT_LEN,
 };
-use basalt_slh::{
-    receipt::{Fault, RECEIPT_LEN},
-    HEAD_LEN,
-};
+use basalt_slh::{receipt::Fault, HEAD_LEN};
 use pinocchio::error::ProgramError;
 
 pub(crate) type ResultOf<T> = Result<T, ProgramError>;
@@ -33,7 +30,6 @@ pub(crate) trait Runtime<'a> {
     fn program_id(&self) -> &[u8; 32];
     fn address<'v>(&self, account: &'v Self::Account) -> &'v [u8; 32];
     fn writable(&self, account: &Self::Account) -> bool;
-    fn executable(&self, account: &Self::Account) -> bool;
     fn owned(&self, account: &Self::Account) -> bool;
     fn data_len(&self, account: &Self::Account) -> usize;
     fn lamports(&self, account: &Self::Account) -> u64;
@@ -128,6 +124,14 @@ pub(crate) fn dispatch<'a, H: Runtime<'a>>(
             &accounts[3],
             fields,
         ),
+        (1, 3) => withdraw(
+            h,
+            &accounts[0],
+            &accounts[1],
+            &accounts[2],
+            &accounts[1],
+            fields,
+        ),
         (2, 3) => authorize(h, &accounts[0], &accounts[1], &accounts[2], fields),
         (3, 2) => claim(h, &accounts[0], &accounts[1], fields),
         (4, 4..) => execute(
@@ -179,7 +183,7 @@ impl Loaded {
 
 /// Accept only a vault this program initialized, then decode it.
 fn load<'a, H: Runtime<'a>>(h: &mut H, account: &'a H::Account) -> Result<Loaded, ProgramError> {
-    if !h.owned(account) || h.executable(account) {
+    if !h.owned(account) {
         return Err(ProgramError::InvalidAccountData);
     }
     let guard = h.borrow(account)?;
@@ -239,7 +243,7 @@ fn signed<'a, H: Runtime<'a>>(
 }
 
 fn payee<'a, H: Runtime<'a>>(h: &H, vault: &H::Account, recipient: &H::Account) -> Done {
-    if !h.writable(vault) || !h.writable(recipient) || h.executable(recipient) {
+    if !h.writable(vault) || !h.writable(recipient) {
         return Err(ProgramError::InvalidArgument);
     }
     Ok(())
@@ -250,6 +254,12 @@ fn sponsor_signs<'a, H: Runtime<'a>>(h: &H, sponsor: &H::Account) -> Done {
         return Err(ProgramError::MissingRequiredSignature);
     }
     Ok(())
+}
+
+fn rent_floor<'a, H: Runtime<'a>>(h: &H, length: usize) -> u64 {
+    h.rent()
+        .and_then(|rent| h.minimum(&rent, length))
+        .unwrap_or(0)
 }
 
 fn word(bytes: &[u8]) -> ResultOf<u64> {
@@ -285,7 +295,7 @@ fn withdraw<'a, H: Runtime<'a>>(
         amount,
         nonce,
         recipient_lamports: h.lamports(recipient),
-        rent_floor: h.minimum(&h.rent()?, h.data_len(vault))?,
+        rent_floor: rent_floor(h, h.data_len(vault)),
     };
     let signed = signed(h, receipt, &loaded.key, &[&message])?;
     let paid =
@@ -469,7 +479,7 @@ fn initialize<'a, H: Runtime<'a>>(
     if h.address(system) != h.system_id() {
         return Err(ProgramError::IncorrectProgramId);
     }
-    if !h.system_owned(vault) || h.data_len(vault) != 0 || h.executable(vault) {
+    if !h.system_owned(vault) || h.data_len(vault) != 0 {
         return Err(ProgramError::InvalidAccountData);
     }
     if *domain == [0; 32] || *key == [0; 32] {
@@ -484,7 +494,7 @@ fn initialize<'a, H: Runtime<'a>>(
 
     let bump = [bump];
     let seeds: [&[u8]; 4] = [SEED, domain, key, &bump];
-    let rent = h.minimum(&h.rent()?, VAULT_LEN)?.max(1);
+    let rent = rent_floor(h, VAULT_LEN).max(1);
     let top_up = rent.saturating_sub(h.lamports(vault));
     if top_up > 0 {
         h.transfer(payer, vault, top_up)?;
@@ -542,7 +552,7 @@ fn authorize<'a, H: Runtime<'a>>(
         expiry,
         head,
         h.clock()?,
-        h.minimum(&h.rent()?, PLAN_VAULT_LEN)?,
+        rent_floor(h, PLAN_VAULT_LEN),
         signed,
     )
     .map_err(refuse)?;
@@ -573,7 +583,7 @@ fn claim<'a, H: Runtime<'a>>(
         amount,
         nonce,
         recipient_lamports: h.lamports(recipient),
-        rent_floor: h.minimum(&h.rent()?, h.data_len(vault))?,
+        rent_floor: rent_floor(h, h.data_len(vault)),
     };
     let paid = logic::claim(
         &loaded.vault,
@@ -610,7 +620,7 @@ fn sponsored<'a, H: Runtime<'a>>(
     if !h.writable(receipt) {
         return Err(ProgramError::InvalidArgument);
     }
-    if !h.owned(receipt) || h.data_len(receipt) != RECEIPT_LEN || h.executable(receipt) {
+    if !h.owned(receipt) {
         return Err(ProgramError::InvalidAccountData);
     }
     let derived = h.hash(&[h.address(sponsor), seed, h.program_id()]);
@@ -682,4 +692,131 @@ fn close<'a, H: Runtime<'a>>(
         logic::refund(h.lamports(sponsor), h.lamports(receipt)).map_err(refuse)?,
     );
     h.close_account(receipt)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Host(ResultOf<u64>, ResultOf<u64>);
+
+    impl<'a> Runtime<'a> for Host {
+        type Account = ();
+        type Call = ();
+        type Rent = u64;
+        type ReadGuard = ();
+        type WriteGuard = ();
+        fn rent(&self) -> ResultOf<u64> {
+            self.0.clone()
+        }
+        fn minimum(&self, _: &u64, _: usize) -> ResultOf<u64> {
+            self.1.clone()
+        }
+        fn program_id(&self) -> &[u8; 32] {
+            unimplemented!()
+        }
+        fn address<'v>(&self, _: &'v ()) -> &'v [u8; 32] {
+            unimplemented!()
+        }
+        fn writable(&self, _: &()) -> bool {
+            unimplemented!()
+        }
+        fn owned(&self, _: &()) -> bool {
+            unimplemented!()
+        }
+        fn data_len(&self, _: &()) -> usize {
+            unimplemented!()
+        }
+        fn lamports(&self, _: &()) -> u64 {
+            unimplemented!()
+        }
+        fn set_lamports(&mut self, _: &(), _: u64) {
+            unimplemented!()
+        }
+        fn borrow(&mut self, _: &'a ()) -> ResultOf<()> {
+            unimplemented!()
+        }
+        fn bytes(_: &()) -> &[u8] {
+            unimplemented!()
+        }
+        fn release(&mut self, _: ()) {
+            unimplemented!()
+        }
+        fn borrow_mut(&mut self, _: &'a ()) -> ResultOf<()> {
+            unimplemented!()
+        }
+        fn bytes_mut(_: &mut ()) -> &mut [u8] {
+            unimplemented!()
+        }
+        fn release_mut(&mut self, _: ()) {
+            unimplemented!()
+        }
+        fn clock(&self) -> ResultOf<u64> {
+            unimplemented!()
+        }
+        fn derive(&self, _: &[&[u8]]) -> Option<[u8; 32]> {
+            unimplemented!()
+        }
+        fn hash(&self, _: &[&[u8]]) -> [u8; 32] {
+            unimplemented!()
+        }
+        fn binding(&self, _: &[u8], _: &[u8]) -> Option<[u8; 32]> {
+            unimplemented!()
+        }
+        fn proves(_: &[u8], _: &[u8; 32], _: &[u8; 32]) -> bool {
+            unimplemented!()
+        }
+        fn call_accounts(_: &'a ()) {}
+        fn put_meta(_: &mut (), _: usize, _: &'a (), _: bool, _: bool) {}
+        fn invoke(&mut self, _: &(), _: &(), _: usize, _: &[u8], _: &[&[u8]; 4]) -> Done {
+            unimplemented!()
+        }
+        fn signer(&self, _: &()) -> bool {
+            unimplemented!()
+        }
+        fn system_id(&self) -> &[u8; 32] {
+            unimplemented!()
+        }
+        fn system_owned(&self, _: &()) -> bool {
+            unimplemented!()
+        }
+        fn find(&self, _: &[&[u8]]) -> Option<([u8; 32], u8)> {
+            unimplemented!()
+        }
+        fn resize(&mut self, _: &(), _: usize) -> Done {
+            unimplemented!()
+        }
+        fn transfer(&mut self, _: &(), _: &(), _: u64) -> Done {
+            unimplemented!()
+        }
+        fn allocate(&mut self, _: &(), _: u64, _: &[&[u8]; 4]) -> Done {
+            unimplemented!()
+        }
+        fn assign(&mut self, _: &(), _: &[&[u8]; 4]) -> Done {
+            unimplemented!()
+        }
+        fn close_account(&mut self, _: &()) -> Done {
+            unimplemented!()
+        }
+        fn receipt_start(_: &mut [u8], _: &[u8; 32], _: &[u8], _: &[u8], _: &[u8]) -> Done {
+            unimplemented!()
+        }
+        fn receipt_step(_: &mut [u8], _: &[u8]) -> Done {
+            unimplemented!()
+        }
+    }
+
+    #[test]
+    fn rent_floor_is_zero_when_the_minimum_cannot_be_read() {
+        let failed = || Err(ProgramError::UnsupportedSysvar);
+        assert_eq!(rent_floor(&Host(failed(), Ok(7)), VAULT_LEN), 0);
+        assert_eq!(
+            rent_floor(&Host(Ok(1), Err(ProgramError::InvalidArgument)), VAULT_LEN),
+            0
+        );
+        assert_eq!(
+            rent_floor(&Host(Ok(1), Ok(1_461_600)), VAULT_LEN),
+            1_461_600
+        );
+    }
 }

@@ -47,7 +47,7 @@ fn separation(demo: &mut Demo, key: &SlhKey) -> Result<()> {
         let other = as_signer(ix.clone(), stranger.pubkey());
         demo.reject(&format!("C_{name}_other_signer"), Tx::v1(&[other]).cosigned(&[&stranger]), InvalidSeeds, &t)?;
         demo.reject_ix(&format!("C_{name}_wrong_seed"), with_seed(ix.clone()), InvalidSeeds, &t)?;
-        demo.reject_ix(&format!("C_{name}_vault_as_receipt"), with_receipt(ix, wallet.address), InvalidAccountData, &t)?;
+        demo.reject_ix(&format!("C_{name}_vault_as_receipt"), with_receipt(ix, wallet.address), InvalidSeeds, &t)?;
     }
     let seed = r.seed.as_bytes();
     for (name, len) in [("0", 0), ("703", LAYER - 1), ("705", LAYER + 1)] {
