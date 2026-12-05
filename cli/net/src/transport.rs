@@ -470,14 +470,14 @@ impl Rpc {
 
     /// The endpoint and the genesis hash already read from it, when both are known.
     fn chain(&self) -> Option<String> {
-        let (endpoint, _) = self.paced()?;
+        let (_, host, port, _) = self.target().ok()?;
         let key = (
             format!("{:?}", self.target().ok()),
             "getGenesisHash".to_string(),
             py_json(&json!([])),
         );
         let genesis = kept().lock().unwrap().get(&key)?.as_str()?.to_string();
-        Some(format!("{endpoint} {genesis}"))
+        Some(format!("{host}-{port} {genesis}"))
     }
 
     /// A client for this profile; nothing is sent until the first call.
@@ -800,6 +800,21 @@ mod tests {
         assert_eq!(floor(&rpc), None);
         kept().lock().unwrap().remove(&key);
         assert_eq!(rpc.chain(), None);
+    }
+
+    #[test]
+    fn the_local_profile_keeps_a_floor() {
+        let rpc = Rpc::new(crate::local());
+        let key = (
+            format!("{:?}", rpc.target().ok()),
+            "getGenesisHash".to_string(),
+            py_json(&json!([])),
+        );
+        kept().lock().unwrap().insert(key.clone(), json!("L"));
+        rpc.confirmed_in(70);
+        let floor = floors().lock().unwrap().get(&rpc.chain().unwrap()).copied();
+        kept().lock().unwrap().remove(&key);
+        assert_eq!(floor, Some(70));
     }
 
     #[test]

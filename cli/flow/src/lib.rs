@@ -373,6 +373,7 @@ pub fn steps_one_two(
         Err(Fault::Refused { failure, .. }) if fast && failure == receipt_race() => {
             if let Some(sent) = &two {
                 paid.push(sent.clone());
+                stop::paid(paid);
             }
             confirmed(rpc, &one, "step 1")?;
             check_expiry(rpc, expiry)?;
@@ -430,6 +431,9 @@ pub fn burst(
         if !failure.is_null() {
             paid.push(signature.clone());
         }
+    }
+    if !paid.is_empty() {
+        stop::paid(paid);
     }
     if !failures[0].is_null() {
         return Err(failed("Step 1", &one, failures[0]));

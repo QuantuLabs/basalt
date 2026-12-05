@@ -196,4 +196,18 @@ if __name__ == "__main__":
         os.symlink(fees, pending)
         assert text(lambda: localnet.read_pending(pending)) == refused
         os.unlink(pending)
+        answers = []
+
+        def stub(method, params, *rest):
+            if method == "getSignatureStatuses":
+                return {"value": [{"confirmationStatus": "confirmed", "slot": 400001, "err": None}]}
+            return answers.pop(0)
+        account = {"owner": str(payer.pubkey()), "lamports": 1, "data": ["", "base64"], "executable": False}
+        with patch.object(localnet, "BEHIND_PAUSE", 0):
+            localnet._wait(stub, ["S"])
+            answers[:] = [{"context": {"slot": 400000}, "value": None}, {"context": {"slot": 400001}, "value": account}]
+            assert localnet.read_account(stub, payer.pubkey())[2] == 1 and not answers
+            answers[:] = [{"context": {"slot": 400000}, "value": None}] * (localnet.BEHIND_READS + 1)
+            assert text(lambda: localnet.read_account(stub, payer.pubkey())) == localnet.BEHIND and not answers
+        localnet._FLOORS.clear()
     print("Basalt client self-test passed")

@@ -196,10 +196,30 @@ def _rpc_once(profile: Profile, method: str, params: list[Any], timeout: float) 
 PROGRAM_ACCOUNT = "a program account"
 
 
+_FLOORS = {}
+BEHIND_READS = 5
+BEHIND_PAUSE = 0.4
+BEHIND = "The endpoint has not caught up yet: run ./basalt assets in a moment."
+
+
+def _endpoint(rpc):
+    return getattr(rpc, "args", (LOCAL,))[0].endpoint
+
+
 def read_account(rpc, address: Pubkey) -> tuple[str, bytes, int] | None:
+    """Reads an account from a slot no earlier than the latest confirmation this process saw on the endpoint."""
+    floor = _FLOORS.get(_endpoint(rpc), 0)
     try:
         options = {**COMMITMENT, "encoding": "base64"}
-        account = rpc("getAccountInfo", [str(address), options])["value"]
+        for left in range(BEHIND_READS, -1, -1):
+            found = rpc("getAccountInfo", [str(address), options])
+            slot = found.get("context", {}).get("slot") if floor else None
+            if not floor or (type(slot) is int and slot >= floor):
+                break
+            if not left:
+                raise ValueError(BEHIND)
+            time.sleep(BEHIND_PAUSE)
+        account = found["value"]
         if account is None:
             return None
         data = account["data"]
@@ -214,7 +234,9 @@ def read_account(rpc, address: Pubkey) -> tuple[str, bytes, int] | None:
                 or not 0 <= balance < U64_LIMIT):
             raise ValueError("invalid account fields")
         return owner, base64.b64decode(encoded, validate=True), balance
-    except (KeyError, TypeError, ValueError) as error:
+    except (KeyError, TypeError, ValueError, AttributeError) as error:
+        if error.args == (BEHIND,):
+            raise
         raise ValueError(f"could not read account {address}: {error}") from error
 
 
@@ -424,6 +446,9 @@ def _wait(rpc, signatures, *, processed=False):
                                           or "err" not in value):
                     raise ValueError("invalid RPC signature status")
             if all(value is not None and value["confirmationStatus"] in ready for value in values):
+                slots = [value["slot"] for value in values if value["confirmationStatus"] != "processed"]
+                if slots:
+                    _FLOORS[endpoint] = max(_FLOORS.get(endpoint, 0), *slots)
                 return values
             if time.monotonic() >= resend:
                 unseen = [signature for signature, value in zip(signatures, values) if value is None]
