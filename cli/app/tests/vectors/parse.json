@@ -386,7 +386,7 @@
    "5"
   ],
   "stdout": "",
-  "stderr": "Error. Could not open /nonexistent-basalt-home/.basalt/key.pem. Check the path or run ./basalt new.\n",
+  "stderr": "Error. Could not read the network response. Check the network and try again.\n",
   "exit_code": 2
  },
  {

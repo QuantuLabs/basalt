@@ -110,7 +110,7 @@ pub(super) fn run(demo: &mut Demo, key: &SlhKey, other: &SlhKey, core: bool, pro
     demo.group("E_execute", |demo| tokens(demo, key, core));
     demo.group("E_refusals", |demo| refusals(demo, key, other, probe));
     demo.group("G_domains", |demo| domains(demo, key));
-    demo.group("V_receipt_named", |demo| receipt_named(demo, key));
+    demo.group("V_sponsor_named", |demo| sponsor_named(demo, key));
     demo.group("N_entry_rules", |demo| entry_rules(demo, key));
 }
 
@@ -342,7 +342,7 @@ fn domains(demo: &mut Demo, key: &SlhKey) -> Result<()> {
 }
 
 /// V: a signature names the fee key that must sign the transaction that acts on it; the target and System program are checked by address only.
-fn receipt_named(demo: &mut Demo, key: &SlhKey) -> Result<()> {
+fn sponsor_named(demo: &mut Demo, key: &SlhKey) -> Result<()> {
     let payer = demo.payer.pubkey();
     let wallet = sol::vault(demo, "V", 0x71, key)?;
     let recipient = Keypair::new().pubkey();
@@ -445,7 +445,9 @@ fn entry_rules(demo: &mut Demo, key: &SlhKey) -> Result<()> {
     let r = Receipt::new(payer, "basalt-recpt-N41");
     key.wallet(&r, &wallet.withdrawal_digest(sa, sa, AMOUNT, 0, EXPIRY))?.verify(demo, "N_d4_verify")?;
     demo.reject_ix("N_d4_three_accounts_recipient_unsigned_refused", three(r.address, 0, false), MissingRequiredSignature, &t)?;
-    let four = wallet.withdraw(r.address, sa, sa, AMOUNT, 0, EXPIRY);
+    equal(wallet.withdraw(r.address, sa, sa, AMOUNT, 0, EXPIRY), three(r.address, 0, true))?;
+    let mut four = wallet.withdraw(r.address, sa, sa, AMOUNT, 0, EXPIRY);
+    four.accounts.push(AccountMeta::new_readonly(sa, true));
     demo.reject("N_d4_four_accounts_recipient_is_sponsor_refused", Tx::v1(&[four]).cosigned(&[&a]), InvalidArgument, &t)?;
     let before = demo.balance(sa);
     demo.accept("N_d4_three_accounts_recipient_signing_accepted", Tx::v1(&[three(r.address, 0, true)]).cosigned(&[&a]), |demo, _| {
@@ -453,11 +455,13 @@ fn entry_rules(demo: &mut Demo, key: &SlhKey) -> Result<()> {
         equal(demo.balance(sa), before + AMOUNT).map(|_| Value::Null)
     })?;
     let rp = Receipt::new(payer, "basalt-recpt-N42");
-    key.wallet(&rp, &wallet.withdrawal_digest(payer, sa, AMOUNT, 1, EXPIRY))?.verify(demo, "N_d4_other_sponsor_verify")?;
+    let first = key.wallet(&rp, &wallet.withdrawal_digest(payer, sa, AMOUNT, 1, EXPIRY))?;
+    first.verify(demo, "N_d4_other_sponsor_verify")?;
     demo.reject("N_d4_three_accounts_other_sponsor_signed_refused", Tx::v1(&[three(rp.address, 1, true)]).cosigned(&[&a]), Custom(1), &t)?;
 
     let s2 = Receipt::new(payer, "basalt-recpt-N81");
-    key.wallet(&s2, &wallet.withdrawal_digest(payer, sa, AMOUNT, 1, EXPIRY))?.verify(demo, "N_a8_other_seed_verify")?;
+    let again = wallet::Proof { receipt: &s2, key: first.key, context: first.context.clone(), message: first.message.clone(), signature: first.signature.clone() };
+    again.verify(demo, "N_a8_other_seed_same_signature_verify")?;
     demo.accept("N_a8_same_sponsor_other_seed_accepted", Tx::v1(&[wallet.withdraw(s2.address, payer, sa, AMOUNT, 1, EXPIRY)]), |demo, _| {
         wallet.check(demo, DEPOSIT - 2 * AMOUNT, 2, None).map(|_| Value::Null)
     })?;
@@ -468,6 +472,19 @@ fn entry_rules(demo: &mut Demo, key: &SlhKey) -> Result<()> {
     demo.accept("N_a8_sponsor_as_call_signer_accepted", Tx::v1(&[call]), move |demo, meta| {
         equal(wallet.nonce(demo)?, 3)?;
         equal(meta.logs.iter().any(|l| l.ends_with(&payer.to_string())), true).map(|_| Value::Null)
+    })?;
+
+    let spender = sol::vault(demo, "N12", 0x82, key)?;
+    let dest = Keypair::new().pubkey();
+    let pay = solana_system_interface::instruction::transfer(&sa, &dest, AMOUNT);
+    let rs = Receipt::new(payer, "basalt-recpt-N83");
+    let n = spender.nonce(demo)?;
+    let spend = spender.execute(rs.address, sa, system::ID, n, EXPIRY, &[3 | W | S, 4 | W], &pay.data, vec![rw(dest)]);
+    key.wallet(&rs, &spender.execute_digest(&spend))?.verify(demo, "N_a8_sponsor_spent_verify")?;
+    let held = demo.balance(sa);
+    demo.accept("N_a8_sponsor_spent_through_position_3_other_payer_accepted", Tx::v1(&[spend]).cosigned(&[&a]), move |demo, _| {
+        equal(spender.nonce(demo)?, n + 1)?;
+        equal((demo.balance(dest), demo.balance(sa)), (AMOUNT, held - AMOUNT)).map(|_| Value::Null)
     })?;
 
     let clock = address!("SysvarC1ock11111111111111111111111111111111");
@@ -487,6 +504,11 @@ fn entry_rules(demo: &mut Demo, key: &SlhKey) -> Result<()> {
         let tw = [w.address];
         let q = wallet::Proof { receipt: &w, key: p.key, context: p.context.clone(), message: p.message.clone(), signature: p.signature.clone() };
         demo.reject_ix(&format!("N_d7_begin_{len}_refused"), q.begin(), InvalidAccountData, &tw)?;
+        if len > 0 {
+            let mut account = demo.svm.get_account(&w.address).ok_or("account absent")?;
+            account.data[0] = 1;
+            demo.svm.set_account(w.address, account).map_err(|e| format!("{e:?}"))?;
+        }
         demo.reject_ix(&format!("N_d7_advance_{len}_refused"), q.advance(0, 1), InvalidAccountData, &tw)?;
         let (before, rent) = (demo.balance(payer), demo.rent(len));
         demo.accept(&format!("N_d7_close_{len}_accepted"), Tx::v1(&[w.close()]), move |demo, meta| {

@@ -128,9 +128,13 @@ impl Wallet {
         Ok(logic::decode(&account.data).ok_or("vault account malformed")?.nonce)
     }
 
+    /// The three-account form when the recipient is the sponsor, else the four-account form.
     pub fn withdraw(&self, receipt: Address, sponsor: Address, recipient: Address, amount: u64, nonce: u64, expiry: u64) -> Instruction {
-        ix(1, &[&amount.to_le_bytes(), &nonce.to_le_bytes(), &expiry.to_le_bytes()],
-            vec![rw(self.address), rw(recipient), ro(receipt), AccountMeta::new_readonly(sponsor, true)])
+        let mut accounts = vec![rw(self.address), AccountMeta::new(recipient, recipient == sponsor), ro(receipt)];
+        if recipient != sponsor {
+            accounts.push(AccountMeta::new_readonly(sponsor, true));
+        }
+        ix(1, &[&amount.to_le_bytes(), &nonce.to_le_bytes(), &expiry.to_le_bytes()], accounts)
     }
 
     pub fn authorize(&self, receipt: Address, sponsor: Address, nonce: u64, expiry: u64, head: &[u8; 32]) -> Instruction {
@@ -152,7 +156,9 @@ impl Wallet {
 
     /// `extra` follow vault, receipt, target, sponsor; `metas` index that list.
     pub fn execute(&self, receipt: Address, sponsor: Address, target: Address, nonce: u64, expiry: u64, metas: &[u8], data: &[u8], extra: Vec<AccountMeta>) -> Instruction {
-        let mut accounts = vec![rw(self.address), ro(receipt), ro(target), AccountMeta::new_readonly(sponsor, true)];
+        let writable = metas.iter().any(|m| m & 0x3f == 3 && m & 0x40 != 0);
+        let sponsor = if writable { AccountMeta::new(sponsor, true) } else { AccountMeta::new_readonly(sponsor, true) };
+        let mut accounts = vec![rw(self.address), ro(receipt), ro(target), sponsor];
         accounts.extend(extra);
         ix(4, &[&nonce.to_le_bytes(), &expiry.to_le_bytes(), &[metas.len() as u8], metas, data], accounts)
     }

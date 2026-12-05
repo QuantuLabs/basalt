@@ -2,6 +2,7 @@
 
 import argparse
 import base64
+import dataclasses
 import hashlib
 import json
 import os
@@ -182,11 +183,11 @@ def instructions():
                       "nonce": nonce, "program": str(program), "ok": [seed, str(address)]})
         cases.append({"fn": "close", "program": str(program), "sponsor": str(payer.pubkey()), "receipt": str(address),
                       "seed": seed, "ok": ix_json(localnet._close(program, payer.pubkey(), address, seed))})
-        owned, existing, top_up = i % 2 == 0, (i // 2) % 2 == 0, [0, 1, U64, 1447680][(i // 4) % 4]
+        existing, top_up = (i // 2) % 2 == 0, [0, 1, U64, 1447680][(i // 4) % 4]
         cases.append({"fn": "receipt_setup", "program": str(program), "payer": str(payer.pubkey()),
-                      "address": str(address), "seed": seed, "owned": owned, "existing": existing, "top_up": top_up,
+                      "address": str(address), "seed": seed, "existing": existing, "top_up": top_up,
                       "ok": [ix_json(x) for x in localnet._receipt_setup(program, payer.pubkey(), address, seed,
-                                                                         owned, existing, top_up)]})
+                                                                         existing, top_up)]})
     for limit, micro in [(0, 0), (1, 1), (1, 0), (1400000, 1), (1400000, 0), (1400000, U64), (450000, 999),
                          (700000, 10 ** 6), (1, 999999), (1, 1000000), (1, 1000001)] + [
                             (rng.randrange(1400001), rng.getrandbits(rng.choice([8, 20, 40, 64]))) for _ in range(25)]:
@@ -356,8 +357,15 @@ def flows():
             nonce += 1
         vault = localnet.Vault(address, domain, pq, 10 ** 9, nonce, size,
                                bytes.fromhex(plan["head"]) if plan else bytes(32), 5000 if plan else 0)
+        if size == 0:
+            nonce = 0
+            vault = dataclasses.replace(vault, nonce=0)
         seed, receipt = localnet.receipt_address(payer, address, nonce, program)
-        accounts = {}
+        bump = Pubkey.find_program_address([wallet.VAULT_SEED, domain, pq], program)[1]
+        stored = b"QKEEPV01" + domain + pq + struct.pack("<Q", nonce) + bytes([bump])
+        if size == 121:
+            stored += vault.head + struct.pack("<Q", vault.expiry)
+        accounts = {str(address): (str(program), stored, 10 ** 9) if size else (str(SYSTEM), b"", 10 ** 9)}
         state = 2 if kind == "reclaim" else i % 4
         if state == 1:
             accounts[str(receipt)] = (str(SYSTEM), b"", rng.choice([1, 500000, 10 ** 7]))

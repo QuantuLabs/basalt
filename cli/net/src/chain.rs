@@ -29,6 +29,9 @@ fn invalid(text: &str) -> Error {
     Error::Invalid(text.into())
 }
 
+/// What an account read says of an account flagged executable.
+pub const PROGRAM_ACCOUNT: &str = "a program account";
+
 /// Reads an account; `None` if it does not exist.
 pub fn read_account<R: Reader + ?Sized>(
     rpc: &R,
@@ -48,6 +51,9 @@ pub fn read_account<R: Reader + ?Sized>(
         };
         let (owner, balance) = (at(account, "owner")?, at(account, "lamports")?);
         let fields = || invalid("invalid account fields");
+        if at(account, "executable")? == &json!(true) {
+            return Err(invalid(PROGRAM_ACCOUNT));
+        }
         if encoding != "base64"
             || !encoded.is_string()
             || at(account, "executable")? != &json!(false)

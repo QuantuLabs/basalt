@@ -257,7 +257,6 @@ fn instructions() {
                     &k("payer"),
                     &k("address"),
                     &text(&case["seed"]),
-                    case["owned"].as_bool().unwrap(),
                     case["existing"].as_bool().unwrap(),
                     num(&case["top_up"]),
                 );
@@ -391,15 +390,21 @@ fn flows() {
                 if size == 0 {
                     first.push(initialize(&program, &payer, &vault, &domain, &pq));
                 }
-                let top_up = rent.saturating_sub(existing);
+                let (existing, at) = if owned { (0, 2) } else { (existing, 1) };
+                if owned {
+                    steps.push((
+                        vec![close(&program, &payer, &receipt, &seed)],
+                        hashes[1],
+                        limits.next().unwrap(),
+                    ));
+                }
                 first.extend(receipt_setup(
                     &program,
                     &payer,
                     &receipt,
                     &seed,
-                    owned,
-                    existing > 0 || owned,
-                    top_up,
+                    existing > 0,
+                    rent.saturating_sub(existing),
                 ));
                 let (last, request) = match kind {
                     "sol" => {
@@ -488,7 +493,7 @@ fn flows() {
                     steps.push((three, hashes[1], BURST_LIMITS.1));
                 } else {
                     for (i, s) in [one, two, three].into_iter().enumerate() {
-                        steps.push((s, hashes[i + 1], limits.next().unwrap()));
+                        steps.push((s, hashes[i + at], limits.next().unwrap()));
                     }
                 }
             }

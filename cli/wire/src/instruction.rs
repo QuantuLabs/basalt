@@ -121,17 +121,9 @@ pub fn receipt_setup(
     payer: &Pubkey,
     address: &Pubkey,
     seed: &str,
-    owned: bool,
     existing: bool,
     top_up: u64,
 ) -> Vec<Instruction> {
-    if owned {
-        return if top_up > 0 {
-            vec![transfer(payer, address, top_up)]
-        } else {
-            vec![]
-        };
-    }
     if !existing {
         return vec![create_account_with_seed(
             payer,
@@ -321,6 +313,9 @@ pub fn execute_instruction(
         };
         metas.push(index as u8 | flag);
     }
+    accounts[3].is_writable = flags
+        .iter()
+        .any(|(key, flag)| key == sponsor && flag & 0x40 != 0);
     let mut data = vec![4];
     data.extend_from_slice(&nonce.to_le_bytes());
     data.extend_from_slice(&expiry.to_le_bytes());

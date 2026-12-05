@@ -27,7 +27,8 @@ CASES = [
 
 
 def run(argv):
-    env = {"PATH": os.environ["PATH"], "HOME": "/nonexistent-basalt-home", "LANG": "C.UTF-8", "COLUMNS": "80"}
+    env = {"PATH": os.environ["PATH"], "HOME": "/nonexistent-basalt-home", "LANG": "C.UTF-8", "COLUMNS": "80",
+           "BASALT_RPC": "http://127.0.0.1:9"}
     done = subprocess.run(["/usr/local/bin/python3", "./basalt", *argv], cwd=ROOT, env=env,
                           stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
     return {"argv": argv, "stdout": done.stdout.decode(), "stderr": done.stderr.decode(), "exit_code": done.returncode}
