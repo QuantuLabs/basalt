@@ -285,10 +285,46 @@ def PerformsPayment (W : World) (before : TxState) (f : Frame) (w : Shell.World 
       ∃ paid bytes, PaymentAction w l (word64 W.sysvars.clock.slot) v r tail (shellBytes f.data)
         paid bytes ∧ Nonempty (PaymentWrites W ts f v r tail paid bytes run.steps)
 
-/-- A successful source-bound payment instruction on a coherent represented state with unique keys,
-a non-System program, memory mode L yields a represented successful shell
-dispatch and a positive vault covering the program-computed rent floor. -/
+/-- A source-bound payment on a represented instruction entry, with unique keys, a non-System
+program and copied memory, returns a represented dispatch and a positive vault covering the
+program-computed rent floor. -/
 theorem payment_proc_instruction {W : World} {before after : TxState} {f : Frame}
+    (unique : before.keys.Nodup) (program : before.key f.programIdx ≠ Ids.systemProgram)
+    {l : Shell.Ledger before.keys.length} (v r : Shell.Ref before.keys.length)
+    (tail : List (Shell.Ref before.keys.length))
+    (ran : ProcInstr W before f (.ok after))
+    (handler : PerformsPayment W before f
+      (shellWorld W before.keys unique (before.key f.programIdx) program) l v r tail)
+    (rep : Represents (shellWorld W before.keys unique (before.key f.programIdx) program) l
+      (instructionEntry before))
+    (copied : W.prof.memConfig = .L)
+    (c : Shell.Callee before.keys.length)
+    (o : Shell.Oracle (shellWorld W before.keys unique (before.key f.programIdx) program) c) :
+    let w := shellWorld W before.keys unique (before.key f.programIdx) program
+    ∃ ledger, Shell.dispatch w c o l (word64 W.sysvars.clock.slot)
+      (v :: r :: tail) (shellBytes f.data) = .ok ledger ∧ Represents w ledger after ∧
+      0 < (after.acct v.idx.val).lamports ∧
+      (w.rent (after.acct v.idx.val).data.length).val ≤
+        (after.acct v.idx.val).lamports := by
+  obtain ⟨written, runEntry⟩ := instruction_entry ran
+  obtain ⟨pushed, body, pushedOk, called, popped⟩ := instruction_body runEntry
+  obtain ⟨refs, nodup, bindCode⟩ := handler
+  obtain ⟨code, selected, runs⟩ :=
+    bindCode pushed (by simpa only [push_instructionEntry] using pushedOk)
+  obtain ⟨run, trace, walked⟩ := sbf_run selected called
+  obtain ⟨pay, bytes, act, ⟨writes⟩⟩ := runs run body trace walked
+  have accounts : (resetReturnData pushed).accts = (instructionEntry before).accts := by
+    change pushed.accts = (instructionEntry before).accts
+    exact push_accounts_of_coherent pushedOk (writeIxSysvarIndex_coherent written)
+  have keys : (resetReturnData pushed).keys = before.keys := (push_spec pushedOk).1.keys
+  obtain ⟨ok, finalRep, rent⟩ := payment_invocation act (rep.of_accounts keys accounts) refs
+    nodup writes walked copied c o
+  have popFields := pop_spec popped
+  exact ⟨_, ok, finalRep.of_accounts popFields.1 popFields.2.1,
+    by simpa only [TxState.acct, popFields.2.1] using rent⟩
+
+/-- On an index-coherent input the instruction entry is the raw account table. -/
+theorem payment_proc_instruction_of_coherent {W : World} {before after : TxState} {f : Frame}
     (unique : before.keys.Nodup) (program : before.key f.programIdx ≠ Ids.systemProgram)
     {l : Shell.Ledger before.keys.length} (v r : Shell.Ref before.keys.length)
     (tail : List (Shell.Ref before.keys.length))
@@ -305,20 +341,9 @@ theorem payment_proc_instruction {W : World} {before after : TxState} {f : Frame
       0 < (after.acct v.idx.val).lamports ∧
       (w.rent (after.acct v.idx.val).data.length).val ≤
         (after.acct v.idx.val).lamports := by
-  obtain ⟨pushed, body, pushedOk, called, popped⟩ := instruction_body ran
-  obtain ⟨refs, nodup, bindCode⟩ := handler
-  obtain ⟨code, selected, runs⟩ := bindCode pushed pushedOk
-  obtain ⟨run, trace, walked⟩ := sbf_run selected called
-  obtain ⟨pay, bytes, act, ⟨writes⟩⟩ := runs run body trace walked
-  have accounts : (resetReturnData pushed).accts = before.accts := by
-    change pushed.accts = before.accts
-    exact push_accounts_of_coherent pushedOk coherent
-  have keys : (resetReturnData pushed).keys = before.keys := (push_spec pushedOk).1.keys
-  obtain ⟨ok, finalRep, rent⟩ := payment_invocation act (rep.of_accounts keys accounts) refs
-    nodup writes walked copied c o
-  have popFields := pop_spec popped
-  exact ⟨_, ok, finalRep.of_accounts popFields.1 popFields.2.1,
-    by simpa only [TxState.acct, popFields.2.1] using rent⟩
+  have same := instructionEntry_of_write coherent
+  simpa only [same] using payment_proc_instruction unique program v r tail ran handler
+    (by rwa [same]) copied c o
 
 /-- Actual effective-floor agreement yields mathematical reserve coverage after instruction return. -/
 theorem payment_proc_instruction_reserve {W : World} {before after : TxState} {f : Frame}
@@ -328,8 +353,9 @@ theorem payment_proc_instruction_reserve {W : World} {before after : TxState} {f
     (ran : ProcInstr W before f (.ok after))
     (handler : PerformsPayment W before f
       (shellWorld W before.keys unique (before.key f.programIdx) program) l v r tail)
-    (rep : Represents (shellWorld W before.keys unique (before.key f.programIdx) program) l before)
-    (coherent : IndexCoherent before) (copied : W.prof.memConfig = .L)
+    (rep : Represents (shellWorld W before.keys unique (before.key f.programIdx) program) l
+      (instructionEntry before))
+    (copied : W.prof.memConfig = .L)
     (floor : ((shellWorld W before.keys unique (before.key f.programIdx) program).rent
       (after.acct v.idx.val).data.length).val =
         W.prof.rent.minBalance (after.acct v.idx.val).data.length)
@@ -341,7 +367,7 @@ theorem payment_proc_instruction_reserve {W : World} {before after : TxState} {f
       0 < (after.acct v.idx.val).lamports ∧
       W.prof.rent.minBalance (after.acct v.idx.val).data.length ≤
         (after.acct v.idx.val).lamports := by
-  have result := payment_proc_instruction unique program v r tail ran handler rep coherent copied c o
+  have result := payment_proc_instruction unique program v r tail ran handler rep copied c o
   simpa only [floor] using result
 
 end Basalt.RuntimeBridge

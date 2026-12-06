@@ -204,6 +204,99 @@ theorem initialize_proc_instruction {W : World} {before after : TxState} {f : Fr
     (tag : shellBytes f.data = 0#u8 :: fields)
     (reads : Reads (shellWorld W before.keys unique (before.key f.programIdx) program)
       l p v sys fields domain key bump amount)
+    (rep : Represents (shellWorld W before.keys unique (before.key f.programIdx) program) l
+      (instructionEntry before))
+    (ordinaryP : ¬ IsIxSysvar before.keys p.idx.val)
+    (ordinaryV : ¬ IsIxSysvar before.keys v.idx.val)
+    (copied : W.prof.memConfig = .L)
+    (owned : ((instructionEntry before).acct sys.idx.val).owner = Ids.nativeLoader)
+    (builtin : W.builtins Ids.systemProgram = some .system)
+    (adapter : EmitsInitialization W before f (instrAcct p) (instrAcct v) (instrAcct sys)
+      domain key bump amount (before.key f.programIdx))
+    (ran : ProcInstr W before f (.ok after))
+    (callee : Shell.Callee before.keys.length)
+    (oracle : Shell.Oracle
+      (shellWorld W before.keys unique (before.key f.programIdx) program) callee) :
+    let w := shellWorld W before.keys unique (before.key f.programIdx) program
+    let slot := word64 W.sysvars.clock.slot
+    ∃ x : Shell.Initialized w l p v sys, Shell.initialize w l p v sys fields = .ok x ∧
+      Shell.dispatch w callee oracle l slot refs.val wire.val = .ok x.ledger ∧
+      EntryLedger.raw w oracle l slot refs wire = .ok x.ledger ∧
+      basalt.entry.dispatch (EntryLedger.runtime w oracle slot (refs.val.head?.map Shell.Ref.idx))
+        l refs wire = .ok (.Ok (), x.ledger) ∧ Represents w x.ledger after ∧
+      EnrollmentRecords (instructionEntry before) after p.idx.val v.idx.val (before.key f.programIdx)
+        domain key bump amount ∧
+      ∀ i, i ≠ p.idx.val → i ≠ v.idx.val →
+        after.acct i = (instructionEntry before).acct i := by
+  let w := shellWorld W before.keys unique (before.key f.programIdx) program
+  let slot := word64 W.sysvars.clock.slot
+  change Reads w l p v sys fields domain key bump amount at reads
+  change Represents w l (instructionEntry before) at rep
+  obtain ⟨written, runEntry⟩ := instruction_entry ran
+  obtain ⟨pushed, body, pushOk, called, popped⟩ := instruction_body runEntry
+  obtain ⟨code, selected, runs⟩ :=
+    adapter pushed (by simpa only [push_instructionEntry] using pushOk)
+  obtain ⟨run, admitted, walked⟩ := sbf_run selected called
+  have events := runs run body admitted walked
+  have keys : (resetReturnData pushed).keys = before.keys := (push_spec pushOk).1.keys
+  have accts : (resetReturnData pushed).accts = (instructionEntry before).accts := by
+    change pushed.accts = (instructionEntry before).accts
+    exact push_accounts_of_coherent pushOk (writeIxSysvarIndex_coherent written)
+  have owner : pubkey w.program = before.key f.programIdx := pubkey_address _
+  have pid : (resetReturnData pushed).key f.programIdx = pubkey w.program := by
+    simpa only [TxState.key, keys] using owner.symm
+  have canonical : Shell.Canonical w :=
+    world_canonical W before.keys unique (before.key f.programIdx) program
+  obtain ⟨x, started, payer, vault, records, systemRecord⟩ := initialize_readback
+    (ts := resetReturnData pushed) reads canonical (by rwa [keys]) pid rfl
+    (rep.of_accounts keys accts) frame (by rwa [keys]) (by rwa [keys]) copied
+    (by simpa only [TxState.acct, accts] using owned) builtin (by rwa [owner]) walked
+  have dispatch : Shell.dispatch w callee oracle l slot refs.val wire.val = .ok x.ledger := by
+    rw [refsEq, dataEq, tag]; exact dispatch_initialized callee oracle slot reads.distinct started
+  have k := runEntry.frame after rfl
+  have popAccts := (pop_spec popped).2.1
+  have raw := (EntryLedger.raw_eq_dispatch w oracle l slot refs wire).trans dispatch
+  have returned := (EntryLedger.raw_returned_iff w oracle l x.ledger slot refs wire).mp raw
+  have kept (i : Nat) (apartP : i ≠ p.idx.val) (apartV : i ≠ v.idx.val) :
+      after.acct i = (instructionEntry before).acct i := by
+    by_cases atSystem : i = sys.idx.val
+    · subst i
+      simpa only [TxState.acct, popAccts, accts] using systemRecord
+    apply runEntry.readonly_account (writeIxSysvarIndex_coherent written)
+    rintro ⟨ia, member, eq, writable⟩
+    simp only [frame, List.mem_cons, List.not_mem_nil, or_false] at member
+    rcases member with rfl | rfl | rfl
+    · exact apartP eq.symm
+    · exact apartV eq.symm
+    · exact atSystem eq.symm
+  refine ⟨x, started, dispatch, raw, returned.2.2,
+    ⟨k.keys ▸ rep.keyCount, k.length ▸ rep.accountCount, ?_, ?_⟩, ⟨?_, ?_⟩, kept⟩
+  · intro i
+    change after.key i.val = pubkey (w.addr i)
+    simpa only [TxState.key, k.keys] using rep.key i
+  · intro i
+    by_cases atV : i = v.idx
+    · subst i
+      rw [x.vault_effect]; simpa only [TxState.acct, popAccts] using vault
+    by_cases atP : i = p.idx
+    · subst i
+      rw [x.payer_effect atV]; simpa only [TxState.acct, popAccts] using payer
+    rw [x.frame i atP atV, kept i.val (fun h => atP (Fin.ext h)) (fun h => atV (Fin.ext h))]
+    exact rep.cell i
+  · simpa only [TxState.acct, popAccts, accts] using records.payer
+  · simpa only [TxState.acct, popAccts, accts, owner] using records.vault
+
+/-- On an index-coherent input the instruction entry is the raw account table. -/
+theorem initialize_proc_instruction_of_coherent {W : World} {before after : TxState} {f : Frame}
+    (unique : before.keys.Nodup) (program : before.key f.programIdx ≠ Ids.systemProgram)
+    {l : Shell.Ledger before.keys.length} (p v sys : Shell.Ref before.keys.length)
+    (refs : Slice (Shell.Ref before.keys.length)) (wire : Slice U8)
+    (refsEq : refs.val = [p, v, sys]) (dataEq : wire.val = shellBytes f.data)
+    (frame : f.accounts = [instrAcct p, instrAcct v, instrAcct sys])
+    {fields : Shell.Bytes} {domain key : Shell.Addr} {bump : U8} {amount : U64}
+    (tag : shellBytes f.data = 0#u8 :: fields)
+    (reads : Reads (shellWorld W before.keys unique (before.key f.programIdx) program)
+      l p v sys fields domain key bump amount)
     (rep : Represents (shellWorld W before.keys unique (before.key f.programIdx) program) l before)
     (ordinaryP : ¬ IsIxSysvar before.keys p.idx.val)
     (ordinaryV : ¬ IsIxSysvar before.keys v.idx.val)
@@ -226,61 +319,9 @@ theorem initialize_proc_instruction {W : World} {before after : TxState} {f : Fr
       EnrollmentRecords before after p.idx.val v.idx.val (before.key f.programIdx)
         domain key bump amount ∧
       ∀ i, i ≠ p.idx.val → i ≠ v.idx.val → after.acct i = before.acct i := by
-  let w := shellWorld W before.keys unique (before.key f.programIdx) program
-  let slot := word64 W.sysvars.clock.slot
-  change Reads w l p v sys fields domain key bump amount at reads
-  change Represents w l before at rep
-  obtain ⟨pushed, body, pushOk, called, popped⟩ := instruction_body ran
-  obtain ⟨code, selected, runs⟩ := adapter pushed pushOk
-  obtain ⟨run, admitted, walked⟩ := sbf_run selected called
-  have events := runs run body admitted walked
-  have keys : (resetReturnData pushed).keys = before.keys := (push_spec pushOk).1.keys
-  have accts : (resetReturnData pushed).accts = before.accts := by
-    change pushed.accts = before.accts
-    exact push_accounts_of_coherent pushOk coherent
-  have owner : pubkey w.program = before.key f.programIdx := pubkey_address _
-  have pid : (resetReturnData pushed).key f.programIdx = pubkey w.program := by
-    simpa only [TxState.key, keys] using owner.symm
-  have canonical : Shell.Canonical w :=
-    world_canonical W before.keys unique (before.key f.programIdx) program
-  obtain ⟨x, started, payer, vault, records, systemRecord⟩ := initialize_readback
-    (ts := resetReturnData pushed) reads canonical (by rwa [keys]) pid rfl
-    (rep.of_accounts keys accts) frame (by rwa [keys]) (by rwa [keys]) copied
-    (by simpa only [TxState.acct, accts] using owned) builtin (by rwa [owner]) walked
-  have dispatch : Shell.dispatch w callee oracle l slot refs.val wire.val = .ok x.ledger := by
-    rw [refsEq, dataEq, tag]; exact dispatch_initialized callee oracle slot reads.distinct started
-  have k := ran.frame after rfl
-  have popAccts := (pop_spec popped).2.1
-  have raw := (EntryLedger.raw_eq_dispatch w oracle l slot refs wire).trans dispatch
-  have returned := (EntryLedger.raw_returned_iff w oracle l x.ledger slot refs wire).mp raw
-  have kept (i : Nat) (apartP : i ≠ p.idx.val) (apartV : i ≠ v.idx.val) :
-      after.acct i = before.acct i := by
-    by_cases atSystem : i = sys.idx.val
-    · subst i
-      simpa only [TxState.acct, popAccts, accts] using systemRecord
-    apply ran.readonly_account coherent
-    rintro ⟨ia, member, eq, writable⟩
-    simp only [frame, List.mem_cons, List.not_mem_nil, or_false] at member
-    rcases member with rfl | rfl | rfl
-    · exact apartP eq.symm
-    · exact apartV eq.symm
-    · exact atSystem eq.symm
-  refine ⟨x, started, dispatch, raw, returned.2.2,
-    ⟨k.keys ▸ rep.keyCount, k.length ▸ rep.accountCount, ?_, ?_⟩, ⟨?_, ?_⟩, kept⟩
-  · intro i
-    change after.key i.val = pubkey (w.addr i)
-    exact (show after.key i.val = before.key i.val by
-      simp only [TxState.key, k.keys]).trans (rep.key i)
-  · intro i
-    by_cases atV : i = v.idx
-    · subst i
-      rw [x.vault_effect]; simpa only [TxState.acct, popAccts] using vault
-    by_cases atP : i = p.idx
-    · subst i
-      rw [x.payer_effect atV]; simpa only [TxState.acct, popAccts] using payer
-    rw [x.frame i atP atV, kept i.val (fun h => atP (Fin.ext h)) (fun h => atV (Fin.ext h))]
-    exact rep.cell i
-  · simpa only [TxState.acct, popAccts, accts] using records.payer
-  · simpa only [TxState.acct, popAccts, accts, owner] using records.vault
+  have same := instructionEntry_of_write coherent
+  simpa only [same] using initialize_proc_instruction unique program p v sys refs wire
+    refsEq dataEq frame tag reads
+    (by rwa [same]) ordinaryP ordinaryV copied (by rwa [same]) builtin adapter ran callee oracle
 
 end Basalt.RuntimeBridge

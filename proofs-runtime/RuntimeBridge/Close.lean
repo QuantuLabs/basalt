@@ -156,29 +156,32 @@ successfully in the Shell, conserves loaded lamports and marks the receipt for s
 theorem close_proc_instruction {W : World} {before after : TxState} {f : Frame}
     {s r : Shell.Ref n} {seed : Shell.Bytes} {w : Shell.World n} {l : Shell.Ledger n}
     (ran : ProcInstr W before f (.ok after)) (handler : PerformsClose W before f s r seed)
-    (rep : Represents w l before) (coherent : IndexCoherent before)
+    (rep : Represents w l (instructionEntry before))
     (program : before.key f.programIdx = pubkey w.program)
     (hash : ∀ bs, (pubkey (w.crypto.sha256 bs)).bytes = W.prims.sha256 (Slh.bytes bs))
-    (size : (before.acct s.idx.val).data.length < 256^8) (copied : W.prof.memConfig = .L)
+    (size : ((instructionEntry before).acct s.idx.val).data.length < 256^8)
+    (copied : W.prof.memConfig = .L)
     (callee : Shell.Callee n) (oracle : Shell.Oracle w callee) :
-    let l' := closeLedger l s r (refundValue before s r)
+    let l' := closeLedger l s r (refundValue (instructionEntry before) s r)
     Shell.dispatch w callee oracle l (word64 W.sysvars.clock.slot) [s, r] (shellBytes f.data) =
         .ok l' ∧ Represents w l' after ∧ after.lamportSum = before.lamportSum ∧
       r.idx.val ∈ after.touched := by
-  obtain ⟨pushed, body, hp, hb, popped⟩ := instruction_body ran
-  obtain ⟨code, selected, calls⟩ := handler pushed hp
+  obtain ⟨written, runEntry⟩ := instruction_entry ran
+  obtain ⟨pushed, body, hp, hb, popped⟩ := instruction_body runEntry
+  obtain ⟨code, selected, calls⟩ := handler pushed (by simpa only [push_instructionEntry] using hp)
   obtain ⟨run, emitted, exec⟩ := sbf_run selected hb
   obtain ⟨reads, trace⟩ := calls run body emitted exec
   have keys : (resetReturnData pushed).keys = before.keys := (push_spec hp).1.keys
-  have accounts : (resetReturnData pushed).accts = before.accts := by
-    change pushed.accts = before.accts
-    exact push_accounts_of_coherent hp coherent
+  have accounts : (resetReturnData pushed).accts = (instructionEntry before).accts := by
+    change pushed.accts = (instructionEntry before).accts
+    exact push_accounts_of_coherent hp (writeIxSysvarIndex_coherent written)
   have entry := rep.of_accounts keys accounts
   have pid : (resetReturnData pushed).key f.programIdx = pubkey w.program := by
     simpa only [TxState.key, keys] using program
   have capacity : ((resetReturnData pushed).acct s.idx.val).data.length < 256^8 := by
     simpa only [TxState.acct, accounts] using size
-  have totalEq : refundValue (resetReturnData pushed) s r = refundValue before s r := by
+  have totalEq : refundValue (resetReturnData pushed) s r =
+      refundValue (instructionEntry before) s r := by
     simp only [refundValue, TxState.acct, accounts]
   have dispatchOk := close_dispatch reads entry pid hash callee oracle (word64 W.sysvars.clock.slot)
   obtain ⟨l', same, post, sum, touched⟩ :=
@@ -188,8 +191,29 @@ theorem close_proc_instruction {W : World} {before after : TxState} {f : Frame}
   rw [totalEq] at dispatchOk post
   have poppedFields := pop_spec popped
   refine ⟨dispatchOk, post.of_accounts poppedFields.1 poppedFields.2.1, ?_, ?_⟩
-  · simpa only [TxState.lamportSum, accounts, poppedFields.2.1] using sum
+  · have balance := (writeIxSysvarIndex_spec written).1.balance
+    have same : (instructionEntry before).lamportsDelta = before.lamportsDelta := rfl
+    have total : after.lamportSum = (instructionEntry before).lamportSum := by
+      simpa only [TxState.lamportSum, accounts, poppedFields.2.1] using sum
+    omega
   · simpa only [pop_touched popped] using touched
+
+/-- On an index-coherent input the instruction entry is the raw account table. -/
+theorem close_proc_instruction_of_coherent {W : World} {before after : TxState} {f : Frame}
+    {s r : Shell.Ref n} {seed : Shell.Bytes} {w : Shell.World n} {l : Shell.Ledger n}
+    (ran : ProcInstr W before f (.ok after)) (handler : PerformsClose W before f s r seed)
+    (rep : Represents w l before) (coherent : IndexCoherent before)
+    (program : before.key f.programIdx = pubkey w.program)
+    (hash : ∀ bs, (pubkey (w.crypto.sha256 bs)).bytes = W.prims.sha256 (Slh.bytes bs))
+    (size : (before.acct s.idx.val).data.length < 256^8) (copied : W.prof.memConfig = .L)
+    (callee : Shell.Callee n) (oracle : Shell.Oracle w callee) :
+    let l' := closeLedger l s r (refundValue before s r)
+    Shell.dispatch w callee oracle l (word64 W.sysvars.clock.slot) [s, r] (shellBytes f.data) =
+        .ok l' ∧ Represents w l' after ∧ after.lamportSum = before.lamportSum ∧
+      r.idx.val ∈ after.touched := by
+  have same := instructionEntry_of_write coherent
+  simpa only [same] using close_proc_instruction ran handler
+    (by rwa [same]) program hash (by rwa [same]) copied callee oracle
 
 /-- For a two-account ABI v1 close with distinct positions, the receipt guard byte is 255 both
 before and after the close buffer writes. -/
