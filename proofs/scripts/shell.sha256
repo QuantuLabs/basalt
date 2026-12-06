@@ -3,3 +3,7 @@ cccde836a17fd0e31656ab15dff042cbcddd6c325d98271641334b41a1896eaf  ../core/src/li
 abc1070a83d3a8e2fefca2ceac10ad35bbf89a1e0946257852b72eb2671b67eb  ../program/src/entry.rs
 601b22949a19b7f5c67b000beedbc59822ad1e01d16ad529ec7936d07470f615  ../program/src/adapter.rs
 f6c9277594bb74ffa65873dcae1ba9eea7f37c33cb5d86c8ae3fb1ceedea2b6d  ../slh/src/receipt.rs
+50b591aed94929d1365edb64d5dc87428d9821c4eb4697fce20374f83438ab55  ../core/Cargo.toml
+68e090c041bb50f8604c497654875604e795604934c1f82393eb413d7f7db7ca  ../core/Cargo.lock
+35cb438790e3d79fdb61c69d334264b3c3c943c8c774fcc6d5e76e356358f7f3  ../program/Cargo.toml
+6094893862a8d8a5c680a5612b16c05032fdd4705f97a7d309a3874f7e17fabb  ../program/Cargo.lock
