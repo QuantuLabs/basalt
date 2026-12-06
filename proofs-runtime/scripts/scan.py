@@ -1,16 +1,13 @@
 #!/usr/bin/env python3
 """Inventory bridge and pinned runtime sources using the wallet source rules."""
 import hashlib
-import importlib.util
 import pathlib
 import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location('wallet_scan', ROOT.parent / 'proofs/scripts/scan.py')
-wallet = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(wallet)
-code = wallet.code
+sys.path.insert(0, str(ROOT.parent / 'slh/proofs/scripts'))
+from source_gate import FORBIDDEN, code
 
 
 def module_sources():
@@ -61,7 +58,7 @@ def main():
             words -= {'stop', 'exit'}
         elif not re.search(r'(?<![.\w])exit\b', src):
             words.discard('exit')  # The SBF trace constructor is Final.exit.
-        bad = words & wallet.FORBIDDEN
+        bad = words & FORBIDDEN
         if re.search(r'(?:#\s*|^\s*)(?:stop|exit)\b', src, re.MULTILINE):
             bad.add('early termination')
         if re.search(r'\+\s*native\b|native\s*:=\s*true', src):

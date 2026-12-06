@@ -261,6 +261,11 @@ theorem nonvacuity (W : World) :
     instruction_execution _, initial_receipt_free⟩
   simp [fixtureWorld]
 
+/-- The unguarded fixture has the three ordered close stores. -/
+private theorem plain_trace : StoreTrace (closeStores mainnet entry frame 1007) steps := by
+  simp only [closeStores, offsets.1, offsets.2]
+  exact StoreTrace.store _ _ (StoreTrace.store _ _ (StoreTrace.store _ _ StoreTrace.done))
+
 /-- The selected fixture program satisfies the checked close-handler trace boundary. -/
 theorem handler_binding (W : World) :
     PerformsClose (fixtureWorld W) before frame sponsor receipt seed := by
@@ -272,9 +277,7 @@ theorem handler_binding (W : World) :
   intro run body emitted accepted
   refine ⟨checked_reads W.prims, ?_⟩
   rw [emitted.1]
-  change StoreTrace (closeStores mainnet entry frame 1007) steps
-  simp only [closeStores, offsets.1, offsets.2]
-  exact StoreTrace.store _ _ (StoreTrace.store _ _ (StoreTrace.store _ _ StoreTrace.done))
+  exact .inl plain_trace
 
 /-- The fixture transaction keys are pairwise distinct. -/
 theorem unique_keys : before.keys.Nodup := by decide
@@ -319,6 +322,98 @@ theorem fixture_correspondence (W : World) (callee : Shell.Callee 3)
     exact linked_hash (fixtureWorld W).prims bs
   exact close_proc_instruction_of_coherent (instruction_execution W) (handler_binding W) rep
     (show IndexCoherent before from rfl) program hash (by decide) rfl callee oracle
+
+namespace Guarded
+
+/-- The guarded program observes the receipt marker on both sides of release. -/
+def steps : List (Event × Reply) :=
+  (.store (MM_INPUT_START + 10344) [254], .unit) ::
+  (.load (MM_INPUT_START + 10344) 1, .bytes [254]) ::
+  (.load (MM_INPUT_START + 10424) 8, .bytes (u64le 93)) ::
+  (.store (MM_INPUT_START + 10344) [255], .unit) ::
+  (.load (MM_INPUT_START + 10344) 1, .bytes [255]) :: CloseFixture.steps
+
+/-- The fixture admits this single guarded trace and its successful exit. -/
+def program : Program := fun _ run => run.steps = steps ∧ run.final = .exit 0
+
+/-- The fixture selects the guarded program at the same executable address. -/
+def world (W : World) : World := {fixtureWorld W with
+  programs := fun k => if k = key 3 then .sbf program else W.programs k }
+
+/-- The guarded fixture world selects its restricted SBF program. -/
+private theorem selected (W : World) : dispatch (world W) entry frame = .sbf .v1 program := by
+  simp only [dispatch, world, fixtureWorld]
+  rfl
+
+/-- The serialized receipt exposes its little-endian logical length of 93. -/
+private theorem receipt_length : slice start.buf 10424 8 = u64le 93 := by
+  let ia := instrAcct receipt
+  have pos : 1 < (records .v1 mainnet entry frame).length := by rw [records_length]; decide
+  have recEq : (records .v1 mainnet entry frame)[1] =
+      recordV1 ia.signer ia.writable (entry.key ia.txIdx) (entry.acct ia.txIdx)
+        (rentEpochField mainnet (entry.acct ia.txIdx)) := rfl
+  have field := slice_serialize_record (k := 80) (n := 8) pos (by
+    rw [recEq, length_recordV1]; omega)
+  rw [offsets.2, recEq, (recordV1_fields ..).2.2.2.2.1] at field
+  exact field
+
+/-- Both marker observations and all three ledger stores succeed in copied memory. -/
+theorem execution (W : World) : Exec W (.invoke context start steps (.exit 0) (.ok post)) := by
+  let held := {start with buf := writeAt start.buf 10344 [254]}
+  have room : 10344 + 1 ≤ start.buf.length := by rw [buffer_length]; decide
+  have room' : 10344 + 1 ≤ held.buf.length := by
+    change 10344 + 1 ≤ (writeAt start.buf 10344 [254]).length
+    rw [length_writeAt (src := [254]) room]
+    exact room
+  have free := (close_guard_byte mainnet entry frame (instrAcct sponsor) (instrAcct receipt)
+    rfl (by decide) 1007).1
+  rw [offsets.2] at free
+  have acquire := store_ok start 10344 [254] (by decide) room
+  have release := store_ok held 10344 [255] (by decide) room'
+  obtain ⟨observed, restored⟩ :=
+    close_marker_pair (st := start) (held := held) (c := context) rfl free acquire release
+  rw [restored] at release
+  apply Exec.store acquire
+  apply Exec.load (bs := [254])
+  · change loadRegion context held (MM_INPUT_START + 10344) 1 = .ok [254]
+    simp [loadRegion, inRegion, context, room', observed]
+  have lengthRead : loadRegion context held (MM_INPUT_START + 10424) 8 = .ok (u64le 93) := by
+    have lengthRoom : 10424 + 8 ≤ held.buf.length := by
+      change 10424 + 8 ≤ (writeAt start.buf 10344 [254]).length
+      rw [length_writeAt (src := [254]) room, buffer_length]; decide
+    have same := slice_writeAt_right (src := [254]) (o := 10424) (n := 8) room (by decide)
+    change slice held.buf 10424 8 = slice start.buf 10424 8 at same
+    simp [loadRegion, inRegion, context, lengthRoom, same, receipt_length]
+  apply Exec.load lengthRead
+  apply Exec.store release
+  apply Exec.load (bs := [255])
+  · change slice start.buf 10344 1 = [255] at free
+    simp [loadRegion, inRegion, context, room, free]
+  exact CloseFixture.execution W
+
+/-- The guarded fixture satisfies the handler contract and reaches the refunded post-pop state. -/
+theorem instruction (W : World) :
+    PerformsClose (world W) before frame sponsor receipt seed ∧
+      ProcInstr (world W) before frame (.ok completed) ∧
+      (completed.acct 0).lamports = 1007 ∧ completed.acct 1 = Account.missing := by
+  refine ⟨?_, ?_, terminal_accounts.1, terminal_accounts.2.2.2.1⟩
+  · intro actualPushed hp
+    have same : actualPushed = pushed := Except.ok.inj (hp.symm.trans push_succeeds)
+    subst actualPushed
+    refine ⟨program, selected W, ?_⟩
+    intro run body emitted accepted
+    refine ⟨checked_reads W.prims, Or.inr ?_⟩
+    rw [emitted.1]
+    change StoreTrace (guardedCloseStores mainnet entry frame 1007) steps
+    simp only [guardedCloseStores, offsets.2]
+    exact StoreTrace.store _ _ (.load _ _ _ (.load _ _ _ (.store _ _ (.load _ _ _ plain_trace))))
+  · change Exec (world W) (.procInstr before frame (afterProgram (.ok post)))
+    apply Exec.run (ts1 := pushed) push_succeeds
+    change Exec (world W) (.runProgram entry frame (.ok post))
+    apply Exec.sbf (run := ⟨steps, .exit 0⟩) (selected W) (by decide) (And.intro rfl rfl)
+    exact execution (world W)
+
+end Guarded
 
 namespace Later
 

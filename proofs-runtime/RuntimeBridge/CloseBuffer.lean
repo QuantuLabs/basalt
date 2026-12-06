@@ -83,6 +83,36 @@ private theorem store_region_L {c : InvCtx} {st out : InvState} {o : Nat} {bs : 
   · simp only [storeAt, hc, Nat.add_sub_cancel_left] at h
     exact (Except.ok.inj h).symm
 
+/-- Restoring the original byte after an in-place replacement recovers the input bytes. -/
+private theorem restore_marker {b : Bytes} {off : Nat} {free held : UInt8}
+    (marker : slice b off 1 = [free]) : writeAt (writeAt b off [held]) off [free] = b := by
+  induction b generalizing off with
+  | nil => simp [slice] at marker
+  | cons a rest ih =>
+    cases off with
+    | zero =>
+      change [a] = [free] at marker
+      cases marker
+      rfl
+    | succ i => exact congrArg (List.cons a) (ih (off := i) marker)
+
+/-- A shared borrow exposes 254 while held and restores the entire input state on release. -/
+theorem close_marker_pair {c : InvCtx} {st held released : InvState} {off : Nat}
+    (copied : c.cfg = .L) (free : slice st.buf off 1 = [255])
+    (acquire : storeRegion c st (MM_INPUT_START + off) [254] = .ok held)
+    (release : storeRegion c held (MM_INPUT_START + off) [255] = .ok released) :
+    slice held.buf off 1 = [254] ∧ released = st := by
+  have room : off + 1 ≤ st.buf.length := by
+    have h := congrArg List.length free
+    simp only [slice, List.length_take, List.length_drop, List.length_cons, List.length_nil] at h
+    omega
+  have one := store_region_L copied (by decide) acquire
+  have two := store_region_L copied (by decide) release
+  subst held
+  subst released
+  exact ⟨slice_writeAt_self (src := [254]) room, by
+    simp only [restore_marker (held := 254) free]⟩
+
 /-- Successful memory-L stores have exactly the ordered close buffer effect. -/
 theorem close_buffer_store_region (p : Profile) (ts : TxState) (f : Frame)
     (credited : Nat) (c : InvCtx) (st st1 st2 st3 : InvState)
