@@ -345,7 +345,7 @@ SEVERAL_WALLETS = "Several wallets are in ~/.basalt/wallets. Choose one with --k
 
 def wallet_list(folder):
     found = []
-    for entry in os.scandir(folder) if os.path.isdir(folder) else ():
+    for entry in os.scandir(folder) if os.path.isdir(folder) and not os.path.islink(folder) else ():
         name = entry.name[:-4] if entry.name.endswith(".pem") else ""
         if entry.is_file(follow_symlinks=False) and re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,23}", name):
             number = name[7:] if name.startswith("wallet-") else ""
@@ -371,11 +371,14 @@ def state_folder(key_path):
 
 
 def key_paths(args, profile):
-    directory = os.path.expanduser("~/.basalt")
+    directory = os.path.abspath(os.path.expanduser("~/.basalt"))
     wallets = os.path.join(directory, "wallets")
     chosen = getattr(args, "key", None) or os.environ.get("BASALT_KEY")
-    key = None if args.command in ("claim", "reclaim") and args.wallet is not None else os.path.expanduser(
-        chosen or default_key(args.command, wallets))
+    named = args.command in ("claim", "reclaim") and args.wallet is not None
+    if not named and not chosen:
+        for folder in (directory, wallets):
+            _private_directory(folder, False)
+    key = None if named else os.path.expanduser(chosen or default_key(args.command, wallets))
     fees = os.path.expanduser(getattr(args, "fees", None) or os.environ.get("BASALT_FEES")
                               or os.environ.get(profile.payer_env) or f"{directory}/fees.json")
     uses_fees = args.command not in ("address", "keygen", "sign") and not (
@@ -729,7 +732,7 @@ def install_plan(args, rpc, program, wallet, payer, sign):
     expires = args.expires if args.expires is not None else slot + 1500
     scope = wallet.scope(program)
     request, details = payment_plan(scope, bytes(payer.pubkey()), wallet.nonce, expires, payments)
-    description = "Cancel the current payment plan."
+    description = f"From wallet {wallet.address}.\nCancel the current payment plan."
     if payments:
         check_spendable(rpc, wallet, sum(amount for _, amount in payments), 121)
         opened = set()
@@ -737,7 +740,8 @@ def install_plan(args, rpc, program, wallet, payer, sign):
             if recipient not in opened:
                 payee_cost(rpc, wallet.address, program, solana_pubkey().from_bytes(recipient), amount)
                 opened.add(recipient)
-        description = "Install this payment plan. Its payments run in order, each when it is submitted."
+        description = (f"From wallet {wallet.address}.\n"
+                       "Install this payment plan. Its payments run in order, each when it is submitted.")
         description += (f"\nPayments can run through slot {expires}, "
                         f"{max(0, expires - slot):,} slots from now. Submit them earlier.")
         for item in details["payments"]:

@@ -185,7 +185,7 @@ pub fn key_paths(args: &Args, profile: &Profile) -> Result<(Option<PathBuf>, Pat
     Ok((key, fees))
 }
 
-/// The wallet key used when none is chosen; first moves `~/.basalt/key.pem` into an empty `~/.basalt/wallets`.
+/// The wallet key used when none is chosen.
 pub fn default_key(command: &str) -> Result<PathBuf, Fail> {
     default_key_in(&expand("~/.basalt"), command)
 }
@@ -194,26 +194,7 @@ pub fn default_key(command: &str) -> Result<PathBuf, Fail> {
 fn default_key_in(directory: &Path, command: &str) -> Result<PathBuf, Fail> {
     let folder = directory.join("wallets");
     let first = folder.join("wallet-1.pem");
-    let earlier = directory.join("key.pem");
-    let mut list = session::wallet_list(&folder);
-    if list.is_empty() && std::fs::symlink_metadata(&earlier).is_ok() {
-        let moved = basalt_keys::private_directory(&folder, true)
-            .map_err(|e| e.to_string())
-            .and_then(|_| match std::fs::symlink_metadata(&first) {
-                Ok(_) => Err("a file is already there".to_string()),
-                Err(_) => std::fs::rename(&earlier, &first).map_err(|e| e.to_string()),
-            });
-        if let Err(reason) = moved {
-            return refuse(format!(
-                "Basalt cannot move {} to {}: {}.",
-                earlier.display(),
-                first.display(),
-                reason.trim_end_matches('.')
-            ));
-        }
-        eprintln!("Your wallet key is now at ~/.basalt/wallets/wallet-1.pem.");
-        list = vec![first.clone()];
-    }
+    let mut list = session::wallets_in(directory)?;
     match (command, list.len()) {
         ("import", _) => Ok(session::next_wallet(&folder)),
         (_, 0) => Ok(first),
@@ -231,12 +212,14 @@ pub const SEVERAL_WALLETS: &str =
 
 /// The folder of the files kept beside a wallet key: `~/.basalt` for a key in `~/.basalt/wallets`.
 pub fn state_folder(key: &Path) -> PathBuf {
-    let folder = key.parent().unwrap_or(key);
-    match folder.parent() {
-        Some(basalt) if absolute(folder) == absolute(&expand("~/.basalt/wallets")) => {
-            basalt.to_path_buf()
-        }
-        _ => folder.to_path_buf(),
+    state_folder_in(key, &expand("~/.basalt/wallets"))
+}
+
+/// The state folder of a key, with this wallets folder; both compared in their absolute form.
+fn state_folder_in(key: &Path, wallets: &Path) -> PathBuf {
+    match wallets.parent() {
+        Some(basalt) if absolute(key).parent() == Some(&absolute(wallets)) => basalt.to_path_buf(),
+        _ => key.parent().unwrap_or(key).to_path_buf(),
     }
 }
 
@@ -878,37 +861,68 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn default_wallet_key() {
+        use std::os::unix::fs::PermissionsExt;
         let home = std::env::temp_dir().join(format!("basalt-default-{}", std::process::id()));
         let wallets = home.join("wallets");
         std::fs::create_dir_all(&home).unwrap();
+        let private = std::fs::Permissions::from_mode(0o700);
+        std::fs::set_permissions(&home, private.clone()).unwrap();
         let first = wallets.join("wallet-1.pem");
         assert_eq!(default_key_in(&home, "assets").unwrap(), first);
         assert_eq!(default_key_in(&home, "new").unwrap(), first);
         assert_eq!(default_key_in(&home, "import").unwrap(), first);
         std::fs::write(home.join("key.pem"), "k").unwrap();
         assert_eq!(default_key_in(&home, "assets").unwrap(), first);
-        assert_eq!(std::fs::read(&first).unwrap(), b"k");
-        assert!(!home.join("key.pem").exists());
-        use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(&wallets).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o700);
+        assert_eq!(std::fs::read(home.join("key.pem")).unwrap(), b"k");
+        assert!(!wallets.exists());
+        std::fs::create_dir(&wallets).unwrap();
+        std::fs::set_permissions(&wallets, private.clone()).unwrap();
+        std::fs::write(&first, "k").unwrap();
         assert_eq!(default_key_in(&home, "address").unwrap(), first);
         assert_eq!(default_key_in(&home, "new").unwrap_err().text, NEW_WALLET);
         assert_eq!(
             default_key_in(&home, "import").unwrap(),
             wallets.join("wallet-2.pem")
         );
-        std::fs::write(home.join("key.pem"), "e").unwrap();
         std::fs::write(wallets.join("wallet-2.pem"), "b").unwrap();
         let fail = default_key_in(&home, "assets").unwrap_err();
         assert_eq!(fail.text, SEVERAL_WALLETS);
-        assert_eq!(std::fs::read(home.join("key.pem")).unwrap(), b"e");
-        assert_eq!(state_folder(&first), wallets);
+        std::fs::set_permissions(&wallets, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let fail = default_key_in(&home, "assets").unwrap_err();
+        assert!(fail.text.contains("private directory"), "{}", fail.text);
+        std::fs::set_permissions(&wallets, private).unwrap();
+        std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let fail = default_key_in(&home, "assets").unwrap_err();
+        assert!(
+            fail.text.contains(&home.display().to_string()),
+            "{}",
+            fail.text
+        );
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn state_folder_from_every_spelling() {
+        let here = std::env::current_dir().unwrap();
+        let basalt = here.parent().unwrap().to_path_buf();
+        assert_eq!(state_folder_in(Path::new("wallet-1.pem"), &here), basalt);
+        let wallets = here.join("wallets");
+        assert_eq!(
+            state_folder_in(Path::new("wallets/wallet-1.pem"), &wallets),
+            here
+        );
+        assert_eq!(
+            state_folder_in(&wallets.join("wallet-1.pem"), &wallets),
+            here
+        );
+        assert_eq!(
+            state_folder_in(Path::new("./k.pem"), &wallets),
+            Path::new(".")
+        );
         assert_eq!(
             state_folder(&expand("~/.basalt/wallets/wallet-1.pem")),
             expand("~/.basalt")
         );
-        std::fs::remove_dir_all(&home).unwrap();
     }
 
     #[cfg(unix)]

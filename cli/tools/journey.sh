@@ -248,6 +248,7 @@ step plan 0 "$BASALT" "${NET[@]}" plan --yes --pay "$P1:$PAY1" --pay "$P2:$PAY2"
 CLAIMS=$(grep -E ' claim [1-9A-HJ-NP-Za-km-z]+ [0-9]+ --request' "$WORK/plan.out" |
   sed 's/.* claim //' || true)
 [ "$(echo "$CLAIMS" | wc -l | tr -d ' ')" = 2 ] || fail "plan printed no claims"
+grep -q "^From wallet [1-9A-HJ-NP-Za-km-z]*\.$" "$WORK/plan.out" || fail "plan does not name the paying wallet"
 FIRST=$(echo "$CLAIMS" | sed -n 1p)
 SECOND=$(echo "$CLAIMS" | sed -n 2p)
 step claim-1 0 "$BASALT" "${NET[@]}" claim $FIRST --yes

@@ -3,8 +3,8 @@ usage: basalt import [-h] [--local] [--devnet] [--verbose] [--key PATH]
                      PATH [PATH]
 
 Bring back a wallet key and a fee key from a backup. Each PATH is a key file
-or a folder that holds key.pem and fees.json. A file already in place is never
-replaced.
+or a folder that holds fees.json and one wallet key file, directly or in its
+wallets folder. A file already in place is never replaced.
 
 positional arguments:
   PATH

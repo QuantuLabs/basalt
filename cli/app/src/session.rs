@@ -1031,6 +1031,15 @@ pub fn wallet_list(folder: &std::path::Path) -> Vec<std::path::PathBuf> {
     found.into_iter().map(|(_, _, path)| path).collect()
 }
 
+/// The wallet keys of `wallets` in this Basalt folder, once both folders pass the private-folder check.
+pub fn wallets_in(basalt: &std::path::Path) -> Result<Vec<std::path::PathBuf>, Fail> {
+    let folder = basalt.join("wallets");
+    for path in [basalt, folder.as_path()] {
+        basalt_keys::private_directory(path, false)?;
+    }
+    Ok(wallet_list(&folder))
+}
+
 /// The first `wallet-N.pem` of `folder` with no file at it.
 pub fn next_wallet(folder: &std::path::Path) -> std::path::PathBuf {
     (1..)
@@ -1225,10 +1234,10 @@ impl Session {
     /// The key paths, the folder line and the choice to open the folder.
     fn backup(&mut self, key: &std::path::Path, fees: &std::path::Path) {
         print!("{}", keys_block(&tilde(key), &tilde(fees), self.styled));
-        let folder = key.parent().unwrap_or(key).to_path_buf();
+        let folder = crate::state_folder(key);
         let label = paint(&format!("{:<9}", "Folder"), "2", self.styled);
         println!("\n  {label}{}", folder.display());
-        if fees.parent() != Some(folder.as_path()) {
+        if crate::absolute(fees).parent() != Some(&crate::absolute(&folder)) {
             println!(
                 "  The fee key is in {}",
                 fees.parent().unwrap_or(fees).display()
@@ -1786,11 +1795,20 @@ impl Session {
     }
 
     /// The Wallets list; `more` adds the create and import entries and lets Enter go back.
-    /// `Some(true)` after a wallet was created or imported, `Some(false)` after one was chosen.
-    fn wallets(&mut self, more: bool) -> Option<bool> {
-        let profile = self.profile().ok()?;
+    /// `Ok(true)` after a wallet was created or imported, `Ok(false)` after one was chosen, else the exit code.
+    fn wallets(&mut self, more: bool) -> Result<bool, i32> {
+        let profile = self.profile().map_err(|_| 0)?;
         let current = self.paths("assets").ok().map(|(key, _)| key);
-        let list = wallet_list(&wallets_folder());
+        let list = match wallets_in(&crate::expand("~/.basalt")) {
+            Ok(list) => list,
+            Err(fail) => {
+                self.fail(&fail);
+                if more {
+                    self.pause(CONTINUE);
+                }
+                return Err(1);
+            }
+        };
         self.title(WALLETS);
         let mut text = String::new();
         let mut readable = Vec::new();
@@ -1809,15 +1827,23 @@ impl Session {
                 entry("i", "Import a wallet key from a backup", self.styled)
             );
         }
+        if !more && !readable.contains(&true) {
+            print!("{text}");
+            self.pause(CLOSE);
+            return Err(1);
+        }
         loop {
-            self.menu(&text, true);
+            self.menu(&text, more);
             self.start = list
                 .iter()
                 .position(|p| current.as_ref() == Some(p))
                 .unwrap_or(0);
-            println!("\n{}", self.hint());
+            if more || self.keys {
+                println!("\n{}", self.hint());
+            }
             let chosen = self.ask_with(PICK, |l| match l.to_lowercase().as_str() {
                 "n" | "i" if more => Ok(l.to_lowercase()),
+                l if !more && choice(l, false) == Choice::Quit => Ok("q".to_string()),
                 _ => match pick(l, list.len()) {
                     Some(at) if readable[at] => Ok(at.to_string()),
                     Some(_) => Err(NOT_READABLE.to_string()),
@@ -1826,15 +1852,18 @@ impl Session {
             });
             let Some(chosen) = chosen else {
                 if more || self.ended {
-                    return None;
+                    return Err(0);
                 }
                 continue;
             };
+            if chosen == "q" {
+                return Err(0);
+            }
             let Ok(at) = chosen.parse::<usize>() else {
-                return self.add_wallet(chosen == "n").map(|_| true);
+                return self.add_wallet(chosen == "n").map(|_| true).ok_or(0);
             };
             self.select(&list[at]);
-            return Some(false);
+            return Ok(false);
         }
     }
 
@@ -2155,12 +2184,16 @@ pub fn run(options: Vec<String>) -> i32 {
         || crate::chosen(&[std::env::var("BASALT_KEY").ok()]).is_some();
     if !keyed {
         if let Err(fail) = crate::default_key("assets") {
-            if wallet_list(&wallets_folder()).len() < 2 {
+            if wallets_in(&crate::expand("~/.basalt")).map_or(true, |l| l.len() < 2) {
                 session.fail(&fail);
                 return 1;
             }
-            if session.wallets(false).is_none() {
-                return 0;
+            if let Err(fail) = session.profile() {
+                session.fail(&fail);
+                return 1;
+            }
+            if let Err(code) = session.wallets(false) {
+                return code;
             }
             session.switched = false;
         }
@@ -2208,7 +2241,7 @@ pub fn run(options: Vec<String>) -> i32 {
                 }
             }
             Choice::Wallets => {
-                if session.wallets(true) == Some(true) {
+                if session.wallets(true) == Ok(true) {
                     session.pause(CONTINUE);
                 }
             }

@@ -400,7 +400,7 @@ pub fn review_rows(
     let amount = |name: &str| n(cost, name) as u128;
     let head = rows
         .iter()
-        .take_while(|(label, _)| matches!(*label, "Send" | "To" | "Receives" | "Rent"))
+        .take_while(|(label, _)| matches!(*label, "From" | "Send" | "To" | "Receives" | "Rent"))
         .count();
     let mut out = rows[..head].to_vec();
     let mut fees = format!("{} SOL", sol(amount("fees")));
@@ -891,6 +891,7 @@ pub fn send(
         recipient.to_string()
     };
     rows.insert(1, ("To", to));
+    rows.insert(0, ("From", wallet.address.to_string()));
     let network = crate::session::network(&rpc.profile);
     let mut approve_send = |cost: &Map<String, Value>| {
         let mut cost = cost.clone();
@@ -975,7 +976,8 @@ pub fn install_plan(
     let sponsor = fee_pubkey(payer);
     let (request, plan) = payment_plan(&scope, &sponsor.0, wallet.nonce, expires, &payments)?;
     let details = plan_json(&plan);
-    let mut description = "Cancel the current payment plan.".to_string();
+    let from = format!("From wallet {}.\n", wallet.address);
+    let mut description = from.clone() + "Cancel the current payment plan.";
     if !payments.is_empty() {
         let total: u128 = payments.iter().map(|(_, a)| *a as u128).sum();
         check_spendable(rpc, wallet, total, Some(121))?;
@@ -986,9 +988,8 @@ pub fn install_plan(
                 opened.push(*recipient);
             }
         }
-        description =
-            "Install this payment plan. Its payments run in order, each when it is submitted."
-                .into();
+        description = from
+            + "Install this payment plan. Its payments run in order, each when it is submitted.";
         description += &plan_window(expires, slot);
         for item in &plan.payments {
             description += &format!("\nPay {} to {}.", describe_sol(item.amount), item.recipient);

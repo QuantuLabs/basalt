@@ -375,7 +375,7 @@ BASALT_ONLY = {
     "fee_key_created": ([*SEND[:2], str(RECIPIENT), "0.25", *SEND[2:]], World([opened(), recipient()]),
                         {"key.pem": PEM}),
     "assets_no_fee_key": (["--local", "assets", *KEY_ARGS], World([opened()]), {"key.pem": PEM}),
-    "guided_start_no_fee_key": (["--local"], World([opened()]), {".basalt/key.pem": PEM}),
+    "guided_start_no_fee_key": (["--local"], World([opened()]), {".basalt/wallets/wallet-1.pem": PEM}),
 }
 
 BASALT_ONLY["session_first_start"] = (["--local"], World(), {".basalt/fees.json": PAYER.to_json()}, "\n\nq\n")

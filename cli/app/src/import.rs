@@ -80,23 +80,33 @@ pub fn read(path: &Path) -> Result<Key, Fail> {
     })
 }
 
-/// The keys named by these paths: files, or folders holding `key.pem` and `fees.json`.
+/// The keys named by these paths: files, or backup folders holding `fees.json` and one wallet key, directly or in `wallets/`.
 pub fn sources(paths: &[PathBuf]) -> Result<(Option<Key>, Option<Key>), Fail> {
     let mut files = Vec::new();
     for path in paths {
         if path.is_dir() {
-            let inside: Vec<PathBuf> = ["key.pem", "fees.json"]
+            let mut keys: Vec<PathBuf> = [path.clone(), path.join("wallets")]
                 .iter()
-                .map(|name| path.join(name))
-                .filter(|file| file.exists())
+                .flat_map(|folder| crate::session::wallet_list(folder))
+                .filter(|file| !read(file).is_ok_and(|k| !k.wallet))
                 .collect();
-            if inside.is_empty() {
+            if keys.len() > 1 {
                 return refuse(format!(
-                    "{} holds no key.pem or fees.json.",
+                    "{} holds several wallet keys. Pass the one key file to import.",
                     shown_path(path)
                 ));
             }
-            files.extend(inside);
+            let fees = path.join("fees.json");
+            if fees.exists() {
+                keys.push(fees);
+            }
+            if keys.is_empty() {
+                return refuse(format!(
+                    "{} holds no backup: no fees.json and no wallet key file such as key.pem or wallets/wallet-1.pem.",
+                    shown_path(path)
+                ));
+            }
+            files.extend(keys);
         } else if std::fs::symlink_metadata(path).is_err() {
             return refuse(format!("Nothing is at {}.", shown_path(path)));
         } else {
@@ -189,14 +199,15 @@ pub fn import(
     profile: &basalt_net::Profile,
 ) -> Result<Value, Fail> {
     let (wallet, fee) = sources(paths)?;
-    let folder = crate::session::wallets_folder();
+    let folder = crate::absolute(&crate::session::wallets_folder());
+    let key_path_abs = crate::absolute(key_path);
     if let Some(key) = wallet
         .as_ref()
-        .filter(|_| key_path.parent() == Some(&folder))
+        .filter(|_| key_path_abs.parent() == Some(&folder))
     {
         for other in crate::session::wallet_list(&folder) {
             let same = read(&other).is_ok_and(|o| o.wallet && o.public == key.public);
-            if same && other != key_path {
+            if same && other != key_path_abs {
                 return refuse(format!("This wallet key is already in {}.", tilde(&other)));
             }
         }
@@ -352,6 +363,31 @@ mod tests {
             import(std::slice::from_ref(&src.0), &key, &fees, &profile()).unwrap(),
             out
         );
+    }
+
+    #[test]
+    fn backup_folder_wallet_keys() {
+        let src = dir("bsrc");
+        let wallets = src.0.join("wallets");
+        std::fs::create_dir(&wallets).unwrap();
+        let e = sources(std::slice::from_ref(&src.0)).err().unwrap();
+        assert!(e.text.ends_with(
+            "holds no backup: no fees.json and no wallet key file such as key.pem or wallets/wallet-1.pem."
+        ));
+        basalt_keys::create_key(&wallets.join("wallet-1.pem")).unwrap();
+        let (wallet, fee) = sources(std::slice::from_ref(&src.0)).unwrap();
+        assert!(wallet.is_some() && fee.is_none());
+        put(&src.0.join("fees.json"), fee_json().as_bytes());
+        let (wallet, fee) = sources(std::slice::from_ref(&src.0)).unwrap();
+        assert!(wallet.is_some() && fee.is_some());
+        basalt_keys::create_key(&src.0.join("wallet-2.pem")).unwrap();
+        let e = sources(std::slice::from_ref(&src.0)).err().unwrap();
+        assert!(e
+            .text
+            .ends_with("holds several wallet keys. Pass the one key file to import."));
+        std::fs::remove_dir_all(&wallets).unwrap();
+        let (wallet, _) = sources(std::slice::from_ref(&src.0)).unwrap();
+        assert!(wallet.is_some());
     }
 
     #[test]
