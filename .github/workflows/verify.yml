@@ -148,6 +148,11 @@ jobs:
         env:
           LEAN_NUM_THREADS: "2"
         run: bash proofs/scripts/check.sh
+      - name: Run verifier conformance vectors
+        working-directory: proofs
+        env:
+          LEAN_NUM_THREADS: "1"
+        run: lake --no-cache exe slh_vectors ../slh/proofs/vectors.tsv
       - name: Check Python client syntax
         run: python3 -m py_compile client/*.py
   runtime-bridge:
