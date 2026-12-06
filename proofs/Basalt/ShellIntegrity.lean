@@ -168,6 +168,14 @@ def SystemAllocation.data (a : SystemAllocation w l i) : Slice U8 :=
 def SystemAllocation.ledger (a : SystemAllocation w l i) : Ledger n :=
   put l i { l i with owner := a.owner, data := a.data }
 
+/-- System allocation leaves every already program-owned account unchanged. -/
+theorem SystemAllocation.owned_unchanged (a : SystemAllocation w l i) (j : Fin n)
+    (owned : (l j).owner = w.program) : a.ledger j = l j := by
+  apply put_other
+  intro same
+  subst j
+  exact w.program_distinct (owned.symm.trans a.empty.1)
+
 theorem SystemAllocation.integrity (a : SystemAllocation w l i)
     (initial : Integrity w.crypto w.program l) : Integrity w.crypto w.program a.ledger := by
   intro j owned size

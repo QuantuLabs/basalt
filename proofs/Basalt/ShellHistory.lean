@@ -3,7 +3,7 @@ Copyright (c) 2026 QuantuLabs. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Lean Colada Engine Contributors
 -/
-import Basalt.Shell
+import Basalt.ShellIntegrity
 import Basalt.ShellPlan
 import Basalt.ShellEffects
 
@@ -197,10 +197,13 @@ theorem success_conformance {s i t} (x : Success w c l slot) (ps : Option (List 
           outside initial (.claim d a) (by simpa [Success.active] using active)
       · cases t <;> simp [Matches, event, active, ShellPlan.Matches]
 
-/-- A raw history records every run result; refusals retain the full entry ledger. -/
+/-- A history records System allocations and wallet run results. Allocation preserves the tracked
+annotation. A refusal retains the full entry ledger. -/
 inductive History (w : World n) (c : Callee n) (s : Scope) (i : Fin n) :
     Ledger n → Option Tracked → Ledger n → Option Tracked → Type where
   | nil {l t} : History w c s i l t l t
+  | system {l t out final} {target : Fin n} (a : SystemAllocation w l target)
+      (rest : History w c s i a.ledger t out final) : History w c s i l t out final
   | success {o : Oracle w c} {l t slot refs data x ps out final}
       (observed : run w c o l slot refs data = .ok x)
       (annotation : Annotation i x ps)
@@ -213,12 +216,14 @@ inductive History (w : World n) (c : Callee n) (s : Scope) (i : Fin n) :
 /-- Verdicts are indexed by the same complete raw history. -/
 def Conforms {s i l t out final} : History w c s i l t out final → Prop
   | .nil => True
+  | .system _ rest => Conforms rest
   | .success (x := x) (t := t) _ _ rest => Matches s i t x ∧ Conforms rest
   | .refusal _ rest => Conforms rest
 
 /-- Some tracked step in this account history supplies collision evidence. -/
 def HasCollision {s i l t out final} : History w c s i l t out final → Prop
   | .nil => False
+  | .system _ rest => HasCollision rest
   | .success (x := x) (t := t) _ _ rest => Collision s i t x ∨ HasCollision rest
   | .refusal _ rest => HasCollision rest
 
@@ -227,6 +232,12 @@ theorem history_conformance {s i l t out final}
     (State w s i out final ∧ Conforms history) ∨ HasCollision history := by
   induction history with
   | nil => exact .inl ⟨initial, trivial⟩
+  | system a rest ih =>
+    obtain ⟨r, owned, decoded, scope, fields⟩ := initial
+    apply ih
+    unfold State
+    rw [a.owned_unchanged i owned]
+    exact ⟨r, owned, decoded, scope, fields⟩
   | success observed annotation rest ih =>
     rcases success_conformance _ _ annotation initial with good | collision
     · rcases ih good.1 with complete | found
@@ -301,6 +312,7 @@ theorem collision_evidence {s i l t out final}
     CollisionEvidence w c s i := by
   induction history with
   | nil => exact False.elim found
+  | system a rest ih => exact ih found
   | @success o l t slot refs data x ps out final observed annotation rest ih =>
     rcases found with here | later
     · obtain ⟨q, _, collision⟩ := here
