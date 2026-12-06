@@ -530,9 +530,14 @@ fn units(token: &TokenEntry) -> String {
     basalt_wire::display_amount(token.amount, token.decimals)
 }
 
-/// An amount in its column of the wallet rows, never touching the text after it.
+/// An amount in its column of the wallet rows, never touching the text after it; past 40 characters, its first 37 then `…`.
 fn column(amount: &str) -> String {
-    format!("{:<14}", format!("{amount}  "))
+    let shown = if amount.chars().count() > 40 {
+        format!("{}…", amount.chars().take(37).collect::<String>())
+    } else {
+        amount.to_string()
+    };
+    format!("{:<14}", format!("{shown}  "))
 }
 
 fn one_unit(token: &TokenEntry) -> bool {
@@ -1134,20 +1139,37 @@ pub fn payment_prompt(n: usize) -> String {
     }
 }
 
-/// The program and argument that open a folder in the system file manager.
-pub fn opener(os: &str, folder: &std::path::Path) -> (&'static str, std::path::PathBuf) {
-    let program = match os {
-        "macos" => "open",
-        "windows" => "explorer",
-        _ => "xdg-open",
-    };
-    (program, folder.to_path_buf())
+/// The program and arguments that open an absolute folder in the system file manager; `root` is `SystemRoot`.
+pub fn opener(
+    os: &str,
+    folder: &std::path::Path,
+    root: Option<std::ffi::OsString>,
+) -> Option<(std::path::PathBuf, Vec<std::ffi::OsString>)> {
+    let folder = folder.as_os_str().to_owned();
+    Some(match os {
+        "macos" => ("open".into(), vec!["--".into(), folder]),
+        "windows" => (
+            basalt_keys::system_file(root, "explorer.exe")?,
+            vec![folder],
+        ),
+        _ => ("xdg-open".into(), vec![folder]),
+    })
 }
 
 fn open_folder(folder: &std::path::Path) -> bool {
-    let (program, folder) = opener(std::env::consts::OS, folder);
+    let folder = crate::absolute(folder);
+    if !std::fs::symlink_metadata(&folder).is_ok_and(|info| info.is_dir()) {
+        return false;
+    }
+    let Some((program, args)) = opener(
+        std::env::consts::OS,
+        &folder,
+        std::env::var_os("SystemRoot"),
+    ) else {
+        return false;
+    };
     std::process::Command::new(program)
-        .arg(folder)
+        .args(args)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -2413,6 +2435,9 @@ mod tests {
         assert_eq!(column("1"), "1             ");
         assert_eq!(column("1234567890123"), "1234567890123  ");
         assert_eq!(column("250000000.123456768"), "250000000.123456768  ");
+        let long = "1".repeat(40);
+        assert_eq!(column(&long), format!("{long}  "));
+        assert_eq!(column(&"2".repeat(41)), format!("{}…  ", "2".repeat(37)));
     }
 
     #[test]
@@ -2874,9 +2899,26 @@ mod tests {
     #[test]
     fn opener_per_system() {
         let dir = std::path::Path::new("/a b/.basalt");
-        assert_eq!(opener("macos", dir), ("open", dir.to_path_buf()));
-        assert_eq!(opener("windows", dir), ("explorer", dir.to_path_buf()));
-        assert_eq!(opener("linux", dir), ("xdg-open", dir.to_path_buf()));
+        let arg = || std::ffi::OsString::from("/a b/.basalt");
+        assert_eq!(
+            opener("macos", dir, None),
+            Some(("open".into(), vec!["--".into(), arg()]))
+        );
+        let root = if cfg!(windows) {
+            "C:\\Windows"
+        } else {
+            "/Windows"
+        };
+        assert_eq!(
+            opener("windows", dir, Some(root.into())),
+            Some((std::path::Path::new(root).join("explorer.exe"), vec![arg()]))
+        );
+        assert_eq!(opener("windows", dir, Some("Windows".into())), None);
+        assert_eq!(opener("windows", dir, None), None);
+        assert_eq!(
+            opener("linux", dir, None),
+            Some(("xdg-open".into(), vec![arg()]))
+        );
     }
 
     #[test]

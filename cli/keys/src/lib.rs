@@ -249,11 +249,24 @@ pub fn save_key(path: &Path, data: &[u8]) -> Result<(), Error> {
     }
 }
 
+/// The path of `file` under the Windows folder `root` (the value of `SystemRoot`), which must be absolute.
+pub fn system_file(root: Option<std::ffi::OsString>, file: &str) -> Option<std::path::PathBuf> {
+    let root = std::path::PathBuf::from(root?);
+    root.is_absolute().then(|| root.join(file))
+}
+
 /// Gives the current user alone full access to a file or, with `folder`, to a folder and what it will hold.
 #[cfg(windows)]
 pub fn restrict(path: &Path, folder: bool) -> bool {
     use std::process::{Command, Stdio};
-    let Some(user) = Command::new("whoami")
+    let root = std::env::var_os("SystemRoot");
+    let (Some(whoami), Some(icacls)) = (
+        system_file(root.clone(), "System32\\whoami.exe"),
+        system_file(root, "System32\\icacls.exe"),
+    ) else {
+        return false;
+    };
+    let Some(user) = Command::new(whoami)
         .stderr(Stdio::null())
         .output()
         .ok()
@@ -268,7 +281,7 @@ pub fn restrict(path: &Path, folder: bool) -> bool {
     } else {
         format!("{user}:F")
     };
-    Command::new("icacls")
+    Command::new(icacls)
         .arg(path)
         .args(["/inheritance:r", "/grant:r", &grant])
         .stdout(Stdio::null())
