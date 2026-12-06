@@ -23,7 +23,8 @@ const U64_LIMIT: u128 = 1 << 64;
 pub const STOPPED: &str = "Stopped. Check the last send before trying again.";
 /// The text of a send stopped before any of its transactions left.
 pub const NOTHING_SENT: &str = "Stopped. Nothing was sent.";
-const SYSVAR: &str = "Sysvar1111111111111111111111111111111111111";
+/// Owner of the sysvar accounts.
+pub const SYSVAR: &str = "Sysvar1111111111111111111111111111111111111";
 
 /// Builds the final instructions and the signed request for a receipt address and an expiry slot.
 pub type BuildAction<'a> =
@@ -1218,6 +1219,20 @@ pub fn sol_balance<R: Reader + ?Sized>(rpc: &R, wallet: &Vault) -> Result<Value,
     )
 }
 
+/// Reads a recipient account; refuses one the network marks executable, naming what is sent.
+pub fn recipient_account<R: Reader + ?Sized>(
+    rpc: &R,
+    recipient: &Pubkey,
+    sent: &str,
+) -> Result<Option<basalt_base::Account>, Error> {
+    read_account(rpc, recipient).map_err(|error| match error {
+        Error::Invalid(text) if text.ends_with(basalt_net::PROGRAM_ACCOUNT) => invalid(format!(
+            "This address is a program account: the network marks it executable. Only that program's authority could move {sent} sent there. Choose another recipient."
+        )),
+        error => error,
+    })
+}
+
 /// The lamports a SOL payment leaves in a recipient address it opens; refuses recipients that cannot receive it.
 pub fn payee_cost<R: Reader + ?Sized>(
     rpc: &R,
@@ -1229,12 +1244,7 @@ pub fn payee_cost<R: Reader + ?Sized>(
     if [*vault, SYSTEM, *program].contains(recipient) {
         return Err(invalid("Choose a different recipient address."));
     }
-    let account = read_account(rpc, recipient).map_err(|error| match error {
-        Error::Invalid(text) if text.ends_with(basalt_net::PROGRAM_ACCOUNT) => invalid(
-            "This address is a program account: the network marks it executable. Only that program's authority could move SOL sent there. Choose another recipient.",
-        ),
-        error => error,
-    })?;
+    let account = recipient_account(rpc, recipient, "SOL")?;
     if account
         .as_ref()
         .is_some_and(|account| account.owner.to_string() == SYSVAR)

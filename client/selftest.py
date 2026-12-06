@@ -227,4 +227,24 @@ if __name__ == "__main__":
             answers[:] = [{"context": {"slot": 400000}, "value": None}] * (localnet.BEHIND_READS + 1)
             assert text(lambda: localnet.read_account(stub, payer.pubkey())) == localnet.BEHIND and not answers
         localnet._FLOORS.clear()
+
+        def holder(owner, executable=False):
+            value = None if owner is None else {"owner": owner, "lamports": 1, "data": ["", "base64"],
+                                                "executable": executable}
+            return lambda method, params, *rest: {"context": {"slot": 1}, "value": value}
+        import assets
+        other, target = "11111111111111111111111111111111", Pubkey.from_bytes(b"t" * 32)
+        check = lambda rpc, to, core: text(lambda: wallet.asset_recipient(rpc, to, (vault,), core))
+        for to in (vault, localnet.SYSTEM, assets.TOKEN_2022, assets.MPL_CORE):
+            assert check(holder(None), to, False) == "Choose a different recipient address."
+        assert check(holder(other, True), target, False) == (
+            "This address is a program account: the network marks it executable. "
+            "Only that program's authority could move tokens sent there. Choose another recipient.")
+        assert check(holder(str(assets.TOKEN)), target, True) == (
+            "This address is a token account or a mint, not a wallet address. Use the address of the wallet that owns it.")
+        for owner in (str(assets.MPL_CORE), wallet.SYSVAR, wallet.LOADERS[2]):
+            assert check(holder(owner), target, False) == "This address cannot receive tokens. Choose another recipient."
+        assert check(holder(wallet.SYSVAR), target, True) == "This address cannot receive this asset. Choose another recipient."
+        for owner in (None, other, "ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u"):
+            assert wallet.asset_recipient(holder(owner), target, (vault,), False) is None
     print("Basalt client self-test passed")

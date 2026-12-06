@@ -2,7 +2,7 @@
 
 use crate::args::Args;
 use crate::{refuse, Fail};
-use basalt_base::{Error, Instruction, Pubkey};
+use basalt_base::{Error, Instruction, Pubkey, Reader};
 use basalt_flow::{self as flow, check_spendable, payee_cost, Vault};
 use basalt_keys::{public_key, read_fee_key, read_key, vault_address};
 use basalt_net::{minimum_balance, read_account, verify_genesis, Profile, Rpc};
@@ -687,6 +687,48 @@ fn address_arg(text: &str) -> Result<Pubkey, Fail> {
     Ok(Pubkey(basalt_wire::recipient_address(text)?))
 }
 
+const LOADERS: [&str; 5] = [
+    "BPFLoader1111111111111111111111111111111111",
+    "BPFLoader2111111111111111111111111111111111",
+    "BPFLoaderUpgradeab1e11111111111111111111111",
+    "LoaderV411111111111111111111111111111111111",
+    "NativeLoader1111111111111111111111111111111",
+];
+
+/// Refuses a token or Core asset recipient that cannot hold what is sent; `blocked` adds the wallet, the program and the sent addresses.
+fn asset_recipient<R: Reader + ?Sized>(
+    rpc: &R,
+    recipient: &Pubkey,
+    blocked: &[Pubkey],
+    core: bool,
+) -> Result<(), Error> {
+    use basalt_assets::{ASSOCIATED_TOKEN, MPL_CORE, SYSTEM, TOKEN, TOKEN_2022};
+    let refused = |text: &str| Err(Error::Refused(text.to_string()));
+    if [SYSTEM, TOKEN, TOKEN_2022, ASSOCIATED_TOKEN, MPL_CORE]
+        .iter()
+        .chain(blocked)
+        .any(|address| address == recipient)
+    {
+        return refused("Choose a different recipient address.");
+    }
+    let sent = if core { "the asset" } else { "tokens" };
+    let Some(account) = flow::recipient_account(rpc, recipient, sent)? else {
+        return Ok(());
+    };
+    let owner = account.owner.to_string();
+    if account.owner == TOKEN || account.owner == TOKEN_2022 {
+        return refused("This address is a token account or a mint, not a wallet address. Use the address of the wallet that owns it.");
+    }
+    if account.owner == MPL_CORE || owner == flow::SYSVAR || LOADERS.contains(&owner.as_str()) {
+        return refused(if core {
+            "This address cannot receive this asset. Choose another recipient."
+        } else {
+            "This address cannot receive tokens. Choose another recipient."
+        });
+    }
+    Ok(())
+}
+
 /// Sends SOL, a token or a Core asset.
 pub fn send(
     args: &Args,
@@ -736,6 +778,12 @@ pub fn send(
             collection.map(Pubkey),
         )
         .map_err(|e| on_network(e, rpc.profile.name))?;
+        asset_recipient(
+            rpc,
+            &recipient,
+            &[wallet.address, *program, asset, call.accounts[1].pubkey],
+            true,
+        )?;
         flow::dry_run(rpc, &fee_address, std::slice::from_ref(&call))?;
         description =
             format!("Send one Core asset {asset} to {recipient}.\nThe fee address is the payer named to the Core program.");
@@ -759,6 +807,7 @@ pub fn send(
             amount,
             &details,
         )?;
+        asset_recipient(rpc, &recipient, &[wallet.address, *program, mint], false)?;
         flow::dry_run(
             rpc,
             &fee_address,
