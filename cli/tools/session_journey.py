@@ -852,7 +852,7 @@ def keys_changed():
         J.tty.type(SEND)
         J.tty.expect(r"To +> ")
         J.tty.type(J.r1)
-        seen = J.tty.expect(r"  q  Quit\n+  > ")
+        seen = J.tty.expect(r"  q  Quit\n\n  ↑↓ choose · Enter select\n  > ")
         check("The key files changed" in seen, f"no key-files-changed line:\n{seen}")
         check("Send now? [y/N]" not in seen, "asked to send after the change")
         screen = seen[seen.rfind("Basalt"):]
@@ -874,7 +874,7 @@ def stale_refresh():
         J.relay.holding = True
     try:
         J.tty.type("3")
-        seen = J.tty.expect(r"  q  Quit\n+  > ", wait=120)
+        seen = J.tty.expect(r"  q  Quit\n\n  ↑↓ choose · Enter select\n  > ", wait=120)
     finally:
         if NETWORK == "local":
             os.kill(pid, signal.SIGCONT)
