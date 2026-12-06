@@ -530,6 +530,11 @@ fn units(token: &TokenEntry) -> String {
     basalt_wire::display_amount(token.amount, token.decimals)
 }
 
+/// An amount in its column of the wallet rows, never touching the text after it.
+fn column(amount: &str) -> String {
+    format!("{:<14}", format!("{amount}  "))
+}
+
 fn one_unit(token: &TokenEntry) -> bool {
     token.decimals == 0 && token.amount == 1
 }
@@ -612,7 +617,7 @@ pub fn send_list(wallet: &Wallet, tokens: &[TokenEntry], page: usize, level: Lev
     let (start, end) = page_range(tokens.len(), page);
     let shorts = short_labels(&tokens[start..end]);
     for (at, t) in tokens[start..end].iter().enumerate() {
-        let line = format!("{}{:<14}{}", label("Token"), units(t), shorts[at]);
+        let line = format!("{}{}{}", label("Token"), column(&units(t)), shorts[at]);
         out += &entry(&(start + at + 2).to_string(), &line, level);
     }
     out + &pager(tokens.len(), page, level)
@@ -653,7 +658,7 @@ pub fn screen(wallet: &Wallet, right: &str, styled: Level, first: bool) -> Strin
     let (start, end) = page_range(wallet.tokens.len(), wallet.page);
     let shorts = short_labels(&wallet.tokens[start..end]);
     for (token, short) in wallet.tokens[start..end].iter().zip(shorts) {
-        let amount = format!("{:<14}", crate::commands::token_units(token));
+        let amount = column(&crate::commands::token_units(token));
         out += &format!("  {}{amount}{short}\n", label("Token"));
     }
     if wallet.tokens.len() > PAGE {
@@ -667,7 +672,7 @@ pub fn screen(wallet: &Wallet, right: &str, styled: Level, first: bool) -> Strin
     }
     if let Some(fee) = &wallet.fee {
         out += &format!("\n  {}{}\n", label("Fee key"), fee.address);
-        let amount = format!("{:<14}", sol(fee.sol));
+        let amount = column(&sol(fee.sol));
         out += &format!("  {}{amount}{FEE_USE}\n", label("SOL"));
     }
     let mut hints = String::new();
@@ -2363,6 +2368,13 @@ mod tests {
         assert_eq!(pick_shown("10", (0, 10)), Some(9));
         assert_eq!(pick_shown("3", (10, 11)), None);
         assert_eq!(pick_shown("11", (10, 11)), Some(10));
+    }
+
+    #[test]
+    fn a_long_amount_keeps_its_gap() {
+        assert_eq!(column("1"), "1             ");
+        assert_eq!(column("1234567890123"), "1234567890123  ");
+        assert_eq!(column("250000000.123456768"), "250000000.123456768  ");
     }
 
     #[test]
