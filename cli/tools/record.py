@@ -415,6 +415,8 @@ BACKUP = {"backup/key.pem": PEM, "backup/fees.json": PAYER.to_json()}
 BASALT_ONLY["session_import"] = (["--local"], World([opened()]), BACKUP, "2\n'~/backup'\n\nq\n")
 BASALT_ONLY["session_import_both"] = (["--local"], World([opened()]),
                                       {".basalt/key.pem": PEM, ".basalt/fees.json": PAYER.to_json()}, "4\n4\n\nq\n")
+BASALT_ONLY["session_wallets"] = (["--local"], World([opened()]),
+                                  {".basalt/key.pem": PEM, ".basalt/fees.json": PAYER.to_json()}, "4\n6\nn\n\n\n4\n6\n1\nq\n")
 BASALT_ONLY["import_folder"] = (["--local", "import", "backup"], World(), BACKUP)
 
 BORROWED = {"fee_key_created": "send_sol_later", "send_guided_spl": "send_spl_existing",
@@ -434,7 +436,7 @@ def record(name):
         if has_key:
             files["key.pem"] = PEM
         client = PYCLIENT
-    fixture = {"name": name, "argv": argv, "files": files, "genpkey": NEW_PEM if name in ("new", "session_first_start") else None,
+    fixture = {"name": name, "argv": argv, "files": files, "genpkey": NEW_PEM if name in ("new", "session_first_start", "session_wallets") else None,
                "feekey": PAYER.to_json() if name == "fee_key_created" else None, "signatures": [], **({"stdin": stdin[0]} if stdin else {})}
     if name in BASALT_ONLY:
         fixture["reference"] = "basalt"

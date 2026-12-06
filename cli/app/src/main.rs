@@ -153,25 +153,35 @@ pub fn key_paths(args: &Args, profile: &Profile) -> Result<(Option<PathBuf>, Pat
             return refuse("Choose different paths for the wallet key and fee key.");
         }
     }
-    let paths = key.iter().chain(uses_fees.then_some(&fees));
-    if paths
-        .into_iter()
-        .any(|path| absolute(path).parent() == Some(directory.as_path()))
-    {
-        let create = matches!(args.command.as_str(), "new" | "keygen" | "import");
+    let wallets = directory.join("wallets");
+    let parents: Vec<PathBuf> = key
+        .iter()
+        .chain(uses_fees.then_some(&fees))
+        .filter_map(|path| absolute(path).parent().map(Path::to_path_buf))
+        .collect();
+    let folders = [&directory, &wallets];
+    let used = if parents.contains(&absolute(&wallets)) {
+        &folders[..]
+    } else if parents.contains(&absolute(&directory)) {
+        &folders[..1]
+    } else {
+        &[]
+    };
+    let create = matches!(args.command.as_str(), "new" | "keygen" | "import");
+    for folder in used {
         if create {
-            let reason = if directory.is_relative() {
+            let reason = if folder.is_relative() {
                 Some("no home folder is set".to_string())
             } else {
-                basalt_keys::private_directory(&directory, true)
+                basalt_keys::private_directory(folder, true)
                     .err()
                     .map(|e| e.to_string())
             };
             if let Some(reason) = reason {
-                return refuse(cannot_write(&directory, &reason));
+                return refuse(cannot_write(folder, &reason));
             }
         }
-        basalt_keys::private_directory(&directory, false)?;
+        basalt_keys::private_directory(folder, false)?;
     }
     Ok((key, fees))
 }
