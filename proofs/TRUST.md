@@ -140,8 +140,10 @@ soundness to `Slh.Sha256.hash`. [Hash implementation](../proofs-runtime/TRUST.md
 
 ## PDA and callee contracts
 
-`World.findPda` searches with the fixed `quantu-keep-v1` seed, domain and key under a
-program id. `World.derivePda` uses a supplied bump, including the bump stored in a vault.
+The Shell world supplies `World.findPda` as a function of the program id, domain
+and key. Its runtime interpretation searches the `quantu-keep-v1`, domain and
+key seeds under that program id. `World.derivePda` uses a supplied bump,
+including the bump stored in a vault.
 `Canonical` requires the returned bump to derive the returned address and to be the
 greatest successful bump. `PdaUniqueAt` separately assumes that only one successful
 program/domain/key/bump tuple derives a given address. Only the independent seed-tuple

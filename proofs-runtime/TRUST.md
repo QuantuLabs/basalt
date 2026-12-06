@@ -33,9 +33,10 @@ and bank admission supply the provenance required for claims about outer signers
 ## Accounts and runtime inputs
 
 Application cells represent owner, balance, logical data and executable status.
-Transaction keys supply the addresses. For a successful outer instruction the
-represented input is the loaded, fee-adjusted table after the runtime writes
-the current instruction index into the Instructions sysvar. Successful push
+Transaction keys supply the addresses. For a successful outer instruction, the
+source ledger represents the current pre-push account table after the
+Instructions-sysvar write. In an admitted transaction this table includes fee
+processing and the effects of earlier instructions. Successful push
 supplies that write and its coherence. Every other complete account still
 equals its raw pre-push record. Post-pop account frames compare against the
 table at the write, including for a later top-level wallet instruction. In the
@@ -110,8 +111,9 @@ including nested calls, requires the wallet callee contract. [Callee contract](.
 seed of at most 32 bytes, sponsor signature, writable references, target ownership and
 seeded derivation. It refuses targets of length 81 or 121 with the wallet magic prefix.
 The schedule admits the three account stores alone or a shared borrow and
-release at the receipt record’s marker byte before those stores. The marker
-starts at 255, reads 254 while held, and returns to 255 on release. The pair
+release at the receipt record’s marker byte before those stores. In the guarded
+schedule, the marker starts at 255, holds 254 between the stores and returns to
+255 on release. The guarded fixture reads it at both stages. The pair
 restores the entire invocation state. Both schedules then credit the sponsor,
 write minus the original receipt length modulo 2^32 to the resize counter,
 and zero the target owner, balance and length. The runtime checks the actual

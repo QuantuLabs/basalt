@@ -214,8 +214,9 @@ working [example](examples/session) that opens a trading session.
   debits it, or grants its signer bit to an execute entry whose outer reference
   lacks that bit. A claim follows a stored payment link. Withdrawal, plan
   authorization and execute bind the signing sponsor to a canonical request.
-  Its digest has a wallet-context signature under the enrolled key, or the
-  receipt supplies evidence of a framing collision.
+  With the linked verifier and a shared hash function, the receipt supplies
+  either a signature that verifies under the enrolled key for that digest in the
+  wallet context or two distinct frames with the same hash.
   [Agreement of the eight extracted handlers on representable inputs](proofs/THEOREMS.md) ·
   [Request-digest collision exclusion for identifying original bytes](proofs/TRUST.md#linked-receipts-and-cryptographic-interpretation)
 - **Lean kernel checks.** The wallet gate compares fresh extractions of the

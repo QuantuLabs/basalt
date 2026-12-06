@@ -103,12 +103,14 @@ passes this test; check that the intended recipient controls the address.
 ## Execute
 
 `execute` makes one call to another program, with the vault as signer when the
-signed call flags it. The signature covers the target program, each account
-address with its writable and signer flags, and the call data, so the sponsor
-cannot change the call. The outer order of the further accounts, accounts no
-entry names, the fee payer and the other instructions of the transaction are
-outside the signature. The target receives the vault's signature for that call and
-can pass it on to programs it calls with the signed accounts. This one
+signed call flags it. The signed preimage fixes the target, the resolved
+addresses and requested flags in order, and the call data. Identifying that
+request from an independently supplied digest and receipt uses the request-hash
+and framing collision exclusions. The signed header includes the scope, sponsor
+and target. The order of extra outer accounts, unnamed extra accounts, the
+fee-payer role and the other transaction instructions lie outside the execute
+preimage. When the signed call requests the vault as signer, the target receives
+that signer privilege and may pass it to a permitted nested call. This one
 instruction sends SPL Token and Token-2022 tokens (`TransferChecked`, or
 `TransferCheckedWithFee` for a mint with a transfer fee), NFTs and Metaplex
 Core assets (`TransferV1`), and closes token accounts. The shipped clients
@@ -218,9 +220,12 @@ address: a request acts only with the signature of the sponsor it names. The
 receipt may come from any fee key, and only the fee key that derives a receipt
 can advance or close it; the transaction payer may be a third key. A sponsor
 that is a program-derived address signs through its program, which decides
-when its requests act. A receipt proves that the key signed one context and
-message. It grants nothing else. The 93 bytes carry that meaning only in an
-account owned by Basalt, whose instructions are their only writers.
+when its requests act. For a reachable receipt that accepts a key and binding,
+the successful start and step bytes assemble a signature that verifies under
+that key for a context and message producing the binding. It grants nothing
+else. Under the linked verifier, a Basalt-owned 93-byte account on a reachable
+ledger is zero-filled or its bytes come from successful receipt operations. An
+accepting receipt has the latter history.
 
 ## Receipts for other programs
 
@@ -272,9 +277,9 @@ to open a wallet.
 From the loader's input, the program uses the header byte of each account as a
 borrow counter, the header's resize field, 40 of the 10,240 spare bytes after
 a vault's data for its extension from 81 to 121 bytes, and writes the
-length at `close`. It relies on the runtime rule that an account changes owner
-only with zeroed data: an account owned by Basalt holds only bytes Basalt
-wrote.
+length at `close`. The wallet model admits external assignment of zero-filled
+data to Basalt. With the linked receipt layout, a reachable Basalt-owned 93-byte
+account is blank or carries bytes produced by successful receipt operations.
 
 ## Verification scope
 
