@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Lean Colada Engine Contributors
 -/
 import Basalt.ShellLoad
+import Basalt.ShellAuth
 import Basalt.Helpers
 
 /-! # Signed invocation account model
@@ -164,6 +165,59 @@ structure ExecuteFields where
   data : Bytes
   bounded : count.val ≤ maxCpiAccounts
   length : metas.length = count.val
+
+/-- Resolved addresses paired in call order with the flag bytes used by the signed encoder. -/
+def executeEntries (w : World n) {accounts : List (Ref n)} {count : Usize} {bs : Bytes}
+    (flags : FlagReads count bs) (resolved : MetaReads accounts count bs) : List (Addr × U8) :=
+  match flags, resolved with
+  | .nil, .nil => []
+  | .cons f fs, .cons r rs => (w.addr r.outer.idx, f.flag) :: executeEntries w fs rs
+
+/-- At equal entry lengths each 32-byte address and its flag are recovered before the call data. -/
+private theorem execute_suffix_injective {w : World n} {w' : World n'}
+    {accounts : List (Ref n)} {accounts' : List (Ref n')} {count count' : Usize}
+    {bs bs' data data' : Bytes}
+    (fs : FlagReads count bs) (rs : MetaReads accounts count bs)
+    (fs' : FlagReads count' bs') (rs' : MetaReads accounts' count' bs')
+    (lengths : bs.length = bs'.length)
+    (equal : executeSuffix w fs rs ++ data = executeSuffix w' fs' rs' ++ data') :
+    executeEntries w fs rs = executeEntries w' fs' rs' ∧ data = data' := by
+  induction fs generalizing bs' with
+  | nil =>
+    cases rs
+    cases fs' with
+    | nil => cases rs'; exact ⟨rfl, equal⟩
+    | cons => simp at lengths
+  | cons f fs ih =>
+    cases rs with
+    | cons r rs =>
+      cases fs' with
+      | nil => simp at lengths
+      | cons f' fs' =>
+        cases rs' with
+        | cons r' rs' =>
+          simp only [executeSuffix, List.append_assoc, List.singleton_append] at equal
+          obtain ⟨addr, rest⟩ := List.append_inj equal (by simp)
+          obtain ⟨flag, tail⟩ := List.cons.inj rest
+          obtain ⟨entries, bytes⟩ := ih rs fs' rs' (Nat.succ.inj lengths) tail
+          exact ⟨by simp only [executeEntries, array_val_injective addr, flag, entries], bytes⟩
+
+/-- Equal complete execute preimages determine the ordered address/flag entries and call data. -/
+theorem execute_fields_injective {w : World n} {w' : World n'}
+    {accounts : List (Ref n)} {accounts' : List (Ref n')} {outer outer' : Usize}
+    {q q' : ExecuteFields} {s s' : Scope} {sp sp' target target' : Addr}
+    {header header' : Aeneas.Std.Array U8 225#usize}
+    (hx : execute_header s sp q.nonce q.expiry target q.count = .ok header)
+    (hy : execute_header s' sp' q'.nonce q'.expiry target' q'.count = .ok header')
+    (fs : FlagReads outer q.metas.val) (rs : MetaReads accounts outer q.metas.val)
+    (fs' : FlagReads outer' q'.metas.val) (rs' : MetaReads accounts' outer' q'.metas.val)
+    (equal : header.val ++ executeSuffix w fs rs ++ q.data =
+      header'.val ++ executeSuffix w' fs' rs' ++ q'.data) :
+    executeEntries w fs rs = executeEntries w' fs' rs' ∧ q.data = q'.data := by
+  obtain ⟨_, _, _, _, _, count, suffix⟩ :=
+    execute_preimage_injective hx hy (by simpa only [List.append_assoc] using equal)
+  exact execute_suffix_injective fs rs fs' rs'
+    (q.length.trans ((congrArg UScalar.val count).trans q'.length.symm)) suffix
 
 /-- Rust 358–367: two words, count byte, count bound, and checked split. -/
 def readExecute (fields : Bytes) : Res ExecuteFields := do
