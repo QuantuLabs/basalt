@@ -164,8 +164,8 @@ stays under it, so a busy moment shows as a short wait.
 
 | Network | Address | ELF SHA-256 | Size |
 | --- | --- | --- | ---: |
-| Mainnet | [`BASALLukwuXwv7d2iNsg1DeC6wmooo5GuoUfLzuRdQrz`](https://explorer.solana.com/address/BASALLukwuXwv7d2iNsg1DeC6wmooo5GuoUfLzuRdQrz) | `1ff4557ff6b1942ae4fe881c431d87863ef8179eab9399dc61a838e4b676cca8` | 35,712 bytes |
-| Devnet | [`ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u`](https://explorer.solana.com/address/ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u?cluster=devnet) | `1ff4557ff6b1942ae4fe881c431d87863ef8179eab9399dc61a838e4b676cca8` | 35,712 bytes |
+| Mainnet | [`BASALLukwuXwv7d2iNsg1DeC6wmooo5GuoUfLzuRdQrz`](https://explorer.solana.com/address/BASALLukwuXwv7d2iNsg1DeC6wmooo5GuoUfLzuRdQrz) | `9dc0552dfb41222ea37b3099f5aef7e264db2657b33ee0992d120b682969caf6` | 36,144 bytes |
+| Devnet | [`ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u`](https://explorer.solana.com/address/ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u?cluster=devnet) | `9dc0552dfb41222ea37b3099f5aef7e264db2657b33ee0992d120b682969caf6` | 36,144 bytes |
 
 Both networks run the same bytes. Each has its own address, so a request
 signed for one network is not valid on the other. The build is reproducible:
@@ -231,7 +231,7 @@ working [example](examples/session) that opens a trading session.
   through the public RPC: sends of SOL, SPL and Token-2022 tokens, a payment
   plan with its claims and its cancellation, an interrupted send reclaimed,
   token accounts closed, the keys removed and imported again from a backup.
-  995 requests, none refused, recorded in
+  996 requests, none refused, recorded in
   [`demo/mainnet.json`](demo/mainnet.json).
 - **Devnet.** Sends of every supported asset kind, a payment plan with its
   replacement and cancellation, an interrupted send resumed and one reclaimed,
