@@ -164,6 +164,13 @@ def uint64(value):
     return int(digits)
 
 
+def slot_number(value):
+    number = uint64(value)
+    if number > 1 << 63:
+        raise argparse.ArgumentTypeError(f"{shown(value)} is too large.")
+    return number
+
+
 def payment(value):
     recipient, separator, amount = value.partition(":")
     if not separator:
@@ -943,7 +950,7 @@ def command_parser():
                         "for that fee address to send.")
     for sub in (sign_cmd, plan):
         sub.add_argument("--request", "--nonce", type=uint64, required=sub is sign_cmd, metavar="NUMBER")
-        sub.add_argument("--expires", "--expiry-slot", type=uint64, required=sub is sign_cmd, metavar="SLOT")
+        sub.add_argument("--expires", "--expiry-slot", type=slot_number, required=sub is sign_cmd, metavar="SLOT")
         sub.add_argument("--sponsor", type=recipient_address, required=sub is sign_cmd, metavar="ADDRESS",
                          help="the fee address that signs the transaction carrying the request")
         for field in ("domain", "program", "vault"):

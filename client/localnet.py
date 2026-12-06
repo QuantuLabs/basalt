@@ -771,6 +771,7 @@ PENDING_DIR = None
 PENDING_NETWORK = ""
 PENDING_FIELDS = ("wallet", "network", "request", "last_slot", "last_block_height")
 PENDING_LIMIT = 1 << 63
+UNSOUND = "The endpoint answered a slot that cannot be right. Try again or choose another endpoint."
 WATCH_SECONDS = 90.0
 WATCH_INTERVAL = 2.0
 WATCH_FAILS = 10
@@ -882,6 +883,8 @@ def _pending_writable(path):
 
 def _write_pending(path, wallet, request, last_slot, last_block_height):
     read_pending(path)
+    if any(number > PENDING_LIMIT for number in (request, last_slot, last_block_height)):
+        raise ValueError(UNSOUND)
     text = "".join(f"{name}={value}\n" for name, value in zip(
         PENDING_FIELDS, (wallet, PENDING_NETWORK, request, last_slot, last_block_height)))
     temporary = os.path.join(os.path.dirname(path), f".pending-{wallet}.{os.getpid()}.{time.time_ns()}")

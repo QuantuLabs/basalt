@@ -203,6 +203,9 @@ if __name__ == "__main__":
         assert text(lambda: localnet._write_pending(pending, "W", 7, 1150, 2000)) == refused
         assert text(lambda: localnet._drop_pending(pending, 7)) == refused
         os.unlink(pending)
+        for slot, height in ((localnet.PENDING_LIMIT + 1, 2000), (1150, (1 << 64) - 1)):
+            assert text(lambda: localnet._write_pending(pending, "W", 7, slot, height)) == localnet.UNSOUND
+            assert not os.path.exists(pending)
         os.chmod(folder, 0o500)
         try:
             closed = text(lambda: localnet._pending_writable(pending))

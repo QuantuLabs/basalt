@@ -13,6 +13,9 @@ const FIELDS: [&str; 5] = [
 ];
 /// Numbers above this are not read from a pending send file.
 pub const NUMBER_LIMIT: u64 = 1 << 63;
+/// The refusal of an endpoint answer that cannot be right.
+pub const UNSOUND: &str =
+    "The endpoint answered a slot that cannot be right. Try again or choose another endpoint.";
 
 static PLACE: Mutex<Option<(PathBuf, String)>> = Mutex::new(None);
 
@@ -123,6 +126,16 @@ pub fn read(path: &Path) -> Result<Option<Pending>, Error> {
 pub fn write(path: &Path, pending: &Pending) -> Result<(), Error> {
     use std::io::Write;
     read(path)?;
+    if [
+        pending.request,
+        pending.last_slot,
+        pending.last_block_height,
+    ]
+    .iter()
+    .any(|number| *number > NUMBER_LIMIT)
+    {
+        return Err(Error::Invalid(UNSOUND.to_string()));
+    }
     let text = format!(
         "wallet={}\nnetwork={}\nrequest={}\nlast_slot={}\nlast_block_height={}\n",
         pending.wallet,
@@ -205,6 +218,24 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn numbers_above_the_limit_leave_no_file() {
+        let dir = folder("limit");
+        let path = dir.join("pending-W");
+        for (last_slot, last_block_height) in [(NUMBER_LIMIT + 1, 2000), (1150, u64::MAX)] {
+            let pending = Pending {
+                wallet: "W".into(),
+                network: "local".into(),
+                request: 7,
+                last_slot,
+                last_block_height,
+            };
+            assert_eq!(write(&path, &pending), Err(Error::Invalid(UNSOUND.into())));
+            assert!(!path.exists());
+        }
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
     }
 
     #[test]

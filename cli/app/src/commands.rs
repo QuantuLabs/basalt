@@ -1389,6 +1389,38 @@ pub fn wallet_key(key_path: &Path, profile: &Profile) -> Result<WalletKey, Fail>
     Ok((pem, key, address))
 }
 
+/// The refusal when another process holds the wallet's send lock.
+pub const LOCKED: &str =
+    "Another Basalt command is already sending for this wallet. Wait for it to finish.";
+
+/// Takes the wallet's send lock in its state folder, held until the file is dropped; refused at once when another process holds it.
+pub fn wallet_lock(folder: &Path, wallet: &Pubkey) -> Result<std::fs::File, Error> {
+    let path = folder.join(format!("lock-{wallet}"));
+    let failed = |error: std::io::Error| {
+        Error::Invalid(format!(
+            "Could not open the lock file {}: {error}",
+            basalt_base::shown_path(&path)
+        ))
+    };
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true).write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+    }
+    #[cfg(windows)]
+    if std::fs::symlink_metadata(&path).is_ok_and(|meta| !meta.file_type().is_file()) {
+        return Err(failed(std::io::Error::other("expected a regular file")));
+    }
+    let file = options.open(&path).map_err(failed)?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(std::fs::TryLockError::WouldBlock) => Err(Error::Refused(LOCKED.to_string())),
+        Err(std::fs::TryLockError::Error(error)) => Err(failed(error)),
+    }
+}
+
 /// Runs a parsed command.
 pub fn run(args: &Args, profile: &Profile, key_path: Option<PathBuf>, fee_path: &Path) -> Out {
     let network_label = match profile.name {
@@ -1409,11 +1441,11 @@ pub fn run(args: &Args, profile: &Profile, key_path: Option<PathBuf>, fee_path: 
             return refuse("Use the selected network to install a plan.");
         }
     }
-    if matches!(
+    let sends = matches!(
         command,
         "send" | "reclaim" | "close-token" | "plan" | "claim"
-    ) && !offline_plan
-    {
+    ) && !offline_plan;
+    if sends {
         if let Some(text) = send_notice(profile)? {
             return refuse(text);
         }
@@ -1450,6 +1482,18 @@ pub fn run(args: &Args, profile: &Profile, key_path: Option<PathBuf>, fee_path: 
         None
     } else {
         Some(wallet_key(&key_path, profile)?)
+    };
+    let _lock = match (sends, key_path.as_os_str().is_empty()) {
+        (true, false) => {
+            let wallet = args
+                .bytes("wallet")
+                .map(Pubkey)
+                .or(owned.as_ref().map(|owned| owned.2));
+            wallet
+                .map(|wallet| wallet_lock(&crate::state_folder(&key_path), &wallet))
+                .transpose()?
+        }
+        _ => None,
     };
     if let (Some((shown, _)), Some((_, _, address))) = (&args.expect, &owned) {
         same_as_shown(Some(shown), address)?;
@@ -2059,6 +2103,98 @@ mod mistakes {
             Err(Error::Rpc(format!(
                 "Solana RPC {method}: Invalid param: could not find mint"
             )))
+        }
+    }
+
+    struct Holder(Option<(&'static str, bool)>);
+
+    impl Reader for Holder {
+        fn account(&self, _: &Pubkey) -> Result<Option<Account>, Error> {
+            unreachable!()
+        }
+        fn rpc(&self, _: &str, _: Value) -> Result<Value, Error> {
+            Ok(match self.0 {
+                None => json!({"context": {"slot": 1}, "value": null}),
+                Some((owner, executable)) => json!({"context": {"slot": 1}, "value": {
+                    "data": ["", "base64"], "owner": owner, "lamports": 1, "executable": executable}}),
+            })
+        }
+    }
+
+    #[test]
+    fn one_send_lock_per_wallet() {
+        let dir = std::env::temp_dir().join(format!("basalt-lock-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let wallet = Pubkey([4; 32]);
+        let first = wallet_lock(&dir, &wallet).unwrap();
+        assert_eq!(
+            wallet_lock(&dir, &wallet).unwrap_err(),
+            Error::Refused(LOCKED.to_string())
+        );
+        assert!(wallet_lock(&dir, &Pubkey([5; 32])).is_ok());
+        drop(first);
+        drop(wallet_lock(&dir, &wallet).unwrap());
+        let path = dir.join(format!("lock-{wallet}"));
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), 0);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            assert_eq!(std::fs::metadata(&path).unwrap().mode() & 0o777, 0o600);
+            std::fs::remove_file(&path).unwrap();
+            std::os::unix::fs::symlink(dir.join("elsewhere"), &path).unwrap();
+            assert!(wallet_lock(&dir, &wallet).is_err());
+            assert!(!dir.join("elsewhere").exists());
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn asset_recipients_that_cannot_hold_are_refused() {
+        let (vault, recipient) = (Pubkey([1; 32]), Pubkey([9; 32]));
+        let check = |held: Option<(&'static str, bool)>, address: &Pubkey, core: bool| {
+            asset_recipient(&Holder(held), address, &[vault], core).map_err(|e| e.to_string())
+        };
+        let other = "11111111111111111111111111111111";
+        for address in [
+            vault,
+            basalt_assets::SYSTEM,
+            basalt_assets::TOKEN_2022,
+            basalt_assets::MPL_CORE,
+        ] {
+            assert_eq!(
+                check(None, &address, false).unwrap_err(),
+                "Choose a different recipient address."
+            );
+        }
+        assert_eq!(
+            check(Some((other, true)), &recipient, false).unwrap_err(),
+            "This address is a program account: the network marks it executable. Only that program's authority could move tokens sent there. Choose another recipient."
+        );
+        assert_eq!(
+            check(Some(("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", false)), &recipient, true).unwrap_err(),
+            "This address is a token account or a mint, not a wallet address. Use the address of the wallet that owns it."
+        );
+        for owner in [
+            "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+            flow::SYSVAR,
+            LOADERS[2],
+        ] {
+            assert_eq!(
+                check(Some((owner, false)), &recipient, false).unwrap_err(),
+                "This address cannot receive tokens. Choose another recipient."
+            );
+        }
+        assert_eq!(
+            check(Some((flow::SYSVAR, false)), &recipient, true).unwrap_err(),
+            "This address cannot receive this asset. Choose another recipient."
+        );
+        for held in [
+            None,
+            Some((other, false)),
+            Some(("ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u", false)),
+        ] {
+            assert_eq!(check(held, &recipient, false), Ok(()));
         }
     }
 
