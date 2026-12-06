@@ -1,9 +1,15 @@
 //! Test callee: opcode 0 accepts any accounts; opcode 1 accepts an action only with a
 //! Basalt receipt verified for this program's context and SHA-256(program id ∥ action);
-//! opcode 2 accepts only when SHA-256 of every account (address, then writable | signer << 1) equals its data.
+//! opcode 2 accepts only when SHA-256 of every account (address, then writable | signer << 1) equals its data;
+//! opcode 3 calls the first account's program with the other accounts, their flags, and the rest of its data.
 #![no_std]
 
-use pinocchio::{error::ProgramError, AccountView, Address, ProgramResult};
+use pinocchio::{
+    cpi::invoke_with_bounds,
+    error::ProgramError,
+    instruction::{InstructionAccount, InstructionView},
+    AccountView, Address, ProgramResult,
+};
 use solana_sha256_hasher::hashv;
 
 const BASALT: Address = Address::new_from_array([0x60; 32]);
@@ -55,6 +61,28 @@ fn process(program_id: &Address, accounts: &[AccountView], data: &[u8]) -> Progr
                 return Err(ProgramError::Custom(8));
             }
             Ok(())
+        }
+        Some((3, rest)) => {
+            let [program, inner @ ..] = accounts else {
+                return Err(ProgramError::NotEnoughAccountKeys);
+            };
+            if inner.len() > 16 {
+                return Err(ProgramError::Custom(9));
+            }
+            let metas: [InstructionAccount; 16] = core::array::from_fn(|i| {
+                inner.get(i).map_or(InstructionAccount::readonly(program.address()), |a| {
+                    InstructionAccount::new(a.address(), a.is_writable(), a.is_signer())
+                })
+            });
+            let views: [&AccountView; 16] = core::array::from_fn(|i| inner.get(i).unwrap_or(program));
+            invoke_with_bounds::<16>(
+                &InstructionView {
+                    program_id: program.address(),
+                    accounts: &metas[..inner.len()],
+                    data: rest,
+                },
+                &views[..inner.len()],
+            )
         }
         _ => Err(ProgramError::InvalidInstructionData),
     }
