@@ -380,6 +380,9 @@ def state_folder(key_path):
 def key_paths(args, profile):
     directory = os.path.abspath(os.path.expanduser("~/.basalt"))
     wallets = os.path.join(directory, "wallets")
+    for name in ("key", "fees"):
+        if getattr(args, name, None) == "":
+            raise ValueError(f"Give a file after --{name}.")
     chosen = getattr(args, "key", None) or os.environ.get("BASALT_KEY")
     named = args.command in ("claim", "reclaim") and args.wallet is not None
     if not named and not chosen:

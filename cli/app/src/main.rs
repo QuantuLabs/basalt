@@ -127,6 +127,11 @@ pub fn chosen(values: &[Option<String>]) -> Option<String> {
 
 /// Wallet key path (absent for a claim or reclaim of a named wallet) and fee key path.
 pub fn key_paths(args: &Args, profile: &Profile) -> Result<(Option<PathBuf>, PathBuf), Fail> {
+    for name in ["key", "fees"] {
+        if args.text(name) == Some("") {
+            return refuse(format!("Give a file after --{name}."));
+        }
+    }
     let directory = expand("~/.basalt");
     let env = |name: &str| std::env::var(name).ok();
     let named =
@@ -217,9 +222,10 @@ pub fn state_folder(key: &Path) -> PathBuf {
 
 /// The state folder of a key, with this wallets folder; both compared in their absolute form.
 fn state_folder_in(key: &Path, wallets: &Path) -> PathBuf {
+    let key = absolute(key);
     match wallets.parent() {
-        Some(basalt) if absolute(key).parent() == Some(&absolute(wallets)) => basalt.to_path_buf(),
-        _ => key.parent().unwrap_or(key).to_path_buf(),
+        Some(basalt) if key.parent() == Some(&absolute(wallets)) => basalt.to_path_buf(),
+        _ => key.parent().unwrap_or(&key).to_path_buf(),
     }
 }
 
@@ -915,10 +921,8 @@ mod tests {
             state_folder_in(&wallets.join("wallet-1.pem"), &wallets),
             here
         );
-        assert_eq!(
-            state_folder_in(Path::new("./k.pem"), &wallets),
-            Path::new(".")
-        );
+        assert_eq!(state_folder_in(Path::new("./k.pem"), &wallets), here);
+        assert_eq!(state_folder_in(Path::new("k.pem"), &wallets), here);
         assert_eq!(
             state_folder(&expand("~/.basalt/wallets/wallet-1.pem")),
             expand("~/.basalt")
@@ -991,6 +995,12 @@ mod tests {
             args.values.insert("fees", args::Value::Text(key));
             assert!(key_paths(&args, &basalt_net::devnet()).is_err());
             args.values.remove("fees");
+        }
+        for name in ["key", "fees"] {
+            args.values.insert(name, args::Value::Text(String::new()));
+            let fail = key_paths(&args, &basalt_net::devnet()).unwrap_err();
+            assert_eq!(fail.text, format!("Give a file after --{name}."));
+            args.values.remove(name);
         }
         std::fs::remove_file(&path).unwrap();
         std::os::unix::fs::symlink(&staging, &path).unwrap();
