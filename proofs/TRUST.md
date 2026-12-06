@@ -40,8 +40,9 @@ They do not require a readonly System reference or a separate executable-flag pr
 The successful modeled System allocation retains its own nonexecutable-account contract.
 `Basalt.EntryLedger.initialize_rent_floor` identifies the translated
 floor. After successful enrollment, `Basalt.Shell.Initialized.vault_persists` proves
-that every finite committed prefix ends with a positive, Basalt-owned vault that decodes
-with the enrolled key, including when initial balance and rent are both zero. Bank
+that the vault stays positive, Basalt-owned and decodable with the enrolled key through
+every finite sequence of committed wallet dispatches and modeled System allocations,
+including when initial balance and rent are both zero. Bank
 presence also depends on the bank's save rule. [Bank storage](../proofs-runtime/TRUST.md#bank-storage)
 
 Reachability starts with no Basalt-owned accounts and includes committed instructions,
@@ -92,10 +93,11 @@ function. Identification of the mathematical specification with pure SLH-DSA-SHA
 in FIPS 205, subject to the 256-byte message cap, is an external assumption.
 
 `Basalt.EntryLedger.linked_raw_authorization` applies these contracts to a successful
-non-init instruction on a reachable linked ledger. If its execution changes a
-previously Basalt-owned, decodable vault's bytes, reduces its balance or lends its
-signer privilege, the theorem identifies that vault as active and establishes the
-authority for the original opcode and fields. For withdrawal, authorization and execute,
+non-init instruction on a reachable linked ledger. A change to a decoded Basalt-owned
+vault’s bytes, a debit, or a signer grant identifies that vault as active and establishes
+the authority for the original opcode and fields. A signer grant is an invoked execute
+entry requesting a signer bit that its outer reference lacks. The call’s privilege
+bound identifies the active vault from that entry. For withdrawal, authorization and execute,
 `Basalt.Shell.Success.authority` additionally requires the acting sponsor’s signer bit and
 gives canonical request bytes including that sponsor’s address and either a wallet-context
 signature for their digest or evidence of a collision between distinct framed inputs. For
@@ -103,7 +105,9 @@ a claim, the stored head is nonzero and equals the canonical payment hash at the
 
 The signed labels Basalt/withdraw/3, Basalt/plan/3 and Basalt/execute/3 identify
 a 233-byte withdrawal, a 221-byte plan and a 225-byte execute header. The unsigned
-Basalt/pay/2 link occupies 228 bytes. Each signed request includes the sponsor address
+Basalt/pay/2 link occupies 228 bytes. For parsed execute requests, equal complete
+preimages determine the signed count, every resolved 32-byte address and requested
+flag byte in order, and the trailing call data. Each signed request includes the sponsor address
 immediately after the four-field scope. In the three-account withdrawal the signing
 recipient is the sponsor. The four-account form has a separate sponsor. Authorization
 uses the signing third account and execute uses the signing fourth account. Identifying

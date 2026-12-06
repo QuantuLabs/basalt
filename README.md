@@ -199,20 +199,28 @@ working [example](examples/session) that opens a trading session.
 
 ## What is checked
 
-- **Verifier.** Under a shared hash model, the extracted Rust verifier agrees
-  with the mathematical SHA2-128s predicate, and a reachable accepting receipt
-  admits a sequence of start and step calls whose bytes assemble a valid signature
-  for its key and binding.
+- **Verifier.** Under a shared hash function, the extracted Rust verifier agrees
+  with the project’s FIPS 205 SHA2-128s specification for the whole signature
+  and every admitted grouping of its seven layers. Both reject contexts over
+  255 bytes and messages over 256 bytes. For a reachable receipt that accepts a
+  key and binding, the start and step bytes assemble a signature that verifies
+  for that key and a context and message producing the binding.
   [Verifier theorems and layer groupings](slh/proofs/THEOREMS.md) ·
   [FIPS and hashing assumptions](slh/proofs/TRUST.md)
-- **Wallet.** On a reachable ledger under the modeled runtime, a successful
-  non-initialization instruction that changes a vault’s data, debits it or lends
-  its signer privilege follows a stored payment link or binds the acting signer
-  to a canonical request whose digest has a wallet-context signature under the
-  enrolled key unless the receipt exhibits a framing collision.
+- **Wallet.** On a reachable modeled ledger, a successful non-initialization
+  instruction identifies a decoded Basalt vault as active if it changes its bytes,
+  debits it, or grants its signer bit to an execute entry whose outer reference
+  lacks that bit. A claim follows a stored payment link. Withdrawal, plan
+  authorization and execute bind the signing sponsor to a canonical request.
+  Its digest has a wallet-context signature under the enrolled key, or the
+  receipt supplies evidence of a framing collision.
   [Agreement of the eight extracted handlers on representable inputs](proofs/THEOREMS.md) ·
   [Request-digest collision exclusion for identifying original bytes](proofs/TRUST.md#linked-receipts-and-cryptographic-interpretation)
-- **Lean kernel checks** · [Both proof gates, axiom checks and per-module declaration counts](proofs/CHECKING.md)
+- **Lean kernel checks.** The wallet gate compares fresh extractions of the
+  selected Rust code, then builds and audits the wallet and verifier modules.
+  The runtime gate checks the bridge and vendored runtime modules. Each audit
+  admits only `propext`, `Classical.choice` and `Quot.sound`
+  as transitive axioms. [Proof gates and declaration counts](proofs/CHECKING.md)
 - **Tests.** 375 program cases in LiteSVM, counted by `scripts/demo.sh`, 240
   finalized transactions on a local validator, signatures made by OpenSSL in
   every grouping of layers, and 200,000 verdicts compared with an independent
