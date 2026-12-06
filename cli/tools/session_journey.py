@@ -802,7 +802,12 @@ def stopped_and_return():
     tty.type("")
     screen = tty.main()
     check("Return the waiting deposit" not in screen, "deposit still offered")
-    back = sorted(history(J.fee) - mark)
+    back = []
+    for _ in range(60):
+        back = sorted(history(J.fee) - mark)
+        if back:
+            break
+        time.sleep(1)
     charged = sum(transaction(s)["meta"]["fee"] for s in stopped + back)
     refund = -sum(delta(transaction(s), receipt) for s in back)
     check(refund == deposit, f"refund {refund}, deposit {deposit}")
