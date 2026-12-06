@@ -596,18 +596,31 @@ fn used_here(rpc: &Rpc, program: &Pubkey, payer: &SigningKey, wallet: &Vault) ->
 }
 
 fn nonce_now(rpc: &Rpc, program: &Pubkey, wallet: &Vault) -> Result<u64, Error> {
-    Ok(vault_state(rpc, program, &wallet.domain, &wallet.key, &wallet.address)?.nonce)
+    caught_up(rpc, program, wallet, None)
 }
 
-/// The confirmed slot, the block height and the wallet's request number, from a wallet read not older than that slot.
-fn observe(rpc: &Rpc, program: &Pubkey, wallet: &Vault) -> Result<(u64, u64, u64), Error> {
-    let (slot, height) = slot_and_height(rpc)?;
+/// True when a wallet read is older than the wallet this send was built on: a lower request number, or no account where there was one.
+fn behind(now: &Vault, built: &Vault) -> bool {
+    now.nonce < built.nonce || (built.size != 0 && now.size == 0)
+}
+
+/// The wallet's request number from a read not behind the wallet this send was built on, and not older than `slot` when given.
+fn caught_up(rpc: &Rpc, program: &Pubkey, wallet: &Vault, slot: Option<u64>) -> Result<u64, Error> {
     let mut left = basalt_net::BEHIND_READS;
     let mut read: fn(&Rpc, &Pubkey) -> _ = read_account_at;
-    let account = loop {
+    loop {
         let (account, at) = read(rpc, &wallet.address)?;
-        if at.is_some_and(|at| at >= slot) {
-            break account;
+        if slot.is_none_or(|slot| at.is_some_and(|at| at >= slot)) {
+            let now = vault_from(
+                account,
+                program,
+                &wallet.domain,
+                &wallet.key,
+                &wallet.address,
+            )?;
+            if !behind(&now, wallet) {
+                return Ok(now.nonce);
+            }
         }
         if left == 0 {
             return Err(Error::Rpc(BEHIND.into()));
@@ -615,15 +628,13 @@ fn observe(rpc: &Rpc, program: &Pubkey, wallet: &Vault) -> Result<(u64, u64, u64
         left -= 1;
         read = basalt_net::read_account_fresh_at;
         std::thread::sleep(basalt_net::BEHIND_PAUSE);
-    };
-    let vault = vault_from(
-        account,
-        program,
-        &wallet.domain,
-        &wallet.key,
-        &wallet.address,
-    )?;
-    Ok((slot, height, vault.nonce))
+    }
+}
+
+/// The confirmed slot, the block height and the wallet's request number, from a wallet read not older than that slot.
+fn observe(rpc: &Rpc, program: &Pubkey, wallet: &Vault) -> Result<(u64, u64, u64), Error> {
+    let (slot, height) = slot_and_height(rpc)?;
+    Ok((slot, height, caught_up(rpc, program, wallet, Some(slot))?))
 }
 
 /// What a watch after an unknown outcome saw.
@@ -898,18 +909,22 @@ fn failure(
     let unknown =
         text.is_empty() || text.starts_with("Outcome unknown") || text.starts_with("Solana RPC");
     let slot = state.expires.unwrap_or(0);
-    let mut outcome = None;
+    let (mut outcome, mut kept) = (None, false);
     if state.signed {
         outcome = if unknown {
             progress(&format!("No answer yet. Watching until slot {slot}."));
             watch(rpc, program, wallet, slot, state.height.unwrap_or(u64::MAX))
         } else {
-            nonce_now(rpc, program, wallet)
-                .ok()
-                .and_then(|nonce| (nonce != wallet.nonce).then_some(Seen::Used))
+            match nonce_now(rpc, program, wallet) {
+                Ok(nonce) => (nonce != wallet.nonce).then_some(Seen::Used),
+                Err(error) => {
+                    kept = matches!(&error, Error::Rpc(text) if text == BEHIND);
+                    None
+                }
+            }
         };
     }
-    if outcome.is_some() || !unknown || !state.signed {
+    if (outcome.is_some() || !unknown || !state.signed) && !kept {
         if let (Some(path), Some(slot)) = (place, state.expires) {
             let _ = pending::drop(path, wallet.nonce, Some(slot));
         }
@@ -1295,6 +1310,29 @@ pub fn check_spendable<R: Reader + ?Sized>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_lower_or_missing_wallet_read_is_behind_and_a_higher_one_is_not() {
+        let built = Vault {
+            address: Pubkey([1; 32]),
+            domain: [2; 32],
+            key: [3; 32],
+            balance: 9,
+            nonce: 4,
+            size: 81,
+            head: [0; 32],
+            expiry: 0,
+        };
+        let read = |nonce, size| Vault {
+            nonce,
+            size,
+            ..built
+        };
+        assert!(behind(&read(3, 81), &built));
+        assert!(behind(&read(0, 0), &built));
+        assert!(!behind(&read(4, 81), &built));
+        assert!(!behind(&read(5, 81), &built));
+    }
 
     struct NoRent;
 

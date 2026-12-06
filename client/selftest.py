@@ -88,6 +88,18 @@ if __name__ == "__main__":
             continue
         raise AssertionError("accepted an invalid call")
     import localnet
+    for name in ("key", "fees"):
+        try:
+            wallet.key_paths(argparse.Namespace(command="assets", wallet=None, **{name: ""}), None)
+            raise AssertionError(name)
+        except ValueError as error:
+            assert str(error) == f"Give a file after --{name}.", error
+    from assets import _mint_kinds
+    cut = bytes(166) + bytes([10, 0, 8, 0]) + bytes(8) + bytes([25, 0, 40, 0, 1, 2])
+    assert _mint_kinds(cut) == [10] and _mint_kinds(cut[:170]) == []
+    built = localnet.Vault(None, bytes(32), bytes(32), 9, 4, 81)
+    assert [localnet._behind(localnet.Vault(None, b"", b"", 0, n, z), built)
+            for n, z in ((3, 81), (0, 0), (4, 81), (5, 81))] == [True, True, False, False]
 
     def busy(refusals, retry):
         answers = [(429, b"", retry)] * refusals + [(200, b'{"jsonrpc": "2.0", "id": 1, "result": 7}', None)]
@@ -106,8 +118,8 @@ if __name__ == "__main__":
     assert wallet.command_text(endpoint, "claim", key=False) == "./basalt --network devnet claim"
     assert wallet.rpc_note(endpoint) == " Use the same --rpc."
     import localnet
-    assert [localnet.reply_limit(m) for m in ("getMultipleAccounts", "getTokenAccountsByOwner", "getSlot")] == [
-        8 << 20, 8 << 20, 65536]
+    assert [localnet.reply_limit(m) for m in ("getMultipleAccounts", "getTokenAccountsByOwner", "getSlot", "getAccountInfo")] == [
+        8 << 20, 8 << 20, 65536, 16 << 20]
     from network import DEVNET, LOCAL, MAINNET
     for public in (MAINNET, DEVNET):
         scoped = argparse.Namespace(domain=public.domain, program=public.program, vault=None, expires=9)

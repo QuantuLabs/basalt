@@ -672,10 +672,10 @@ impl Rpc {
     fn call_once(&self, method: &str, params: Value, timeout: f64) -> Result<Value, Fault> {
         let request =
             py_json(&json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}));
-        let limit = if matches!(method, "getTokenAccountsByOwner" | "getMultipleAccounts") {
-            8 * 1024 * 1024
-        } else {
-            65536
+        let limit = match method {
+            "getAccountInfo" => 16 * 1024 * 1024,
+            "getTokenAccountsByOwner" | "getMultipleAccounts" => 8 * 1024 * 1024,
+            _ => 65536,
         };
         let deadline = Instant::now() + Duration::from_secs_f64(timeout.max(0.0));
         let fail = |text: String| Fault::Other(Error::Rpc(format!("Solana RPC {method}: {text}")));
@@ -952,7 +952,7 @@ mod tests {
                 } else {
                     counted.fetch_add(1, Ordering::SeqCst);
                     json!({"context": {"slot": 5}, "value": {"owner": "11111111111111111111111111111111",
-                        "lamports": 1, "executable": false, "data": ["", "base64"]}})
+                        "lamports": 1, "executable": false, "data": ["A".repeat(136_000), "base64"]}})
                 };
                 let body = json!({"jsonrpc": "2.0", "id": 1, "result": result}).to_string();
                 let reply = format!(

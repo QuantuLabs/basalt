@@ -312,7 +312,7 @@ CASES = [
     relay_case("step1_failed_used", vault=(81, 5, 10 ** 9), getLatestBlockhash=hashes(2),
                simulateTransaction=[simulated(80_000)],
                getAccountInfo=[vault_account(81, 5, 10 ** 9), NONE, vault_account(81, 5, 10 ** 9),
-                               vault_account(81, 6, 10 ** 9), NONE],
+                               vault_account(81, 6, 10 ** 9), vault_account(81, 6, 10 ** 9)],
                getSignatureStatuses=[statuses(status(1001, err={"InstructionError": [1, {"Custom": 1}]}),
                                               status(1001, err="x"), status(1001, err="y"))]),
     relay_case("step1_refused_earlier", vault=(81, 5, 10 ** 9),

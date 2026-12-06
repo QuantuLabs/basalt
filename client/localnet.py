@@ -164,7 +164,9 @@ def _rpc(profile: Profile, method: str, params: list[Any],
 
 
 def reply_limit(method: str) -> int:
-    """The largest reply accepted for a method: 8 MiB for listings, 64 KiB otherwise."""
+    """The largest reply accepted for a method: 16 MiB for an account, 8 MiB for listings, 64 KiB otherwise."""
+    if method == "getAccountInfo":
+        return 16 * 1024 * 1024
     return 8 * 1024 * 1024 if method in ("getTokenAccountsByOwner", "getMultipleAccounts") else 65536
 
 
@@ -918,14 +920,25 @@ def _drop_pending(path, request, last_slot=None):
 def _observe(rpc, program, wallet):
     """The confirmed slot, the block height and the wallet's request number, from a wallet read not older than that slot."""
     slot, height = slot_and_height(rpc)
+    return slot, height, _caught_up(rpc, program, wallet, slot)
+
+
+def _behind(now, built):
+    """True when a wallet read is older than the wallet this send was built on: a lower request number, or no account where there was one."""
+    return now.nonce < built.nonce or (built.size != 0 and now.size == 0)
+
+
+def _caught_up(rpc, program, wallet, slot=None):
+    """The wallet's request number from a read not behind the wallet this send was built on, and not older than `slot` when given."""
     for left in range(BEHIND_READS, -1, -1):
         account, at = read_account_at(rpc, wallet.address)
-        if at is not None and at >= slot:
-            break
+        if slot is None or (at is not None and at >= slot):
+            now = _vault_from(account, program, wallet.domain, wallet.key, wallet.address)
+            if not _behind(now, wallet):
+                return now.nonce
         if not left:
             raise ValueError(BEHIND)
         time.sleep(BEHIND_PAUSE)
-    return slot, height, _vault_from(account, program, wallet.domain, wallet.key, wallet.address).nonce
 
 
 def _wait_pending(rpc, program, wallet, progress):
@@ -1082,7 +1095,7 @@ def _relay_failure(rpc, program, wallet, payer, progress, paid, pending, state, 
     if isinstance(error, EOFError):
         return stopped
     unknown = not isinstance(error, ValueError) or not text or text.startswith(("Outcome unknown", "Solana RPC"))
-    outcome = None
+    outcome, kept = None, False
     if state["signed"]:
         if unknown:
             progress(f"No answer yet. Watching until slot {expires}.")
@@ -1093,11 +1106,10 @@ def _relay_failure(rpc, program, wallet, payer, progress, paid, pending, state, 
                 return ValueError(stop_text())
         else:
             try:
-                moved = _vault_state(rpc, program, wallet.domain, wallet.key, wallet.address).nonce != wallet.nonce
-                outcome = "used" if moved else None
-            except (ValueError, LookupError, TypeError, OSError):
-                pass
-    if (outcome or not unknown or not state["signed"]) and expires is not None:
+                outcome = "used" if _caught_up(rpc, program, wallet) != wallet.nonce else None
+            except (ValueError, LookupError, TypeError, OSError) as fault:
+                kept = fault.args == (BEHIND,)
+    if (outcome or not unknown or not state["signed"]) and expires is not None and not kept:
         try:
             _drop_pending(pending, wallet.nonce, expires)
         except (ValueError, OSError):
@@ -1187,7 +1199,7 @@ def _relay_once(rpc, program, wallet, payer, build, sign, approve, progress, pri
             closed = submit(rpc, "closing the earlier attempt", [close], payer, price)
         except (ValueError, LookupError, TypeError, OSError) as error:
             failure = error
-    if _vault_state(rpc, program, wallet.domain, wallet.key, wallet.address).nonce != wallet.nonce:
+    if _caught_up(rpc, program, wallet) != wallet.nonce:
         state["deposit"] = False
         used = _used_here(rpc, program, payer, wallet)
         if failure is not None:
