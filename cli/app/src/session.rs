@@ -38,7 +38,7 @@ const MORE: &str = "More";
 const CLOSE_TOKEN: &str = "Close an empty token account";
 const TOP_UP: &str = "Refill the fee key from the wallet";
 const HELP: &str = "Command-line help";
-const BACK: &str = "  Enter  Back";
+const BACK: &str = "  Press Enter to go back";
 const PLANS: &str = "Payment plans";
 const NOT_CLAIM: &str = "  This is not a claim command printed by basalt plan.";
 const PRIORITY: &str = "  Extra price per unit of work in microlamports (0 for none) > ";
@@ -406,7 +406,7 @@ const STONE: [(&str, &str, &str); 6] = [
 const BESIDE: usize = 29;
 
 /// A key the user can type, in ember.
-fn key(text: &str, level: Level) -> String {
+pub fn key(text: &str, level: Level) -> String {
     let code = match level {
         Level::Full => "38;5;166",
         _ => "1",
@@ -759,7 +759,6 @@ pub fn network_text(current: &str, level: Level) -> String {
     };
     row("1", "Mainnet", "", current == "mainnet")
         + &row("2", "Devnet", "test SOL only", current == "devnet")
-        + &format!("\n{BACK}\n")
 }
 
 /// The network chosen on the Network screen when it differs from the current one.
@@ -997,6 +996,12 @@ struct Session {
     /// The priority fee of this session's sends, plans and claims.
     priority: Option<u64>,
     styled: Level,
+    /// Whether questions are read key by key.
+    keys: bool,
+    /// The rows of the menu on screen, until a question reads them.
+    rows: Vec<crate::keys::Row>,
+    /// Whether Esc goes back from the menu on screen.
+    esc: bool,
     ended: bool,
     changed: bool,
     /// True when the last prompt was answered with an empty line.
@@ -1049,7 +1054,7 @@ impl Session {
     fn read(&mut self, prompt: &str) -> Option<String> {
         print!("{prompt}");
         std::io::stdout().flush().ok();
-        let line = (!self.ended).then(crate::answer).flatten();
+        let line = (!self.ended).then(|| self.line()).flatten();
         let Some(line) = line else {
             self.ended = true;
             println!();
@@ -1057,6 +1062,37 @@ impl Session {
         };
         crate::line_read();
         Some(line.trim().to_string())
+    }
+
+    fn line(&mut self) -> Option<String> {
+        let rows = std::mem::take(&mut self.rows);
+        #[cfg(unix)]
+        if self.keys {
+            let esc = self.esc || rows.is_empty();
+            return crate::keys::ask(rows, esc, self.styled);
+        }
+        drop(rows);
+        crate::answer()
+    }
+
+    /// Prints a menu; its rows are the ones the next question moves over.
+    fn menu(&mut self, text: &str, esc: bool) {
+        let first = crate::lines();
+        print!("{text}");
+        if self.keys {
+            self.rows = crate::keys::rows_in(text, first, self.styled);
+            self.esc = esc;
+        }
+    }
+
+    /// The hint under a menu or over a question.
+    fn hint(&self) -> &'static str {
+        match (self.keys, self.rows.is_empty(), self.esc) {
+            (false, _, _) => BACK,
+            (true, true, _) => crate::keys::BACK_HINT,
+            (true, false, true) => crate::keys::MENU_HINT,
+            (true, false, false) => crate::keys::MAIN_HINT,
+        }
     }
 
     /// One answer; an empty line gives `None` and is remembered.
@@ -1098,7 +1134,7 @@ impl Session {
             );
         }
         print!("\n{}", entry("o    ", OPEN, self.styled));
-        println!("  Enter  Continue");
+        println!("{CONTINUE}");
         let choice = self.read(&self.prompt(""));
         if choice.is_some_and(|c| c.eq_ignore_ascii_case("o")) && !open_folder(&folder) {
             println!("{NOT_OPENED} {}", folder.display());
@@ -1121,7 +1157,9 @@ impl Session {
         prompt: &str,
         check: impl Fn(&str) -> Result<T, String>,
     ) -> Option<T> {
+        let rows = std::mem::take(&mut self.rows);
         for _ in 0..3 {
+            self.rows = rows.clone();
             let line = self.answered(&prompt.replace('>', &key(">", self.styled)))?;
             match check(&line) {
                 Ok(value) => return Some(value),
@@ -1131,9 +1169,9 @@ impl Session {
         None
     }
 
-    /// The `Enter  Back` line of a screen that asks something.
+    /// The line that says how to go back from a question.
     fn back(&self) {
-        println!("{BACK}");
+        println!("{}", self.hint());
     }
 
     /// A choice among `count` numbered entries.
@@ -1266,7 +1304,8 @@ impl Session {
             return false;
         };
         self.title("Network");
-        print!("{}", network_text(profile.name, self.styled));
+        self.menu(&network_text(profile.name, self.styled), true);
+        println!("\n{}", self.hint());
         let Some(chosen) = self.pick_entry(2) else {
             return false;
         };
@@ -1465,8 +1504,8 @@ impl Session {
                 self.fail(&fail);
                 return None;
             }
-            println!("{}", send_list(wallet, tokens, page, self.styled));
-            println!("{ASSET_HINT}\n\n{BACK}");
+            self.menu(&send_list(wallet, tokens, page, self.styled), true);
+            println!("\n{ASSET_HINT}\n\n{}", self.hint());
             let line = self.answered(&ASSET.replace('>', &key(">", self.styled)))?;
             match line.trim().to_lowercase().as_str() {
                 "n" if end < tokens.len() => page += 1,
@@ -1522,10 +1561,13 @@ impl Session {
             profile.as_ref(),
             self.priority,
         );
-        for (at, label) in entries.iter().enumerate() {
-            print!("{}", entry(&(at + 1).to_string(), label, self.styled));
-        }
-        println!("\n{BACK}");
+        let text: String = entries
+            .iter()
+            .enumerate()
+            .map(|(at, label)| entry(&(at + 1).to_string(), label, self.styled))
+            .collect();
+        self.menu(&text, true);
+        println!("\n{}", self.hint());
         let Some(at) = self.pick_entry(entries.len()) else {
             return Step::Quiet;
         };
@@ -1570,12 +1612,13 @@ impl Session {
                 let mut wrong = 0;
                 let at = loop {
                     let (start, end) = page_range(empty.len(), page);
+                    let mut text = String::new();
                     for (at, t) in empty[start..end].iter().enumerate() {
                         let number = (start + at + 1).to_string();
-                        print!("{}", entry(&number, &t.mint.to_string(), self.styled));
+                        text += &entry(&number, &t.mint.to_string(), self.styled);
                     }
-                    println!("{}", pager(empty.len(), page, self.styled));
-                    println!("{BACK}");
+                    self.menu(&(text + &pager(empty.len(), page, self.styled)), true);
+                    println!("\n{}", self.hint());
                     let Some(line) = self.answered(&PICK.replace('>', &key(">", self.styled)))
                     else {
                         return Step::Back;
@@ -1638,14 +1681,15 @@ impl Session {
     fn plans(&mut self, wallet: &Wallet) -> Step {
         while !self.ended {
             self.title(PLANS);
-            for (k, label) in [
+            let text = [
                 ("1", "Install a plan"),
                 ("2", "Pay the next payment of a plan"),
                 ("3", "Cancel the plan"),
-            ] {
-                print!("{}", entry(k, label, self.styled));
-            }
-            println!("\n{BACK}");
+            ]
+            .map(|(k, label)| entry(k, label, self.styled))
+            .concat();
+            self.menu(&text, true);
+            println!("\n{}", self.hint());
             match self.pick_entry(3) {
                 None => return Step::Back,
                 Some(0) => {
@@ -1790,7 +1834,11 @@ impl Session {
         print!("{}", banner(&self.label(), self.styled));
         let folder = tilde(key.parent().unwrap_or(&key));
         loop {
-            print!("{}{}", first_text(&folder), first_choices(self.styled));
+            print!("{}", first_text(&folder));
+            self.menu(&first_choices(self.styled), false);
+            if self.keys {
+                println!("\n{}", self.hint());
+            }
             let answer = self
                 .read(&self.prompt(""))
                 .unwrap_or_else(|| "q".into())
@@ -1867,9 +1915,13 @@ fn busy_notice() {
 
 pub fn run(options: Vec<String>) -> i32 {
     basalt_net::on_long_wait(busy_notice);
+    let level = styled();
     let mut session = Session {
         options,
-        styled: styled(),
+        styled: level,
+        keys: crate::keys::wanted(level),
+        rows: vec![],
+        esc: false,
         ended: false,
         changed: false,
         blank: false,
@@ -1886,15 +1938,16 @@ pub fn run(options: Vec<String>) -> i32 {
     let mut page = 0;
     while !session.ended {
         BUSY_SHOWN.store(false, std::sync::atomic::Ordering::Relaxed);
-        print!(
-            "\n{}\n",
-            screen(
-                &wallet,
-                &network(&wallet.profile),
-                session.styled,
-                std::mem::take(&mut banner)
-            )
+        let shown = screen(
+            &wallet,
+            &network(&wallet.profile),
+            session.styled,
+            std::mem::take(&mut banner),
         );
+        session.menu(&format!("\n{shown}\n"), false);
+        if session.keys {
+            println!("{}", session.hint());
+        }
         let line = session
             .read(&session.prompt(""))
             .unwrap_or_else(|| "q".into());
@@ -2164,6 +2217,9 @@ mod tests {
         let mut session = Session {
             options,
             styled: Level::None,
+            keys: false,
+            rows: vec![],
+            esc: false,
             ended: false,
             changed: false,
             blank: false,
@@ -2471,11 +2527,11 @@ mod tests {
     fn network_screen() {
         assert_eq!(
             network_text("mainnet", Level::None),
-            format!("  1  Mainnet     current\n  2  Devnet      test SOL only\n\n{BACK}\n")
+            "  1  Mainnet     current\n  2  Devnet      test SOL only\n"
         );
         assert_eq!(
             network_text("devnet", Level::None),
-            format!("  1  Mainnet     \n  2  Devnet      current · test SOL only\n\n{BACK}\n")
+            "  1  Mainnet     \n  2  Devnet      current · test SOL only\n"
         );
         assert!(network_text("mainnet", Level::Basic).contains("\x1b[2mcurrent\x1b[0m"));
         assert_eq!(network_choice("2", "mainnet"), Some("devnet"));

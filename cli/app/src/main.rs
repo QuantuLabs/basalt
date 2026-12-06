@@ -19,6 +19,7 @@ mod args;
 mod commands;
 mod guide;
 mod import;
+mod keys;
 mod session;
 
 use args::{parse, Args, Parsed};
@@ -227,6 +228,12 @@ fn main() {
 static INDENT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static FRESH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 static BLANK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static LINES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The number of line ends written so far.
+pub fn lines() -> usize {
+    LINES.load(std::sync::atomic::Ordering::Relaxed)
+}
 
 /// Whether the last text written ended with a blank line.
 pub fn after_blank() -> bool {
@@ -337,6 +344,7 @@ pub fn emit(err: bool, args: std::fmt::Arguments) {
     use std::io::Write;
     use std::sync::atomic::Ordering::Relaxed;
     let mut text = args.to_string();
+    LINES.fetch_add(text.matches('\n').count(), Relaxed);
     if !text.is_empty() {
         let blank = text.ends_with("\n\n") || (text == "\n" && FRESH.load(Relaxed));
         BLANK.store(blank, Relaxed);
