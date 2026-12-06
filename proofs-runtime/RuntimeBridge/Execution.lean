@@ -122,6 +122,61 @@ theorem instruction_body {W : World} {ts out : TxState} {f : Frame}
     | error e => cases eq
     | ok b => exact ⟨pushed, b, hp, body, rfl⟩
 
+/-- The table presented to a successfully pushed instruction, with the current index written
+into the Instructions sysvar. A failed write leaves this total projection at its input. -/
+def instructionEntry (ts : TxState) : TxState :=
+  {ts with accts := ((writeIxSysvarIndex ts).toOption.getD ts).accts}
+
+/-- A successful administrative write gives exactly the instruction entry. In particular,
+an index-coherent input is its own entry. -/
+theorem instructionEntry_of_write {ts entry : TxState}
+    (written : writeIxSysvarIndex ts = .ok entry) : instructionEntry ts = entry := by
+  simp only [instructionEntry, written, Except.toOption, Option.getD]
+  unfold writeIxSysvarIndex at written
+  dsimp only at written
+  split at written
+  · cases written; rfl
+  · split at written
+    · contradiction
+    · split at written
+      · contradiction
+      · cases written; rfl
+
+/-- Pushing from the normalized table has exactly the same result as the actual push. -/
+theorem push_instructionEntry (p : Profile) (ts : TxState) (f : Frame) :
+    push p (instructionEntry ts) f = push p ts f := by
+  have same : writeIxSysvarIndex (instructionEntry ts) = writeIxSysvarIndex ts := by
+    cases h : writeIxSysvarIndex ts with
+    | error e => simp only [instructionEntry, h, Except.toOption, Option.getD]
+    | ok entry =>
+      rw [instructionEntry_of_write h]
+      exact writeIxSysvarIndex_coherent h
+  simp only [push, same]
+  rfl
+
+/-- A successful instruction supplies the index write and the same execution from its result. -/
+theorem instruction_entry {W : World} {ts out : TxState} {f : Frame}
+    (ran : ProcInstr W ts f (.ok out)) :
+    writeIxSysvarIndex ts = .ok (instructionEntry ts) ∧
+      ProcInstr W (instructionEntry ts) f (.ok out) := by
+  obtain ⟨pushed, body, hp, called, popped⟩ := instruction_body ran
+  constructor
+  · unfold push at hp
+    repeat' first | contradiction | split at hp
+    rename_i entry h
+    rwa [instructionEntry_of_write h]
+  · rw [← popped]
+    exact Exec.run (r := .ok body) (by rwa [push_instructionEntry]) called
+
+/-- The entry's only administrative account change is at the Instructions sysvar index. -/
+theorem instruction_entry_ordinary {ts : TxState} (i : Nat) (ordinary : ¬ IsIxSysvar ts.keys i) :
+    (instructionEntry ts).acct i = ts.acct i := by
+  cases h : writeIxSysvarIndex ts with
+  | error e => simp only [instructionEntry, h, Except.toOption, Option.getD]
+  | ok entry =>
+    rw [instructionEntry_of_write h]
+    exact (writeIxSysvarIndex_spec h).1.other i ordinary
+
 /-- Actual loader selection and a successful SBF call provide an admitted run of that code. -/
 theorem sbf_run {W : World} {ts body : TxState} {f : Frame} {code : Program}
     (selected : dispatch W ts f = .sbf .v1 code) (ran : RunProgram W ts f (.ok body)) :

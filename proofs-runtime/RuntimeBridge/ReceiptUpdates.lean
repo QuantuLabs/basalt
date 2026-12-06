@@ -121,15 +121,17 @@ theorem begin_proc_instruction {W : World} {before after : TxState} {f : Frame}
       l s r parsed.seed.val) (out : Slice U8)
     (start : @Link.start (hashModel W.prims) (l r.idx).data parsed.key parsed.context parsed.message
       parsed.head.val = .ok out)
-    (rep : Represents (shellWorld W before.keys unique (before.key f.programIdx) program) l before)
-    (coherent : IndexCoherent before) (copied : W.prof.memConfig = .L)
+    (rep : Represents (shellWorld W before.keys unique (before.key f.programIdx) program) l
+      (instructionEntry before))
+    (copied : W.prof.memConfig = .L)
     (events : Emits W before f .second [.put 0 (parts out)])
     (ran : ProcInstr W before f (.ok after)) (callee : Shell.Callee before.keys.length)
     (oracle : Shell.Oracle (shellWorld W before.keys unique
       (before.key f.programIdx) program) callee) :
     let w := shellWorld W before.keys unique (before.key f.programIdx) program
     Shell.beginReceipt w l s r fields = .ok (.begin fields parsed parse checks out start) ∧
-      Outcome w oracle l (word64 W.sysvars.clock.slot) refs wire r out before after := by
+      Outcome w oracle l (word64 W.sysvars.clock.slot) refs wire r out
+        (instructionEntry before) after := by
   let w := shellWorld W before.keys unique (before.key f.programIdx) program
   change Shell.SponsoredReceipt w l s r parsed.seed.val at checks
   have source : w.crypto.start (l r.idx).data parsed.key parsed.context parsed.message
@@ -142,7 +144,10 @@ theorem begin_proc_instruction {W : World} {before after : TxState} {f : Frame}
   have shape := @Slh.Public.start_total (hashModel W.prims) (l r.idx).data parsed.key ctx msg head
   simp only [actual, WP.spec_ok] at shape
   have distinct : ([s,r].map Shell.Ref.idx).Nodup := by simpa using different
-  refine ⟨handler,finish s r frame different rep coherent copied (w.crypto.start_input_length _ _ _ _ _ _ source) shape events ran ?_⟩
+  obtain ⟨written, runEntry⟩ := instruction_entry ran
+  refine ⟨handler, finish s r frame different rep (writeIxSysvarIndex_coherent written) copied
+    (w.crypto.start_input_length _ _ _ _ _ _ source) shape
+    (by simpa only [Emits, push_instructionEntry] using events) runEntry ?_⟩
   change Shell.dispatch w callee oracle l (word64 W.sysvars.clock.slot) refs.val wire.val = .ok _
   rw [roles,wireEq,tag]
   simp only [Shell.dispatch,Shell.run,Shell.route,Shell.check,dite_eq_left (count s r),
@@ -164,15 +169,17 @@ theorem advance_proc_instruction {W : World} {before after : TxState} {f : Frame
       (before.key f.programIdx) program)
       l s r seed.val) (out : Slice U8)
     (step : @Link.step (hashModel W.prims) (l r.idx).data layers = .ok out)
-    (rep : Represents (shellWorld W before.keys unique (before.key f.programIdx) program) l before)
-    (coherent : IndexCoherent before) (copied : W.prof.memConfig = .L)
+    (rep : Represents (shellWorld W before.keys unique (before.key f.programIdx) program) l
+      (instructionEntry before))
+    (copied : W.prof.memConfig = .L)
     (events : Emits W before f .second [.put 0 (parts out)])
     (ran : ProcInstr W before f (.ok after)) (callee : Shell.Callee before.keys.length)
     (oracle : Shell.Oracle (shellWorld W before.keys unique
       (before.key f.programIdx) program) callee) :
     let w := shellWorld W before.keys unique (before.key f.programIdx) program
     Shell.advanceReceipt w l s r fields = .ok (.advance fields seed layers parse checks out step) ∧
-      Outcome w oracle l (word64 W.sysvars.clock.slot) refs wire r out before after := by
+      Outcome w oracle l (word64 W.sysvars.clock.slot) refs wire r out
+        (instructionEntry before) after := by
   let w := shellWorld W before.keys unique (before.key f.programIdx) program
   change Shell.SponsoredReceipt w l s r seed.val at checks
   have source : w.crypto.step (l r.idx).data layers = .ok out := step
@@ -185,7 +192,10 @@ theorem advance_proc_instruction {W : World} {before after : TxState} {f : Frame
   have shape := @Slh.Public.step_total (hashModel W.prims) (l r.idx).data chunk
   simp only [actual, WP.spec_ok] at shape
   have distinct : ([s,r].map Shell.Ref.idx).Nodup := by simpa using different
-  refine ⟨handler,finish s r frame different rep coherent copied (w.crypto.step_input_length _ _ _ source) shape events ran ?_⟩
+  obtain ⟨written, runEntry⟩ := instruction_entry ran
+  refine ⟨handler, finish s r frame different rep (writeIxSysvarIndex_coherent written) copied
+    (w.crypto.step_input_length _ _ _ source) shape
+    (by simpa only [Emits, push_instructionEntry] using events) runEntry ?_⟩
   change Shell.dispatch w callee oracle l (word64 W.sysvars.clock.slot) refs.val wire.val = .ok _
   rw [roles,wireEq,tag]
   simp only [Shell.dispatch,Shell.run,Shell.route,Shell.check,dite_eq_left (count s r),

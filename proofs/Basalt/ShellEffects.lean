@@ -125,12 +125,23 @@ theorem Success.nonce_expiry (x : Success w c l slot) {i : Fin n} (active : x.ac
     exact ⟨_, _, _, _, x.loaded.decoded, x.decoder, rfl, x.core_facts.current,
       x.core_facts.advanced, x.core_facts.live⟩
 
-/-- The measured authority use is the PDA signer flag in the actual invoked entries. -/
+/-- An invoked entry requests a signer privilege absent from its outer reference. -/
 def Success.lends (x : Success w c l slot) (i : Fin n) : Prop :=
   match x with
-  | .execute (v := v) e =>
-    v.idx = i ∧ ∃ m ∈ e.callMetas.entries, m.outer.idx = i ∧ m.signer = true
+  | .execute e => ∃ m ∈ e.callMetas.entries,
+      m.outer.idx = i ∧ m.signer = true ∧ m.outer.signer = false
   | _ => False
+
+/-- Only the active vault can supply a signer privilege missing from the outer reference. -/
+theorem Success.active_of_lends (x : Success w c l slot) {i : Fin n} (grant : x.lends i) :
+    x.active = some i := by
+  cases x with
+  | execute e =>
+    obtain ⟨m, member, idx, requested, outer⟩ := grant
+    have vault := ((e.invoked.permitted.privileges m member).2 requested).resolve_left
+      (by simp [outer])
+    exact congrArg some (vault.symm.trans idx)
+  | init | withdraw | authorize | claim | receipt => cases grant
 
 /-- A wallet-context signature verifies the request digest under the given key, or a valid
 signature supplies a distinct frame with the same binding and hash. -/
@@ -190,8 +201,7 @@ theorem account_authorization (x : Success w c l slot) (i : Fin n)
     rcases effect with bytes | debit | signedCpi
     · exact bytes h.2.1
     · exact (Nat.not_lt_of_ge h.2.2) debit
-    · cases x <;> try contradiction
-      exact away (congrArg some signedCpi.1)
+    · exact away (x.active_of_lends signedCpi)
   exact ⟨act, x.active_authority act integrity layout sound⟩
 
 end Basalt.Shell

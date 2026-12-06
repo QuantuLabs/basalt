@@ -5,6 +5,7 @@ Authors: Lean Colada Engine Contributors
 -/
 import Basalt.ShellEffects
 import Basalt.ShellWire
+import Basalt.ShellIntegrity
 
 /-! # Committed vault persistence
 
@@ -268,9 +269,12 @@ theorem committed_nonce_nondecreasing (o : Oracle w c) (slot : U64)
       before.nonce.val ≤ after.nonce.val :=
   (committed_vault_persists o slot refs data i before owned read).nonce_bound
 
-/-- Finite committed ledgers allow arbitrary slots, inputs, and callee results per instruction. -/
+/-- Finite committed ledgers include System allocation at arbitrary targets and instructions with
+arbitrary slots, inputs, and callee results, including refusal rollback. -/
 inductive CommittedTrace (w : World n) (c : Callee n) : Ledger n → Ledger n → Prop where
   | nil {l : Ledger n} : CommittedTrace w c l l
+  | system {l out : Ledger n} {target : Fin n} (a : SystemAllocation w l target)
+      (rest : CommittedTrace w c a.ledger out) : CommittedTrace w c l out
   | step {l out : Ledger n} (o : Oracle w c) (slot : U64) (refs : List (Ref n)) (data : Bytes)
       (rest : CommittedTrace w c (commit l (dispatch w c o l slot refs data)) out) :
       CommittedTrace w c l out
@@ -282,6 +286,9 @@ theorem CommittedTrace.vault_persists {out : Ledger n} (trace : CommittedTrace w
     VaultPersists w (l i) (out i) before.key before.nonce.val := by
   induction trace generalizing before with
   | nil => exact ⟨owned, ⟨before, read, rfl, le_rfl⟩, id⟩
+  | system a rest ih =>
+    rw [a.owned_unchanged i owned] at ih
+    exact ih before owned read
   | step o slot refs data rest ih =>
     exact (committed_vault_persists o slot refs data i before owned read).follow ih
 

@@ -261,6 +261,11 @@ theorem nonvacuity (W : World) :
     instruction_execution _, initial_receipt_free⟩
   simp [fixtureWorld]
 
+/-- The unguarded fixture has the three ordered close stores. -/
+private theorem plain_trace : StoreTrace (closeStores mainnet entry frame 1007) steps := by
+  simp only [closeStores, offsets.1, offsets.2]
+  exact StoreTrace.store _ _ (StoreTrace.store _ _ (StoreTrace.store _ _ StoreTrace.done))
+
 /-- The selected fixture program satisfies the checked close-handler trace boundary. -/
 theorem handler_binding (W : World) :
     PerformsClose (fixtureWorld W) before frame sponsor receipt seed := by
@@ -272,9 +277,7 @@ theorem handler_binding (W : World) :
   intro run body emitted accepted
   refine ⟨checked_reads W.prims, ?_⟩
   rw [emitted.1]
-  change StoreTrace (closeStores mainnet entry frame 1007) steps
-  simp only [closeStores, offsets.1, offsets.2]
-  exact StoreTrace.store _ _ (StoreTrace.store _ _ (StoreTrace.store _ _ StoreTrace.done))
+  exact .inl plain_trace
 
 /-- The fixture transaction keys are pairwise distinct. -/
 theorem unique_keys : before.keys.Nodup := by decide
@@ -317,7 +320,251 @@ theorem fixture_correspondence (W : World) (callee : Shell.Callee 3)
       (fixtureWorld W).prims.sha256 (Slh.bytes bs) := by
     intro bs
     exact linked_hash (fixtureWorld W).prims bs
-  exact close_proc_instruction (instruction_execution W) (handler_binding W) rep
+  exact close_proc_instruction_of_coherent (instruction_execution W) (handler_binding W) rep
     (show IndexCoherent before from rfl) program hash (by decide) rfl callee oracle
+
+namespace Guarded
+
+/-- The guarded program observes the receipt marker on both sides of release. -/
+def steps : List (Event × Reply) :=
+  (.store (MM_INPUT_START + 10344) [254], .unit) ::
+  (.load (MM_INPUT_START + 10344) 1, .bytes [254]) ::
+  (.load (MM_INPUT_START + 10424) 8, .bytes (u64le 93)) ::
+  (.store (MM_INPUT_START + 10344) [255], .unit) ::
+  (.load (MM_INPUT_START + 10344) 1, .bytes [255]) :: CloseFixture.steps
+
+/-- The fixture admits this single guarded trace and its successful exit. -/
+def program : Program := fun _ run => run.steps = steps ∧ run.final = .exit 0
+
+/-- The fixture selects the guarded program at the same executable address. -/
+def world (W : World) : World := {fixtureWorld W with
+  programs := fun k => if k = key 3 then .sbf program else W.programs k }
+
+/-- The guarded fixture world selects its restricted SBF program. -/
+private theorem selected (W : World) : dispatch (world W) entry frame = .sbf .v1 program := by
+  simp only [dispatch, world, fixtureWorld]
+  rfl
+
+/-- The serialized receipt exposes its little-endian logical length of 93. -/
+private theorem receipt_length : slice start.buf 10424 8 = u64le 93 := by
+  let ia := instrAcct receipt
+  have pos : 1 < (records .v1 mainnet entry frame).length := by rw [records_length]; decide
+  have recEq : (records .v1 mainnet entry frame)[1] =
+      recordV1 ia.signer ia.writable (entry.key ia.txIdx) (entry.acct ia.txIdx)
+        (rentEpochField mainnet (entry.acct ia.txIdx)) := rfl
+  have field := slice_serialize_record (k := 80) (n := 8) pos (by
+    rw [recEq, length_recordV1]; omega)
+  rw [offsets.2, recEq, (recordV1_fields ..).2.2.2.2.1] at field
+  exact field
+
+/-- Both marker observations and all three ledger stores succeed in copied memory. -/
+theorem execution (W : World) : Exec W (.invoke context start steps (.exit 0) (.ok post)) := by
+  let held := {start with buf := writeAt start.buf 10344 [254]}
+  have room : 10344 + 1 ≤ start.buf.length := by rw [buffer_length]; decide
+  have room' : 10344 + 1 ≤ held.buf.length := by
+    change 10344 + 1 ≤ (writeAt start.buf 10344 [254]).length
+    rw [length_writeAt (src := [254]) room]
+    exact room
+  have free := (close_guard_byte mainnet entry frame (instrAcct sponsor) (instrAcct receipt)
+    rfl (by decide) 1007).1
+  rw [offsets.2] at free
+  have acquire := store_ok start 10344 [254] (by decide) room
+  have release := store_ok held 10344 [255] (by decide) room'
+  obtain ⟨observed, restored⟩ :=
+    close_marker_pair (st := start) (held := held) (c := context) rfl free acquire release
+  rw [restored] at release
+  apply Exec.store acquire
+  apply Exec.load (bs := [254])
+  · change loadRegion context held (MM_INPUT_START + 10344) 1 = .ok [254]
+    simp [loadRegion, inRegion, context, room', observed]
+  have lengthRead : loadRegion context held (MM_INPUT_START + 10424) 8 = .ok (u64le 93) := by
+    have lengthRoom : 10424 + 8 ≤ held.buf.length := by
+      change 10424 + 8 ≤ (writeAt start.buf 10344 [254]).length
+      rw [length_writeAt (src := [254]) room, buffer_length]; decide
+    have same := slice_writeAt_right (src := [254]) (o := 10424) (n := 8) room (by decide)
+    change slice held.buf 10424 8 = slice start.buf 10424 8 at same
+    simp [loadRegion, inRegion, context, lengthRoom, same, receipt_length]
+  apply Exec.load lengthRead
+  apply Exec.store release
+  apply Exec.load (bs := [255])
+  · change slice start.buf 10344 1 = [255] at free
+    simp [loadRegion, inRegion, context, room, free]
+  exact CloseFixture.execution W
+
+/-- The guarded fixture satisfies the handler contract and reaches the refunded post-pop state. -/
+theorem instruction (W : World) :
+    PerformsClose (world W) before frame sponsor receipt seed ∧
+      ProcInstr (world W) before frame (.ok completed) ∧
+      (completed.acct 0).lamports = 1007 ∧ completed.acct 1 = Account.missing := by
+  refine ⟨?_, ?_, terminal_accounts.1, terminal_accounts.2.2.2.1⟩
+  · intro actualPushed hp
+    have same : actualPushed = pushed := Except.ok.inj (hp.symm.trans push_succeeds)
+    subst actualPushed
+    refine ⟨program, selected W, ?_⟩
+    intro run body emitted accepted
+    refine ⟨checked_reads W.prims, Or.inr ?_⟩
+    rw [emitted.1]
+    change StoreTrace (guardedCloseStores mainnet entry frame 1007) steps
+    simp only [guardedCloseStores, offsets.2]
+    exact StoreTrace.store _ _ (.load _ _ _ (.load _ _ _ (.store _ _ (.load _ _ _ plain_trace))))
+  · change Exec (world W) (.procInstr before frame (afterProgram (.ok post)))
+    apply Exec.run (ts1 := pushed) push_succeeds
+    change Exec (world W) (.runProgram entry frame (.ok post))
+    apply Exec.sbf (run := ⟨steps, .exit 0⟩) (selected W) (by decide) (And.intro rfl rfl)
+    exact execution (world W)
+
+end Guarded
+
+namespace Later
+
+/-- A compute-budget instruction lists the Instructions sysvar before the wallet close. -/
+def budgetIx : CompiledIx := ⟨4, [3], [2, 64, 13, 3, 0]⟩
+
+/-- The second instruction closes the sponsored receipt. -/
+def walletIx : CompiledIx := ⟨2, [0, 1], frame.data⟩
+
+/-- A two-instruction message with the sysvar among its read-only transaction keys. -/
+def message : Message := ⟨1, 0, 3, before.keys ++ [Ids.sysvarInstructions, Ids.computeBudget],
+  [], [], List.replicate 32 0, [budgetIx, walletIx]⟩
+
+/-- The count, offsets and instruction entries preceding the current-index trailer. -/
+private def contents : Bytes :=
+  let entries := message.instructions.map (ixSysvarEntry message mainnet)
+  let n := entries.length
+  u16le n ++ ((List.range n).map fun i => u16le (2 + 2*n + prefixLen entries i)).flatten ++
+    entries.flatten
+
+/-- The constructed sysvar with the specified current instruction index. -/
+private def indexAccount (k : Nat) : Account :=
+  {ixSysvarAccount mainnet message with data := contents ++ u16le k}
+
+/-- Only the fourth transaction record depends on the instruction index. -/
+private def accounts (k : Nat) : List Account := before.accts ++
+  [indexAccount k, {programAccount with owner := Ids.nativeLoader}]
+
+/-- The loaded table includes the sysvar constructed from both instructions. -/
+def initial : TxState := initTxState message.keys (accounts 0)
+
+/-- At load the fixture uses the runtime constructor for the whole sysvar record. -/
+theorem constructed : initial.acct 3 = ixSysvarAccount mainnet message := rfl
+
+/-- Writing an index replaces the last word of the constructed record and preserves its prefix. -/
+private theorem write_index {ts : TxState} {k : Nat} (keys : ts.keys = message.keys)
+    (table : ts.accts = accounts k) :
+    writeIxSysvarIndex ts = .ok {ts with accts := accounts ts.topIndex} := by
+  have idx : ts.ixSysvarIdx = some 3 := by rw [TxState.ixSysvarIdx, keys]; rfl
+  have acct : ts.acct 3 = indexAccount k := by rw [TxState.acct, table]; rfl
+  have width (i : Nat) : (u16le i).length = 2 := length_leBytes ..
+  rw [writeIxSysvarIndex, idx]
+  simp only [acct, indexAccount, ixSysvarAccount, ne_eq, not_true_eq_false, ↓reduceIte,
+    List.length_append, width, Nat.add_sub_cancel]
+  rw [ite_eq_right (by omega), writeAt, List.take_left, List.drop_eq_nil_of_le
+    (by simp only [List.length_append, width]; omega), List.append_nil, table]
+  rfl
+
+/-- The completed budget instruction advances the counter to one. -/
+def walletBefore : TxState := {initial with
+  topIndex := 1, trace := [⟨1, message.frame mainnet budgetIx⟩],
+  returnData := (Ids.computeBudget, [])}
+
+/-- The pushed wallet table with its current sysvar bytes and active frame. -/
+def walletPushed : TxState := {walletBefore with
+  accts := accounts 1, stack := [frame], trace := walletBefore.trace ++ [⟨1, frame⟩]}
+
+/-- The loader entry for the second instruction. -/
+def walletEntry : TxState := resetReturnData walletPushed
+
+/-- The close updates the two participants and retains both read-only accounts. -/
+def walletBody : TxState := {walletEntry with
+  accts := post.accts ++ [walletEntry.acct 3, walletEntry.acct 4],
+  resizeDelta := post.resizeDelta, touched := post.touched}
+
+/-- The post-pop state after both instructions. -/
+def finalState : TxState := {walletBody with stack := [], topIndex := 2}
+
+/-- The fixture runs the budget builtin and the same three-store wallet program. -/
+def world (W : World) : World := {fixtureWorld W with builtins := builtinTable (fun _ => false)}
+
+/-- The first instruction succeeds with its constructed index-zero sysvar. -/
+theorem budget_runs (W : World) :
+    ProcInstr (world W) initial (message.frame mainnet budgetIx) (.ok walletBefore) := by
+  let f := message.frame mainnet budgetIx
+  let one : TxState := {initial with stack := [f], trace := [⟨1, f⟩]}
+  have pushed : push mainnet initial f = .ok one := by
+    unfold push
+    rw [write_index (ts := initial) (k := 0) rfl rfl]
+    rfl
+  apply Exec.run (W := world W) (ts1 := one) (r := .ok (resetReturnData one)) pushed
+  exact Exec.computeBudget (by rfl)
+
+/-- The two-byte little-endian trailer of a constructed sysvar. -/
+def trailer (a : Account) : Bytes := a.data.drop (a.data.length - 2)
+
+/-- Reading a constructed trailer leaves the encoded instruction index. -/
+private theorem index_trailer (k : Nat) : trailer (indexAccount k) = u16le k := by
+  simp only [trailer, indexAccount, List.length_append, u16le, length_leBytes,
+    Nat.add_sub_cancel, List.drop_left]
+
+/-- At the second instruction the raw trailer is zero and the index write changes it to one. -/
+theorem second_index :
+    ¬ IndexCoherent walletBefore ∧
+      trailer (walletBefore.acct 3) = [0, 0] ∧
+      trailer (walletPushed.acct 3) = [1, 0] := by
+  refine ⟨?_, index_trailer 0, index_trailer 1⟩
+  intro h
+  have eq := Except.ok.inj ((write_index (ts := walletBefore) (k := 0) rfl rfl).symm.trans h)
+  have different := congrArg (fun ts : TxState => trailer (ts.acct 3)) eq
+  change trailer (indexAccount 1) = trailer (indexAccount 0) at different
+  rw [index_trailer, index_trailer] at different
+  exact (by decide : u16le 1 ≠ u16le 0) different
+
+/-- The second loader execution uses the same serialized close records and the updated sysvar. -/
+theorem wallet_runs (W : World) : ProcInstr (world W) walletBefore frame (.ok finalState) := by
+  have pushed : push mainnet walletBefore frame = .ok walletPushed := by
+    unfold push
+    rw [write_index (ts := walletBefore) (k := 0) rfl rfl]
+    rfl
+  apply Exec.run (W := world W) (r := .ok walletBody) pushed
+  apply Exec.sbf (W := world W) (ts := walletEntry) (f := frame) (abi := .v1)
+    (prog := normalizedProgram) (run := ⟨steps, .exit 0⟩) (by rfl) (by decide) (And.intro rfl rfl)
+  change Exec (world W) (.invoke context {start with ts := walletEntry} steps
+    (.exit 0) (.ok walletBody))
+  apply Exec.store (st' := {first with ts := walletEntry})
+    (store_ok _ _ _ (by decide) (by change 80 + _ ≤ start.buf.length; rw [buffer_length]; decide))
+  apply Exec.store (st' := {second with ts := walletEntry})
+    (store_ok _ _ _ (by decide) (by change 10348 + _ ≤ first.buf.length
+                                    rw [first_length, buffer_length]; decide))
+  apply Exec.store (st' := {last with ts := walletEntry})
+    (store_ok _ _ _ (by decide) (by change 10384 + _ ≤ second.buf.length
+                                    rw [second_length, buffer_length]; decide))
+  apply Exec.exit0
+  change readBack .v1 .L 2 last.buf walletEntry (layout .v1 mainnet entry frame)
+    mainnet.release = .ok walletBody
+  rw [last_buffer, close_layout mainnet entry frame (instrAcct sponsor) (instrAcct receipt)
+    rfl (by decide)]
+  simp only [readBack, sponsorSlot, receiptSlot]
+  have sv := close_buffer_sponsor_vals mainnet entry frame (instrAcct sponsor)
+    (instrAcct receipt) rfl (by decide) 1007 (by decide) (by decide)
+  have rv := close_buffer_receipt_vals mainnet entry frame (instrAcct sponsor)
+    (instrAcct receipt) rfl (by decide) 1007
+  simp only [sponsorSlot] at sv
+  simp only [receiptSlot] at rv
+  rw [sv, rv]
+  rfl
+
+/-- Both top-level instructions complete, refunding the sponsor and retaining index one in the
+constructed sysvar after the second pop. -/
+theorem two_instructions (W : World) :
+    ProcMessage (world W) (message.instructions.map CompiledIx.data) initial
+      (message.frames mainnet) 0 (.ok finalState) ∧
+    (finalState.acct 0).lamports = 1007 ∧ finalState.acct 1 = Account.missing ∧
+    trailer (finalState.acct 3) = [1, 0] := by
+  refine ⟨?_, rfl, rfl, index_trailer 1⟩
+  have budget : isPrecompile mainnet Ids.computeBudget = false := by decide
+  have wallet : isPrecompile mainnet (key 3) = false := by decide
+  exact ProcMessage.instr budget (budget_runs W)
+    (ProcMessage.instr wallet (wallet_runs W) ProcMessage.nil)
+
+end Later
 
 end Basalt.RuntimeBridge.CloseFixture

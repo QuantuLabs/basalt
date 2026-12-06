@@ -154,8 +154,9 @@ theorem proc_instruction {W : World} {before after : TxState} {f : Frame}
     (x : Shell.Authorized (shellWorld W before.keys unique (before.key f.programIdx) program)
       l (word64 W.sysvars.clock.slot) v p sponsor)
     (tag : shellBytes f.data = 2#u8 :: x.fields)
-    (rep : Represents (shellWorld W before.keys unique (before.key f.programIdx) program) l before)
-    (coherent : IndexCoherent before) (copied : W.prof.memConfig = .L)
+    (rep : Represents (shellWorld W before.keys unique (before.key f.programIdx) program) l
+      (instructionEntry before))
+    (copied : W.prof.memConfig = .L)
     (events : Emits W before f .first (edits (l v.idx).data x.next))
     (ran : ProcInstr W before f (.ok after))
     (callee : Shell.Callee before.keys.length)
@@ -163,19 +164,23 @@ theorem proc_instruction {W : World} {before after : TxState} {f : Frame}
       (before.key f.programIdx) program) callee) :
     let w := shellWorld W before.keys unique (before.key f.programIdx) program
     let slot := word64 W.sysvars.clock.slot
+    let entry := instructionEntry before
     Shell.walletAuthorize w l slot v p sponsor x.fields = .ok x ∧
       Returned w oracle l x.ledger slot refs wire ∧
       Represents w x.ledger after ∧
-      after.acct v.idx.val = {before.acct v.idx.val with data := Slh.bytes x.data.val} ∧
+      after.acct v.idx.val = {entry.acct v.idx.val with data := Slh.bytes x.data.val} ∧
       (after.acct v.idx.val).data.length =
-        (if x.next.extended && decide ((before.acct v.idx.val).data.length = 81)
-         then 121 else (before.acct v.idx.val).data.length) ∧
-      ∀ i, i ≠ v.idx.val → after.acct i = before.acct i := by
+        (if x.next.extended && decide ((entry.acct v.idx.val).data.length = 81)
+         then 121 else (entry.acct v.idx.val).data.length) ∧
+      ∀ i, i ≠ v.idx.val → after.acct i = entry.acct i := by
   let w := shellWorld W before.keys unique (before.key f.programIdx) program
   let slot := word64 W.sysvars.clock.slot
   obtain ⟨safe,bytes⟩ := authorize_edits _ _ _ x.encode_eq
+  obtain ⟨written, runEntry⟩ := instruction_entry ran
   obtain ⟨represented,target,others⟩ :=
-    proc_records_three v p sponsor frame (by simpa [frame,instrAcct, Fin.val_inj] using distinct) rep coherent copied _ _ safe bytes events ran
+    proc_records_three v p sponsor frame (by simpa [frame,instrAcct, Fin.val_inj] using distinct)
+      rep (writeIxSysvarIndex_coherent written) copied _ _ safe bytes
+      (by simpa only [Emits, push_instructionEntry] using events) runEntry
   have size := (Shell.store_readback _ _ _ _ true x.loaded.decoded x.encode_eq
     (Basalt.wallet_authorize_base _ _ _ _ _ _ _ _ x.decision_eq)).2
   have refsDistinct : ([v,p,sponsor].map Shell.Ref.idx).Nodup := by simpa using distinct
