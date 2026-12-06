@@ -1583,7 +1583,12 @@ impl Session {
             return;
         };
         for left in (0..=basalt_net::BEHIND_READS).rev() {
-            if let Ok((Some(account), Some(at))) = basalt_net::read_account_at(&rpc, &address) {
+            let read = if left == basalt_net::BEHIND_READS {
+                basalt_net::read_account_at
+            } else {
+                basalt_net::read_account_fresh_at
+            };
+            if let Ok((Some(account), Some(at))) = read(&rpc, &address) {
                 let nonce = account
                     .data
                     .get(72..80)

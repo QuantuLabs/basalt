@@ -45,9 +45,30 @@ pub fn read_account_at<R: Reader + ?Sized>(
     rpc: &R,
     address: &Pubkey,
 ) -> Result<(Option<Account>, Option<u64>), Error> {
+    account_at(rpc, address, false)
+}
+
+/// Like `read_account_at`, always asked of the endpoint, never served from recent answers.
+pub fn read_account_fresh_at<R: Reader + ?Sized>(
+    rpc: &R,
+    address: &Pubkey,
+) -> Result<(Option<Account>, Option<u64>), Error> {
+    account_at(rpc, address, true)
+}
+
+fn account_at<R: Reader + ?Sized>(
+    rpc: &R,
+    address: &Pubkey,
+    fresh: bool,
+) -> Result<(Option<Account>, Option<u64>), Error> {
     let read = || -> Result<(Option<Account>, Option<u64>), Error> {
         let options = json!({"commitment": "confirmed", "encoding": "base64"});
-        let reply = rpc.rpc("getAccountInfo", json!([address.to_string(), options]))?;
+        let params = json!([address.to_string(), options]);
+        let reply = if fresh {
+            rpc.fresh("getAccountInfo", params)?
+        } else {
+            rpc.rpc("getAccountInfo", params)?
+        };
         let slot = reply
             .get("context")
             .and_then(|context| context.get("slot"))
@@ -169,8 +190,9 @@ pub fn fee_balance<R: Reader + ?Sized>(rpc: &R, payer: &Pubkey) -> Result<u64, E
 }
 
 /// The priority fee in lamports for a compute-unit limit and a price in micro-lamports.
-pub fn priority(limit: u64, microlamports: u64) -> u64 {
-    (limit as u128 * microlamports as u128).div_ceil(1_000_000) as u64
+pub fn priority(limit: u64, microlamports: u64) -> Result<u64, Error> {
+    u64::try_from((limit as u128 * microlamports as u128).div_ceil(1_000_000))
+        .map_err(|_| invalid("The priority fee is too large."))
 }
 
 /// Simulates an unsigned transaction and returns the compute-unit limit to send it with.
@@ -405,7 +427,7 @@ pub fn send_step(
             }
         }
     };
-    let (wire, signature) = build(&blockhash, limit, priority(limit, price), true)?;
+    let (wire, signature) = build(&blockhash, limit, priority(limit, price)?, true)?;
     broadcast(rpc, &wire, &signature, label, &options)
 }
 

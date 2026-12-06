@@ -922,6 +922,65 @@ mod tests {
     }
 
     #[test]
+    fn a_fresh_account_read_reaches_a_paced_endpoint() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let reads = Arc::new(AtomicUsize::new(0));
+        let counted = reads.clone();
+        std::thread::spawn(move || {
+            while let Ok((sock, _)) = listener.accept() {
+                let mut reader = BufReader::new(sock);
+                let mut length = 0;
+                loop {
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                        return;
+                    }
+                    if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = value.trim().parse().unwrap();
+                    }
+                    if line == "\r\n" {
+                        break;
+                    }
+                }
+                let mut body = vec![0; length];
+                reader.read_exact(&mut body).unwrap();
+                let request: Value = serde_json::from_slice(&body).unwrap();
+                let result = if request["method"] == "getGenesisHash" {
+                    json!(crate::MAINNET_GENESIS)
+                } else {
+                    counted.fetch_add(1, Ordering::SeqCst);
+                    json!({"context": {"slot": 5}, "value": {"owner": "11111111111111111111111111111111",
+                        "lamports": 1, "executable": false, "data": ["", "base64"]}})
+                };
+                let body = json!({"jsonrpc": "2.0", "id": 1, "result": result}).to_string();
+                let reply = format!(
+                    "HTTP/1.1 200 OK\r\nx-ratelimit-tier: paid\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                reader.get_mut().write_all(reply.as_bytes()).unwrap();
+            }
+        });
+        let profile = crate::mainnet()
+            .with_endpoint(&format!("http://127.0.0.1:{port}"))
+            .unwrap();
+        let rpc = Rpc::new(profile);
+        let address = Pubkey([6; 32]);
+        for _ in 0..3 {
+            crate::read_account_at(&rpc, &address).unwrap();
+        }
+        let cached = reads.load(Ordering::SeqCst);
+        assert!(cached < 3);
+        assert!(crate::read_account_fresh_at(&rpc, &address)
+            .unwrap()
+            .0
+            .is_some());
+        assert_eq!(reads.load(Ordering::SeqCst), cached + 1);
+        let _ = TcpStream::connect(("127.0.0.1", port));
+    }
+
+    #[test]
     fn out_of_range_rate_headers_are_dropped() {
         assert_eq!(bounded("40"), Some(40));
         for value in ["-1", "100001", "18446744073709551615", "nan"] {

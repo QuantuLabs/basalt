@@ -603,8 +603,9 @@ fn nonce_now(rpc: &Rpc, program: &Pubkey, wallet: &Vault) -> Result<u64, Error> 
 fn observe(rpc: &Rpc, program: &Pubkey, wallet: &Vault) -> Result<(u64, u64, u64), Error> {
     let (slot, height) = slot_and_height(rpc)?;
     let mut left = basalt_net::BEHIND_READS;
+    let mut read: fn(&Rpc, &Pubkey) -> _ = read_account_at;
     let account = loop {
-        let (account, at) = read_account_at(rpc, &wallet.address)?;
+        let (account, at) = read(rpc, &wallet.address)?;
         if at.is_some_and(|at| at >= slot) {
             break account;
         }
@@ -612,6 +613,7 @@ fn observe(rpc: &Rpc, program: &Pubkey, wallet: &Vault) -> Result<(u64, u64, u64
             return Err(Error::Rpc(BEHIND.into()));
         }
         left -= 1;
+        read = basalt_net::read_account_fresh_at;
         std::thread::sleep(basalt_net::BEHIND_PAUSE);
     };
     let vault = vault_from(

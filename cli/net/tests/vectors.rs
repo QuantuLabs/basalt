@@ -325,6 +325,7 @@ fn texts_match_python() {
     assert_eq!(timing(0, false), Timing::Burst);
     assert_eq!(timing(1, false), Timing::Pipeline);
     assert_eq!(timing(0, true), Timing::Pipeline);
-    assert_eq!(priority(1_400_000, 3_000_000), 4_200_000);
+    assert_eq!(priority(1_400_000, 3_000_000), Ok(4_200_000));
+    assert!(priority(1_400_000, u64::MAX).is_err());
     assert_eq!(devnet().domain, DEVNET_GENESIS.parse::<Pubkey>().unwrap().0);
 }
