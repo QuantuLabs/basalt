@@ -244,7 +244,11 @@
     ],
     {
      "encoding": "base64",
-     "commitment": "confirmed"
+     "commitment": "confirmed",
+     "dataSlice": {
+      "offset": 0,
+      "length": 4096
+     }
     }
    ],
    "status": 200,
@@ -326,7 +330,11 @@
     ],
     {
      "encoding": "base64",
-     "commitment": "confirmed"
+     "commitment": "confirmed",
+     "dataSlice": {
+      "offset": 0,
+      "length": 4096
+     }
     }
    ],
    "status": 200,
@@ -390,7 +398,11 @@
     ],
     {
      "encoding": "base64",
-     "commitment": "confirmed"
+     "commitment": "confirmed",
+     "dataSlice": {
+      "offset": 0,
+      "length": 4096
+     }
     }
    ],
    "status": 200,
@@ -1157,7 +1169,11 @@
     ],
     {
      "encoding": "base64",
-     "commitment": "confirmed"
+     "commitment": "confirmed",
+     "dataSlice": {
+      "offset": 0,
+      "length": 4096
+     }
     }
    ],
    "status": 200,
