@@ -45,10 +45,9 @@ theorem initialize_from_subcalls {P : Prims} {ts moved alloc assigned : TxState}
     (release : Release) (fields : Shell.Bytes) (domain key : Shell.Addr) (b : U8)
     (rep : Represents w l ts) (parse : Shell.initFields fields = .ok (domain, key))
     (distinct : ([p, v, sys].map Shell.Ref.idx).Nodup) (signer : p.signer = true)
-    (flags : p.writable = true ∧ v.writable = true ∧ sys.writable = false)
-    (system : w.addr sys.idx = Shell.systemId ∧ (l sys.idx).executable = true)
-    (initial : (l v.idx).owner = Shell.systemId ∧ (l v.idx).data.length = 0 ∧
-      (l v.idx).executable = false) (nonzero : domain ≠ Shell.systemId ∧ key ≠ Shell.systemId)
+    (flags : p.writable = true ∧ v.writable = true)
+    (system : w.addr sys.idx = Shell.systemId)
+    (initial : (l v.idx).owner = Shell.systemId ∧ (l v.idx).data.length = 0) (nonzero : domain ≠ Shell.systemId ∧ key ≠ Shell.systemId)
     (find : w.findPda = findPda P) (derive : w.derivePda = derivePda P)
     (found : findPda P w.program domain key = some (w.addr v.idx, b))
     (c : Shell.Callee n) (o : Shell.Oracle w c) (slot : U64)
@@ -57,6 +56,7 @@ theorem initialize_from_subcalls {P : Prims} {ts moved alloc assigned : TxState}
     (transfer : InitSystem.conditionalTransfer (systemContext ts sys.idx.val
       [⟨p.idx.val, true, true⟩, ⟨v.idx.val, false, true⟩] (u32le 2 ++ u64le amount.val) release)
       ts 0 1 amount.val = .ok moved)
+    (allocationPlain : (moved.acct v.idx.val).executable = false)
     (allocate : sysAllocate (systemContext moved sys.idx.val [⟨v.idx.val, true, true⟩]
       (u32le 8 ++ u64le 81) release) moved 0 (pubkey (w.addr v.idx), none) 81 = .ok alloc)
     (assign : sysAssign (systemContext alloc sys.idx.val [⟨v.idx.val, true, true⟩]
@@ -79,16 +79,15 @@ theorem initialize_from_subcalls {P : Prims} {ts moved alloc assigned : TxState}
     intro eq
     exact (List.nodup_cons.mp distinct).1 (by simp [Fin.ext eq])
   have sysKey : ts.key sys.idx.val = Ids.systemProgram := by
-    rw [rep.key, system.1, system_pubkey]
+    rw [rep.key, system, system_pubkey]
   obtain ⟨payment, callT, payerCell, vaultCell⟩ :=
     InitBridge.transfer_subcall (c := ct) (src := 0) (dst := 1) _ _ amount
       (rep.cell p.idx) (rep.cell v.idx)
       (rep.accountCount.symm ▸ p.idx.isLt) (rep.accountCount.symm ▸ v.idx.isLt) sep sysKey transfer
   change CellRep {l p.idx with lamports := payment.debit} (moved.acct p.idx.val) at payerCell
   change CellRep {l v.idx with lamports := payment.credit} (moved.acct v.idx.val) at vaultCell
-  have plain : (moved.acct v.idx.val).executable = false := vaultCell.executable.trans initial.2.2
   obtain ⟨allocated, callA, newVault⟩ :=
-    InitBridge.allocate_subcall (c := ca) (j := 0) vaultCell derive found plain loadedMoved allocate
+    InitBridge.allocate_subcall (c := ca) (j := 0) vaultCell derive found allocationPlain loadedMoved allocate
   change CellRep allocated (alloc.acct v.idx.val) at newVault
   have shape : allocated = _ := Shell.initAllocate_shape callA
   have oldOwner : (alloc.acct v.idx.val).owner = Ids.systemProgram := by

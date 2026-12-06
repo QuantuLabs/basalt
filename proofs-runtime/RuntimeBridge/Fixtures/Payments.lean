@@ -28,20 +28,20 @@ including a stored record whose nonce advanced to one. -/
 theorem withdrawal_occurs :
     ∃ x : Shell.Withdrawn (Shell.Fixture.world Shell.Fixture.withdrawBytes)
       Shell.Fixture.verifiedLedger 90#u64 Shell.Fixture.vaultRef
-      Shell.Fixture.recipientRef Shell.Fixture.receiptRef,
+      Shell.Fixture.recipientRef Shell.Fixture.receiptRef Shell.Fixture.sponsorRef,
       Shell.walletWithdraw (Shell.Fixture.world Shell.Fixture.withdrawBytes)
         Shell.Fixture.verifiedLedger 90#u64 Shell.Fixture.vaultRef
-        Shell.Fixture.recipientRef Shell.Fixture.receiptRef fields = .ok x ∧
+        Shell.Fixture.recipientRef Shell.Fixture.receiptRef Shell.Fixture.sponsorRef fields = .ok x ∧
       ∃ rec, decode x.data = .ok (some rec) ∧ rec.nonce = 1#u64 := by
   obtain ⟨out, bytes, raw, expected, decoded⟩ := Shell.Fixture.nominal_withdraw
   cases handler : Shell.walletWithdraw (Shell.Fixture.world Shell.Fixture.withdrawBytes)
       Shell.Fixture.verifiedLedger 90#u64 Shell.Fixture.vaultRef
-      Shell.Fixture.recipientRef Shell.Fixture.receiptRef fields with
+      Shell.Fixture.recipientRef Shell.Fixture.receiptRef Shell.Fixture.sponsorRef fields with
   | error e =>
     simp only [Shell.Fixture.vaultRef, Shell.Fixture.recipientRef,
-      Shell.Fixture.receiptRef, fields, List.append_assoc] at handler
+      Shell.Fixture.receiptRef, Shell.Fixture.sponsorRef, fields, List.append_assoc] at handler
     simp [Shell.dispatch, Shell.run, Shell.route, Shell.check, Shell.Fixture.withdrawData,
-      Shell.Fixture.vaultRef, Shell.Fixture.recipientRef, Shell.Fixture.receiptRef,
+      Shell.Fixture.vaultRef, Shell.Fixture.recipientRef, Shell.Fixture.receiptRef, Shell.Fixture.sponsorRef,
       handler, Bind.bind, Except.bind] at raw
   | ok x =>
     have dispatch := withdraw_dispatch Shell.Fixture.unchangedCallee

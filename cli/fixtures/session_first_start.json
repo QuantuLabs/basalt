@@ -6,7 +6,7 @@
  "files": {
   ".basalt/fees.json": "[9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,253,23,36,56,90,160,199,91,100,251,120,205,96,47,161,217,145,253,235,247,107,19,197,142,215,2,234,200,53,233,246,24]"
  },
- "genpkey": "-----BEGIN PRIVATE KEY-----\nMFICAQAwCwYJYIZIAWUDBAMUBEBNxn6VkcWhXmSeYC0etJ+c1K4PKj+QQk9hACq8\nMchpfXHfxssq+zBEVey9HNiPOk6yLajvLVp4LzjGEq6WqQIY\n-----END PRIVATE KEY-----\n",
+ "genpkey": "-----BEGIN PRIVATE KEY-----\nMFICAQAwCwYJYIZIAWUDBAMUBEACnZ8SzcZu2WX7RuMGBjkqqHk2uQXwdotkAWQd\naOUoSYAJ5BQE6SCO0XmRYvndwDgPuWAGhNyJYjA3nw7WNDbO\n-----END PRIVATE KEY-----\n",
  "feekey": null,
  "signatures": [],
  "stdin": "\n\nq\n",
@@ -53,7 +53,7 @@
   {
    "method": "getAccountInfo",
    "params": [
-    "3CZXWf58YKZ2VDiunuHz1ceihTboePwiHJh8g3gCWYHP",
+    "CzP5uKkchC3QMffmmv6nCBwiQXEDMCBDbED6yNrQoXbg",
     {
      "commitment": "confirmed",
      "encoding": "base64"
@@ -157,7 +157,7 @@
   {
    "method": "getTokenAccountsByOwner",
    "params": [
-    "3CZXWf58YKZ2VDiunuHz1ceihTboePwiHJh8g3gCWYHP",
+    "CzP5uKkchC3QMffmmv6nCBwiQXEDMCBDbED6yNrQoXbg",
     {
      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
     },
@@ -182,7 +182,7 @@
   {
    "method": "getTokenAccountsByOwner",
    "params": [
-    "3CZXWf58YKZ2VDiunuHz1ceihTboePwiHJh8g3gCWYHP",
+    "CzP5uKkchC3QMffmmv6nCBwiQXEDMCBDbED6yNrQoXbg",
     {
      "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
     },
@@ -207,7 +207,7 @@
   {
    "method": "getAccountInfo",
    "params": [
-    "AnvNzwsAg1NpuqgybDU1Zqs5L1Abs1GvaDYTjDMEsWv1",
+    "CLE6DtKnkjUxV6Mx133GYaT9MyxKFFJtUYfYNELzX5a6",
     {
      "commitment": "confirmed",
      "encoding": "base64"
@@ -224,7 +224,7 @@
   }
  ],
  "transactions": [],
- "stdout": "       \u2584\u2584\u2584\u2584\u2584\u2584\u2584\u2584\u2584\u2584\n     \u2584\u2592\u2592\u2592\u2592\u2591\u2591\u2591\u2593\u2593\u2593\u2593\u2593\u2593\u2593\u2584\n     \u2592\u2592\u2592\u2592 \u2592\u2593\u2591\u2591\u2591\u2593\u2588\u2588\u2593\u2593\u2588\u2588\u2584      B A S A L T\n    \u2592\u2592\u2592\u2593\u2592\u2593\u2593\u2593\u2593\u2588\u2591\u2591\u2591\u2588\u2588\u2588\u2588\u2588\u2588      post-quantum wallet\n   \u2593\u2592\u2592\u2593 \u2593\u2593 \u2593\u2588\u2588\u2593\u2593\u2591\u2591\u2591\u2588\u2588\u2588\u2580\n   \u2580\u2593\u2593\u2593\u2593\u2593\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2580\u2580\u2580                                      local\n  \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n  No wallet on this computer yet.\n  Basalt creates a wallet key and a fee key in ~/.basalt.\n  Nothing is sent to the network.\n\n  1  Create a new wallet\n  2  Import a wallet from a backup\n\n  Enter  Create a new wallet\n  q      Quit\n  > \n  Your wallet is ready.\n\n  Wallet key   ~/.basalt/key.pem     needed to spend\n  Fee key      ~/.basalt/fees.json   pays network fees and returns an interrupted deposit\n  Copy both files to a safe place now. Nobody can restore them for you.\n\n  Folder   {HOME}/.basalt\n\n  o      Open the folder with both files\n  Enter  Continue\n  > \n  Basalt                                                   local\n  \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n  Wallet    3CZXWf58YKZ2VDiunuHz1ceihTboePwiHJh8g3gCWYHP\n  SOL       0\n\n  Fee key   J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf\n  SOL       0.05          pays the network fees of your sends\n\n  Send SOL to the wallet address to start.\n\n  1  Send\n  2  Receive\n  3  Refresh\n  4  More\n  q  Quit\n\n  > ",
+ "stdout": "       \u2584\u2584\u2584\u2584\u2584\u2584\u2584\u2584\u2584\u2584\n     \u2584\u2592\u2592\u2592\u2592\u2591\u2591\u2591\u2593\u2593\u2593\u2593\u2593\u2593\u2593\u2584\n     \u2592\u2592\u2592\u2592 \u2592\u2593\u2591\u2591\u2591\u2593\u2588\u2588\u2593\u2593\u2588\u2588\u2584      B A S A L T\n    \u2592\u2592\u2592\u2593\u2592\u2593\u2593\u2593\u2593\u2588\u2591\u2591\u2591\u2588\u2588\u2588\u2588\u2588\u2588      post-quantum wallet\n   \u2593\u2592\u2592\u2593 \u2593\u2593 \u2593\u2588\u2588\u2593\u2593\u2591\u2591\u2591\u2588\u2588\u2588\u2580\n   \u2580\u2593\u2593\u2593\u2593\u2593\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2580\u2580\u2580                                      local\n  \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n  No wallet on this computer yet.\n  Basalt creates a wallet key and a fee key in ~/.basalt.\n  Nothing is sent to the network.\n\n  1  Create a new wallet\n  2  Import a wallet from a backup\n\n  Enter  Create a new wallet\n  q      Quit\n  > \n  Your wallet is ready.\n\n  Wallet key   ~/.basalt/wallets/wallet-1.pem   needed to spend\n  Fee key      ~/.basalt/fees.json              pays network fees and returns an interrupted deposit\n  Copy both files to a safe place now. Nobody can restore them for you.\n\n  Folder   {HOME}/.basalt\n\n  o      Open the folder with both files\n  Press Enter to continue\n  > \n  Basalt                                                   local\n  \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n  Wallet    CzP5uKkchC3QMffmmv6nCBwiQXEDMCBDbED6yNrQoXbg\n  SOL       0\n\n  Fee key   J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf\n  SOL       0.05          pays the network fees of your sends\n\n  Send SOL to the wallet address to start.\n\n  1  Send\n  2  Receive\n  3  Refresh\n  4  More\n  5  Wallets\n  q  Quit\n\n  > ",
  "stderr": "",
  "exit_code": 0
 }

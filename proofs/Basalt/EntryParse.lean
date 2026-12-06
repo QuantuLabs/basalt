@@ -190,9 +190,9 @@ set_option autoImplicit false in
 /-- A non-24-byte withdrawal is refused before runtime account operations. -/
 theorem withdraw_length_refusal {H Account Call Rent ReadGuard WriteGuard : Type}
     (rt : entry.Runtime H Account Call Rent ReadGuard WriteGuard)
-    (state : H) (vault recipient receipt : Account) (s : Slice U8)
+    (state : H) (vault recipient receipt sponsor : Account) (s : Slice U8)
     (length : s.val.length ≠ 24) :
-    entry.withdraw rt state vault recipient receipt s =
+    entry.withdraw rt state vault recipient receipt sponsor s =
       .ok (.Err solana_program_error.ProgramError.InvalidInstructionData, state) := by
   have hn : s.len ≠ 24#usize := by
     intro he

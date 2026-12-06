@@ -3,7 +3,6 @@
 import fcntl
 import os
 from pathlib import Path
-import re
 import signal
 import subprocess
 import sys
@@ -11,10 +10,7 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-FORBIDDEN = re.compile(
-    r"\b(sorry|admit|axiom|sorryAx|native_decide|bv_decide|ofReduceBool|ofReduceNat|"
-    r"unsafe|implemented_by|extern|skipKernelTC)\b|\+\s*native\b|warningAsError\s+false\b"
-)
+from source_gate import import_only_facade, is_module, source_violations
 
 
 def guarded(args):
@@ -50,6 +46,7 @@ def main():
     Path(".lake").mkdir(exist_ok=True)
     scratch.mkdir(parents=True, exist_ok=True)
     sources = {}
+    facades = set()
     for folder, dirs, names in os.walk("."):
         dirs[:] = [d for d in dirs if d not in {".lake", "vendor", ".git", "target"}]
         for name in sorted(names):
@@ -58,12 +55,15 @@ def main():
             if path.suffix != ".lean" and not template:
                 continue
             source = path.read_text()
-            bad = FORBIDDEN.search(source)
+            bad = source_violations(source, verifier=True)
             if bad:
-                sys.exit(f"{path}:{source.count(chr(10), 0, bad.start()) + 1}: {bad.group()}")
+                sys.exit(f"{path}: {', '.join(sorted(bad))}")
             if not template:
                 mod = ".".join(path.with_suffix("").parts)
-                sources[mod] = bool(re.search(r"^module\s*$", source, re.MULTILINE))
+                sources[mod] = is_module(source)
+                if import_only_facade(mod, source, verifier=True):
+                    facades.add(mod)
+                    print(f"IMPORTS ONLY {mod}: no declarations", flush=True)
     if not sources:
         sys.exit("no Lean sources")
     print(f"Source scan passed for {len(sources)} modules.", flush=True)
@@ -73,17 +73,18 @@ def main():
         with tempfile.TemporaryDirectory(dir=scratch) as fresh:
             subprocess.run(["bash", "scripts/extract.sh", "--check", fresh], check=True)
         modules = sorted(sources)
-        guarded(["lake", "--wfail", "build", "slh_vectors", *("+" + m + ":olean" for m in modules)])
+        targets = ["+" + m + ":olean" for m in modules]
+        guarded(["lake", "--no-cache", "--wfail", "build", "slh_vectors", *targets])
         template = Path("scripts/Audit.lean.in").read_text()
         for modern in (False, True):
-            group = [m for m in modules if sources[m] == modern]
+            group = [m for m in modules if sources[m] == modern and m not in facades]
             if not group:
                 continue
             header = "module\npublic meta import Lean\n" if modern else "import Lean\n"
             imports = "".join(("import all " if modern else "import ") + m + "\n" for m in group)
             path = scratch / ("ModuleAudit.lean" if modern else "PlainAudit.lean")
-            path.write_text(header + imports + template.replace("@MODULES@", " ".join(group)))
-            guarded(["lake", "env", "lean", "-DwarningAsError=true", "-M8192", "-j1", str(path)])
+            path.write_text(header + imports + template + '\naudit_owned "' + ' '.join(group) + '"\n')
+            guarded(["lake", "--no-cache", "env", "lean", "-DwarningAsError=true", "-M8192", "-j1", str(path)])
 
 
 if __name__ == "__main__":

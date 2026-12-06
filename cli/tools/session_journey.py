@@ -47,7 +47,7 @@ else:
     RPC = journey_net.check_url()
     SEND, SENT, HELD22, HELDF = "0.001", 1_000_000, "20", "10"
 TOKEN_2022 = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
-ANSI = re.compile(rb"\x1b\[[0-9;?]*[A-Za-z]|\r")
+ANSI = re.compile(rb"\x1b\[[0-9;?]*[A-Za-z]|\x1b[78]|\r")
 KEEP_GOING = os.environ.get("KEEP_GOING") == "1"
 WAIT = 60.0
 
@@ -283,9 +283,15 @@ class Tty:
             out.write(f"\n<<typed {line!r}>>\n".encode())
         os.write(self.fd, line.encode() + b"\r")
 
+    def esc(self):
+        """Presses Esc: one step back."""
+        with open(self.log, "ab") as out:
+            out.write(b"\n<<Esc>>\n")
+        os.write(self.fd, b"\x1b")
+
     def main(self):
         """Waits for the main screen and its prompt; returns the screen."""
-        seen = self.expect(r"  q  Quit\n+  > ")
+        seen = self.expect(r"  q  Quit\n\n  ↑↓ choose · Enter select\n  > ")
         J.screen = seen[max(seen.rfind("Basalt"), seen.rfind("B A S A L T")):]
         return J.screen
 
@@ -337,7 +343,7 @@ class Journey:
         for name in ("open", "xdg-open"):
             stub = os.path.join(WORK, "bin", name)
             with open(stub, "w") as out:
-                out.write(f'#!/bin/sh\nprintf "%s\\n" "$1" >> "{self.opened}"\n')
+                out.write(f'#!/bin/sh\nfor a; do last=$a; done\nprintf "%s\\n" "$last" >> "{self.opened}"\n')
             os.chmod(stub, 0o755)
         os.makedirs(os.path.join(WORK, ".config", "solana"))
         os.symlink(PAYER, os.path.join(WORK, ".config", "solana", "id.json"))
@@ -444,21 +450,23 @@ def start_mark():
 
 def first_start():
     tty = J.open("first-start")
-    seen = tty.expect(r"  q      Quit\n  > ")
+    seen = tty.expect(r"  q      Quit\n\n  ↑↓ choose · Enter select\n  > ")
     check("B A S A L T" in seen and "post-quantum wallet" in seen, f"no stone banner:\n{seen}")
     check("No wallet on this computer yet." in seen, f"no first-start text:\n{seen}")
     check(re.search(r"^  2  Import a wallet from a backup$", seen, re.M), f"no import choice:\n{seen}")
     tty.type("")
-    seen = tty.expect(r"Enter  Continue\n  > ")
+    seen = tty.expect(r"Press Enter to continue\n  > ")
     folder = os.path.join(J.home, ".basalt")
+    wallets = os.path.join(folder, "wallets")
     check("Your wallet is ready." in seen, f"no ready line:\n{seen}")
     check(re.search(rf"^  Folder +{re.escape(folder)}$", seen, re.M), f"the key folder is not shown:\n{seen}")
-    check("~/.basalt/key.pem" in seen and "~/.basalt/fees.json" in seen, f"key paths not shown:\n{seen}")
-    for name in ("key.pem", "fees.json"):
+    check("~/.basalt/wallets/wallet-1.pem" in seen and "~/.basalt/fees.json" in seen, f"key paths not shown:\n{seen}")
+    for name in ("wallets/wallet-1.pem", "fees.json"):
         mode = stat.S_IMODE(os.stat(os.path.join(folder, name)).st_mode)
         check(mode == 0o600, f"{name} mode {oct(mode)}, expected 0o600")
-    mode = stat.S_IMODE(os.stat(folder).st_mode)
-    check(mode == 0o700, f"key folder mode {oct(mode)}, expected 0o700")
+    for path in (folder, wallets):
+        mode = stat.S_IMODE(os.stat(path).st_mode)
+        check(mode == 0o700, f"{path} mode {oct(mode)}, expected 0o700")
     tty.type("")
     screen = tty.main()
     J.wallet = screen_value(screen, "Wallet")
@@ -525,16 +533,17 @@ def more(label):
 
 
 def fee_top_up():
-    """More → Add SOL to the fee key: the wallet pays the fee key, which pays only the network fees."""
+    """More → Refill the fee key from the wallet: the wallet pays the fee key, which pays only the network fees."""
     start_mark()
     J.tty.type("3")
     J.tty.main()
     wallet, fee = spendable(J.wallet), lamports(J.fee)
-    more("Add SOL to the fee key")
+    more("Refill the fee key from the wallet")
     J.tty.expect(r"Amount +\(up to [0-9.]+\) > ")
     J.tty.type(SEND)
     seen = J.tty.expect(r"Send now\? \[y/N\] ")
     check(re.search(rf"^  To +your fee key {J.fee}$", seen, re.M), f"the review does not name the fee key:\n{seen}")
+    check(re.search(rf"^  From +{J.wallet}$", seen, re.M), f"the review does not name the paying wallet:\n{seen}")
     J.tty.type("y")
     J.tty.expect(r"Confirmed [1-9A-HJ-NP-Za-km-z]{64,88}")
     J.tty.expect(r"Press Enter to continue")
@@ -552,16 +561,17 @@ def plan_from_screen():
     start_mark()
     J.p1, p2 = fresh("p1"), fresh("p2")
     more("Payment plans")
-    J.tty.expect(r"Enter  Back\n  > ")
+    J.tty.expect(r"Esc back\n  > ")
     J.tty.type("1")
     for to in (J.p1, p2):
-        J.tty.expect(r"Pay \d to  > ")
+        J.tty.expect(r"Pay \d to  (\(Enter to finish\) )?> ")
         J.tty.type(to)
         J.tty.expect(r"Amount +> ")
         J.tty.type(SEND)
-    J.tty.expect(r"Pay 3 to  > ")
+    J.tty.expect(r"Pay 3 to  \(Enter to finish\) > ")
     J.tty.type("")
-    J.tty.expect(r"Continue\? \[y/N\] ")
+    seen = J.tty.expect(r"Continue\? \[y/N\] ")
+    check(f"From wallet {J.wallet}." in seen, f"the plan does not name the paying wallet:\n{seen}")
     J.tty.type("y")
     seen = J.tty.expect(r"Press Enter to continue")
     claims = re.findall(r"^  (basalt .* claim .*)$", seen, re.M)
@@ -571,7 +581,7 @@ def plan_from_screen():
     J.txs("plan-install", 3)
     start_mark()
     more("Payment plans")
-    J.tty.expect(r"Enter  Back\n  > ")
+    J.tty.expect(r"Esc back\n  > ")
     J.tty.type("2")
     J.tty.expect(r"Paste the claim command > ")
     J.tty.type(claims[0])
@@ -585,9 +595,10 @@ def plan_from_screen():
     J.txs("plan-claim", 1)
     start_mark()
     more("Payment plans")
-    J.tty.expect(r"Enter  Back\n  > ")
+    J.tty.expect(r"Esc back\n  > ")
     J.tty.type("3")
-    J.tty.expect(r"Continue\? \[y/N\] ")
+    seen = J.tty.expect(r"Continue\? \[y/N\] ")
+    check(f"From wallet {J.wallet}." in seen, f"the cancel does not name the paying wallet:\n{seen}")
     J.tty.type("y")
     J.tty.expect(r"Confirmed [1-9A-HJ-NP-Za-km-z]{64,88}")
     J.tty.expect(r"Press Enter to continue")
@@ -608,6 +619,7 @@ def send_sol():
     J.tty.type(J.r1)
     seen = J.tty.expect(r"Send now\? \[y/N\] ")
     check(SEND in seen and J.r1 in seen.split("To ")[-1], f"the question does not show amount and recipient:\n{seen}")
+    check(re.search(rf"^  From +{J.wallet}$", seen, re.M), f"the review does not name the paying wallet:\n{seen}")
     J.tty.type("y")
     J.tty.expect(r"Confirmed [1-9A-HJ-NP-Za-km-z]{64,88}")
     J.tty.expect(r"Press Enter to continue")
@@ -655,18 +667,30 @@ def bad_input():
     J.tty.expect(r"This is not a Solana address\.")
     J.tty.expect(r"To +> ")
     J.tty.type("")
-    J.tty.expect(r"Press Enter to continue")
-    J.tty.type("")
-    J.tty.main()
+    went_back("To", r"Amount +\(up to [0-9.]+\) > ")
+    went_back("Amount", r"Asset +> ")
+    went_back("Asset", None)
     open_send()
     J.tty.type("abc")
     J.tty.expect(r"Type an amount such as 0\.5\.")
     J.tty.expect(r"Amount +\(up to [0-9.]+\) > ")
     J.tty.type("")
-    J.tty.expect(r"Press Enter to continue")
-    J.tty.type("")
-    J.tty.main()
+    went_back("Amount", r"Asset +> ")
+    went_back("Asset", None)
+    J.tty.type("1")
+    J.tty.expect(r"Asset +> ")
+    J.tty.esc()
+    went_back("Asset", None)
     J.txs("send-bad-input", 0)
+
+
+def went_back(prompt, before):
+    """An empty answer or Esc at this Send prompt asks the one before it again, or shows the main screen after the list;
+    nothing is said to be sent or cancelled."""
+    seen = J.tty.main() if before is None else J.tty.expect(before)
+    check("Cancelled" not in seen and "Press Enter" not in seen, f"empty {prompt}: more than a step back:\n{seen}")
+    if before is not None:
+        J.tty.esc()
 
 
 def send_token(name, mint, decimals, amount, held, program=None, fee_bps=None):
@@ -778,7 +802,12 @@ def stopped_and_return():
     tty.type("")
     screen = tty.main()
     check("Return the waiting deposit" not in screen, "deposit still offered")
-    back = sorted(history(J.fee) - mark)
+    back = []
+    for _ in range(60):
+        back = sorted(history(J.fee) - mark)
+        if back:
+            break
+        time.sleep(1)
     charged = sum(transaction(s)["meta"]["fee"] for s in stopped + back)
     refund = -sum(delta(transaction(s), receipt) for s in back)
     check(refund == deposit, f"refund {refund}, deposit {deposit}")
@@ -823,18 +852,18 @@ def keys_changed():
     env = dict(J.env, HOME=other)
     run(BASALT, *NET_ARGS, "new", env=env)
     b = run(BASALT, *NET_ARGS, "address", env=env).strip().split()[-1]
-    key = os.path.join(J.home, ".basalt", "key.pem")
+    key = os.path.join(J.home, ".basalt", "wallets", "wallet-1.pem")
     saved = open(key, "rb").read()
     J.tty.type("3")
     J.tty.main()
     try:
         with open(key, "wb") as out:
-            out.write(open(os.path.join(other, ".basalt", "key.pem"), "rb").read())
+            out.write(open(os.path.join(other, ".basalt", "wallets", "wallet-1.pem"), "rb").read())
         open_send()
         J.tty.type(SEND)
         J.tty.expect(r"To +> ")
         J.tty.type(J.r1)
-        seen = J.tty.expect(r"  q  Quit\n+  > ")
+        seen = J.tty.expect(r"  q  Quit\n\n  ↑↓ choose · Enter select\n  > ")
         check("The key files changed" in seen, f"no key-files-changed line:\n{seen}")
         check("Send now? [y/N]" not in seen, "asked to send after the change")
         screen = seen[seen.rfind("Basalt"):]
@@ -856,7 +885,7 @@ def stale_refresh():
         J.relay.holding = True
     try:
         J.tty.type("3")
-        seen = J.tty.expect(r"  q  Quit\n+  > ", wait=120)
+        seen = J.tty.expect(r"  q  Quit\n\n  ↑↓ choose · Enter select\n  > ", wait=120)
     finally:
         if NETWORK == "local":
             os.kill(pid, signal.SIGCONT)
@@ -880,16 +909,18 @@ def backup():
     entry = re.search(r"^  (\d+)  Back up your keys$", menu, re.M)
     check(entry is not None, f"no backup entry:\n{menu}")
     J.tty.type(entry.group(1))
-    seen = J.tty.expect(r"Enter  Continue\n  > ")
+    seen = J.tty.expect(r"Press Enter to continue\n  > ")
     folder = os.path.join(J.home, ".basalt")
     shown = [p.replace("~", J.home, 1) for p in re.findall(r"(~?/\S+)", seen)]
-    for path in (os.path.join(folder, "key.pem"), os.path.join(folder, "fees.json")):
+    for path in (os.path.join(folder, "wallets", "wallet-1.pem"), os.path.join(folder, "fees.json")):
         check(path in shown and os.path.exists(path), f"{path} not shown:\n{seen}")
     check(any(p.rstrip("/") == folder for p in shown), f"the key folder is not shown:\n{seen}")
     check(re.search(r"^  o +Open the folder with both files$", seen, re.M), f"no key o to open the folder:\n{seen}")
     J.tty.type("o")
-    seen = J.tty.main()
+    seen = J.tty.expect(r"Esc back\n  > ")
     check("Could not open the folder" not in seen, f"the folder was not opened:\n{seen}")
+    J.tty.esc()
+    J.tty.main()
     deadline = time.time() + 10
     while not os.path.exists(J.opened) and time.time() < deadline:
         time.sleep(0.1)
@@ -903,19 +934,24 @@ def restore():
     before = J.tty.main()
     folder = os.path.join(J.home, ".basalt")
     saved = os.path.join(WORK, "my backup")
-    shutil.rmtree(saved, ignore_errors=True)
-    shutil.copytree(folder, saved)
+    whole = os.path.join(WORK, "basalt-folder")
+    for path in (saved, whole):
+        shutil.rmtree(path, ignore_errors=True)
+    shutil.copytree(folder, whole)
+    os.makedirs(saved)
+    shutil.copy(os.path.join(folder, "wallets", "wallet-1.pem"), os.path.join(saved, "key.pem"))
+    shutil.copy(os.path.join(folder, "fees.json"), os.path.join(saved, "fees.json"))
     try:
         J.tty.type("q")
         check(J.tty.finish() == 0, "q did not close the session")
         shutil.rmtree(folder)
         tty = J.open("restore-from-backup")
-        tty.expect(r"  q      Quit\n  > ")
+        tty.expect(r"  q      Quit\n\n  ↑↓ choose · Enter select\n  > ")
         tty.type("2")
         tty.expect(r"Folder or key file > ")
         tty.type(saved.replace(" ", "\\ "))
-        seen = tty.expect(r"Enter  Continue\n  > ")
-        check(re.search(r"Wallet key +~/\.basalt/key\.pem +imported", seen), f"wallet key not imported:\n{seen}")
+        seen = tty.expect(r"Press Enter to continue\n  > ")
+        check(re.search(r"Wallet key +~/\.basalt/wallets/wallet-1\.pem +imported", seen), f"wallet key not imported:\n{seen}")
         check(re.search(r"Fee key +~/\.basalt/fees\.json +imported", seen), f"fee key not imported:\n{seen}")
         check(f"Wallet address {J.wallet}" in seen and f"Fee address {J.fee}" in seen, f"addresses differ:\n{seen}")
         tty.type("")
@@ -925,10 +961,11 @@ def restore():
                   f"{label} {nth} differs after the import:\n{after}")
         check(os.path.exists(os.path.join(saved, "key.pem")), "the backup copy was changed")
     finally:
-        if not os.path.exists(os.path.join(folder, "key.pem")):
+        if not os.path.exists(os.path.join(folder, "wallets", "wallet-1.pem")):
             shutil.rmtree(folder, ignore_errors=True)
-            shutil.copytree(saved, folder)
-        shutil.rmtree(saved, ignore_errors=True)
+            shutil.copytree(whole, folder)
+        for path in (saved, whole):
+            shutil.rmtree(path, ignore_errors=True)
     J.txs("restore-from-backup", 0)
 
 

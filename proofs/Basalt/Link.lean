@@ -98,19 +98,6 @@ def binding (ctx msg : Bytes) : Option Addr :=
 
 -- The caller supplies the hash interpretation as a local verifier instance.
 set_option linter.concreteInstances false in
-/-- Builds the wallet crypto interface from the extracted receipt calls and the supplied hash
-interpretation. -/
-def linkedCrypto : Crypto where
-  sha256 := sha256
-  start := start
-  step := step
-  proves := proves
-  binding := binding
-  slhVerify k c m s := Slh.Spec.slhVerify hm.sha256
-    (Slh.bytes k.val) (Slh.bytes c) (Slh.bytes m) (Slh.bytes s)
-
--- The caller supplies the hash interpretation as a local verifier instance.
-set_option linter.concreteInstances false in
 theorem start_ok {old key ctx msg head out} (h : start old key ctx msg head = .ok out) :
     ∃ c m hd, basalt_slh.receipt.start old key c m hd = .ok (.Ok (), out) := by
   unfold start at h
@@ -132,6 +119,31 @@ theorem step_ok {old layers out} (h : step old layers = .ok out) :
   cases hl : toSlice layers <;> simp only [hl, Bind.bind, Except.bind] at h
   case error e => contradiction
   case ok ls => exact ⟨ls, receiptResult_ok h⟩
+
+-- The caller supplies the hash interpretation as a local verifier instance.
+set_option linter.concreteInstances false in
+/-- Builds the wallet crypto interface from the extracted receipt calls and the supplied hash
+interpretation. -/
+def linkedCrypto : Crypto where
+  sha256 := sha256
+  start := start
+  step := step
+  start_input_length := by
+    intro old k ctx msg head out h
+    obtain ⟨c, m, hd, hs⟩ := start_ok h
+    by_contra size
+    rw [Slh.Receipt.start_wrong_length old k c m hd size] at hs
+    cases Result.ok_injective hs
+  step_input_length := by
+    intro old layers out h
+    obtain ⟨ls, hs⟩ := step_ok h
+    by_contra size
+    rw [Slh.Receipt.step_wrong_length old ls size] at hs
+    cases Result.ok_injective hs
+  proves := proves
+  binding := binding
+  slhVerify k c m s := Slh.Spec.slhVerify hm.sha256
+    (Slh.bytes k.val) (Slh.bytes c) (Slh.bytes m) (Slh.bytes s)
 
 -- The caller supplies the hash interpretation as a local verifier instance.
 set_option linter.concreteInstances false in

@@ -112,8 +112,11 @@ class World:
     """Account state answered by the stub while recording."""
 
     def __init__(self, accounts=(), tokens=(), fee_lamports=50_000_000, busy=None, refuse_simulation=False,
-                 genesis=GENESIS, program=None):
+                 genesis=GENESIS, program=None, after_send=(), vault_nonces=()):
         self.genesis, self.program = genesis, program
+        self.vault_nonces = list(vault_nonces)
+        self.after_send = list(after_send)
+        self.slot = SLOT
         self.accounts = {str(a): (owner, data, lamports) for a, owner, data, lamports in accounts}
         self.accounts.setdefault(str(FEE_ADDRESS), (SYSTEM, b"", fee_lamports))
         self.tokens = [{key: value for key, value in token.items() if key != "mint"} for token in tokens]
@@ -121,10 +124,11 @@ class World:
             mint, program, data = token["mint"]
             self.accounts.setdefault(str(mint), (program, data, rent(len(data))))
         self.busy = dict(busy or {})
+        self.begun = bytes(65)
         self.refuse = refuse_simulation
 
     def context(self, value):
-        return {"context": {"apiVersion": "2.3.0", "slot": SLOT}, "value": value}
+        return {"context": {"apiVersion": "2.3.0", "slot": self.slot}, "value": value}
 
     def __call__(self, method, params):
         if self.busy.get(method):
@@ -164,6 +168,10 @@ class World:
         if address not in self.accounts:
             return self.context(None)
         owner, data, lamports = self.accounts[address]
+        if address == str(VAULT) and self.vault_nonces:
+            nonce = self.vault_nonces.pop(0)
+            if nonce is not None:
+                data = data[:72] + struct.pack("<Q", nonce) + data[80:]
         return self.context({"data": [base64.b64encode(data).decode(), "base64"], "executable": False,
                              "lamports": lamports, "owner": owner, "rentEpoch": 18446744073709551615,
                              "space": len(data)})
@@ -180,10 +188,24 @@ class World:
 
     def simulateTransaction(self, wire, options):
         err = {"InstructionError": [0, {"Custom": 17}]} if self.refuse else None
-        return self.context({"err": err, "logs": [], "accounts": None, "unitsConsumed": 23_456,
+        accounts = None
+        if "accounts" in options:
+            accounts = [{"data": [base64.b64encode(self.begun + bytes(28)).decode(), "base64"], "owner": str(PROGRAM),
+                         "lamports": rent(93), "executable": False}]
+        return self.context({"err": err, "logs": [], "accounts": accounts, "unitsConsumed": 23_456,
                              "returnData": None, "innerInstructions": None, "replacementBlockhash": None})
 
     def sendTransaction(self, wire, options):
+        for instruction in decode_transaction(wire)["instructions"]:
+            data = base64.b64decode(instruction["data"])
+            if instruction["program"] == str(PROGRAM) and data[:1] == b"\x05":
+                key, rest = data[17:49], data[49 + 2928:]
+                context, digest = rest[1:1 + rest[0]], rest[1 + rest[0]:]
+                self.begun = b"\x06" + key + hashlib.sha256(b"\x00" + rest[:1] + context + digest).digest()
+        for address, owner, data, lamports in self.after_send:
+            self.accounts[str(address)] = (owner, data, lamports)
+        self.after_send = []
+        self.slot = SLOT + 1
         return decode_transaction(wire)["signature"]
 
     def getSignatureStatuses(self, signatures, *options):
@@ -216,7 +238,7 @@ def recipient(balance=1_000_000):
 
 def plan_state():
     scope = DOMAIN + bytes(PROGRAM) + bytes(VAULT) + KEY
-    _, details = wallet.payment_plan(scope, 3, SLOT + 1500, [(bytes(RECIPIENT), 1_000_000), (bytes(OTHER), 2_000_000)])
+    _, details = wallet.payment_plan(scope, bytes(FEE_ADDRESS), 3, SLOT + 1500, [(bytes(RECIPIENT), 1_000_000), (bytes(OTHER), 2_000_000)])
     first = details["payments"][0]
     head = hashlib.sha256(wallet.pay_message(scope, bytes(RECIPIENT), 1_000_000, first["nonce"], SLOT + 1500,
                                              bytes.fromhex(first["next"]))).digest()
@@ -315,7 +337,7 @@ SCENARIOS = {
                "--wallet", str(VAULT), "--fees", "fees.json", "--yes"],
               World([opened(nonce=FIRST["nonce"], head=HEAD, expiry=SLOT + 1500), recipient()]), True),
     "sign_offline": (["--local", "sign", "--key", "key.pem", "--request", "7", "--expires", "500000",
-                      "--recipient", str(RECIPIENT), "--amount", "5000"], World(), True),
+                      "--sponsor", str(FEE_ADDRESS), "--recipient", str(RECIPIENT), "--amount", "5000"], World(), True),
     "send_sol_http_429": ([*SEND[:2], str(RECIPIENT), "0.25", *SEND[2:]],
                           World([opened(), recipient()], busy={"getLatestBlockhash": 2}), True),
     "send_sol_later_verbose": ([*SEND[:2], str(RECIPIENT), "0.25", *SEND[2:], "--verbose"],
@@ -338,19 +360,22 @@ SCENARIOS = {
     "send_after_interrupted": ([*SEND[:2], str(RECIPIENT), "0.25", *SEND[2:]], World([
         opened(nonce=5), recipient(), (RECEIPT, str(PROGRAM), b"\x03" + bytes(range(92)), rent(93)),
     ]), True),
+    "send_after_interrupted_used": ([*SEND[:2], str(RECIPIENT), "0.25", *SEND[2:]], World([
+        opened(nonce=5), recipient(), (RECEIPT, str(PROGRAM), b"\x03" + bytes(range(92)), rent(93)),
+    ], after_send=[opened(nonce=6)]), True),
 }
 
 BASALT_ONLY = {
     "guided_start_no_key": (["--local"], World(), {}),
     "guided_start_with_key": (["--local"], World([
         opened(nonce=5), (RECEIPT, str(PROGRAM), b"\x03" + bytes(92), rent(93)),
-    ]), {".basalt/key.pem": PEM, ".basalt/fees.json": PAYER.to_json()}),
+    ]), {".basalt/fees.json": PAYER.to_json(), ".basalt/wallets/wallet-1.pem": PEM}),
     "send_guided_spl": (["--local", "send", "0.5", str(MINT), str(RECIPIENT), *KEY_ARGS, "--yes"],
                         SCENARIOS["send_spl_existing"][1], {"key.pem": PEM, "fees.json": PAYER.to_json()}),
     "fee_key_created": ([*SEND[:2], str(RECIPIENT), "0.25", *SEND[2:]], World([opened(), recipient()]),
                         {"key.pem": PEM}),
     "assets_no_fee_key": (["--local", "assets", *KEY_ARGS], World([opened()]), {"key.pem": PEM}),
-    "guided_start_no_fee_key": (["--local"], World([opened()]), {".basalt/key.pem": PEM}),
+    "guided_start_no_fee_key": (["--local"], World([opened()]), {".basalt/wallets/wallet-1.pem": PEM}),
 }
 
 BASALT_ONLY["session_first_start"] = (["--local"], World(), {".basalt/fees.json": PAYER.to_json()}, "\n\nq\n")
@@ -371,13 +396,27 @@ BASALT_ONLY["session_claim"] = (["--local", *KEY_ARGS], SCENARIOS["claim"][1],
                                 {"key.pem": PEM, "fees.json": PAYER.to_json()},
                                 f"4\n2\n2\nbasalt --local claim {RECIPIENT} 1000000 --request {FIRST['nonce']} "
                                 f"--next {FIRST['next']} --wallet {VAULT}\ny\n\nq\n")
+VAULT_NONCES = (None, None, None, 5, 5)
+PENDING_5 = f"wallet={VAULT}\nnetwork=local\nrequest=5\nlast_slot={SLOT + 150}\nlast_block_height={SLOT + 150}\n"
+BASALT_ONLY["session_send_went_through"] = (["--local", *KEY_ARGS], World([opened(nonce=6), recipient()],
+                                            vault_nonces=VAULT_NONCES),
+                                            {"key.pem": PEM, "fees.json": PAYER.to_json(), f"pending-{VAULT}": PENDING_5},
+                                            f"1\n1\n0.25\n{RECIPIENT}\n\nq\n")
+BASALT_ONLY["session_send_blank"] = (["--local", *KEY_ARGS], World([opened(), recipient()]),
+                                     {"key.pem": PEM, "fees.json": PAYER.to_json()},
+                                     f"1\n\n1\n1\n\n\n1\n1\n0.25\n\n\n\nq\n")
+BASALT_ONLY["session_back_steps"] = (["--local", *KEY_ARGS], World([opened()]),
+                                     {"key.pem": PEM, "fees.json": PAYER.to_json()},
+                                     "4\n2\n1\n\n\n5\n\n\n1\n1\n\n\nq\n")
 BASALT_ONLY["session_tokens_25"] = (["--local", *KEY_ARGS], World([opened()], held(25)),
                                     {"key.pem": PEM, "fees.json": PAYER.to_json()}, "n\np\nq\n")
 
 BACKUP = {"backup/key.pem": PEM, "backup/fees.json": PAYER.to_json()}
 BASALT_ONLY["session_import"] = (["--local"], World([opened()]), BACKUP, "2\n'~/backup'\n\nq\n")
 BASALT_ONLY["session_import_both"] = (["--local"], World([opened()]),
-                                      {".basalt/key.pem": PEM, ".basalt/fees.json": PAYER.to_json()}, "4\n4\n\nq\n")
+                                      {".basalt/fees.json": PAYER.to_json(), ".basalt/wallets/wallet-1.pem": PEM}, "4\n4\n\nq\n")
+BASALT_ONLY["session_wallets"] = (["--local"], World([opened()]),
+                                  {".basalt/fees.json": PAYER.to_json(), ".basalt/wallets/wallet-1.pem": PEM}, "5\nn\n\n5\n1\nq\n")
 BASALT_ONLY["import_folder"] = (["--local", "import", "backup"], World(), BACKUP)
 
 BORROWED = {"fee_key_created": "send_sol_later", "send_guided_spl": "send_spl_existing",
@@ -397,7 +436,7 @@ def record(name):
         if has_key:
             files["key.pem"] = PEM
         client = PYCLIENT
-    fixture = {"name": name, "argv": argv, "files": files, "genpkey": NEW_PEM if name in ("new", "session_first_start") else None,
+    fixture = {"name": name, "argv": argv, "files": files, "genpkey": NEW_PEM if name in ("new", "session_first_start", "session_wallets") else None,
                "feekey": PAYER.to_json() if name == "fee_key_created" else None, "signatures": [], **({"stdin": stdin[0]} if stdin else {})}
     if name in BASALT_ONLY:
         fixture["reference"] = "basalt"

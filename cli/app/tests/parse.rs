@@ -13,6 +13,7 @@ fn run(argv: &[String]) -> (String, String, i32) {
     let out = Command::new(env!("CARGO_BIN_EXE_basalt"))
         .args(argv)
         .env("HOME", "/nonexistent-basalt-home")
+        .env_remove("BASALT_RPC")
         .output()
         .unwrap();
     let text = |b: Vec<u8>| String::from_utf8(b).unwrap();

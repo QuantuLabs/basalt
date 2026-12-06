@@ -738,14 +738,17 @@ fn mint_kinds(raw: &[u8]) -> Vec<u16> {
     let mut pos = 166;
     while raw.len() > 82 && pos + 4 <= raw.len() {
         let kind = u16::from_le_bytes([raw[pos], raw[pos + 1]]);
-        if kind == 0 {
+        pos += 4 + u16::from_le_bytes([raw[pos + 2], raw[pos + 3]]) as usize;
+        if kind == 0 || pos > raw.len() {
             break;
         }
         kinds.push(kind);
-        pos += 4 + u16::from_le_bytes([raw[pos + 2], raw[pos + 3]]) as usize;
     }
     kinds
 }
+
+/// The first bytes of each mint read for a list of tokens.
+const MINT_SLICE: usize = 4096;
 
 /// Reads the mints of these tokens, at most 100 per call, and fills their decimals and scaling.
 pub fn describe(reader: &dyn Reader, tokens: &mut [TokenEntry]) -> Result<(), Error> {
@@ -770,7 +773,8 @@ fn read_mints(reader: &dyn Reader, tokens: &mut [TokenEntry], listing: bool) -> 
         let keys: Vec<String> = group.iter().map(Pubkey::to_string).collect();
         let reply = reader.rpc(
             "getMultipleAccounts",
-            json!([keys, {"encoding": "base64", "commitment": "confirmed"}]),
+            json!([keys, {"encoding": "base64", "commitment": "confirmed",
+                "dataSlice": {"offset": 0, "length": MINT_SLICE}}]),
         )?;
         let values = reply
             .get("value")
@@ -823,6 +827,16 @@ fn read_mints(reader: &dyn Reader, tokens: &mut [TokenEntry], listing: bool) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_extension_cut_by_the_read_is_not_present() {
+        let mut raw = vec![0; 166];
+        raw.extend([10, 0, 8, 0, 1, 2, 3, 4, 5, 6, 7, 8]);
+        raw.extend([25, 0, 40, 0, 1, 2]);
+        assert_eq!(mint_kinds(&raw), vec![10]);
+        raw.truncate(170);
+        assert!(mint_kinds(&raw).is_empty());
+    }
     use std::time::Instant;
 
     struct Many(usize, Pubkey);

@@ -107,42 +107,47 @@ theorem signed_no_wallet_signature {w : World n} {l : Ledger n} {i : Fin n}
 
 /-- An execute suffix is the concatenated address/flag and call-data bytes actually hashed. -/
 inductive SignedRequest where
-  | withdraw (scope : Scope) (recipient : Addr) (amount nonce expiry : U64)
-  | plan (scope : Scope) (nonce expiry : U64) (head : Addr)
-  | execute (scope : Scope) (nonce expiry : U64) (target : Addr) (count : U8) (suffix : Bytes)
+  | withdraw (scope : Scope) (sponsor : Addr) (recipient : Addr) (amount nonce expiry : U64)
+  | plan (scope : Scope) (sponsor : Addr) (nonce expiry : U64) (head : Addr)
+  | execute (scope : Scope) (sponsor : Addr) (nonce expiry : U64) (target : Addr) (count : U8) (suffix : Bytes)
 
 /-- Selects the signing scope from the canonical request variant. -/
 def SignedRequest.scope : SignedRequest → Scope
-  | .withdraw s _ _ _ _ | .plan s _ _ _ | .execute s _ _ _ _ _ => s
+  | .withdraw s _ _ _ _ _ | .plan s _ _ _ _ | .execute s _ _ _ _ _ _ => s
+
+/-- Selects the sponsor bound into the signed bytes. -/
+def SignedRequest.sponsor : SignedRequest → Addr
+  | .withdraw _ p _ _ _ _ | .plan _ p _ _ _ | .execute _ p _ _ _ _ _ => p
 
 /-- Successful extracted calls, rather than a separately assumed byte-layout model. -/
 inductive CanonicalSigned : SignedRequest → Bytes → Prop where
-  | withdraw {s : Scope} {r : Addr} {a n e : U64} {out : Aeneas.Std.Array U8 201#usize}
-      (h : withdraw_message s r a n e = .ok out) :
-      CanonicalSigned (.withdraw s r a n e) out.val
-  | plan {s : Scope} {n e : U64} {head : Addr} {out : Aeneas.Std.Array U8 189#usize}
-      (h : plan_message s n e head = .ok out) :
-      CanonicalSigned (.plan s n e head) out.val
-  | execute {s : Scope} {n e : U64} {target : Addr} {count : U8}
-      {out : Aeneas.Std.Array U8 193#usize}
-      (h : execute_header s n e target count = .ok out) (suffix : Bytes) :
-      CanonicalSigned (.execute s n e target count suffix) (out.val ++ suffix)
+  | withdraw {s : Scope} {sp : Addr} {r : Addr} {a n e : U64} {out : Aeneas.Std.Array U8 233#usize}
+      (h : withdraw_message s sp r a n e = .ok out) :
+      CanonicalSigned (.withdraw s sp r a n e) out.val
+  | plan {s : Scope} {sp : Addr} {n e : U64} {head : Addr} {out : Aeneas.Std.Array U8 221#usize}
+      (h : plan_message s sp n e head = .ok out) :
+      CanonicalSigned (.plan s sp n e head) out.val
+  | execute {s : Scope} {sp : Addr} {n e : U64} {target : Addr} {count : U8}
+      {out : Aeneas.Std.Array U8 225#usize}
+      (h : execute_header s sp n e target count = .ok out) (suffix : Bytes) :
+      CanonicalSigned (.execute s sp n e target count suffix) (out.val ++ suffix)
 
 /-- Equal complete execute preimages determine the fixed header and the entire suffix. -/
 theorem execute_preimage_injective
-    {s t : Scope} {n e n' e' : U64} {target target' : Addr} {count count' : U8}
-    {out out' : Aeneas.Std.Array U8 193#usize} {suffix suffix' : Bytes}
-    (hx : execute_header s n e target count = .ok out)
-    (hy : execute_header t n' e' target' count' = .ok out')
+    {s t : Scope} {sp sp' : Addr} {n e n' e' : U64} {target target' : Addr} {count count' : U8}
+    {out out' : Aeneas.Std.Array U8 225#usize} {suffix suffix' : Bytes}
+    (hx : execute_header s sp n e target count = .ok out)
+    (hy : execute_header t sp' n' e' target' count' = .ok out')
     (h : out.val ++ suffix = out'.val ++ suffix') :
-    s = t ∧ n = n' ∧ e = e' ∧ target = target' ∧ count = count' ∧ suffix = suffix' := by
+    s = t ∧ sp = sp' ∧ n = n' ∧ e = e' ∧ target = target' ∧ count = count' ∧ suffix = suffix' := by
   obtain ⟨hh, hs⟩ := List.append_inj h (by simp)
   have he := Basalt.array_val_injective hh
   subst out'
-  obtain ⟨h0, h1, h2, h3, h4⟩ := Basalt.execute_header_injective
-    s t n n' e e' target target' count count' out hx hy
-  exact ⟨h0, h1, h2, h3, h4, hs⟩
+  obtain ⟨h0, hp, h1, h2, h3, h4⟩ := Basalt.execute_header_injective
+    s t sp sp' n n' e e' target target' count count' out hx hy
+  exact ⟨h0, hp, h1, h2, h3, h4, hs⟩
 
+/-- Two canonical signed requests producing identical bytes are equal as complete requests, including their sponsor. -/
 theorem canonical_signed_injective {r r' : SignedRequest} {msg msg' : Bytes}
     (hx : CanonicalSigned r msg) (hy : CanonicalSigned r' msg') (h : msg = msg') : r = r' := by
   cases hx with
@@ -151,14 +156,14 @@ theorem canonical_signed_injective {r r' : SignedRequest} {msg msg' : Bytes}
     | withdraw hy =>
       have he := Basalt.array_val_injective h
       subst_vars
-      obtain ⟨h0, h1, h2, h3, h4⟩ := Basalt.withdraw_message_injective _ _ _ _ _ _ _ _ _ _ _ hx hy
-      cases h0; cases h1; cases h2; cases h3; cases h4
+      obtain ⟨h0, hp, h1, h2, h3, h4⟩ := Basalt.withdraw_message_injective _ _ _ _ _ _ _ _ _ _ _ _ _ hx hy
+      cases h0; cases hp; cases h1; cases h2; cases h3; cases h4
       rfl
     | plan hy =>
       have hl := congrArg List.length h
       simp at hl
     | execute hy suffix =>
-      exact False.elim (Basalt.execute_suffix_ne_withdraw_message _ _ _ _ _ _ _ _ _ _ _ _ _ hy hx h.symm)
+      exact False.elim (Basalt.execute_suffix_ne_withdraw_message _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hy hx h.symm)
   | plan hx =>
     cases hy with
     | withdraw hy =>
@@ -167,20 +172,20 @@ theorem canonical_signed_injective {r r' : SignedRequest} {msg msg' : Bytes}
     | plan hy =>
       have he := Basalt.array_val_injective h
       subst_vars
-      obtain ⟨h0, h1, h2, h3⟩ := Basalt.plan_message_injective _ _ _ _ _ _ _ _ _ hx hy
-      cases h0; cases h1; cases h2; cases h3
+      obtain ⟨h0, hp, h1, h2, h3⟩ := Basalt.plan_message_injective _ _ _ _ _ _ _ _ _ _ _ hx hy
+      cases h0; cases hp; cases h1; cases h2; cases h3
       rfl
     | execute hy suffix =>
-      exact False.elim (Basalt.execute_suffix_ne_plan_message _ _ _ _ _ _ _ _ _ _ _ _ hy hx h.symm)
+      exact False.elim (Basalt.execute_suffix_ne_plan_message _ _ _ _ _ _ _ _ _ _ _ _ _ _ hy hx h.symm)
   | execute hx suffix =>
     cases hy with
     | withdraw hy =>
-      exact False.elim (Basalt.execute_suffix_ne_withdraw_message _ _ _ _ _ _ _ _ _ _ _ _ _ hx hy h)
+      exact False.elim (Basalt.execute_suffix_ne_withdraw_message _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hx hy h)
     | plan hy =>
-      exact False.elim (Basalt.execute_suffix_ne_plan_message _ _ _ _ _ _ _ _ _ _ _ _ hx hy h)
+      exact False.elim (Basalt.execute_suffix_ne_plan_message _ _ _ _ _ _ _ _ _ _ _ _ _ _ hx hy h)
     | execute hy suffix' =>
-      obtain ⟨h0, h1, h2, h3, h4, h5⟩ := execute_preimage_injective hx hy h
-      cases h0; cases h1; cases h2; cases h3; cases h4; cases h5
+      obtain ⟨h0, hp, h1, h2, h3, h4, h5⟩ := execute_preimage_injective hx hy h
+      cases h0; cases hp; cases h1; cases h2; cases h3; cases h4; cases h5
       rfl
 
 /-- Same receipt, same enrolled key: layout uniqueness fixes the outer digest. -/

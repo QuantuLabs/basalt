@@ -199,7 +199,11 @@
     ],
     {
      "encoding": "base64",
-     "commitment": "confirmed"
+     "commitment": "confirmed",
+     "dataSlice": {
+      "offset": 0,
+      "length": 4096
+     }
     }
    ],
    "status": 200,
@@ -311,7 +315,7 @@
   }
  ],
  "transactions": [],
- "stdout": "Local network for test SOL.\n\nWallet SOL 2 SOL (2,000,000,000 lamports) total,\n1.99854536 SOL (1,998,545,360 lamports) spendable.\nFee address J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf has 0.05 SOL (50,000,000 lamports).\n\nToken 2MNus2KCpxwXnp19iyXNpWSFtBD2UGjQBAL8AbtywfT9 has 1.5 (1,500,000 base units) in 5abCtgbQZYBoYQsXRCcJk9DBdpv8U7bTXfWYPbQVcU24.\nToken 2RJD1KnDRGEkvuFfAGrJ7PD28LRE9LRDjZznDywagzmr has 42 (42 base units) in 32ZsJ2yJjwuoBiWE5xnZjG9tKmK3CubbmEzgkQLyQzgD, a token account that send and close-token do not use.\n\nKeep 2,444,040 lamports at the fee address for one send (15,000 in fees, 1,538,160 returned after the send, 890,880 kept in the address).\nIts 50,000,000 lamports cover 3,171 sends.\n",
+ "stdout": "Local network for test SOL.\n\nWallet SOL 2 SOL (2,000,000,000 lamports) total,\n1.99854536 SOL (1,998,545,360 lamports) spendable.\nFee address J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf has 0.05 SOL (50,000,000 lamports).\n\nToken 2MNus2KCpxwXnp19iyXNpWSFtBD2UGjQBAL8AbtywfT9 has 1.5 (1,500,000 base units) in 5abCtgbQZYBoYQsXRCcJk9DBdpv8U7bTXfWYPbQVcU24.\nToken 2RJD1KnDRGEkvuFfAGrJ7PD28LRE9LRDjZznDywagzmr has 42 (42 base units) in 32ZsJ2yJjwuoBiWE5xnZjG9tKmK3CubbmEzgkQLyQzgD, a token account that send and close-token do not use.\n\nKeep 2,444,040 lamports at the fee address for one send (15,000 in fees, 1,538,160 returned after the send, 890,880 kept in the address).\nIts 50,000,000 lamports cover 3,171 such sends without a priority fee.\n",
  "stderr": "",
  "exit_code": 0
 }

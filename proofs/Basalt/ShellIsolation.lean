@@ -59,19 +59,20 @@ theorem vault_cannot_prove {w : World n} (layout : ReceiptLayout w.crypto)
 /-- If two sponsored receipts share an account but differ in sponsor or seed, their
 sponsor-seed-program byte strings are distinct SHA-256 preimages with the same hash. -/
 theorem sponsors_share_only_collision {w : World n} {l t : Ledger n}
-    {s s' r : Ref n} {a b : ReceiptSeed} (one : SponsoredReceipt w l s r a)
+    {s s' r : Ref n} {a b : Bytes} (one : SponsoredReceipt w l s r a)
     (two : SponsoredReceipt w t s' r b) (different : s.idx ≠ s'.idx ∨ a ≠ b) :
-    HashCollision w.crypto ((w.addr s.idx).val ++ a.val ++ w.program.val)
-      ((w.addr s'.idx).val ++ b.val ++ w.program.val) := by
+    HashCollision w.crypto ((w.addr s.idx).val ++ a ++ w.program.val)
+      ((w.addr s'.idx).val ++ b ++ w.program.val) := by
   refine ⟨?_, one.derived.symm.trans two.derived⟩
   intro eq
-  have chunks := (List.append_inj eq (by simp)).1
+  have chunks := List.append_cancel_right eq
   obtain ⟨sponsors, seeds⟩ := List.append_inj chunks (by simp)
   have same := w.distinct (Basalt.array_val_injective sponsors)
-  exact different.elim (fun h => h same) (fun h => h (Basalt.array_val_injective seeds))
+  exact different.elim (fun h => h same) (fun h => h seeds)
 
-/-- A receipt instruction preserves the complete vault cell. Close can credit its signing
-sponsor; that one position is accounted for separately by the refund equation. -/
+/-- Begin and advance preserve every decodable wallet cell in full. Close preserves each such cell
+away from the sponsor. For distinct sponsor and target indices,
+`Basalt.Shell.ReceiptChange.balances` gives the sponsor’s refund. -/
 theorem ReceiptChange.vault_cell {w : World n} {l : Ledger n} {s r : Ref n}
     (q : ReceiptChange w l s r) (i : Fin n) (valid : ∃ rec, decode (l i).data = .ok (some rec)) :
     match q.kind with
@@ -80,9 +81,7 @@ theorem ReceiptChange.vault_cell {w : World n} {l : Ledger n} {s r : Ref n}
   have hr : i ≠ r.idx := by
     intro eq
     subst i
-    have size := ((Basalt.decode_accepts_iff _).mp valid).1
-    have len := q.receipt_input.2
-    omega
+    exact q.target_not_decodable valid
   cases q with
   | begin => simp [ReceiptChange.kind, ReceiptChange.ledger, hr]
   | advance => simp [ReceiptChange.kind, ReceiptChange.ledger, hr]

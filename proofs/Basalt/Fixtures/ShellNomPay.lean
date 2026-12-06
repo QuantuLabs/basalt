@@ -24,7 +24,6 @@ private def withdrawRecord : Record :=
 private def withdrawLoaded : Loaded (world withdrawBytes) verifiedLedger 1 where
   record := withdrawRecord
   owned := rfl
-  nonExecutable := rfl
   decoded := initialized_decode domain key 255#u8
   derived := by decide
 
@@ -50,19 +49,20 @@ private theorem withdraw_core :
   have hc : U64.checked_add 40#u64 3#u64 = some 43#u64 := by decide
   simp [withdraw, live, settle, next_nonce, paymentAt, Loaded.vault,
     withdrawLoaded, withdrawRecord, withdrawPaid, verifiedLedger, initializedLedger,
-    vaultRef, recipientRef, world, initial, lift,
+    vaultRef, recipientRef, world, World.rent, initial, lift,
     core.result.Result.Insts.CoreOpsTry.branch, hn, hd, hc]
 
 -- The fixture unfolds the same account and dispatch equations across its concrete cases.
 set_option linter.unusedSimpArgs false in
+/-- The fixture accepts the withdrawal with its separate signing sponsor. -/
 private theorem withdraw_handler :
-    ∃ x : Withdrawn (world withdrawBytes) verifiedLedger 90#u64 vaultRef recipientRef receiptRef,
+    ∃ x : Withdrawn (world withdrawBytes) verifiedLedger 90#u64 vaultRef recipientRef receiptRef sponsorRef,
       walletWithdraw (world withdrawBytes) verifiedLedger 90#u64
-        vaultRef recipientRef receiptRef withdrawFieldsBytes = .ok x ∧
+        vaultRef recipientRef receiptRef sponsorRef withdrawFieldsBytes = .ok x ∧
       x.paid = withdrawPaid ∧
       ∃ rec, decode x.data = .ok (some rec) ∧ rec.nonce = 1#u64 := by
   obtain ⟨msg, hm, hb⟩ := withdraw_message_result
-  have message : withdraw_message withdrawLoaded.scope
+  have message : withdraw_message withdrawLoaded.scope ((world withdrawBytes).addr sponsorRef.idx)
       ((world withdrawBytes).addr recipientRef.idx) 3#u64 0#u64 90#u64 = .ok msg := hm
   have signature : signed (world withdrawBytes) (verifiedLedger receiptRef.idx)
       withdrawLoaded.record.key msg.val = .ok true := by
@@ -83,7 +83,7 @@ private theorem withdraw_handler :
       .ok ⟨bytes, encoded⟩ := store_ok encoded
   unfold walletWithdraw
   simp only [observe_of_ok withdraw_parse, Bind.bind, Except.bind]
-  simp only [check, dite_eq_left writable, Bind.bind, Except.bind]
+  simp only [check, dite_eq_left writable, dite_eq_left (show sponsorRef.signer = true from rfl), Bind.bind, Except.bind]
   simp only [loaded, Bind.bind, Except.bind]
   simp only [extracted_ok message, Bind.bind, Except.bind]
   simp only [observe_of_ok signature, Bind.bind, Except.bind]
@@ -93,18 +93,19 @@ private theorem withdraw_handler :
 
 -- The fixture unfolds the same account and dispatch equations across its concrete cases.
 set_option linter.unusedSimpArgs false in
+/-- The four-role nominal withdrawal leaves vault 97, recipient 43, and encoded nonce one. -/
 theorem nominal_withdraw : ∃ (out : Ledger 6) (bytes : Slice U8),
     dispatch (world withdrawBytes) unchangedCallee unusedOracle verifiedLedger 90#u64
-      [vaultRef,recipientRef,receiptRef] withdrawData = .ok out ∧
+      [vaultRef,recipientRef,receiptRef,sponsorRef] withdrawData = .ok out ∧
     out = put (put verifiedLedger 1 {verifiedLedger 1 with lamports := 97#u64, data := bytes})
       3 {verifiedLedger 3 with lamports := 43#u64} ∧
     ∃ rec, decode bytes = .ok (some rec) ∧ rec.nonce = 1#u64 := by
   obtain ⟨x, handler, paid, readback⟩ := withdraw_handler
   refine ⟨x.ledger, x.data, ?_, ?_, readback⟩
-  · simp only [vaultRef, recipientRef, receiptRef, withdrawFieldsBytes, List.append_assoc] at handler
+  · simp only [vaultRef, recipientRef, receiptRef, withdrawFieldsBytes, List.append_assoc, sponsorRef] at handler
     simp [dispatch, run, route, check, withdrawData, withdrawFieldsBytes,
       vaultRef, recipientRef, receiptRef, handler, Success.ledger,
-      Bind.bind, Except.bind, pure, Except.pure]
-  · simp only [Withdrawn.ledger, paymentLedger, paid, withdrawPaid, vaultRef, recipientRef]
+      Bind.bind, Except.bind, pure, Except.pure, sponsorRef]
+  · simp only [Withdrawn.ledger, paymentLedger, paid, withdrawPaid, vaultRef, recipientRef, sponsorRef]
 
 end Basalt.Shell.Fixture

@@ -1,6 +1,7 @@
 usage: basalt sign [-h] [--local] [--devnet] [--verbose] [--key PATH]
                    [--fees PATH] [--network NAME] [--rpc URL] --request NUMBER
-                   --expires SLOT --recipient RECIPIENT --amount LAMPORTS
+                   --expires SLOT --sponsor ADDRESS --recipient RECIPIENT
+                   --amount LAMPORTS
 
 options:
   -h, --help            show this help message and exit
@@ -13,5 +14,7 @@ options:
   --rpc URL
   --request NUMBER, --nonce NUMBER
   --expires SLOT, --expiry-slot SLOT
+  --sponsor ADDRESS     the fee address that signs the transaction carrying
+                        the request
   --recipient RECIPIENT
   --amount LAMPORTS

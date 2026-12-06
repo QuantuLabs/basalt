@@ -143,6 +143,7 @@ KEPT_METHODS = ("getGenesisHash", "getMinimumBalanceForRentExemption")
 def forget():
     """Drops the answers kept for this process, so the next call reads them again."""
     _KEPT.clear()
+    _FLOORS.clear()
 
 
 def _kept(profile, method, params, timeout):
@@ -163,7 +164,9 @@ def _rpc(profile: Profile, method: str, params: list[Any],
 
 
 def reply_limit(method: str) -> int:
-    """The largest reply accepted for a method: 8 MiB for listings, 64 KiB otherwise."""
+    """The largest reply accepted for a method: 16 MiB for an account, 8 MiB for listings, 64 KiB otherwise."""
+    if method == "getAccountInfo":
+        return 16 * 1024 * 1024
     return 8 * 1024 * 1024 if method in ("getTokenAccountsByOwner", "getMultipleAccounts") else 65536
 
 
@@ -193,23 +196,56 @@ def _rpc_once(profile: Profile, method: str, params: list[Any], timeout: float) 
         time.sleep(pause)
 
 
+PROGRAM_ACCOUNT = "a program account"
+
+
+_FLOORS = {}
+BEHIND_READS = 5
+BEHIND_PAUSE = 0.4
+BEHIND = "The endpoint has not caught up yet: run ./basalt assets in a moment."
+
+
+def _endpoint(rpc):
+    return getattr(rpc, "args", (LOCAL,))[0].endpoint
+
+
 def read_account(rpc, address: Pubkey) -> tuple[str, bytes, int] | None:
+    """Reads an account from a slot no earlier than the latest confirmation this process saw on the endpoint."""
+    return read_account_at(rpc, address)[0]
+
+
+def read_account_at(rpc, address: Pubkey):
+    """Reads an account and the slot the answer describes."""
+    floor = _FLOORS.get(_endpoint(rpc), 0)
     try:
         options = {**COMMITMENT, "encoding": "base64"}
-        account = rpc("getAccountInfo", [str(address), options])["value"]
+        for left in range(BEHIND_READS, -1, -1):
+            found = rpc("getAccountInfo", [str(address), options])
+            slot = found.get("context", {}).get("slot")
+            if not floor or (type(slot) is int and slot >= floor):
+                break
+            if not left:
+                raise ValueError(BEHIND)
+            time.sleep(BEHIND_PAUSE)
+        slot = slot if type(slot) is int and 0 <= slot < U64_LIMIT else None
+        account = found["value"]
         if account is None:
-            return None
+            return None, slot
         data = account["data"]
         if not isinstance(data, list) or len(data) != 2:
             raise ValueError("invalid account data")
         encoded, encoding = data
         owner, balance = account["owner"], account["lamports"]
+        if account["executable"] is True:
+            raise ValueError(PROGRAM_ACCOUNT)
         if (encoding != "base64" or not isinstance(encoded, str) or account["executable"] is not False
                 or not isinstance(owner, str) or type(balance) is not int
                 or not 0 <= balance < U64_LIMIT):
             raise ValueError("invalid account fields")
-        return owner, base64.b64decode(encoded, validate=True), balance
-    except (KeyError, TypeError, ValueError) as error:
+        return (owner, base64.b64decode(encoded, validate=True), balance), slot
+    except (KeyError, TypeError, ValueError, AttributeError) as error:
+        if error.args == (BEHIND,):
+            raise
         raise ValueError(f"could not read account {address}: {error}") from error
 
 
@@ -238,6 +274,30 @@ def _payer(env="PQS_LOCAL_FEE_PAYER") -> Keypair:
     if not path:
         raise ValueError(f"Set {env} to a local test fee key.")
     return read_fee_key(path)
+
+
+def _latest_block(rpc):
+    """The latest confirmed blockhash and the last block height at which it is valid."""
+    latest = rpc("getLatestBlockhash", [COMMITMENT])
+    try:
+        height = latest["value"]["lastValidBlockHeight"]
+        if type(height) is not int or not 0 <= height < U64_LIMIT:
+            raise ValueError
+        return Hash.from_string(latest["value"]["blockhash"]), height
+    except (KeyError, TypeError, ValueError, ParseHashError) as error:
+        raise ValueError("Could not read the latest block. Try again.") from error
+
+
+def slot_and_height(rpc):
+    """The confirmed slot and block height, read together."""
+    info = rpc("getEpochInfo", [COMMITMENT])
+    try:
+        slot, height = info["absoluteSlot"], info["blockHeight"]
+        if not all(type(value) is int and 0 <= value < U64_LIMIT for value in (slot, height)):
+            raise ValueError
+        return slot, height
+    except (KeyError, TypeError, ValueError) as error:
+        raise ValueError("Could not read the network clock. Try again.") from error
 
 
 def _blockhash(rpc, commitment="confirmed"):
@@ -419,6 +479,9 @@ def _wait(rpc, signatures, *, processed=False):
                                           or "err" not in value):
                     raise ValueError("invalid RPC signature status")
             if all(value is not None and value["confirmationStatus"] in ready for value in values):
+                slots = [value["slot"] for value in values if value["confirmationStatus"] != "processed"]
+                if slots:
+                    _FLOORS[endpoint] = max(_FLOORS.get(endpoint, 0), *slots)
                 return values
             if time.monotonic() >= resend:
                 unseen = [signature for signature, value in zip(signatures, values) if value is None]
@@ -460,8 +523,11 @@ def receipt_address(payer: Keypair, vault: Pubkey, nonce: int, program: Pubkey) 
     return seed, Pubkey.create_with_seed(payer.pubkey(), seed, program)
 
 
-def _close(program, sponsor, receipt, seed):
-    return Instruction(program, b"\x07" + seed.encode("ascii"), [
+def _close(program, sponsor, receipt, seed: bytes):
+    """Close an account the sponsor derived with these seed bytes (0 to 32) and return its lamports to the sponsor."""
+    if len(seed) > 32:
+        raise ValueError("A close seed holds at most 32 bytes.")
+    return Instruction(program, b"\x07" + seed, [
         AccountMeta(sponsor, True, True), AccountMeta(receipt, False, True),
     ])
 
@@ -491,14 +557,19 @@ def _receipt_state(rpc, address, program):
 def reclaim(rpc, program, payer, vault, nonce, approve, price=0):
     """Return the rent from an interrupted send."""
     seed, address = receipt_address(payer, vault, nonce, program)
-    owned, rent = _receipt_state(rpc, address, program)
-    if not owned:
+    account = read_account(rpc, address)
+    if account is None or account[0] != str(program) or not account[2] or account[1].startswith(b"QKEEPV01"):
         return {"receipt": str(address), "refunded_lamports": 0}
+    rent = account[2]
     quote = _fee_quote(rpc, payer.pubkey(), 1, price)
     approve({**quote, "receipt_refund": rent, "receipt_top_up": 0, "vault_rent": 0,
              "vault_top_up": 0, "new_account_rent": 0})
-    close = _close(program, payer.pubkey(), address, seed)
+    close = _close(program, payer.pubkey(), address, seed.encode("ascii"))
     signature = submit(rpc, "reclaim rent", [close], payer, price)
+    try:
+        _drop_pending(_pending_path(vault), nonce)
+    except (ValueError, OSError):
+        pass
     refunded = settled(rpc, signature, payer.pubkey(), True)
     return {"receipt": str(address), "refunded_lamports": rent if refunded is None else refunded,
             "settled": refunded is not None, "signature": signature}
@@ -546,7 +617,11 @@ def _vault_state(rpc, program, domain, key, vault):
     expected, bump = Pubkey.find_program_address([VAULT_SEED, domain, key], program)
     if vault != expected:
         raise ValueError("vault address does not match the deployment domain and PQ public key")
-    account = read_account(rpc, vault)
+    return _vault_from(read_account(rpc, vault), program, domain, key, vault)
+
+
+def _vault_from(account, program, domain, key, vault):
+    bump = Pubkey.find_program_address([VAULT_SEED, domain, key], program)[1]
     if account is None:
         return Vault(vault, domain, key, 0, 0, 0)
     owner, state, balance = account
@@ -581,7 +656,7 @@ def _fee_quote(rpc, payer, count, price):
     maximum = _priority(MAX_CU, price) * count
     if base + maximum >= U64_LIMIT:
         raise ValueError("The priority fee is too large.")
-    return {"fees": base, "priority_max": maximum,
+    return {"fees": base, "priority_max": maximum, "fee_address": str(payer),
             "fee_balance": fee_balance(rpc, payer), "fee_reserve": _minimum_balance(rpc, 0)}
 
 
@@ -593,9 +668,7 @@ def fee_budget(rpc, payer):
             "sends": max(0, (balance - rent - reserve) // fees)}
 
 
-def _receipt_setup(program, payer, address, seed, owned, existing, top_up):
-    if owned:
-        return [transfer(dict(from_pubkey=payer, to_pubkey=address, lamports=top_up))] if top_up else []
+def _receipt_setup(program, payer, address, seed, existing, top_up):
     if not existing:
         return [create_account_with_seed(dict(from_pubkey=payer, to_pubkey=address, base=payer,
                                              seed=seed, lamports=top_up, space=RECEIPT_LEN, owner=program))]
@@ -628,6 +701,7 @@ PIPELINE = True
 
 def _steps_one_two(rpc, first, second, payer, price, progress, receipt, expiry, retry_cost, paid, fee):
     progress("1/3 Starting the send")
+    _leaving(0)
     one = _send_step(rpc, "step 1", first, payer, price)
     state, = _wait(rpc, [one], processed=PIPELINE)
     if state["err"] is not None:
@@ -666,12 +740,14 @@ RECLAIM_NOTE = ""
 BURST_LIMITS = (450_000, 700_000)
 
 
-def _burst(rpc, first, second, third, payer, progress, receipt, expiry, reserve, fee, paid):
+def _burst(rpc, first, second, third, payer, progress, receipt, expiry, reserve, fee, paid, mark):
     """Send the three steps back to back; they usually run in order, and a step that ran too early is sent again."""
     progress("Sending")
-    blockhash = _blockhash(rpc)
+    blockhash = mark()
+    _leaving(0)
     one = _send_step(rpc, "step 1", first, payer, 0, blockhash=blockhash)
     two = _send_step(rpc, "step 2", second, payer, 0, blockhash=blockhash, limit=BURST_LIMITS[0])
+    _leaving(1)
     three = _send_step(rpc, "step 3", third, payer, 0, blockhash=blockhash, limit=BURST_LIMITS[1])
     failed = [state["err"] for state in _wait(rpc, [one, two, three])]
     if failed[2] is None:
@@ -683,110 +759,502 @@ def _burst(rpc, first, second, third, payer, progress, receipt, expiry, reserve,
     check_fee_funds(fee_balance(rpc, payer.pubkey()), reserve + len(paid) * fee)
     progress(f"Sending step {'3' if len(paid) == 1 else '2 and 3'} again, "
              f"{len(paid) * fee:,} lamports more in fees")
+    blockhash = mark()
     if failed[1] is not None:
-        two = _send_step(rpc, "step 2", second, payer, 0, receipt=receipt)
+        two = _send_step(rpc, "step 2", second, payer, 0, receipt=receipt, blockhash=blockhash)
         _confirmed(rpc, two, "step 2")
         _check_expiry(rpc, expiry)
-    return [one, two, submit(rpc, "step 3", third, payer)]
+    three = _send_step(rpc, "step 3", third, payer, 0, blockhash=blockhash)
+    _confirmed(rpc, three, "step 3")
+    return [one, two, three]
+
+
+PENDING_DIR = None
+PENDING_NETWORK = ""
+PENDING_FIELDS = ("wallet", "network", "request", "last_slot", "last_block_height")
+PENDING_LIMIT = 1 << 63
+UNSOUND = "The endpoint answered a slot that cannot be right. Try again or choose another endpoint."
+WATCH_SECONDS = 90.0
+WATCH_INTERVAL = 2.0
+WATCH_FAILS = 10
+SLOTS_AHEAD = 100_000_000
+HEIGHTS_AHEAD = 1_000
+ASSETS = "./basalt assets"
+
+
+NOTHING_SENT = "Stopped. Nothing was sent."
+_STOP = {"text": None, "stages": None, "paid": []}
+
+
+def _on_stop(text):
+    _STOP["text"] = text
+
+
+def _leaving(stage):
+    """From now on, a stop gives the text of this stage: 0 for the first step, 1 for the last."""
+    if _STOP["stages"]:
+        _STOP["text"] = _STOP["stages"][stage]
+
+
+def stop_text():
+    """The text a stop during a send gives now, or None outside a send."""
+    if _STOP["text"] is None:
+        return None
+    paid = _STOP["paid"]
+    return _STOP["text"] + (f" Earlier attempts paid a fee: {' '.join(paid)}." if paid else "")
+
+
+def _reclaim_command(wallet):
+    return f"{RECLAIM} {wallet.address} {wallet.nonce}{RECLAIM_NOTE}"
+
+
+def _did_not_leave(wallet):
+    return f"Stopped. The send did not leave. Take back its deposit with: {_reclaim_command(wallet)}"
+
+
+def _may_go_through(wallet, slot):
+    return (f"Stopped. The send may still go through until slot {slot}: check the balances before sending again. "
+            f"If it did not go through, take back its deposit with: {_reclaim_command(wallet)}")
+
+
+def _used(nonce):
+    return Refused(f"Request {nonce} of this wallet was used by an earlier attempt or another transaction. "
+                   "Check the balances before sending again.", None)
+
+
+def _went_through(nonce):
+    return Refused(f"The earlier send of this wallet went through (request {nonce}). "
+                   "Check the balances before sending again.", None)
+
+
+def _pending_path(wallet):
+    return os.path.join(PENDING_DIR, f"pending-{wallet}") if PENDING_DIR is not None else None
+
+
+def _not_pending(path):
+    return ValueError(f"{path} is not a pending send file, so it is left as it is. "
+                      "If no send of this wallet is in flight, remove it and run the command again.")
+
+
+def read_pending(path):
+    """The fields of the pending send file at path, or None when there is none."""
+    not_kind = _not_pending(path)
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return None
+    except OSError:
+        raise not_kind from None
+    with os.fdopen(fd, "rb") as file:
+        info = os.fstat(file.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_size > 4096:
+            raise not_kind
+        if info.st_uid != os.getuid():
+            raise ValueError(f"The pending send file {path} belongs to another user. Remove it.")
+        if info.st_mode & 0o022:
+            raise ValueError(f"The pending send file {path} must be yours and closed to changes by other users. "
+                             f"Fix it with: chmod 600 {path}")
+        text = file.read(4097)
+    fields = {}
+    for line in text.decode("utf-8", "replace").splitlines():
+        name, equal, value = line.partition("=")
+        if not equal or name not in PENDING_FIELDS or name in fields:
+            raise not_kind
+        fields[name] = value
+    numbers = ("request", "last_slot", "last_block_height")
+    if set(fields) != set(PENDING_FIELDS) or not all(
+            fields[name].isascii() and fields[name].isdigit() and int(fields[name]) <= PENDING_LIMIT
+            for name in numbers):
+        raise not_kind
+    return {**fields, **{name: int(fields[name]) for name in numbers}}
+
+
+def _pending_writable(path):
+    folder = os.path.dirname(path)
+    probe = os.path.join(folder, f".pending-probe.{os.getpid()}")
+    try:
+        os.close(os.open(probe, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600))
+    except OSError:
+        raise ValueError(f"Could not write in the key folder {folder}: a send keeps its pending file there. "
+                         "Make the folder writable and run the command again.") from None
+    try:
+        os.unlink(probe)
+    except OSError:
+        pass
+
+
+def _write_pending(path, wallet, request, last_slot, last_block_height):
+    read_pending(path)
+    if any(number > PENDING_LIMIT for number in (request, last_slot, last_block_height)):
+        raise ValueError(UNSOUND)
+    text = "".join(f"{name}={value}\n" for name, value in zip(
+        PENDING_FIELDS, (wallet, PENDING_NETWORK, request, last_slot, last_block_height)))
+    temporary = os.path.join(os.path.dirname(path), f".pending-{wallet}.{os.getpid()}.{time.time_ns()}")
+    try:
+        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        try:
+            with os.fdopen(fd, "wb") as file:
+                file.write(text.encode())
+                file.flush()
+                os.fsync(file.fileno())
+            os.replace(temporary, path)
+        except OSError:
+            os.unlink(temporary)
+            raise
+        folder = os.open(os.path.dirname(path) or ".", os.O_RDONLY)
+        try:
+            os.fsync(folder)
+        finally:
+            os.close(folder)
+    except OSError as error:
+        raise ValueError(f"Could not write {path}: {error}") from None
+
+
+def _drop_pending(path, request, last_slot=None):
+    """Removes the pending send file when it holds this request and, if given, this last slot."""
+    fields = None if path is None else read_pending(path)
+    if fields is not None and fields["request"] == request and last_slot in (None, fields["last_slot"]):
+        os.unlink(path)
+
+
+def _observe(rpc, program, wallet):
+    """The confirmed slot, the block height and the wallet's request number, from a wallet read not older than that slot."""
+    slot, height = slot_and_height(rpc)
+    return slot, height, _caught_up(rpc, program, wallet, slot)
+
+
+def _behind(now, built):
+    """True when a wallet read is older than the wallet this send was built on: a lower request number, or no account where there was one."""
+    return now.nonce < built.nonce or (built.size != 0 and now.size == 0)
+
+
+def _caught_up(rpc, program, wallet, slot=None):
+    """The wallet's request number from a read not behind the wallet this send was built on, and not older than `slot` when given."""
+    for left in range(BEHIND_READS, -1, -1):
+        account, at = read_account_at(rpc, wallet.address)
+        if slot is None or (at is not None and at >= slot):
+            now = _vault_from(account, program, wallet.domain, wallet.key, wallet.address)
+            if not _behind(now, wallet):
+                return now.nonce
+        if not left:
+            raise ValueError(BEHIND)
+        time.sleep(BEHIND_PAUSE)
+
+
+def _wait_pending(rpc, program, wallet, progress):
+    """Waits while an earlier send of this wallet can still land: until its last slot or the last block height of its blockhash passes, or until its request is used."""
+    path = _pending_path(wallet.address)
+    fields = None if path is None else read_pending(path)
+    if fields is None or (fields["wallet"], fields["network"]) != (str(wallet.address), PENDING_NETWORK):
+        return
+    request, last, last_height = fields["request"], fields["last_slot"], fields["last_block_height"]
+    deadline = time.monotonic() + 2 * WATCH_SECONDS
+    fails, told = 0, False
+    while True:
+        try:
+            slot, height, nonce = _observe(rpc, program, wallet)
+        except (ValueError, LookupError, TypeError, OSError):
+            fails += 1
+        else:
+            if last > slot + SLOTS_AHEAD or last_height > height + HEIGHTS_AHEAD:
+                raise _not_pending(path)
+            if nonce < request:
+                raise ValueError(BEHIND)
+            if nonce > request or slot > last or height > last_height:
+                _drop_pending(path, request, last)
+                if nonce > request:
+                    raise _went_through(request)
+                return
+            fails = 0
+            if not told:
+                progress(f"An earlier send of request {request} of this wallet can still land "
+                         f"until block height {last_height}. Waiting.")
+                told = True
+        if fails >= WATCH_FAILS or time.monotonic() >= deadline:
+            raise ValueError(f"The endpoint does not answer, so nothing was signed and the pending send of request "
+                             f"{request} is kept: run the command again in a moment, or use another endpoint with --rpc.")
+        time.sleep(WATCH_INTERVAL)
+
+
+def _used_here(rpc, program, payer, wallet):
+    """The text for a request number that moved, with the reclaim command while its temporary account remains."""
+    used = _used(wallet.nonce)
+    address = receipt_address(payer, wallet.address, wallet.nonce, program)[1]
+    try:
+        if _receipt_state(rpc, address, program)[0]:
+            used.args = (f"{used.args[0]} To take back its deposit: {RECLAIM} {wallet.address} {wallet.nonce}"
+                         f"{RECLAIM_NOTE}",)
+    except (ValueError, LookupError, TypeError, OSError):
+        pass
+    return used
+
+
+def _watch(rpc, program, wallet, expires, height):
+    """After an unknown outcome: "used" once the request number moves, "slot" once its last slot has passed,
+    "height" once the last block height of its blockhash has passed."""
+    deadline = time.monotonic() + WATCH_SECONDS
+    fails = 0
+    while True:
+        try:
+            slot, now, nonce = _observe(rpc, program, wallet)
+            if nonce != wallet.nonce:
+                return "used"
+            if slot > expires:
+                return "slot"
+            if now > height:
+                return "height"
+            fails = 0
+        except (ValueError, LookupError, TypeError, OSError):
+            fails += 1
+        if time.monotonic() >= deadline or fails >= WATCH_FAILS:
+            return None
+        time.sleep(WATCH_INTERVAL)
 
 
 def relay(rpc, program, wallet, payer, build, sign, approve, progress, *, price=0,
           expiry=None, new_account_rent=0):
     if wallet.nonce == U64_LIMIT - 1:
         raise ValueError("This wallet cannot make any more requests.")
-    expires = expiry
     paid = []
-    deposit = False
+    _STOP.update(text=NOTHING_SENT, stages=None, paid=paid)
     try:
-        signer = payer.pubkey()
-        seed, address = receipt_address(payer, wallet.address, wallet.nonce, program)
-        owned, existing = _receipt_state(rpc, address, program)
-        deposit = owned
-        rent = _minimum_balance(rpc, RECEIPT_LEN)
-        top_up = max(0, rent - existing)
-        vault_rent = 0 if wallet.size else _minimum_balance(rpc, 81)
-        vault_top_up = max(0, vault_rent - wallet.balance)
-        payer_meta = AccountMeta(signer, True, True)
-        first = []
-        if not wallet.size:
-            first.append(Instruction(program, b"\x00" + wallet.domain + wallet.key, [
-                payer_meta, AccountMeta(wallet.address, False, True), AccountMeta(SYSTEM, False, False),
-            ]))
-        first.extend(_receipt_setup(program, signer, address, seed, owned, existing, top_up))
-        quote = _fee_quote(rpc, signer, 3, price)
-        burst = BURST and not price and not owned
-        cost = {**quote, "receipt_refund": existing + top_up, "receipt_top_up": top_up,
-                "vault_rent": vault_rent, "vault_top_up": vault_top_up, "new_account_rent": new_account_rent,
-                "retry_fees": 2 * (quote["fees"] // 3) if burst
-                else (quote["fees"] + quote["priority_max"]) // 3 if PIPELINE else 0}
-        context = WALLET_CONTEXT.encode("ascii")
-        seed_bytes = seed.encode("ascii")
-        accounts = [payer_meta, AccountMeta(address, False, True)]
-        close = _close(program, signer, address, seed)
+        return _relay(rpc, program, wallet, payer, build, sign, approve, progress, price, expiry, new_account_rent,
+                      paid)
+    except KeyboardInterrupt:
+        raise ValueError(stop_text()) from None
+    finally:
+        _STOP.update(text=None, stages=None, paid=[])
 
-        def packets(proof, digest, final):
-            split = HEAD_LEN + 5 * LAYER_LEN
-            start = b"\x05" + seed_bytes + wallet.key + proof[:HEAD_LEN] + bytes([len(context)]) + context + digest
-            begin = Instruction(program, start, accounts)
-            step2 = Instruction(program, b"\x06" + seed_bytes + proof[HEAD_LEN:split], accounts)
-            step3 = Instruction(program, b"\x06" + seed_bytes + proof[split:], accounts)
-            return [*first, begin], [step2], [step3, *final, close]
 
-        final, _ = build(address, expiry or 1)
-        for instructions in packets(bytes(SIGNATURE_BYTES), bytes(32), final):
-            _compile(signer, instructions, Hash.default(), MAX_CU, _priority(MAX_CU, price))
+def _relay(rpc, program, wallet, payer, build, sign, approve, progress, price, expiry, new_account_rent, paid):
+    _wait_pending(rpc, program, wallet, progress)
+    pending = _pending_path(wallet.address)
+    for retry in (False, True):
+        state = {"expires": expiry, "deposit": False, "signed": False, "owned": False, "height": None,
+                 "sent": [], "done": None}
+        try:
+            return _relay_once(rpc, program, wallet, payer, build, sign, approve, progress, price, expiry,
+                               new_account_rent, paid, pending, state)
+        except (ValueError, LookupError, TypeError, OSError, EOFError) as error:
+            if not state["deposit"]:
+                raise
+            if not retry and _refused_step_one(error) and not state["owned"]:
+                try:
+                    if (_vault_state(rpc, program, wallet.domain, wallet.key, wallet.address).nonce == wallet.nonce
+                            and _receipt_state(rpc, receipt_address(payer, wallet.address, wallet.nonce,
+                                                                    program)[1], program)[0]):
+                        progress("An earlier attempt of this request holds its temporary account")
+                        continue
+                except (ValueError, LookupError, TypeError, OSError):
+                    pass
+            outcome = _relay_failure(rpc, program, wallet, payer, progress, paid, pending, state, error)
+            if isinstance(outcome, dict):
+                return outcome
+            raise outcome from error
 
-        def last_slot():
-            slot = current_slot(rpc)
-            last = expiry if expiry is not None else slot + EXPIRY_SLOTS
-            if last <= slot:
-                raise ValueError(f"This request can no longer land before its last slot {last}. "
-                                 "Choose a later expiry and run the command again.")
-            return last
 
-        if expiry is not None:
-            last_slot()
-        approve(cost)
-        expires = last_slot()
-        final, request = build(address, expires)
-        digest, proof = sign(request)
-        first, second, third = packets(proof, digest, final)
-        binding = hashlib.sha256(b"\x00" + bytes([len(context)]) + context + digest).digest()
-        expected_receipt = (address, b"\x06" + wallet.key + binding)
-        retry_cost = quote["fee_reserve"] + 2 * (quote["fees"] + quote["priority_max"]) // 3 + new_account_rent
-        deposit = True
-        if burst:
-            one, two, signature = _burst(rpc, first, second, third, payer, progress, expected_receipt, expires,
-                                         quote["fee_reserve"] + new_account_rent, quote["fees"] // 3, paid)
+def _refused_step_one(error):
+    return isinstance(error, Refused) and str(error).startswith(("The network refused step 1", "Step 1 failed"))
+
+
+def _sent_signatures(sent, text):
+    """The signatures an attempt sent, then those an unknown outcome names."""
+    named = text.partition("Check ")[2].partition(" before retrying")[0] if " before retrying" in text else ""
+    signatures = list(sent)
+    for signature in named.split(" and "):
+        if signature and signature not in signatures:
+            signatures.append(signature)
+    return signatures
+
+
+def _landed(rpc, signature):
+    """True when the network's history holds the transaction confirmed without error."""
+    try:
+        status = rpc("getSignatureStatuses", [[signature], {"searchTransactionHistory": True}])["value"][0]
+        return status["err"] is None and status["confirmationStatus"] in ("confirmed", "finalized")
+    except (ValueError, LookupError, TypeError, OSError):
+        return False
+
+
+def _sent_result(closed, steps, paid, address, nonce, expires, cost):
+    return {"signature": steps[2], "transactions": [*([closed] if closed else []), *steps],
+            "failed_transactions": paid, "receipt": str(address), "nonce": nonce + 1,
+            "expiry_slot": expires, "cost": cost}
+
+
+def _relay_failure(rpc, program, wallet, payer, progress, paid, pending, state, error):
+    expires = state["expires"]
+    recover = (f"This request cannot complete after slot {expires}." if expires is not None
+               else "No expiry slot was chosen for this request yet.")
+    reclaim_line = f" To take back its deposit: {RECLAIM} {wallet.address} {wallet.nonce}{RECLAIM_NOTE}"
+    recover += reclaim_line
+    if paid:
+        recover += f" Earlier attempts paid a fee: {' '.join(paid)}."
+    stopped = ValueError(f"Stopped. Check the last send before trying again. {recover}")
+    text = str(error.args[0]) if isinstance(error, ValueError) and error.args else ""
+    if isinstance(error, EOFError):
+        return stopped
+    unknown = not isinstance(error, ValueError) or not text or text.startswith(("Outcome unknown", "Solana RPC"))
+    outcome, kept = None, False
+    if state["signed"]:
+        if unknown:
+            progress(f"No answer yet. Watching until slot {expires}.")
+            try:
+                outcome = _watch(rpc, program, wallet, expires,
+                                 U64_LIMIT if state["height"] is None else state["height"])
+            except KeyboardInterrupt:
+                return ValueError(stop_text())
         else:
-            one, two = _steps_one_two(rpc, first, second, payer, price, progress, expected_receipt, expires,
-                                      retry_cost, paid, (quote["fees"] + quote["priority_max"]) // 3)
-            _check_expiry(rpc, expires)
-            progress("3/3 Completing the send")
-            signature = submit(rpc, "step 3", third, payer, price)
-    except (ValueError, LookupError, TypeError, OSError, KeyboardInterrupt, EOFError) as error:
-        if not deposit:
-            raise
-        recover = (f"This request cannot complete after slot {expires}." if expires is not None
-                   else "No expiry slot was chosen for this request yet.")
-        recover += f" To take back its deposit: {RECLAIM} {wallet.address} {wallet.nonce}{RECLAIM_NOTE}"
-        if paid:
-            recover += f" Earlier attempts paid a fee: {' '.join(paid)}."
-        text = str(error.args[0]) if isinstance(error, ValueError) and error.args else ""
-        if isinstance(error, (KeyboardInterrupt, EOFError)):
-            raise ValueError(f"Stopped. Check the last send before trying again. {recover}") from error
-        if not text or text.startswith("Solana RPC"):
-            raise ValueError(f"Could not read the network response. {recover}") from error
-        error.args = (f"{text} {recover}", *error.args[1:])
-        raise
-    return {"signature": signature, "transactions": [one, two, signature], "failed_transactions": paid,
-            "receipt": str(address), "nonce": wallet.nonce + 1, "expiry_slot": expires, "cost": cost}
+            try:
+                outcome = "used" if _caught_up(rpc, program, wallet) != wallet.nonce else None
+            except (ValueError, LookupError, TypeError, OSError) as fault:
+                kept = fault.args == (BEHIND,)
+    if (outcome or not unknown or not state["signed"]) and expires is not None and not kept:
+        try:
+            _drop_pending(pending, wallet.nonce, expires)
+        except (ValueError, OSError):
+            pass
+    sent = _sent_signatures(state["sent"], text)
+    if outcome == "used" and unknown and len(sent) == 3:
+        if state["done"] is not None and _landed(rpc, sent[2]):
+            closed, address, cost = state["done"]
+            return _sent_result(closed, sent, paid, address, wallet.nonce, expires, cost)
+        return Refused(f"Request {wallet.nonce} of this wallet was used while this send was in flight: it most likely "
+                       f"completed. Check balances with {ASSETS} before sending again. "
+                       f"Transactions: {' '.join(sent)}.", None)
+    if outcome == "used":
+        return _used_here(rpc, program, payer, wallet)
+    if outcome in ("slot", "height"):
+        text = (f"Not sent: slot {expires} has passed and request {wallet.nonce} of this wallet was not used, "
+                "so this request can no longer act." if outcome == "slot" else
+                f"Not sent: request {wallet.nonce} of this wallet was not used and the transactions of this send "
+                "can no longer land.")
+        recover = recover[recover.index("To take back"):]
+    elif not text or text.startswith("Solana RPC") or not isinstance(error, ValueError):
+        text = "Could not read the network response."
+    failure = Refused(f"{text} {recover}", getattr(error, "failure", None)) if isinstance(error, Refused) else (
+        ValueError(f"{text} {recover}"))
+    return failure
+
+
+def _relay_once(rpc, program, wallet, payer, build, sign, approve, progress, price, expiry, new_account_rent,
+                paid, pending, state):
+    signer = payer.pubkey()
+    seed, address = receipt_address(payer, wallet.address, wallet.nonce, program)
+    owned, existing = _receipt_state(rpc, address, program)
+    state["deposit"] = state["owned"] = owned
+    rent = _minimum_balance(rpc, RECEIPT_LEN)
+    top_up = max(0, rent - existing)
+    vault_rent = 0 if wallet.size else _minimum_balance(rpc, 81)
+    vault_top_up = max(0, vault_rent - wallet.balance)
+    payer_meta = AccountMeta(signer, True, True)
+    first = []
+    if not wallet.size:
+        first.append(Instruction(program, b"\x00" + wallet.domain + wallet.key, [
+            payer_meta, AccountMeta(wallet.address, False, True), AccountMeta(SYSTEM, False, False),
+        ]))
+    first.extend(_receipt_setup(program, signer, address, seed, 0 if owned else existing,
+                                rent if owned else top_up))
+    count = 4 if owned else 3
+    quote = _fee_quote(rpc, signer, count, price)
+    burst = BURST and not price and not owned
+    cost = {**quote, "receipt_refund": rent if owned else max(rent, existing), "receipt_top_up": top_up,
+            "receipt_held": existing if owned else 0,
+            "vault_rent": vault_rent, "vault_top_up": vault_top_up, "new_account_rent": new_account_rent,
+            "retry_fees": 2 * (quote["fees"] // 3) if burst
+            else (quote["fees"] + quote["priority_max"]) // count if PIPELINE else 0}
+    context = WALLET_CONTEXT.encode("ascii")
+    seed_bytes = seed.encode("ascii")
+    close = _close(program, signer, address, seed_bytes)
+    accounts = [payer_meta, AccountMeta(address, False, True)]
+
+    def packets(proof, digest, final):
+        split = HEAD_LEN + 5 * LAYER_LEN
+        start = b"\x05" + seed_bytes + wallet.key + proof[:HEAD_LEN] + bytes([len(context)]) + context + digest
+        begin = Instruction(program, start, accounts)
+        step2 = Instruction(program, b"\x06" + seed_bytes + proof[HEAD_LEN:split], accounts)
+        step3 = Instruction(program, b"\x06" + seed_bytes + proof[split:], accounts)
+        return [*first, begin], [step2], [step3, *final, close]
+
+    final, _ = build(address, expiry or 1)
+    for instructions in packets(bytes(SIGNATURE_BYTES), bytes(32), final):
+        _compile(signer, instructions, Hash.default(), MAX_CU, _priority(MAX_CU, price))
+
+    def last_slot():
+        slot = current_slot(rpc)
+        last = expiry if expiry is not None else slot + EXPIRY_SLOTS
+        if last <= slot:
+            raise ValueError(f"This request can no longer land before its last slot {last}. "
+                             "Choose a later expiry and run the command again.")
+        return last
+
+    if expiry is not None:
+        last_slot()
+    approve(cost)
+    closed = failure = None
+    if owned:
+        _on_stop(_did_not_leave(wallet))
+        progress("Closing the earlier attempt of this request")
+        try:
+            closed = submit(rpc, "closing the earlier attempt", [close], payer, price)
+        except (ValueError, LookupError, TypeError, OSError) as error:
+            failure = error
+    if _caught_up(rpc, program, wallet) != wallet.nonce:
+        state["deposit"] = False
+        used = _used_here(rpc, program, payer, wallet)
+        if failure is not None:
+            used.args = (f"{failure.args[0] if failure.args else failure} {used.args[0]}", *used.args[1:])
+        raise used
+    if failure is not None:
+        raise failure
+    if owned:
+        _on_stop(NOTHING_SENT)
+    state["deposit"] = False
+    expires = state["expires"] = last_slot()
+    final, request = build(address, expires)
+    if pending is not None:
+        _pending_writable(pending)
+    digest, proof = sign(request)
+    first, second, third = packets(proof, digest, final)
+    binding = hashlib.sha256(b"\x00" + bytes([len(context)]) + context + digest).digest()
+    expected_receipt = (address, b"\x06" + wallet.key + binding)
+    retry_cost = quote["fee_reserve"] + 2 * (quote["fees"] + quote["priority_max"]) // count + new_account_rent
+    state["deposit"] = True
+    _STOP["stages"] = (_did_not_leave(wallet), _may_go_through(wallet, expires))
+    state["done"] = (closed, address, cost)
+    state["signed"] = True
+
+    def mark():
+        blockhash, height = _latest_block(rpc)
+        if pending is not None:
+            _write_pending(pending, wallet.address, wallet.nonce, expires, height)
+        state["height"] = height
+        return blockhash
+
+    if burst:
+        one, two, signature = _burst(rpc, first, second, third, payer, progress, expected_receipt, expires,
+                                     quote["fee_reserve"] + new_account_rent, quote["fees"] // 3, paid, mark)
+    else:
+        one, two = _steps_one_two(rpc, first, second, payer, price, progress, expected_receipt, expires,
+                                  retry_cost, paid, (quote["fees"] + quote["priority_max"]) // count)
+        state["sent"] = [one, two]
+        _check_expiry(rpc, expires)
+        progress("3/3 Completing the send")
+        blockhash = mark()
+        _leaving(1)
+        signature = _send_step(rpc, "step 3", third, payer, price, blockhash=blockhash)
+        _confirmed(rpc, signature, "step 3")
+    try:
+        _drop_pending(pending, wallet.nonce, expires)
+    except (ValueError, OSError):
+        pass
+    return _sent_result(closed, [one, two, signature], paid, address, wallet.nonce, expires, cost)
 
 
 def _execute_instruction(program, vault, receipt, sponsor, call, nonce, expiry):
     accounts = [AccountMeta(vault, False, True), AccountMeta(receipt, False, False),
-                AccountMeta(call.program_id, False, False)]
-    if len(call.accounts) > 61 or len({meta.pubkey for meta in accounts}) != 3 or call.program_id == program:
+                AccountMeta(call.program_id, False, False), AccountMeta(sponsor, True, False)]
+    if len(call.accounts) > 61 or len({meta.pubkey for meta in accounts}) != 4 or call.program_id == program:
         raise ValueError("This asset's transfer request has invalid accounts.")
     indices = {meta.pubkey: index for index, meta in enumerate(accounts)}
     flags = {}
@@ -803,6 +1271,7 @@ def _execute_instruction(program, vault, receipt, sponsor, call, nonce, expiry):
             indices[address] = len(accounts)
             accounts.append(meta)
         metas.append(indices[address] | flag)
+    accounts[3] = AccountMeta(sponsor, True, bool(flags.get(sponsor, 0) & 0x40))
     data = b"\x04" + struct.pack("<QQB", nonce, expiry, len(metas)) + metas + call.data
     action = Instruction(program, data, accounts)
     last_fits(program, sponsor, [action])

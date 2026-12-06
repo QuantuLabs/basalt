@@ -53,7 +53,7 @@ solana --config /dev/null --url "$RPC" --keypair "$PQS_LOCAL_FEE_PAYER" \
 ./basalt --local send RECIPIENT 0.002
 ```
 
-`new` creates `~/.basalt/key.pem` and uses the named local fee key, or
+`new` creates `~/.basalt/wallets/wallet-1.pem` and uses the named local fee key, or
 creates `~/.basalt/fees.json` when none is named. Back up the wallet key
 before receiving funds. `--key PATH` and `--fees PATH`, or `BASALT_KEY` and
 `BASALT_FEES`, select another wallet. `address` prints the wallet address,
@@ -103,14 +103,52 @@ before it asks.
 `close-token` closes an empty token account of either token program and
 returns its rent to the wallet. It also closes a wrapped SOL account with its
 lamports. `sign` builds and signs a complete withdrawal offline, and
-`plan --request NUMBER --expires SLOT` an offline plan. See the
-[authorization contract](../DESIGN.md).
+`plan --request NUMBER --expires SLOT` an offline plan. Both take
+`--sponsor ADDRESS`, the fee address that will send the request: a wallet
+signature names the fee key that must sign the transaction that acts on it.
+A relay gives its fee address to the signer and signs the acting transaction
+with that key. See the [authorization contract](../DESIGN.md).
 
-An interrupted send prints its signatures, its last slot and the `reclaim`
-command for its deposit. Once the signatures show that the send did not
-complete, repeat it to finish on the same receipt, or run `reclaim` with the
-same fee key to take the deposit back. `reclaim WALLET REQUEST` targets an
-earlier request.
+When a send's outcome is unknown, the client prints `No answer yet. Watching
+until slot E.` and reads the network every two seconds, for at most 90
+seconds. Each read takes the confirmed slot and block height, then the wallet
+from that slot or later. The watch ends in one of three ways. The wallet's
+request number moves: the send most likely completed, and the client prints
+its three signatures, or its ordinary result when the network's history holds
+the last transaction confirmed. The request's last slot, or the last block
+height of the send's blockhash, passes with the number unchanged: the client
+prints `Not sent` with the `reclaim` command for the deposit. Neither happens
+within 90 seconds: the client says the outcome is unknown, gives the last slot
+and the `reclaim` command, and keeps the pending send file.
+
+Before the wallet key signs, the client checks that it can write in the folder
+of that key file; a wallet whose key folder cannot be written cannot send.
+When the last transaction of a send is about to leave, a file `pending-WALLET`
+in that folder records the wallet, the network, the request number, its last
+slot and the last block height of the blockhash in use. Every command that
+signs for that wallet reads the file first and waits while the earlier send can
+still land: until that block height or that last slot passes, or until the
+request number moves, which takes about a minute. After ten failed reads in a
+row it stops, signs nothing and keeps the file. A completed send, a watch that
+ends, and a confirmed `reclaim` of that request remove the file; a command
+removes it only when it holds that command's own request. Once its last slot
+has passed, the file may be removed by hand. The file lives beside the wallet
+key of the command that wrote it: other copies of the key, other machines and
+programs that call the client as a library have none. The offline forms `sign`
+and `plan --request` do not read it.
+
+Ctrl-C during a send prints `Stopped. Nothing was sent.` while no
+transaction has left. Once the last transaction has left it prints
+`Stopped. The send may still go through until slot N: check the balances
+before sending again.` with the `reclaim` command for its deposit if it did
+not; in between it prints `Stopped. The send did not leave.` with that
+command. The signatures of earlier attempts that paid a fee follow. A command
+that finds the pending send file of a request already used says
+`The earlier send of this wallet went through (request N).` and removes the
+file. An account read after a confirmation comes from that slot or later. `reclaim WALLET REQUEST` with the same fee key takes
+a deposit back, also for an earlier request. A later send that finds the
+receipt of an earlier attempt closes it first; that deposit returns to the fee
+address, which pays the deposit of the new attempt.
 
 ## Transaction costs and proof
 
@@ -121,7 +159,7 @@ The third carries two layers, performs the action and closes the receipt.
 
 The client sends the three back to back on one blockhash, with rising CU
 limits so that they run in order. A step that fails is simulated and sent
-again, for one more fee. A send that reuses a receipt, or carries a
+again, for one more fee. A send that closes an earlier receipt first, or carries a
 `--priority-fee` (micro-lamports per CU, zero by default), waits for each
 step. A busy RPC is retried after a short pause, within one time limit per
 call.
@@ -138,16 +176,16 @@ for a starting balance of 2,444,040 lamports. The wallet keeps a
 1,454,640-lamport reserve, which a prior SOL deposit can cover and which
 shows in its total.
 
-The first SOL send used 3,491, 3,753 and 1,760 bytes and totaled 370,400 CU.
-The command returned at confirmation after 0.462 seconds, key signing
-included. Finalization was observed at 8.609 seconds. The 48-account execute
-sample used 3,469 bytes for the last step.
+The first SOL send used 3,491, 3,753 and 1,761 bytes and totaled 347,553 CU.
+The command returned at confirmation after 0.735 seconds, key signing
+included. Finalization was observed at 8.754 seconds. The 48-account execute
+sample used 3,470 bytes for the last step.
 
 | Scheduling, slots of about 240 ms | Finalized sends | Median (s) | Min (s) | Max (s) |
 | --- | ---: | ---: | ---: | ---: |
-| Wait for each confirmation | 10 | 0.964 | 0.879 | 1.392 |
-| Allow step 2 from processed state | 10 | 0.996 | 0.880 | 1.388 |
-| Three steps back to back (default) | 10 | 0.473 | 0.366 | 0.574 |
+| Wait for each confirmation | 10 | 1.055 | 0.978 | 1.287 |
+| Allow step 2 from processed state | 10 | 1.011 | 0.968 | 1.260 |
+| Three steps back to back (default) | 10 | 0.526 | 0.449 | 0.661 |
 
 Each time is the whole command, from start to confirmation.
 

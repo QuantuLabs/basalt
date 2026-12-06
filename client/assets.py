@@ -330,11 +330,14 @@ def _mint_kinds(raw):
     kinds, pos = [], 166
     while len(raw) > 82 and pos + 4 <= len(raw):
         kind, size = struct.unpack_from('<HH', raw, pos)
-        if kind == 0:
+        pos += 4 + size
+        if kind == 0 or pos > len(raw):
             break
         kinds.append(kind)
-        pos += 4 + size
     return kinds
+
+
+MINT_SLICE = 4096
 
 
 def describe(rpc, tokens, listing=False):
@@ -345,7 +348,8 @@ def describe(rpc, tokens, listing=False):
     facts = {}
     for at in range(0, len(mints), 100):
         group = mints[at:at + 100]
-        reply = rpc('getMultipleAccounts', [group, {'encoding': 'base64', 'commitment': 'confirmed'}])
+        reply = rpc('getMultipleAccounts', [group, {'encoding': 'base64', 'commitment': 'confirmed',
+                                                    'dataSlice': {'offset': 0, 'length': MINT_SLICE}}])
         values = reply.get('value') if isinstance(reply, dict) else None
         if not isinstance(values, list) or len(values) != len(group):
             raise ValueError('Could not read the network response. Check the network and try again.')

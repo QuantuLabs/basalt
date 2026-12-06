@@ -5,6 +5,7 @@ Authors: Lean Colada Engine Contributors
 -/
 import Basalt.ShellEffects
 import Basalt.ShellWire
+import Basalt.ShellIntegrity
 
 /-! # Committed vault persistence
 
@@ -48,9 +49,10 @@ theorem Success.frame (x : Success w c l slot) (i : Fin n)
     exact ⟨r, hr, eq.symm⟩
   cases x with
   | init d x => exact x.frame i (away _ (by simp [Success.inputs])) (away _ (by simp [Success.inputs]))
-  | withdraw d x =>
-    exact paymentLedger_frame _ _ _ _ _ i
-      (away _ (by simp [Success.inputs])) (away _ (by simp [Success.inputs]))
+  | @withdraw v r t s d x =>
+    apply paymentLedger_frame
+    all_goals apply away
+    all_goals by_cases self : s.idx = r.idx <;> simp [Success.inputs, self]
   | authorize x => exact put_other _ _ _ _ (away _ (by simp [Success.inputs]))
   | claim d x =>
     exact paymentLedger_frame _ _ _ _ _ i
@@ -144,15 +146,16 @@ theorem Success.vault_resize (x : Success w c l slot) (i : Fin n)
     cases active
     exact False.elim (changed (by
       simpa only [Success.ledger, x.vault_data] using encoded_same_length _ _ _ x.store_eq))
-  | @authorize v t x =>
+  | @authorize v t sponsor x =>
     cases active
     have enc : encode (storeInput (l v.idx).data true x.next) x.next = .ok (true,x.data) := x.encode_eq
     have h := store_resize_only_authorize _ _ _ true enc (by
       simpa only [Success.ledger, Authorized.ledger, put_here] using changed)
     exact ⟨rfl, rfl, h.2.2.1, by simpa [Success.ledger, Authorized.ledger] using h.2.2.2⟩
 
-/-- Payments retain a positive balance covering rent at the exit allocation. -/
-theorem Withdrawn.exit_rent {v r t : Ref n} (x : Withdrawn w l slot v r t) (d : v.idx ≠ r.idx) :
+/-- For distinct vault and recipient indices, the withdrawal leaves a positive vault balance
+covering its effective floor at the exit data length. -/
+theorem Withdrawn.exit_rent {v r t sponsor : Ref n} (x : Withdrawn w l slot v r t sponsor) (d : v.idx ≠ r.idx) :
     0 < (x.ledger v.idx).lamports.val ∧
       (w.rent (x.ledger v.idx).data.length).val ≤ (x.ledger v.idx).lamports.val := by
   have size : (x.ledger v.idx).data.length = (l v.idx).data.length := by
@@ -266,9 +269,12 @@ theorem committed_nonce_nondecreasing (o : Oracle w c) (slot : U64)
       before.nonce.val ≤ after.nonce.val :=
   (committed_vault_persists o slot refs data i before owned read).nonce_bound
 
-/-- Finite committed ledgers allow arbitrary slots, inputs, and callee results per instruction. -/
+/-- Finite committed ledgers include System allocation at arbitrary targets and instructions with
+arbitrary slots, inputs, and callee results, including refusal rollback. -/
 inductive CommittedTrace (w : World n) (c : Callee n) : Ledger n → Ledger n → Prop where
   | nil {l : Ledger n} : CommittedTrace w c l l
+  | system {l out : Ledger n} {target : Fin n} (a : SystemAllocation w l target)
+      (rest : CommittedTrace w c a.ledger out) : CommittedTrace w c l out
   | step {l out : Ledger n} (o : Oracle w c) (slot : U64) (refs : List (Ref n)) (data : Bytes)
       (rest : CommittedTrace w c (commit l (dispatch w c o l slot refs data)) out) :
       CommittedTrace w c l out
@@ -280,6 +286,9 @@ theorem CommittedTrace.vault_persists {out : Ledger n} (trace : CommittedTrace w
     VaultPersists w (l i) (out i) before.key before.nonce.val := by
   induction trace generalizing before with
   | nil => exact ⟨owned, ⟨before, read, rfl, le_rfl⟩, id⟩
+  | system a rest ih =>
+    rw [a.owned_unchanged i owned] at ih
+    exact ih before owned read
   | step o slot refs data rest ih =>
     exact (committed_vault_persists o slot refs data i before owned read).follow ih
 

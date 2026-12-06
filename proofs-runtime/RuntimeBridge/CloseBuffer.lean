@@ -28,13 +28,17 @@ def sponsorSlot (p : Profile) (ts : TxState) (f : Frame) (s : InstrAcct) : SerAc
 def receiptSlot (p : Profile) (ts : TxState) (f : Frame) (r : InstrAcct) : SerAcct :=
   ⟨1, r, .acct r, recordOffset .v1 p ts f 1, (ts.acct r.txIdx).data.length⟩
 
+/-- The SDK shrink counter wraps the original target length to its native 32-bit word. -/
+def closeResizeCounter (ts : TxState) (f : Frame) : Nat :=
+  2^32 - ((ts.acct ((f.accounts[1]?.map InstrAcct.txIdx).getD 0)).data.length % 2^32)
+
 /-- The source-ordered balance, resize-counter and zero-header writes. -/
 def closeBuffer (p : Profile) (ts : TxState) (f : Frame) (credited : Nat) : Bytes :=
   let b := serialize .v1 p ts f
   let so := recordOffset .v1 p ts f 0
   let ro := recordOffset .v1 p ts f 1
   writeAt (writeAt (writeAt b (so + 72) (u64le credited)) (ro + 4)
-    (u32le (2^32 - 93))) (ro + 40) (List.replicate 48 0)
+    (u32le (closeResizeCounter ts f))) (ro + 40) (List.replicate 48 0)
 
 /-- Distinct transaction indices occupy the two full ABI-v1 records. -/
 theorem close_layout (p : Profile) (ts : TxState) (f : Frame) (s r : InstrAcct)
@@ -79,6 +83,36 @@ private theorem store_region_L {c : InvCtx} {st out : InvState} {o : Nat} {bs : 
   · simp only [storeAt, hc, Nat.add_sub_cancel_left] at h
     exact (Except.ok.inj h).symm
 
+/-- Restoring the original byte after an in-place replacement recovers the input bytes. -/
+private theorem restore_marker {b : Bytes} {off : Nat} {free held : UInt8}
+    (marker : slice b off 1 = [free]) : writeAt (writeAt b off [held]) off [free] = b := by
+  induction b generalizing off with
+  | nil => simp [slice] at marker
+  | cons a rest ih =>
+    cases off with
+    | zero =>
+      change [a] = [free] at marker
+      cases marker
+      rfl
+    | succ i => exact congrArg (List.cons a) (ih (off := i) marker)
+
+/-- A shared borrow exposes 254 while held and restores the entire input state on release. -/
+theorem close_marker_pair {c : InvCtx} {st held released : InvState} {off : Nat}
+    (copied : c.cfg = .L) (free : slice st.buf off 1 = [255])
+    (acquire : storeRegion c st (MM_INPUT_START + off) [254] = .ok held)
+    (release : storeRegion c held (MM_INPUT_START + off) [255] = .ok released) :
+    slice held.buf off 1 = [254] ∧ released = st := by
+  have room : off + 1 ≤ st.buf.length := by
+    have h := congrArg List.length free
+    simp only [slice, List.length_take, List.length_drop, List.length_cons, List.length_nil] at h
+    omega
+  have one := store_region_L copied (by decide) acquire
+  have two := store_region_L copied (by decide) release
+  subst held
+  subst released
+  exact ⟨slice_writeAt_self (src := [254]) room, by
+    simp only [restore_marker (held := 254) free]⟩
+
 /-- Successful memory-L stores have exactly the ordered close buffer effect. -/
 theorem close_buffer_store_region (p : Profile) (ts : TxState) (f : Frame)
     (credited : Nat) (c : InvCtx) (st st1 st2 st3 : InvState)
@@ -86,13 +120,13 @@ theorem close_buffer_store_region (p : Profile) (ts : TxState) (f : Frame)
     (h1 : storeRegion c st (MM_INPUT_START + recordOffset .v1 p ts f 0 + 72)
       (u64le credited) = .ok st1)
     (h2 : storeRegion c st1 (MM_INPUT_START + recordOffset .v1 p ts f 1 + 4)
-      (u32le (2^32 - 93)) = .ok st2)
+      (u32le (closeResizeCounter ts f)) = .ok st2)
     (h3 : storeRegion c st2 (MM_INPUT_START + recordOffset .v1 p ts f 1 + 40)
       (List.replicate 48 0) = .ok st3) :
     st3 = { st with buf := closeBuffer p ts f credited } := by
   have e1 := store_region_L (bs := u64le credited) hc (by simp [u64le])
     (o := recordOffset .v1 p ts f 0 + 72) (by simpa only [Nat.add_assoc] using h1)
-  have e2 := store_region_L (bs := u32le (2^32 - 93)) hc (by simp [u32le])
+  have e2 := store_region_L (bs := u32le (closeResizeCounter ts f)) hc (by simp [u32le])
     (o := recordOffset .v1 p ts f 1 + 4) (by simpa only [Nat.add_assoc] using h2)
   have e3 := store_region_L (bs := List.replicate 48 0) hc (by simp)
     (o := recordOffset .v1 p ts f 1 + 40)
@@ -142,7 +176,7 @@ theorem close_buffer_slice_unchanged (p : Profile) (ts : TxState) (f : Frame)
   have ro := receipt_offset p ts f s r ha hd
   have h1 : recordOffset .v1 p ts f 0 + 72 + (u64le credited).length ≤
       (serialize .v1 p ts f).length := by simp only [u64le, length_leBytes]; omega
-  have h2 : recordOffset .v1 p ts f 1 + 4 + (u32le (2^32 - 93)).length ≤
+  have h2 : recordOffset .v1 p ts f 1 + 4 + (u32le (closeResizeCounter ts f)).length ≤
       (serialize .v1 p ts f).length := by simp only [u32le, length_leBytes]; omega
   have h3 : recordOffset .v1 p ts f 1 + 40 + (List.replicate 48 (0 : UInt8)).length ≤
       (serialize .v1 p ts f).length := by simp only [List.length_replicate]; omega
@@ -150,7 +184,7 @@ theorem close_buffer_slice_unchanged (p : Profile) (ts : TxState) (f : Frame)
   have len1 := length_writeAt h1
   have len2 := length_writeAt (bs := writeAt (serialize .v1 p ts f)
     (recordOffset .v1 p ts f 0 + 72) (u64le credited))
-    (off := recordOffset .v1 p ts f 1 + 4) (src := u32le (2^32 - 93))
+    (off := recordOffset .v1 p ts f 1 + 4) (src := u32le (closeResizeCounter ts f))
     (by rw [len1]; exact h2)
   rw [slice_write_disjoint (by rw [len2, len1]; exact h3)
     (by simpa only [List.length_replicate] using hrh)]
@@ -186,7 +220,7 @@ theorem close_buffer_zero_header (p : Profile) (ts : TxState) (f : Frame)
   have ro := receipt_offset p ts f s r ha hd
   have h1 : recordOffset .v1 p ts f 0 + 72 + (u64le credited).length ≤
       (serialize .v1 p ts f).length := by simp only [u64le, length_leBytes]; omega
-  have h2 : recordOffset .v1 p ts f 1 + 4 + (u32le (2^32 - 93)).length ≤
+  have h2 : recordOffset .v1 p ts f 1 + 4 + (u32le (closeResizeCounter ts f)).length ≤
       (serialize .v1 p ts f).length := by simp only [u32le, length_leBytes]; omega
   unfold closeBuffer
   change slice (writeAt _ _ _) _ (List.replicate 48 (0 : UInt8)).length = _
@@ -249,7 +283,7 @@ theorem close_buffer_sponsor_vals (p : Profile) (ts : TxState) (f : Frame)
   have ro := receipt_offset p ts f s r ha hd
   have h1 : recordOffset .v1 p ts f 0 + 72 + (u64le credited).length ≤
       (serialize .v1 p ts f).length := by simp only [u64le, length_leBytes]; omega
-  have h2 : recordOffset .v1 p ts f 1 + 4 + (u32le (2^32 - 93)).length ≤
+  have h2 : recordOffset .v1 p ts f 1 + 4 + (u32le (closeResizeCounter ts f)).length ≤
       (serialize .v1 p ts f).length := by simp only [u32le, length_leBytes]; omega
   have h3 : recordOffset .v1 p ts f 1 + 40 + (List.replicate 48 (0 : UInt8)).length ≤
       (serialize .v1 p ts f).length := by simp only [List.length_replicate]; omega
@@ -285,24 +319,25 @@ theorem receipt_entry_padding (p : Profile) (ts : TxState) (f : Frame)
   simp only [recs, List.getElem_cons_succ, List.getElem_cons_zero]
   exact recordV1_padding _ _ _ _ _
 
-/-- The stored signed resize counter encodes the shrink of the 93-byte receipt. -/
+/-- The stored signed resize counter encodes the original target length modulo 2^32. -/
 theorem close_buffer_resize_counter (p : Profile) (ts : TxState) (f : Frame)
     (s r : InstrAcct) (ha : f.accounts = [s, r]) (hd : s.txIdx ≠ r.txIdx)
-    (credited : Nat) (hlen : (ts.acct r.txIdx).data.length = 93) :
+    (credited : Nat) :
     slice (closeBuffer p ts f credited) (recordOffset .v1 p ts f 1 + 4) 4 =
-      u32le (2^32 - (ts.acct r.txIdx).data.length) := by
+      u32le (2^32 - ((ts.acct r.txIdx).data.length % 2^32)) := by
   have room := serialized_room p ts f s r ha hd
   have so := sponsor_offset p ts f
   have ro := receipt_offset p ts f s r ha hd
   have h1 : recordOffset .v1 p ts f 0 + 72 + (u64le credited).length ≤
       (serialize .v1 p ts f).length := by simp only [u64le, length_leBytes]; omega
-  have h2 : recordOffset .v1 p ts f 1 + 4 + (u32le (2^32 - 93)).length ≤
+  have h2 : recordOffset .v1 p ts f 1 + 4 + (u32le (closeResizeCounter ts f)).length ≤
       (serialize .v1 p ts f).length := by simp only [u32le, length_leBytes]; omega
   unfold closeBuffer
   rw [slice_writeAt_left
     (by rw [length_writeAt (by rw [length_writeAt h1]; exact h2), length_writeAt h1]
         simp only [List.length_replicate]; omega) (by omega)]
-  rw [hlen]
+  rw [← show closeResizeCounter ts f =
+    2^32 - ((ts.acct r.txIdx).data.length % 2^32) by simp [closeResizeCounter, ha]]
   exact slice_writeAt_self (by rw [length_writeAt h1]; exact h2)
 
 /-- Every byte after the receipt header is retained, including realloc backing and rent. -/

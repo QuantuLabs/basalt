@@ -410,8 +410,9 @@ fn floors() -> &'static std::sync::Mutex<HashMap<String, u64>> {
 }
 
 /// A node behind the latest confirmation is asked again this many times.
-const BEHIND_READS: usize = 5;
-const BEHIND_PAUSE: Duration = Duration::from_millis(400);
+pub const BEHIND_READS: usize = 5;
+/// Time between two such reads.
+pub const BEHIND_PAUSE: Duration = Duration::from_millis(400);
 
 /// Repeats `read` while its answer comes from a slot before `floor`, or names no slot once a floor is set;
 /// after the repeats, a `strict` read is refused and any other read's last answer stands.
@@ -460,7 +461,7 @@ pub fn forget() {
 
 impl Rpc {
     /// Records a confirmation seen in `slot`: later reads on this endpoint and chain are not served from an earlier slot.
-    pub(crate) fn confirmed_in(&self, slot: u64) {
+    pub fn confirmed_in(&self, slot: u64) {
         if let Some(chain) = self.chain() {
             let mut floors = floors().lock().unwrap();
             let floor = floors.entry(chain).or_insert(0);
@@ -470,14 +471,14 @@ impl Rpc {
 
     /// The endpoint and the genesis hash already read from it, when both are known.
     fn chain(&self) -> Option<String> {
-        let (endpoint, _) = self.paced()?;
+        let (_, host, port, _) = self.target().ok()?;
         let key = (
             format!("{:?}", self.target().ok()),
             "getGenesisHash".to_string(),
             py_json(&json!([])),
         );
         let genesis = kept().lock().unwrap().get(&key)?.as_str()?.to_string();
-        Some(format!("{endpoint} {genesis}"))
+        Some(format!("{host}-{port} {genesis}"))
     }
 
     /// A client for this profile; nothing is sent until the first call.
@@ -671,10 +672,10 @@ impl Rpc {
     fn call_once(&self, method: &str, params: Value, timeout: f64) -> Result<Value, Fault> {
         let request =
             py_json(&json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}));
-        let limit = if matches!(method, "getTokenAccountsByOwner" | "getMultipleAccounts") {
-            8 * 1024 * 1024
-        } else {
-            65536
+        let limit = match method {
+            "getAccountInfo" => 16 * 1024 * 1024,
+            "getTokenAccountsByOwner" | "getMultipleAccounts" => 8 * 1024 * 1024,
+            _ => 65536,
         };
         let deadline = Instant::now() + Duration::from_secs_f64(timeout.max(0.0));
         let fail = |text: String| Fault::Other(Error::Rpc(format!("Solana RPC {method}: {text}")));
@@ -803,6 +804,21 @@ mod tests {
     }
 
     #[test]
+    fn the_local_profile_keeps_a_floor() {
+        let rpc = Rpc::new(crate::local());
+        let key = (
+            format!("{:?}", rpc.target().ok()),
+            "getGenesisHash".to_string(),
+            py_json(&json!([])),
+        );
+        kept().lock().unwrap().insert(key.clone(), json!("L"));
+        rpc.confirmed_in(70);
+        let floor = floors().lock().unwrap().get(&rpc.chain().unwrap()).copied();
+        kept().lock().unwrap().remove(&key);
+        assert_eq!(floor, Some(70));
+    }
+
+    #[test]
     fn a_read_from_before_the_confirmation_is_asked_again() {
         let at = |slot: u64| json!({"context": {"slot": slot}, "value": slot});
         let mut slots = vec![20, 20, 21].into_iter();
@@ -903,6 +919,65 @@ mod tests {
             .is_some_and(|(endpoint, _)| pace::with(&endpoint, |w| !w.unreported())));
         let methods = server.join().unwrap();
         assert_eq!(methods.iter().filter(|m| *m == "getAccountInfo").count(), 4);
+    }
+
+    #[test]
+    fn a_fresh_account_read_reaches_a_paced_endpoint() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let reads = Arc::new(AtomicUsize::new(0));
+        let counted = reads.clone();
+        std::thread::spawn(move || {
+            while let Ok((sock, _)) = listener.accept() {
+                let mut reader = BufReader::new(sock);
+                let mut length = 0;
+                loop {
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                        return;
+                    }
+                    if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = value.trim().parse().unwrap();
+                    }
+                    if line == "\r\n" {
+                        break;
+                    }
+                }
+                let mut body = vec![0; length];
+                reader.read_exact(&mut body).unwrap();
+                let request: Value = serde_json::from_slice(&body).unwrap();
+                let result = if request["method"] == "getGenesisHash" {
+                    json!(crate::MAINNET_GENESIS)
+                } else {
+                    counted.fetch_add(1, Ordering::SeqCst);
+                    json!({"context": {"slot": 5}, "value": {"owner": "11111111111111111111111111111111",
+                        "lamports": 1, "executable": false, "data": ["A".repeat(136_000), "base64"]}})
+                };
+                let body = json!({"jsonrpc": "2.0", "id": 1, "result": result}).to_string();
+                let reply = format!(
+                    "HTTP/1.1 200 OK\r\nx-ratelimit-tier: paid\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                reader.get_mut().write_all(reply.as_bytes()).unwrap();
+            }
+        });
+        let profile = crate::mainnet()
+            .with_endpoint(&format!("http://127.0.0.1:{port}"))
+            .unwrap();
+        let rpc = Rpc::new(profile);
+        let address = Pubkey([6; 32]);
+        for _ in 0..3 {
+            crate::read_account_at(&rpc, &address).unwrap();
+        }
+        let cached = reads.load(Ordering::SeqCst);
+        assert!(cached < 3);
+        assert!(crate::read_account_fresh_at(&rpc, &address)
+            .unwrap()
+            .0
+            .is_some());
+        assert_eq!(reads.load(Ordering::SeqCst), cached + 1);
+        let _ = TcpStream::connect(("127.0.0.1", port));
     }
 
     #[test]

@@ -519,7 +519,7 @@ theorem enrollment_correspondence (W : World) (callee : Shell.Callee 4)
   let refs := Slice.from [payer, vault, system] (by scalar_tac)
   let wire := Slice.from (shellBytes frame.data) (by change 65 ≤ Usize.max; scalar_tac)
   obtain ⟨x, accepted, dispatch, _, _, represented, _⟩ :=
-    initialize_proc_instruction (W := nominal W) (f := frame) unique different
+    initialize_proc_instruction_of_coherent (W := nominal W) (f := frame) unique different
       payer vault system refs wire rfl rfl rfl rfl (valid_reads W) rep
       (by unfold IsIxSysvar; decide) (by unfold IsIxSysvar; decide)
       (show IndexCoherent before from rfl) rfl rfl (by rfl)

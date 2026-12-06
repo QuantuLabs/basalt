@@ -79,10 +79,9 @@ structure Initialized (w : World n) (l : Ledger n) (payer vault system : Ref n) 
   bump : U8
   parsed : initFields fields = .ok (domain, key)
   payer_signer : payer.signer = true
-  writable : payer.writable = true ∧ vault.writable = true ∧ system.writable = false
-  system_program : w.addr system.idx = systemId ∧ (l system.idx).executable = true
-  empty_vault : (l vault.idx).owner = systemId ∧ (l vault.idx).data.length = 0 ∧
-    (l vault.idx).executable = false
+  writable : payer.writable = true ∧ vault.writable = true
+  system_program : w.addr system.idx = systemId
+  empty_vault : (l vault.idx).owner = systemId ∧ (l vault.idx).data.length = 0
   nonzero : domain ≠ systemId ∧ key ≠ systemId
   canonical : w.findPda w.program domain key = some (w.addr vault.idx, bump)
   rent : U64
@@ -107,10 +106,9 @@ def «initialize» (w : World n) (l : Ledger n) (payer vault system : Ref n) (fi
   let domain := parsed.val.1
   let key := parsed.val.2
   let signer ← check (payer.signer = true) .signer
-  let flags ← check (payer.writable = true ∧ vault.writable = true ∧ system.writable = false) .argument
-  let sys ← check (w.addr system.idx = systemId ∧ (l system.idx).executable = true) .program
-  let empty ← check ((l vault.idx).owner = systemId ∧ (l vault.idx).data.length = 0 ∧
-    (l vault.idx).executable = false) .account
+  let flags ← check (payer.writable = true ∧ vault.writable = true) .argument
+  let sys ← check (w.addr system.idx = systemId) .program
+  let empty ← check ((l vault.idx).owner = systemId ∧ (l vault.idx).data.length = 0) .account
   let nz ← check (domain ≠ systemId ∧ key ≠ systemId) .argument
   let found ← observe (fromOption (w.findPda w.program domain key) .seeds)
   let address ← check (w.addr vault.idx = found.val.1) .seeds
@@ -227,7 +225,7 @@ theorem Initialized.enrollment_record (r : Initialized w l payer vault system) :
       { domain := r.domain, key := r.key, nonce := 0#u64, bump := r.bump,
         extended := false, head := Array.repeat 32#usize 0#u8, expiry := 0#u64 }) := by
   rw [r.vault_effect]
-  exact ⟨r.empty_vault.1, r.empty_vault.2.1, r.canonical, r.postcheck.1,
+  exact ⟨r.empty_vault.1, r.empty_vault.2, r.canonical, r.postcheck.1,
     initialData_length _ _ _, initialized_decode _ _ _⟩
 
 /-- The selected bump derives the vault, and no greater successful bump exists for the enrollment. -/

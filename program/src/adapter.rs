@@ -7,7 +7,7 @@ use pinocchio::{
     entrypoint::{InstructionContext, MaybeAccount},
     error::ProgramError,
     instruction::{InstructionAccount, InstructionView},
-    sysvars::{clock::Clock, rent::Rent, Sysvar},
+    sysvars::{clock::CLOCK_ID, get_sysvar, rent::Rent, Sysvar},
     AccountView, Address, ProgramResult,
 };
 use pinocchio_system::instructions::{Allocate, Assign, Transfer};
@@ -95,10 +95,15 @@ impl<'a> Runtime<'a> for Solana<'_> {
         drop(guard)
     }
     fn clock(&self) -> ResultOf<u64> {
-        Ok(Clock::get()?.slot)
+        let mut slot = [0; 8];
+        get_sysvar(&mut slot, &CLOCK_ID, 0)?;
+        Ok(u64::from_le_bytes(slot))
     }
     fn rent(&self) -> ResultOf<Rent> {
         Rent::get()
+    }
+    fn per_byte(&self, rent: &Rent) -> u64 {
+        unsafe { *(rent as *const Rent as *const u64) }
     }
     fn minimum(&self, rent: &Rent, length: usize) -> ResultOf<u64> {
         rent.try_minimum_balance(length)

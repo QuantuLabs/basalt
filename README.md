@@ -38,7 +38,7 @@ sequenceDiagram
     participant Program as Basalt program
     participant Recipient
     Owner->>CLI: send RECIPIENT AMOUNT
-    Note over CLI: SLH-DSA signature over recipient, amount,<br/>request number and expiry
+    Note over CLI: SLH-DSA signature over fee key, recipient,<br/>amount, request number and expiry
     CLI->>Program: 1. Signature head, opens a 93-byte receipt
     CLI->>Program: 2. Five signature layers
     CLI->>Program: 3. Last two layers, the payment, closes the receipt
@@ -50,7 +50,8 @@ sequenceDiagram
 The 7,856-byte signature crosses in the data of three transactions, and the
 program keeps 93 bytes of verification state between them. The request number
 advances in the same instruction as the payment, so a settled request cannot be
-replayed. The full rules are in the
+replayed. A wallet signature names the fee key that must sign the transaction
+that acts on it, so no other fee key can present it. The full rules are in the
 [authorization contract](DESIGN.md).
 
 ## Install
@@ -144,13 +145,15 @@ stays under it, so a busy moment shows as a short wait.
 
 ### Keys
 
-- **`~/.basalt/key.pem` is the wallet.** Back it up before receiving funds: it
+- **`~/.basalt/wallets/wallet-1.pem` is the wallet.** Back it up before receiving funds: it
   is the only way in.
 - **`~/.basalt/fees.json` is the fee key**, an ordinary Solana key. It pays
   the fees and the deposit of each send, and it is the key that returns the
   deposit of an interrupted send. Back it up too.
 - In the wallet screen, **More → Back up your keys** shows both files and opens
   their folder.
+- **Each wallet** is a key file in `~/.basalt/wallets/`, chosen in the screen
+  under **Wallets** or with `--key`; all share the fee key.
 - **Restoring** is `basalt import FOLDER`, or **Import a wallet from a backup**
   at first start. It copies the keys back and never replaces a file.
 
@@ -158,8 +161,8 @@ stays under it, so a busy moment shows as a short wait.
 
 | Network | Address | ELF SHA-256 | Size |
 | --- | --- | --- | ---: |
-| Mainnet | [`BASALLukwuXwv7d2iNsg1DeC6wmooo5GuoUfLzuRdQrz`](https://explorer.solana.com/address/BASALLukwuXwv7d2iNsg1DeC6wmooo5GuoUfLzuRdQrz) | `1ff4557ff6b1942ae4fe881c431d87863ef8179eab9399dc61a838e4b676cca8` | 35,712 bytes |
-| Devnet | [`ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u`](https://explorer.solana.com/address/ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u?cluster=devnet) | `1ff4557ff6b1942ae4fe881c431d87863ef8179eab9399dc61a838e4b676cca8` | 35,712 bytes |
+| Mainnet | [`BASALLukwuXwv7d2iNsg1DeC6wmooo5GuoUfLzuRdQrz`](https://explorer.solana.com/address/BASALLukwuXwv7d2iNsg1DeC6wmooo5GuoUfLzuRdQrz) | `9dc0552dfb41222ea37b3099f5aef7e264db2657b33ee0992d120b682969caf6` | 36,144 bytes |
+| Devnet | [`ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u`](https://explorer.solana.com/address/ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u?cluster=devnet) | `9dc0552dfb41222ea37b3099f5aef7e264db2657b33ee0992d120b682969caf6` | 36,144 bytes |
 
 Both networks run the same bytes. Each has its own address, so a request
 signed for one network is not valid on the other. The build is reproducible:
@@ -170,12 +173,12 @@ signed for one network is not valid on the other. The build is reproducible:
 
 | Action, local validator | Compute units | Transactions | Fees |
 | --- | ---: | ---: | ---: |
-| First SOL send, opens the wallet | 370,400 | 3 | 15,000 lamports |
-| Later SOL send | 357,002 | 3 | 15,000 lamports |
-| SPL token to an existing account | 367,520 | 3 | 15,000 lamports |
-| Token-2022 token | 372,044 | 3 | 15,000 lamports |
-| Metaplex Core asset | 355,821 | 3 | 15,000 lamports |
-| Payment of a plan signed earlier | 2,615 | 1 | 5,000 lamports |
+| First SOL send, opens the wallet | 345,284 | 3 | 15,000 lamports |
+| Later SOL send | 347,859 | 3 | 15,000 lamports |
+| SPL token to an existing account | 367,496 | 3 | 15,000 lamports |
+| Token-2022 token | 373,615 | 3 | 15,000 lamports |
+| Metaplex Core asset | 351,275 | 3 | 15,000 lamports |
+| Payment of a plan signed earlier | 2,547 | 1 | 5,000 lamports |
 
 Compute units vary with the signature: 334,273 to 357,095 for the SOL sends
 measured on devnet. A send confirms in 1.7 s on devnet through the public RPC
@@ -195,26 +198,30 @@ working [example](examples/session) that opens a trading session.
 
 ## What is checked
 
-- **Lean 4, on the Rust that ships.** The wallet decisions, message encoders
-  and vault codec ([core](core/src/lib.rs)) and the verifier with its receipt
-  ([slh](slh/src/lib.rs)) are extracted with Aeneas. The extracted `verify`
-  returns the result of FIPS 205 SHA2-128s verification for every key,
-  signature, context up to 255 bytes and message up to 256 bytes, and every
-  split of the seven layers into consecutive groups gives the same result as
-  the whole signature. A verified receipt reached through the program's steps
-  implies a valid signature for its key, context and message.
-  [Verifier theorems](slh/proofs/THEOREMS.md) and
-  [assumptions](slh/proofs/TRUST.md).
-- **Account level.** A Lean model of the eight instructions calls those
-  extracted functions: an existing vault changes its data, pays or lends its
-  signature only under a receipt for exactly that request, or a plan link it
-  stored.
-  [Wallet theorems](proofs/THEOREMS.md) and [assumptions](proofs/TRUST.md).
-- **Kernel audit.** 6,573 declarations, each audited down to the kernel for
-  the three standard axioms. `bash proofs/scripts/check.sh` re-extracts the
-  Rust, rebuilds everything and prints the count for each module
-  ([how](proofs/CHECKING.md)).
-- **Tests.** 375 program cases in LiteSVM, counted by `scripts/demo.sh`, 239
+- **Verifier.** Under a shared hash function, the extracted Rust verifier agrees
+  with the project's FIPS 205 SHA2-128s specification for the whole signature
+  and every admitted grouping of its seven layers. Both reject contexts over
+  255 bytes and messages over 256 bytes. For a reachable receipt that accepts a
+  key and binding, the start and step bytes assemble a signature that verifies
+  for that key and a context and message producing the binding.
+  [Verifier theorems and layer groupings](slh/proofs/THEOREMS.md) ·
+  [FIPS and hashing assumptions](slh/proofs/TRUST.md)
+- **Wallet.** On a reachable modeled ledger, a successful non-initialization
+  instruction identifies a decoded Basalt vault as active if it changes its bytes,
+  debits it, or grants its signer bit to an execute entry whose outer reference
+  lacks that bit. A claim follows a stored payment link. Withdrawal, plan
+  authorization and execute bind the signing sponsor to a canonical request.
+  With the linked verifier and a shared hash function, the receipt supplies
+  either a signature that verifies under the enrolled key for that digest in the
+  wallet context or two distinct frames with the same hash.
+  [Agreement of the eight extracted handlers on representable inputs](proofs/THEOREMS.md) ·
+  [Request-digest collision exclusion for identifying original bytes](proofs/TRUST.md#linked-receipts-and-cryptographic-interpretation)
+- **Lean kernel checks.** The wallet gate compares fresh extractions of the
+  selected Rust code, then builds and audits the wallet and verifier modules.
+  The runtime gate checks the bridge and vendored runtime modules. Each audit
+  admits only `propext`, `Classical.choice` and `Quot.sound`
+  as transitive axioms. [Proof gates and declaration counts](proofs/CHECKING.md)
+- **Tests.** 724 program cases in LiteSVM, counted by `scripts/demo.sh`, 240
   finalized transactions on a local validator, signatures made by OpenSSL in
   every grouping of layers, and 200,000 verdicts compared with an independent
   C implementation by `pqs/tests/differential.py`.
@@ -222,7 +229,7 @@ working [example](examples/session) that opens a trading session.
   through the public RPC: sends of SOL, SPL and Token-2022 tokens, a payment
   plan with its claims and its cancellation, an interrupted send reclaimed,
   token accounts closed, the keys removed and imported again from a backup.
-  995 requests, none refused, recorded in
+  996 requests, none refused, recorded in
   [`demo/mainnet.json`](demo/mainnet.json).
 - **Devnet.** Sends of every supported asset kind, a payment plan with its
   replacement and cancellation, an interrupted send resumed and one reclaimed,

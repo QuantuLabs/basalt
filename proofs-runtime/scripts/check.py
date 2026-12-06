@@ -10,6 +10,7 @@ import sys
 import time
 
 from scan import ROOT, code, main, module_sources
+from source_gate import is_module
 
 
 def wait_for_lean():
@@ -149,7 +150,7 @@ def check():
                 raise ValueError('runtime facade is no longer import-only')
             print('COVERED Solanalib.Runtime: 0 declarations (exact import-only facade)', flush=True)
             continue
-        groups[code(path.read_text()).lstrip().startswith('module\n')].append(name)
+        groups[is_module(path.read_text())].append(name)
     for modern, members in groups.items():
         if not members:
             continue

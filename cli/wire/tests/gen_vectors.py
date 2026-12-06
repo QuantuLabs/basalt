@@ -2,6 +2,7 @@
 
 import argparse
 import base64
+import dataclasses
 import hashlib
 import json
 import os
@@ -134,38 +135,41 @@ def messages():
     cases = []
     edge = [0, 1, U64, U64 - 1]
     for i in range(32):
-        scope, recipient, link = rb(128), rb(32), rb(32)
+        scope, sponsor, recipient, link = rb(128), rb(32), rb(32), rb(32)
         amount, nonce, expiry = (edge[i % 4], edge[(i // 4) % 4], edge[(i // 16) % 4]) if i < 32 else (
             rng.getrandbits(64), rng.getrandbits(64), rng.getrandbits(64))
-        cases.append({"fn": "withdraw", "scope": scope.hex(), "recipient": recipient.hex(), "amount": amount,
-                      "nonce": nonce, "expiry": expiry,
-                      "ok": wallet.withdraw_message(scope, recipient, amount, nonce, expiry).hex()})
-        cases.append({"fn": "plan", "scope": scope.hex(), "nonce": nonce, "expiry": expiry, "head": link.hex(),
-                      "ok": wallet.plan_message(scope, nonce, expiry, link).hex()})
+        cases.append({"fn": "withdraw", "scope": scope.hex(), "sponsor": sponsor.hex(), "recipient": recipient.hex(),
+                      "amount": amount, "nonce": nonce, "expiry": expiry,
+                      "ok": wallet.withdraw_message(scope, sponsor, recipient, amount, nonce, expiry).hex()})
+        cases.append({"fn": "plan", "scope": scope.hex(), "sponsor": sponsor.hex(), "nonce": nonce, "expiry": expiry,
+                      "head": link.hex(), "ok": wallet.plan_message(scope, sponsor, nonce, expiry, link).hex()})
         cases.append({"fn": "pay", "scope": scope.hex(), "recipient": recipient.hex(), "amount": amount,
                       "nonce": nonce, "expiry": expiry, "next": link.hex(),
                       "ok": wallet.pay_message(scope, recipient, amount, nonce, expiry, link).hex()})
     for count in [0, 1, 2, 3, 10, 61, 62, 64] + [rng.randrange(0, 8) for _ in range(22)]:
-        scope, target = rb(128), rb(32)
+        scope, sponsor, target = rb(128), rb(32), rb(32)
         accounts = [(rb(32), rng.random() < .5, rng.random() < .5) for _ in range(count)]
         data = rb(rng.choice([0, 1, 9, 40]))
         nonce, expiry = rng.getrandbits(64), rng.getrandbits(64)
-        cases.append({"fn": "execute", "scope": scope.hex(), "nonce": nonce, "expiry": expiry, "target": target.hex(),
+        cases.append({"fn": "execute", "scope": scope.hex(), "sponsor": sponsor.hex(), "nonce": nonce,
+                      "expiry": expiry, "target": target.hex(),
                       "accounts": [[a.hex(), w, s] for a, w, s in accounts], "data": data.hex(),
-                      "ok": wallet.execute_message(scope, nonce, expiry, target, accounts, data).hex()})
+                      "ok": wallet.execute_message(scope, sponsor, nonce, expiry, target, accounts, data).hex()})
     for i in range(30):
-        scope = rb(128)
+        scope, sponsor = rb(128), rb(32)
         n = [0, 1, 2, 5, 3][i % 5]
         payments = [(rb(32), rng.getrandbits(64) or 1) for _ in range(n)]
         nonce = [0, 7, U64 - 1 - n, U64 - n, rng.getrandbits(63)][(i // 5) % 5]
         if i % 8 == 7 and n:
             payments[rng.randrange(n)] = (rng.choice([scope[32:64], scope[64:96], bytes(32)]), 1)
+        if i % 8 == 3 and n:
+            payments[-1] = (payments[-1][0], 0)
         expiry = rng.getrandbits(64)
-        result = outcome(wallet.payment_plan, scope, nonce, expiry, payments)
+        result = outcome(wallet.payment_plan, scope, sponsor, nonce, expiry, payments)
         if "ok" in result:
             request, details = result["ok"]
             result = {"ok": {"request": request, **details}}
-        cases.append({"fn": "payment_plan", "scope": scope.hex(), "nonce": nonce, "expiry": expiry,
+        cases.append({"fn": "payment_plan", "scope": scope.hex(), "sponsor": sponsor.hex(), "nonce": nonce, "expiry": expiry,
                       "payments": [[r.hex(), a] for r, a in payments], **result})
     dump("messages.json", cases)
 
@@ -180,17 +184,26 @@ def instructions():
         cases.append({"fn": "receipt_address", "secret": bytes(payer.secret()).hex(), "vault": str(vault),
                       "nonce": nonce, "program": str(program), "ok": [seed, str(address)]})
         cases.append({"fn": "close", "program": str(program), "sponsor": str(payer.pubkey()), "receipt": str(address),
-                      "seed": seed, "ok": ix_json(localnet._close(program, payer.pubkey(), address, seed))})
-        owned, existing, top_up = i % 2 == 0, (i // 2) % 2 == 0, [0, 1, U64, 1447680][(i // 4) % 4]
+                      "seed": seed, "ok": ix_json(localnet._close(program, payer.pubkey(), address, seed.encode()))})
+        existing, top_up = (i // 2) % 2 == 0, [0, 1, U64, 1447680][(i // 4) % 4]
         cases.append({"fn": "receipt_setup", "program": str(program), "payer": str(payer.pubkey()),
-                      "address": str(address), "seed": seed, "owned": owned, "existing": existing, "top_up": top_up,
+                      "address": str(address), "seed": seed, "existing": existing, "top_up": top_up,
                       "ok": [ix_json(x) for x in localnet._receipt_setup(program, payer.pubkey(), address, seed,
-                                                                         owned, existing, top_up)]})
+                                                                         existing, top_up)]})
+    payer, program, address = Keypair.from_seed(rb(32)), key(), key()
+    for seed in (b"", "\u00e9".encode(), bytes(range(32)), bytes(33)):
+        case = {"fn": "close", "program": str(program), "sponsor": str(payer.pubkey()), "receipt": str(address),
+                "seed_hex": seed.hex()}
+        try:
+            case["ok"] = ix_json(localnet._close(program, payer.pubkey(), address, seed))
+        except ValueError as error:
+            case["error"] = str(error)
+        cases.append(case)
     for limit, micro in [(0, 0), (1, 1), (1, 0), (1400000, 1), (1400000, 0), (1400000, U64), (450000, 999),
                          (700000, 10 ** 6), (1, 999999), (1, 1000000), (1, 1000001)] + [
                             (rng.randrange(1400001), rng.getrandbits(rng.choice([8, 20, 40, 64]))) for _ in range(25)]:
         cases.append({"fn": "priority", "limit": limit, "microlamports": micro, "ok": str(localnet._priority(limit, micro))})
-    for i in range(36):
+    for i in range(40):
         program, vault, receipt, sponsor = key(), key(), key(), key()
         pool = [key() for _ in range(6)] + [vault, sponsor]
         target = key()
@@ -205,7 +218,7 @@ def instructions():
         if i % 10 == 8 and metas:
             metas.append(AccountMeta(metas[0].pubkey, not metas[0].is_signer, metas[0].is_writable))
         if i % 10 == 9:
-            target = [program, vault, receipt][i % 3]
+            target = [program, vault, receipt, sponsor][i // 10]
         call = Instruction(target, rb(rng.choice([0, 1, 50])), metas)
         nonce, expiry = rng.getrandbits(64), rng.getrandbits(64)
         result = outcome(localnet._execute_instruction, program, vault, receipt, sponsor, call, nonce, expiry)
@@ -324,6 +337,7 @@ def flows():
         return str(tx.signatures[0])
 
     localnet._blockhash = blockhash
+    localnet._latest_block = lambda rpc: (blockhash(rpc), 2000)
     def simulate(rpc, message, options, label, receipt=None):
         limit = rng.choice([5000, 123456, 1400000])
         current["limits"].append(limit)
@@ -350,13 +364,20 @@ def flows():
         if kind == "claim":
             size = 121
             payments = [(rb(32), rng.getrandbits(40) + 1) for _ in range(rng.randrange(1, 4))]
-            _, plan = wallet.payment_plan(address and (domain + bytes(program) + bytes(address) + pq), nonce, 5000,
-                                          payments)
+            _, plan = wallet.payment_plan(address and (domain + bytes(program) + bytes(address) + pq),
+                                          bytes(payer.pubkey()), nonce, 5000, payments)
             nonce += 1
         vault = localnet.Vault(address, domain, pq, 10 ** 9, nonce, size,
                                bytes.fromhex(plan["head"]) if plan else bytes(32), 5000 if plan else 0)
+        if size == 0:
+            nonce = 0
+            vault = dataclasses.replace(vault, nonce=0)
         seed, receipt = localnet.receipt_address(payer, address, nonce, program)
-        accounts = {}
+        bump = Pubkey.find_program_address([wallet.VAULT_SEED, domain, pq], program)[1]
+        stored = b"QKEEPV01" + domain + pq + struct.pack("<Q", nonce) + bytes([bump])
+        if size == 121:
+            stored += vault.head + struct.pack("<Q", vault.expiry)
+        accounts = {str(address): (str(program), stored, 10 ** 9) if size else (str(SYSTEM), b"", 10 ** 9)}
         state = 2 if kind == "reclaim" else i % 4
         if state == 1:
             accounts[str(receipt)] = (str(SYSTEM), b"", rng.choice([1, 500000, 10 ** 7]))
@@ -381,9 +402,9 @@ def flows():
                             "size": size, "head": vault.head.hex(), "expiry": vault.expiry},
                   "price": price, "accounts": {k: [o, d.hex(), b] for k, (o, d, b) in accounts.items()}}
         if kind == "sol":
-            recipient = key()
+            recipient = payer.pubkey() if i % 5 == 4 else key()
             amount = rng.choice([1, U64, rng.getrandbits(40) + 1])
-            args = SimpleNamespace(recipient=str(recipient), token=None, asset=None, collection=None,
+            args = SimpleNamespace(recipient="fees" if i % 5 == 4 else str(recipient), token=None, asset=None, collection=None,
                                    amount=str(amount), raw=True, priority_fee=price, profile=None)
             record.update(recipient=str(recipient), amount=amount)
             wallet.send(args, chain, program, vault, payer, sign)
@@ -402,7 +423,7 @@ def flows():
             wallet.send(args, chain, program, vault, payer, sign)
         elif kind == "plan":
             payments = [(rb(32), rng.getrandbits(40) + 1) for _ in range(rng.randrange(0, 4))]
-            args = SimpleNamespace(pay=payments, expires=rng.choice([None, 5000, U64 - 1]), priority_fee=price,
+            args = SimpleNamespace(pay=payments, expires=rng.choice([None, 5000, U64 - 1]), priority_fee=price, local=True,
                                    profile=None)
             record.update(payments=[[r.hex(), a] for r, a in payments], expires=args.expires)
             wallet.command_text = lambda *a, **k: ""

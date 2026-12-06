@@ -91,10 +91,11 @@ theorem entry_images (W : World) (ts : TxState) (f : Frame) (p v sys : InstrAcct
   refine ⟨⟨ip, iv, pair.1, Ne.symm pair.2.1, Ne.symm pair.2.2, ordinary, kp, kv,
     system, wp, gap, ?_⟩, ⟨rfl, rfl, rfl, rfl, rfl, rfl,
     serialized_fields W.prof ts f 0 p h0 rec0, serialized_fields W.prof ts f 1 v h1 rec1,
-    rfl, ?_, bp, bv⟩⟩
+    rfl, ?_, bp, bv, rfl, ?_⟩⟩
   · change recordOffset .v1 W.prof ts f 1 + 88 + 81 ≤ (serialize .v1 W.prof ts f).length
     omega
   · omega
+  · intro o n h; rfl
 
 /-- Successful loader read-back installs the values of a selected valid full record.
 Completeness of the byte slice is needed only for that selected record. -/
@@ -139,7 +140,8 @@ theorem final_records {c : InvCtx} {entry st last : InvState} {p v : SerAcct} {s
     (writes : PaymentBuffer.stores c st
       (pre ++ (chunks (v.offset + 88) (enrollment domain key bump) ++ post)) = .ok last) :
     let data := Slh.bytes (Shell.initialData domain key bump).val
-    Fields last.buf p.offset a ∧ Fields last.buf v.offset {b with data} ∧ last.ts = st.ts := by
+    Fields last.buf p.offset a ∧ Fields last.buf v.offset {b with data} ∧ last.ts = st.ts ∧
+      (∀ o n, v.offset + 88 + 81 ≤ o → slice last.buf o n = slice st.buf o n) := by
   obtain ⟨leased, preOk, tail⟩ := stores_append writes
   obtain ⟨stored, put, postOk⟩ := stores_append tail
   have h0 := guard_writes cfg acquire preOk
@@ -150,7 +152,10 @@ theorem final_records {c : InvCtx} {entry st last : InvState} {p v : SerAcct} {s
   have room : v.offset + 88 + 81 ≤ leased.buf.length := by
     rw [h0.length, images.size]; exact bounds.room
   obtain ⟨full, footprint, _⟩ := enrollment_stores domain key bump cfg vp size room put
-  exact ⟨(pp.disjoint footprint (Or.inl (by omega))).disjoint h1 (Or.inl sep),
-    full.disjoint h1 (Or.inr (by omega)), payment_stores_state cfg writes⟩
+  refine ⟨(pp.disjoint footprint (Or.inl (by omega))).disjoint h1 (Or.inl sep),
+    full.disjoint h1 (Or.inr (by omega)), payment_stores_state cfg writes, ?_⟩
+  intro o n afterVault
+  rw [h1.outside o n (Or.inr (by omega)), footprint.outside o n (Or.inr (by omega)),
+    h0.outside o n (Or.inr (by omega))]
 
 end Basalt.RuntimeBridge.EnrollmentReadBack

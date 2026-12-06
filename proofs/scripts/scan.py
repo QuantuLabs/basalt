@@ -2,17 +2,16 @@
 """Conservative source gate; inventory every owned Lean file, including gate tools."""
 import os
 import pathlib
-import runpy
 import json
 import subprocess
-import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-FORBIDDEN = set('sorry admit axiom unsafe partial opaque native_decide bv_decide stop exit implemented_by extern skipKernelTC ofReduceBool ofReduceNat sorryAx'.split())
 
 
 VERIFIER = ROOT.parent / 'slh' / 'proofs'
+sys.path.insert(0, str(VERIFIER / 'scripts'))
+from source_gate import code, import_only_facade, is_module, source_violations
 
 
 def files():
@@ -35,34 +34,6 @@ def module_sources():
             raise ValueError(f'duplicate module {name}')
         out[name] = path
     return out
-
-
-def code(text):
-    # Nested comments are omitted; string contents remain visible to avoid interpolation gaps.
-    out, i, depth = [], 0, 0
-    while i < len(text):
-        if text.startswith('/-', i):
-            depth += 1; i += 2
-        elif depth and text.startswith('-/', i):
-            depth -= 1; i += 2
-        elif depth:
-            out.append('\n' if text[i] == '\n' else ' '); i += 1
-        elif text.startswith('--', i):
-            end = text.find('\n', i)
-            i = len(text) if end < 0 else end
-        elif text[i] == '"':
-            start = i
-            i += 1
-            while i < len(text) and text[i] != '"':
-                i += 2 if text[i] == '\\' else 1
-            if i == len(text):
-                raise ValueError('unterminated string')
-            i += 1; out.append(text[start:i])
-        else:
-            out.append(text[i]); i += 1
-    if depth:
-        raise ValueError('unterminated comment')
-    return ''.join(out)
 
 
 def modules():
@@ -102,23 +73,10 @@ def main():
     if not paths:
         raise ValueError('no Lean sources')
     errors = []
-    verifier_forbidden = runpy.run_path(str(VERIFIER / 'scripts' / 'check.py'))['FORBIDDEN']
+    paths.append(VERIFIER / 'scripts' / 'Audit.lean.in')
     for path in paths:
         raw = path.read_text()
-        src = code(raw)
-        words = set(re.findall(r'[\w]+', src))
-        bad = set()
-        if path.is_relative_to(VERIFIER):
-            # The verifier uses stop as a local pattern name. Only a command can end a file.
-            words -= {'stop', 'exit'}
-            if re.search(r'(?:#\s*|^\s*)(?:stop|exit)\b', src, re.MULTILINE):
-                bad.add('early termination')
-            bad.update(m.group() for m in verifier_forbidden.finditer(raw))
-        bad.update(words & FORBIDDEN)
-        if re.search(r'\+\s*native\b|native\s*:=\s*true', src):
-            bad.add('native evaluation')
-        if re.search(r'warningAsError\s+false\b', src):
-            bad.add('warnings disabled')
+        bad = source_violations(raw, verifier=path.is_relative_to(VERIFIER))
         if bad:
             errors.append(f'{path.relative_to(ROOT.parent)}: {", ".join(sorted(bad))}')
     if errors:

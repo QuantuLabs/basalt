@@ -64,6 +64,22 @@ inductive Trace (W : World) (c : InvCtx) (p v : SerAcct) (sys : Nat)
       (tail : ∀ r : Invocation W c st req ans, Trace W c p v sys group writes r.resumed ops evs) :
       Trace W c p v sys group writes st (op :: ops) ((.sys (.invoke req), .sys ans) :: evs)
 
+/-- The first call in a supplied nonempty normalized enrollment trace carries the account-info
+premise that the vault is nonexecutable. -/
+theorem vault_plain_of_nonempty {W : World} {c : InvCtx} {p v : SerAcct} {sys : Nat}
+    {group : List Bytes} {writes : List (Nat × Bytes)} {st : InvState}
+    {ops : List Operation} {events : List (Event × Reply)}
+    (trace : Trace W c p v sys group writes st ops events) (nonempty : ops ≠ []) :
+    (st.ts.acct v.ia.txIdx).executable = false := by
+  revert nonempty
+  induction trace with
+  | finish tail => intro h; exact False.elim (h rfl)
+  | load addr len bs tail ih => exact ih
+  | query req ans read ordinary tail ih => exact ih
+  | call req ans checked payer vault args signers tail ih =>
+    intro _
+    exact vault.plain
+
 /-- A successful traced invocation reaches the final writes with its two actual native results
 represented in the caller buffer at the original offsets. -/
 theorem before_stores {W : World} {c : InvCtx} {p v : SerAcct} {sys : Nat} {entry st : InvState}

@@ -69,21 +69,21 @@ structure HandlerResults (w : World n) {c : Callee n} (o : Oracle w c) (l : Ledg
   init : ∀ (p v s : Ref n) (f : Slice U8), p.idx ≠ v.idx → p.idx ≠ s.idx → v.idx ≠ s.idx →
     outcome true (entry.initialize (runtime w o slot (some p.idx)) l p v s f) =
       Except.map Initialized.ledger (Shell.initialize w l p v s f.val)
-  withdraw : ∀ (v r t : Ref n) (f : Slice U8), v.idx ≠ r.idx →
-    outcome false (entry.withdraw (runtime w o slot (some v.idx)) l v r t f) =
-      Except.map Withdrawn.ledger (walletWithdraw w l slot v r t f.val)
-  authorize : ∀ (v t : Ref n) (f : Slice U8),
-    outcome false (entry.authorize (runtime w o slot (some v.idx)) l v t f) =
-      Except.map Authorized.ledger (walletAuthorize w l slot v t f.val)
+  withdraw : ∀ (v r t s : Ref n) (f : Slice U8), v.idx ≠ r.idx →
+    outcome false (entry.withdraw (runtime w o slot (some v.idx)) l v r t s f) =
+      Except.map Withdrawn.ledger (walletWithdraw w l slot v r t s f.val)
+  authorize : ∀ (v t s : Ref n) (f : Slice U8),
+    outcome false (entry.authorize (runtime w o slot (some v.idx)) l v t s f) =
+      Except.map Authorized.ledger (walletAuthorize w l slot v t s f.val)
   claim : ∀ (v r : Ref n) (f : Slice U8), v.idx ≠ r.idx →
     outcome false (entry.claim (runtime w o slot (some v.idx)) l v r f) =
       Except.map Claimed.ledger (walletClaim w l slot v r f.val)
-  execute : ∀ (v r t : Ref n) (xs : List (Ref n)) (f : Slice U8)
-    (bound : (v :: r :: t :: xs).length ≤ maxAccounts),
-    ((v :: r :: t :: xs).map Ref.idx).Nodup →
-    outcome false (entry.execute (runtime w o slot (some v.idx)) l v r t
-      (Slice.from (v :: r :: t :: xs) (to_slice_bound bound)) f) =
-      Except.map Executed.ledger (walletExecute w c o l slot v r t xs f.val bound)
+  execute : ∀ (v r t s : Ref n) (xs : List (Ref n)) (f : Slice U8)
+    (bound : (v :: r :: t :: s :: xs).length ≤ maxAccounts),
+    ((v :: r :: t :: s :: xs).map Ref.idx).Nodup →
+    outcome false (entry.execute (runtime w o slot (some v.idx)) l v r t s
+      (Slice.from (v :: r :: t :: s :: xs) (to_slice_bound bound)) f) =
+      Except.map Executed.ledger (walletExecute w c o l slot v r t s xs f.val bound)
   beginReceipt : ∀ (s r : Ref n) (f : Slice U8), s.idx ≠ r.idx →
     outcome false (entry.begin (runtime w o slot (some s.idx)) l s r f) =
       Except.map ReceiptChange.ledger (Shell.beginReceipt w l s r f.val)
@@ -113,11 +113,12 @@ private theorem selected {tag : U8} (handlers : HandlerResults w o l slot)
     rw [dispatch_unknown _ _ _ _ unknown, shell_unknown _ _ _ _ _ unknown]
     rfl
   all_goals
-    rcases refs with _ | ⟨a, _ | ⟨b, _ | ⟨d, _ | ⟨g, xs⟩⟩⟩⟩
+    rcases refs with _ | ⟨a, _ | ⟨b, _ | ⟨d, _ | ⟨g, _ | ⟨z, xs⟩⟩⟩⟩⟩
   all_goals try
     first
     | rw [dispatch_initialize]
     | rw [dispatch_withdraw]
+    | rw [dispatch_withdraw_self]
     | rw [dispatch_authorize]
     | rw [dispatch_claim]
     | rw [dispatch_execute]
@@ -131,11 +132,12 @@ private theorem selected {tag : U8} (handlers : HandlerResults w o l slot)
       true_and, and_true] at fresh
   all_goals try first
     | refine (handlers.init a b d f (by tauto) (by tauto) (by tauto)).trans ?_
-    | refine (handlers.withdraw a b d f (by tauto)).trans ?_
-    | refine (handlers.authorize a b f).trans ?_
+    | refine (handlers.withdraw a b d b f (by tauto)).trans ?_
+    | refine (handlers.withdraw a b d g f (by tauto)).trans ?_
+    | refine (handlers.authorize a b d f).trans ?_
     | refine (handlers.claim a b f (by tauto)).trans ?_
-    | refine (handlers.execute a b d [] f bound original).trans ?_
-    | refine (handlers.execute a b d (g :: xs) f bound original).trans ?_
+    | refine (handlers.execute a b d g [] f bound original).trans ?_
+    | refine (handlers.execute a b d g (z :: xs) f bound original).trans ?_
     | refine (handlers.beginReceipt a b f (by tauto)).trans ?_
     | refine (handlers.advance a b f (by tauto)).trans ?_
     | refine (handlers.close a b f (by tauto)).trans ?_

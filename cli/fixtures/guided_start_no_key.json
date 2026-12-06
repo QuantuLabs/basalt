@@ -10,7 +10,7 @@
  "reference": "basalt",
  "exchanges": [],
  "transactions": [],
- "stdout": "No wallet key yet.\nBasalt creates a wallet key at {HOME}/.basalt/key.pem and a fee key next to it that pays the network fees of your sends.\nNothing is sent to the network.\n\nRun basalt --local new to create your wallet.\n",
+ "stdout": "No wallet key yet.\nBasalt creates a wallet key at {HOME}/.basalt/wallets/wallet-1.pem and a fee key in ~/.basalt that pays the network fees of your sends.\nNothing is sent to the network.\n\nRun basalt --local new to create your wallet.\n",
  "stderr": "",
  "exit_code": 0
 }

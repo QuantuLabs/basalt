@@ -50,13 +50,13 @@ theorem Success.outside_vault (x : Success w c l slot) (i : Fin n)
       simp only [Success.ledger, x.payer_effect distinct, Initialized.payerCell, true_and]
       omega
     · simp [Success.ledger, x.frame i hp hv]
-  | @withdraw v r t distinct x =>
+  | @withdraw v r t sponsor distinct x =>
     have hv : i ≠ v.idx := fun h => away (by simp [Success.active, h])
     apply payment_outside hv
     have hc := x.core.paid.credited
     change x.paid.recipient_lamports.val = (l r.idx).lamports.val + x.amount.val at hc
     omega
-  | @authorize v t x =>
+  | @authorize v t sponsor x =>
     have hv : i ≠ v.idx := fun h => away (by simp [Success.active, h])
     simp [Success.ledger, Authorized.ledger, hv]
   | @claim v r distinct x =>
@@ -65,18 +65,16 @@ theorem Success.outside_vault (x : Success w c l slot) (i : Fin n)
     have hc := x.core.paid.credited
     change x.paid.recipient_lamports.val = (l r.idx).lamports.val + x.amount.val at hc
     omega
-  | @execute v t g extras fields x =>
+  | @execute v t g sponsor extras fields x =>
     have hv : i ≠ v.idx := fun h => away (by simp [Success.active, h])
     have hd := x.basalt_other i owned hv
     exact ⟨hd.1, hd.2, x.owned_nondecrease i owned⟩
   | @receipt s r distinct x =>
-    have size := ((Basalt.decode_accepts_iff _).mp decodable).1
-    have hd := x.vault_unchanged i size
+    have hd := x.vault_unchanged i decodable
     refine ⟨hd.1, hd.2, ?_⟩
     have hr : i ≠ r.idx := by
       intro eq; subst i
-      have := x.receipt_input.2
-      omega
+      exact x.target_not_decodable decodable
     by_cases hs : i = s.idx
     · subst i
       have h := x.balances distinct
@@ -127,14 +125,26 @@ theorem Success.nonce_expiry (x : Success w c l slot) {i : Fin n} (active : x.ac
     exact ⟨_, _, _, _, x.loaded.decoded, x.decoder, rfl, x.core_facts.current,
       x.core_facts.advanced, x.core_facts.live⟩
 
-/-- The measured authority use is the PDA signer flag in the actual invoked entries. -/
+/-- An invoked entry requests a signer privilege absent from its outer reference. -/
 def Success.lends (x : Success w c l slot) (i : Fin n) : Prop :=
   match x with
-  | .execute (v := v) e =>
-    v.idx = i ∧ ∃ m ∈ e.callMetas.entries, m.outer.idx = i ∧ m.signer = true
+  | .execute e => ∃ m ∈ e.callMetas.entries,
+      m.outer.idx = i ∧ m.signer = true ∧ m.outer.signer = false
   | _ => False
 
-/-- Exact authorization for the request, or the two distinct framed SHA inputs. -/
+/-- Only the active vault can supply a signer privilege missing from the outer reference. -/
+theorem Success.active_of_lends (x : Success w c l slot) {i : Fin n} (grant : x.lends i) :
+    x.active = some i := by
+  cases x with
+  | execute e =>
+    obtain ⟨m, member, idx, requested, outer⟩ := grant
+    have vault := ((e.invoked.permitted.privileges m member).2 requested).resolve_left
+      (by simp [outer])
+    exact congrArg some (vault.symm.trans idx)
+  | init | withdraw | authorize | claim | receipt => cases grant
+
+/-- A wallet-context signature verifies the request digest under the given key, or a valid
+signature supplies a distinct frame with the same binding and hash. -/
 def SignedEvidence (crypto : Crypto) (key : Addr) (msg : Bytes) : Prop :=
   (∃ sig, crypto.slhVerify key WALLET_CONTEXT.val (crypto.sha256 msg).val sig = true) ∨
     AttestedCollision crypto key msg
@@ -144,15 +154,18 @@ and either an accepted signature for their digest under the enrolled key in the 
 attested framing collision evidence, while claims require a nonzero head matching the canonical
 payment hash at the loaded expiry. -/
 def Success.authority : Success w c l slot → Prop
-  | .withdraw (r := r) _ x =>
-    CanonicalSigned (.withdraw x.loaded.scope (w.addr r.idx) x.amount x.nonce x.expiry) x.message.val ∧
+  | .withdraw (r := r) (s := s) _ x =>
+    s.signer = true ∧
+    CanonicalSigned (.withdraw x.loaded.scope (w.addr s.idx) (w.addr r.idx) x.amount x.nonce x.expiry) x.message.val ∧
     SignedEvidence w.crypto x.loaded.record.key x.message.val
-  | .authorize x =>
-    CanonicalSigned (.plan x.loaded.scope x.nonce x.expiry x.head) x.message.val ∧
+  | .authorize (s := s) x =>
+    s.signer = true ∧
+    CanonicalSigned (.plan x.loaded.scope (w.addr s.idx) x.nonce x.expiry x.head) x.message.val ∧
     SignedEvidence w.crypto x.loaded.record.key x.message.val
-  | .execute (g := g) x =>
+  | .execute (g := g) (s := s) x =>
     let suffix := executeSuffix w x.flags x.callMetas ++ x.request.data
-    CanonicalSigned (.execute x.loaded.scope x.request.nonce x.request.expiry
+    s.signer = true ∧
+    CanonicalSigned (.execute x.loaded.scope (w.addr s.idx) x.request.nonce x.request.expiry
       (w.addr g.idx) x.request.count suffix) (x.header.val ++ suffix) ∧
     SignedEvidence w.crypto x.loaded.record.key (x.header.val ++ suffix)
   | .claim (r := r) _ x =>
@@ -160,16 +173,17 @@ def Success.authority : Success w c l slot → Prop
     x.loaded.record.head ≠ Basalt.zeroHead ∧ x.loaded.record.head = w.crypto.sha256 x.message.val
   | .init .. | .receipt .. => False
 
+/-- For an active successful instruction, input receipt integrity, layout and soundness establish canonical authority and the explicit signature/collision alternatives. -/
 theorem Success.active_authority (x : Success w c l slot) {i : Fin n}
     (active : x.active = some i) (integrity : Integrity w.crypto w.program l)
     (layout : ReceiptLayout w.crypto) (sound : ReceiptSound w.crypto) : x.authority := by
   cases x with
   | init | receipt => cases active
-  | withdraw d x => exact ⟨.withdraw x.message_eq, signed_valid_or_collision integrity layout sound x.signed_true⟩
-  | authorize x => exact ⟨.plan x.message_eq, signed_valid_or_collision integrity layout sound x.signed_true⟩
+  | withdraw d x => exact ⟨x.sponsorSigner, .withdraw x.message_eq, signed_valid_or_collision integrity layout sound x.signed_true⟩
+  | authorize x => exact ⟨x.sponsorSigner, .plan x.message_eq, signed_valid_or_collision integrity layout sound x.signed_true⟩
   | claim d x => exact ⟨x.message_eq, x.core.active, x.core.committed⟩
   | execute x =>
-    exact ⟨.execute x.header_eq _, signed_valid_or_collision integrity layout sound
+    exact ⟨x.sponsorSigner, .execute x.header_eq _, signed_valid_or_collision integrity layout sound
       (by simpa only [List.append_assoc] using x.signed_invocation)⟩
 
 /-- For an instruction following enrollment, a debit, a change to the vault data, or delegation of its
@@ -187,8 +201,7 @@ theorem account_authorization (x : Success w c l slot) (i : Fin n)
     rcases effect with bytes | debit | signedCpi
     · exact bytes h.2.1
     · exact (Nat.not_lt_of_ge h.2.2) debit
-    · cases x <;> try contradiction
-      exact away (congrArg some signedCpi.1)
+    · exact away (x.active_of_lends signedCpi)
   exact ⟨act, x.active_authority act integrity layout sound⟩
 
 end Basalt.Shell

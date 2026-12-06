@@ -121,17 +121,9 @@ pub fn receipt_setup(
     payer: &Pubkey,
     address: &Pubkey,
     seed: &str,
-    owned: bool,
     existing: bool,
     top_up: u64,
 ) -> Vec<Instruction> {
-    if owned {
-        return if top_up > 0 {
-            vec![transfer(payer, address, top_up)]
-        } else {
-            vec![]
-        };
-    }
     if !existing {
         return vec![create_account_with_seed(
             payer,
@@ -158,15 +150,23 @@ pub fn receipt_setup(
     out
 }
 
-/// Close the receipt and return its rent to the sponsor.
-pub fn close(program: &Pubkey, sponsor: &Pubkey, receipt: &Pubkey, seed: &str) -> Instruction {
-    let mut data = vec![7];
-    data.extend_from_slice(seed.as_bytes());
-    Instruction {
+/// Close an account the sponsor derived with these seed bytes (0 to 32) and return its lamports to the sponsor.
+pub fn close(
+    program: &Pubkey,
+    sponsor: &Pubkey,
+    receipt: &Pubkey,
+    seed: &[u8],
+) -> Result<Instruction, Error> {
+    if seed.len() > 32 {
+        return Err(Error::Invalid(
+            "A close seed holds at most 32 bytes.".into(),
+        ));
+    }
+    Ok(Instruction {
         program_id: *program,
         accounts: vec![meta(*sponsor, true, true), meta(*receipt, false, true)],
-        data,
-    }
+        data: [&[7], seed].concat(),
+    })
 }
 
 /// Create the wallet account.
@@ -191,12 +191,14 @@ pub fn initialize(
     }
 }
 
-/// Withdraw lamports from the wallet to a recipient.
+/// Withdraw lamports from the wallet to a recipient; a recipient that is the sponsor signs in its place.
+#[allow(clippy::too_many_arguments)]
 pub fn withdraw(
     program: &Pubkey,
     vault: &Pubkey,
     recipient: &Pubkey,
     receipt: &Pubkey,
+    sponsor: &Pubkey,
     amount: u64,
     nonce: u64,
     expiry: u64,
@@ -210,13 +212,17 @@ pub fn withdraw(
     for value in [amount, nonce, expiry] {
         data.extend_from_slice(&value.to_le_bytes());
     }
+    let mut accounts = vec![
+        meta(*vault, false, true),
+        meta(*recipient, recipient == sponsor, true),
+        meta(*receipt, false, false),
+    ];
+    if recipient != sponsor {
+        accounts.push(meta(*sponsor, true, false));
+    }
     Ok(Instruction {
         program_id: *program,
-        accounts: vec![
-            meta(*vault, false, true),
-            meta(*recipient, false, true),
-            meta(*receipt, false, false),
-        ],
+        accounts,
         data,
     })
 }
@@ -226,11 +232,16 @@ pub fn authorize(
     program: &Pubkey,
     vault: &Pubkey,
     receipt: &Pubkey,
+    sponsor: &Pubkey,
     authorize_data: &[u8],
 ) -> Instruction {
     Instruction {
         program_id: *program,
-        accounts: vec![meta(*vault, false, true), meta(*receipt, false, false)],
+        accounts: vec![
+            meta(*vault, false, true),
+            meta(*receipt, false, false),
+            meta(*sponsor, true, false),
+        ],
         data: authorize_data.to_vec(),
     }
 }
@@ -269,11 +280,13 @@ pub fn execute_instruction(
         meta(*vault, false, true),
         meta(*receipt, false, false),
         meta(call.program_id, false, false),
+        meta(*sponsor, true, false),
     ];
     if call.accounts.len() > 61
         || vault == receipt
         || vault == &call.program_id
         || receipt == &call.program_id
+        || [vault, receipt, &call.program_id].contains(&sponsor)
         || &call.program_id == program
     {
         return Err(Error::Refused(
@@ -293,7 +306,7 @@ pub fn execute_instruction(
         match flags.iter().find(|(key, _)| *key == address) {
             Some((_, seen)) if *seen != flag => {
                 return Err(Error::Refused(
-                    "This asset's transfer request gives conflicting permissions.".to_string(),
+                    "The same account appears twice with different signer or writable flags. Give both entries the same flags.".to_string(),
                 ))
             }
             Some(_) => {}
@@ -308,17 +321,40 @@ pub fn execute_instruction(
         };
         metas.push(index as u8 | flag);
     }
+    accounts[3].is_writable = flags
+        .iter()
+        .any(|(key, flag)| key == sponsor && flag & 0x40 != 0);
     let mut data = vec![4];
     data.extend_from_slice(&nonce.to_le_bytes());
     data.extend_from_slice(&expiry.to_le_bytes());
     data.push(metas.len() as u8);
     data.extend_from_slice(&metas);
     data.extend_from_slice(&call.data);
-    Ok(Instruction {
+    let action = Instruction {
         program_id: *program,
         accounts,
         data,
-    })
+    };
+    last_fits(program, sponsor, std::slice::from_ref(&action))?;
+    Ok(action)
+}
+
+/// Refuses when the last transaction, with these instructions between its proof step and its receipt close, carries more than 64 keys.
+pub fn last_fits(program: &Pubkey, payer: &Pubkey, last: &[Instruction]) -> Result<(), Error> {
+    let mut keys = vec![*payer, *program];
+    for ix in last {
+        keys.push(ix.program_id);
+        keys.extend(ix.accounts.iter().map(|m| m.pubkey));
+    }
+    keys.sort_by_key(|key| key.0);
+    keys.dedup();
+    if keys.len() > 64 {
+        return Err(Error::Refused(format!(
+            "This call needs {} accounts in one transaction; the limit is 64. Use fewer distinct accounts.",
+            keys.len()
+        )));
+    }
+    Ok(())
 }
 
 /// Bytes the program writes in the receipt once step 1 has checked the request.
@@ -382,6 +418,6 @@ pub fn packets(
     one.push(begin);
     let mut three = vec![step(6, &[&proof[split..]])];
     three.extend_from_slice(last);
-    three.push(close(program, payer, receipt, seed));
+    three.push(close(program, payer, receipt, seed.as_bytes())?);
     Ok([one, vec![step(6, &[&proof[HEAD_LEN..split]])], three])
 }

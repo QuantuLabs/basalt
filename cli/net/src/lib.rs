@@ -5,7 +5,7 @@ pub mod pace;
 mod transport;
 
 pub use chain::*;
-pub use transport::{forget, on_long_wait, Rpc, BUSY_WAIT, BUSY_WAITS};
+pub use transport::{forget, on_long_wait, Rpc, BEHIND_PAUSE, BEHIND_READS, BUSY_WAIT, BUSY_WAITS};
 
 use basalt_base::{Error, Pubkey, Reader};
 use core::fmt;
@@ -50,8 +50,8 @@ const DEVNET_ENDPOINT: &str = "https://api.devnet.solana.com";
 const MAINNET_ENDPOINT: &str = "https://api.mainnet.solana.com";
 /// SHA-256 and length of the program bytes this client sends to on mainnet.
 pub const ACCEPTED: [(&str, usize); 1] = [(
-    "1ff4557ff6b1942ae4fe881c431d87863ef8179eab9399dc61a838e4b676cca8",
-    35_712,
+    "9dc0552dfb41222ea37b3099f5aef7e264db2657b33ee0992d120b682969caf6",
+    36_144,
 )];
 /// Shown when the program is not deployed on mainnet.
 pub const MAINNET_ABSENT: &str =
@@ -209,29 +209,26 @@ pub fn program_data(profile: &Profile) -> Option<Pubkey> {
     address.parse().ok()
 }
 
-/// On mainnet, refuses a send unless the program exists with accepted bytes; other networks pass.
+/// On mainnet, refuses a send unless the program's bytes match an accepted digest, whichever loader holds them; other networks pass.
 pub fn program_check<R: Reader + ?Sized>(rpc: &R, profile: &Profile) -> Result<(), Error> {
     if profile.name != "mainnet" {
         return Ok(());
     }
-    let pinned = program_data(profile).ok_or_else(|| Error::Refused(MAINNET_ABSENT.into()))?;
-    match raw_account(rpc, &profile.program)? {
-        Some((owner, true, data))
-            if owner == UPGRADEABLE_LOADER
-                && data.len() == 36
-                && data[..4] == [2, 0, 0, 0]
-                && data[4..36] == pinned.0 => {}
-        _ => return Err(Error::Refused(MAINNET_ABSENT.into())),
-    };
-    let bytes = match raw_account(rpc, &pinned)? {
-        Some((owner, false, bytes))
-            if owner == UPGRADEABLE_LOADER && bytes.len() >= 45 && bytes[..4] == [3, 0, 0, 0] =>
-        {
-            bytes
+    verify_genesis(rpc, profile)?;
+    let absent = || Error::Refused(MAINNET_ABSENT.into());
+    let (_, _, data) = raw_account(rpc, &profile.program)?.ok_or_else(absent)?;
+    let code = if data.len() == 36 && data[..4] == [2, 0, 0, 0] {
+        let stored = Pubkey(data[4..36].try_into().unwrap());
+        match raw_account(rpc, &stored)? {
+            Some((_, _, bytes)) if bytes.len() >= 45 && bytes[..4] == [3, 0, 0, 0] => {
+                bytes[45..].to_vec()
+            }
+            _ => return Err(absent()),
         }
-        _ => return Err(Error::Refused(MAINNET_ABSENT.into())),
+    } else {
+        data.get(48..).ok_or_else(absent)?.to_vec()
     };
-    if accepted(&bytes[45..]) {
+    if accepted(&code) {
         Ok(())
     } else {
         Err(Error::Refused(MAINNET_OTHER.into()))
@@ -296,7 +293,7 @@ pub fn verify_genesis<R: Reader + ?Sized>(rpc: &R, profile: &Profile) -> Result<
     Ok(())
 }
 
-/// Checks the cluster and executable identities before signing.
+/// Checks the cluster, and outside mainnet that an account exists at the program address, before signing.
 pub fn verify<R: Reader + ?Sized>(rpc: &R, profile: &Profile) -> Result<(), Error> {
     verify_genesis(rpc, profile)?;
     if profile.name == "mainnet" {
@@ -306,10 +303,7 @@ pub fn verify<R: Reader + ?Sized>(rpc: &R, profile: &Profile) -> Result<(), Erro
     let config = json!({"commitment": "confirmed", "encoding": "base64", "dataSlice": {"offset": 0, "length": 0}});
     let result = rpc.rpc("getAccountInfo", json!([address, config]))?;
     let account = result.get("value");
-    let fine = matches!(account, Some(Value::Object(account))
-        if account.get("executable") == Some(&Value::Bool(true))
-            && account.get("owner") == Some(&json!(UPGRADEABLE_LOADER)));
-    if !fine {
+    if !matches!(account, Some(Value::Object(_))) {
         return Err(Error::Invalid(format!(
             "Basalt is unavailable at {address} on this network. Check the deployment."
         )));
@@ -506,6 +500,14 @@ mod tests {
             unreachable!()
         }
         fn rpc(&self, method: &str, params: Value) -> Result<Value, Error> {
+            if method == "getGenesisHash" {
+                let devnet = self.0.iter().any(|a| a["genesis"] == DEVNET_GENESIS);
+                return Ok(json!(if devnet {
+                    DEVNET_GENESIS
+                } else {
+                    MAINNET_GENESIS
+                }));
+            }
             assert_eq!(method, "getAccountInfo");
             let address = params[0].as_str().unwrap();
             let found = self.0.iter().find(|a| a["address"] == address);
@@ -546,7 +548,11 @@ mod tests {
         other[100] ^= 1;
         let refused = program_check(&deployed(&other), &profile).unwrap_err();
         assert_eq!(refused, Error::Refused(MAINNET_OTHER.into()));
-        assert_eq!(program_check(&Recorded(vec![]), &devnet()), Ok(()));
+        let devnet_program = json!({"genesis": DEVNET_GENESIS, "address": devnet().program.to_string(), "value": {}});
+        assert_eq!(
+            program_check(&Recorded(vec![devnet_program]), &devnet()),
+            Ok(())
+        );
         let pinned = program_data(&profile).unwrap();
         for (address, executable) in [
             (Pubkey([7; 32]), [true, false]),
@@ -554,7 +560,24 @@ mod tests {
             (pinned, [true, true]),
         ] {
             let checked = program_check(&deployed_at(program, address, executable), &profile);
-            assert_eq!(checked, Err(Error::Refused(MAINNET_ABSENT.into())));
+            assert_eq!(checked, Ok(()));
         }
+        let mut v4 = vec![0; 48];
+        v4.extend(program);
+        let moved = |code: &[u8]| {
+            let mut account = loader_account(MAINNET_PROGRAM, code, false);
+            account["value"]["owner"] = json!("LoaderV411111111111111111111111111111111111");
+            Recorded(vec![account])
+        };
+        assert_eq!(program_check(&moved(&v4), &profile), Ok(()));
+        v4[148] ^= 1;
+        assert_eq!(
+            program_check(&moved(&v4), &profile),
+            Err(Error::Refused(MAINNET_OTHER.into()))
+        );
+        assert_eq!(
+            program_check(&moved(&[0; 40]), &profile),
+            Err(Error::Refused(MAINNET_ABSENT.into()))
+        );
     }
 }

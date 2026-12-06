@@ -143,6 +143,149 @@ def word64 (v : Nat) : U64 := ⟨BitVec.ofNat 64 v⟩
 theorem word64_val {v : Nat} (fits : v < U64_LIMIT) : (word64 v).val = v :=
   Nat.mod_eq_of_lt fits
 
+/-- The SDK’s two modeled integer threshold encodings. After the earlier validation checks pass,
+other thresholds use the native floating-point or BPF panic path. -/
+def RentSupported (bits : Nat) : Prop :=
+  bits = 0x3ff0000000000000 ∨ bits = 0x4000000000000000
+
+/-- The supported-threshold model follows Pinocchio’s ordered checks and returns u64 words. The
+second rate test is unreachable after the first comparison. -/
+def sdkMinimum (rate : U64) (bits len : Nat) : Option U64 :=
+  if len > 10485760 then none
+  else if rate.val > 879598564933 then
+    if bits = 0x4000000000000000 then none
+    else if bits = 0x3ff0000000000000 then some (word64 ((128 + len) * rate.val))
+    else none
+  else if rate.val > 1759197129867 then
+    if bits = 0x3ff0000000000000 then none
+    else if bits = 0x4000000000000000 then some (word64 (2 * (128 + len) * rate.val))
+    else none
+  else if bits = 0x3ff0000000000000 then some (word64 ((128 + len) * rate.val))
+  else if bits = 0x4000000000000000 then some (word64 (2 * (128 + len) * rate.val))
+  else none
+
+/-- Rent::get uses the generic cached-data getter, reading exactly the first 16 bytes.
+This models the reply after syscall registration, memory translation and metering succeed. -/
+def readRent (rt : World) : Option (U64 × Nat) :=
+  match getSysvarReply (rt.sysvars.data Ids.sysvarRent) 0 16 with
+  | .ok ⟨0, [bytes]⟩ => some (word64 (leNat (bytes.take 8)), leNat ((bytes.drop 8).take 8))
+  | _ => none
+
+/-- The independent minimum query retains the same decoded Rent object as its rate. -/
+def runtimeMinimum (rt : World) (len : Nat) : Option U64 :=
+  (readRent rt).bind fun r => sdkMinimum r.1 r.2 len
+
+/-- SDK length refusal is separate from the product-overflow check in rent_floor. -/
+theorem sdk_length_failure (rate : U64) (bits len : Nat) (large : 10485760 < len) :
+    sdkMinimum rate bits len = none := by simp [sdkMinimum, large]
+
+/-- For threshold one and length at most 10,485,760, the model returns the u64 word of (128 +
+length) times the rate. -/
+theorem sdk_threshold_one (rate : U64) (len : Nat) (size : len ≤ 10485760) :
+    sdkMinimum rate 0x3ff0000000000000 len =
+      some (word64 ((128 + len) * rate.val)) := by
+  have impossible : ¬ (rate.val ≤ 879598564933 ∧ 1759197129867 < rate.val) := by omega
+  unfold sdkMinimum
+  split <;> try omega
+  split
+  · simp
+  · split
+    · omega
+    · simp
+
+/-- For threshold two, length at most 10,485,760 and rate at most 879,598,564,933, the model returns
+the u64 word of twice (128 + length) times the rate. -/
+theorem sdk_threshold_two (rate : U64) (len : Nat) (size : len ≤ 10485760)
+    (rateBound : rate.val ≤ 879598564933) :
+    sdkMinimum rate 0x4000000000000000 len =
+      some (word64 (2 * (128 + len) * rate.val)) := by
+  have larger : ¬ 1759197129867 < rate.val := by omega
+  simp [sdkMinimum, Nat.not_lt.mpr size, Nat.not_lt.mpr rateBound, larger]
+
+/-- The Rent getter returns the cached rate and threshold prefix, including for a 16-byte entry. -/
+theorem rent_get_sysvar_of_prefix (rt : World)
+    (cached : ∃ tail, rt.sysvars.data Ids.sysvarRent = some
+      ((u64le rt.sysvars.rent.lamportsPerByte ++
+        Solanalib.Runtime.leBytes 8 rt.sysvars.rent.thresholdBits) ++ tail)) :
+    getSysvarReply (rt.sysvars.data Ids.sysvarRent) 0 16 =
+      .ok ⟨0, [u64le rt.sysvars.rent.lamportsPerByte ++
+        Solanalib.Runtime.leBytes 8 rt.sysvars.rent.thresholdBits]⟩ := by
+  obtain ⟨tail, cached⟩ := cached
+  let bytes := u64le rt.sysvars.rent.lamportsPerByte ++
+    Solanalib.Runtime.leBytes 8 rt.sysvars.rent.thresholdBits
+  change rt.sysvars.data Ids.sysvarRent = some (bytes ++ tail) at cached
+  have size : bytes.length = 16 := by simp [bytes, u64le]
+  have enough : ¬ (bytes ++ tail).length < 16 := by rw [List.length_append, size]; omega
+  simp only [getSysvarReply, Nat.zero_add, show ¬ U64_LIMIT ≤ 16 by decide, ↓reduceIte,
+    cached, enough, slice, List.drop_zero, List.take_left' size]
+  rfl
+
+/-- The Rent prefix decodes to the modular rate word and the representable threshold bits. -/
+theorem read_rent_of_prefix (rt : World)
+    (cached : ∃ tail, rt.sysvars.data Ids.sysvarRent = some
+      ((u64le rt.sysvars.rent.lamportsPerByte ++
+        Solanalib.Runtime.leBytes 8 rt.sysvars.rent.thresholdBits) ++ tail))
+    (thresholdFits : rt.sysvars.rent.thresholdBits < U64_LIMIT) :
+    readRent rt = some (word64 rt.sysvars.rent.lamportsPerByte,
+      rt.sysvars.rent.thresholdBits) := by
+  unfold readRent
+  rw [rent_get_sysvar_of_prefix rt cached]
+  have takeBits : (Solanalib.Runtime.leBytes 8 rt.sysvars.rent.thresholdBits).take 8 =
+      Solanalib.Runtime.leBytes 8 rt.sysvars.rent.thresholdBits :=
+    List.take_of_length_le (by simp)
+  have rate : word64 (leNat (u64le rt.sysvars.rent.lamportsPerByte)) =
+      word64 rt.sysvars.rent.lamportsPerByte := by
+    rw [u64le, leNat_leBytes]
+    apply UScalar.eq_of_val_eq
+    exact Nat.mod_mod _ (2 ^ 64)
+  simp [u64le] at rate
+  simp [u64le, takeBits, rate, leNat_leBytes_of_lt
+    (show rt.sysvars.rent.thresholdBits < 256 ^ 8 from thresholdFits)]
+
+/-- The full cache invariant supplies the 16 bytes read at the Rent key. -/
+private theorem rent_prefix_of_wf (rt : World) (wf : rt.sysvars.WF) :
+    ∃ tail, rt.sysvars.data Ids.sysvarRent = some
+      ((u64le rt.sysvars.rent.lamportsPerByte ++
+        Solanalib.Runtime.leBytes 8 rt.sysvars.rent.thresholdBits) ++ tail) := by
+  obtain ⟨_, cached, tail, rfl⟩ := wf.2.1
+  exact ⟨_, by simpa only [RentSysvar.bincode, List.append_assoc] using cached⟩
+
+/-- In a coherent sysvar cache the Rent getter returns the rate and threshold bytes. -/
+theorem rent_get_sysvar (rt : World) (wf : rt.sysvars.WF) :
+    getSysvarReply (rt.sysvars.data Ids.sysvarRent) 0 16 =
+      .ok ⟨0, [u64le rt.sysvars.rent.lamportsPerByte ++
+        Solanalib.Runtime.leBytes 8 rt.sysvars.rent.thresholdBits]⟩ :=
+  rent_get_sysvar_of_prefix rt (rent_prefix_of_wf rt wf)
+
+/-- A coherent cache with representable rate and threshold supplies the decoded Rent fields. -/
+theorem read_rent_coherent (rt : World) (wf : rt.sysvars.WF)
+    (rateFits : rt.sysvars.rent.lamportsPerByte < U64_LIMIT)
+    (thresholdFits : rt.sysvars.rent.thresholdBits < U64_LIMIT) :
+    readRent rt = some (word64 rt.sysvars.rent.lamportsPerByte,
+      rt.sysvars.rent.thresholdBits) := by
+  let _ := rateFits
+  exact read_rent_of_prefix rt (rent_prefix_of_wf rt wf) thresholdFits
+
+/-- The Clock getter returns the cached slot prefix, including for an eight-byte entry. -/
+theorem clock_get_sysvar_of_prefix (rt : World)
+    (cached : ∃ tail, rt.sysvars.data Ids.sysvarClock = some (u64le rt.sysvars.clock.slot ++ tail)) :
+    getSysvarReply (rt.sysvars.data Ids.sysvarClock) 0 8 =
+      .ok ⟨0, [u64le rt.sysvars.clock.slot]⟩ := by
+  obtain ⟨tail, cached⟩ := cached
+  simp [getSysvarReply, cached, slice, u64le, U64_LIMIT]
+
+/-- The full cache invariant supplies the eight bytes read at the Clock key. -/
+private theorem clock_prefix_of_wf (rt : World) (wf : rt.sysvars.WF) :
+    ∃ tail, rt.sysvars.data Ids.sysvarClock = some (u64le rt.sysvars.clock.slot ++ tail) := by
+  obtain ⟨_, cached, tail, rfl⟩ := wf.1
+  exact ⟨_, by simpa only [Clock.encode, List.append_assoc] using cached⟩
+
+/-- In a coherent sysvar cache the Clock getter returns the slot bytes. -/
+theorem clock_get_sysvar (rt : World) (wf : rt.sysvars.WF) :
+    getSysvarReply (rt.sysvars.data Ids.sysvarClock) 0 8 =
+      .ok ⟨0, [u64le rt.sysvars.clock.slot]⟩ :=
+  clock_get_sysvar_of_prefix rt (clock_prefix_of_wf rt wf)
+
 /-- The Shell world for the loaded program and transaction's unique address list. -/
 def shellWorld (rt : World) (keys : List Pubkey) (unique : keys.Nodup)
     (pid : Pubkey) (program : pid ≠ Ids.systemProgram) : Shell.World keys.length where
@@ -157,24 +300,139 @@ def shellWorld (rt : World) (keys : List Pubkey) (unique : keys.Nodup)
   crypto := @Link.linkedCrypto (hashModel rt.prims)
   findPda := findPda rt.prims
   derivePda := derivePda rt.prims
-  rent len := word64 (rt.prof.rent.minBalance len)
+  rentRate := (readRent rt).map Prod.fst
+  minimum := runtimeMinimum rt
 
 /-- The Shell canonical-bump condition is a consequence of the runtime search. -/
 theorem world_canonical (rt : World) (ks : List Pubkey) (u : ks.Nodup) (pid : Pubkey)
     (p : pid ≠ Ids.systemProgram) : Shell.Canonical (shellWorld rt ks u pid p) :=
   find_pda_canonical rt.prims
 
-/-- The rent profile and the bank's Clock project without u64 wrap at a successful read. -/
+/-- A failed Rent read yields a zero floor, independently of profile parameters. -/
+theorem rent_read_failure (rt : World) (ks : List Pubkey) (u : ks.Nodup) (pid : Pubkey)
+    (p : pid ≠ Ids.systemProgram) (len : Nat) (failed : readRent rt = none) :
+    (shellWorld rt ks u pid p).rent len = 0#u64 := by
+  simp [Shell.World.rent, shellWorld, failed]
+
+/-- If the storage charge overflows after a successful Rent read, the effective floor is zero. -/
+theorem rent_product_failure (rt : World) (ks : List Pubkey) (u : ks.Nodup) (pid : Pubkey)
+    (p : pid ≠ Ids.systemProgram) (len : Nat) (rate : U64) (bits : Nat)
+    (read : readRent rt = some (rate, bits))
+    (overflow : U64.max < (128 + len) * rate.val) :
+    (shellWorld rt ks u pid p).rent len = 0#u64 := by
+  simp [Shell.World.rent, shellWorld, read, Nat.not_le.mpr overflow]
+
+/-- SDK validation refusal produces zero even when the preliminary product fits. -/
+theorem rent_sdk_failure (rt : World) (ks : List Pubkey) (u : ks.Nodup) (pid : Pubkey)
+    (p : pid ≠ Ids.systemProgram) (len : Nat) (rate : U64) (bits : Nat)
+    (read : readRent rt = some (rate, bits)) (_supported : RentSupported bits)
+    (failed : sdkMinimum rate bits len = none) :
+    (shellWorld rt ks u pid p).rent len = 0#u64 := by
+  simp [Shell.World.rent, shellWorld, read, runtimeMinimum, failed]
+
+/-- After a successful Rent read and product check, the floor equals the returned supported
+minimum. -/
+theorem rent_success (rt : World) (ks : List Pubkey) (u : ks.Nodup) (pid : Pubkey)
+    (p : pid ≠ Ids.systemProgram) (len : Nat) (rate floor : U64) (bits : Nat)
+    (read : readRent rt = some (rate, bits)) (_supported : RentSupported bits)
+    (product : (128 + len) * rate.val ≤ U64.max)
+    (sdk : sdkMinimum rate bits len = some floor) :
+    (shellWorld rt ks u pid p).rent len = floor := by
+  simp [Shell.World.rent, shellWorld, read, runtimeMinimum, product, sdk]
+
+/-- After a successful Rent read and product check, a positive supported minimum gives a
+positive effective floor. -/
+theorem rent_positive (rt : World) (ks : List Pubkey) (u : ks.Nodup) (pid : Pubkey)
+    (p : pid ≠ Ids.systemProgram) (len : Nat) (rate floor : U64) (bits : Nat)
+    (read : readRent rt = some (rate, bits)) (supported : RentSupported bits)
+    (product : (128 + len) * rate.val ≤ U64.max)
+    (sdk : sdkMinimum rate bits len = some floor) (positive : 0 < floor.val) :
+    0 < ((shellWorld rt ks u pid p).rent len).val := by
+  rw [rent_success rt ks u pid p len rate floor bits read supported product sdk]
+  exact positive
+
+/-- The cached eight-byte Clock prefix decodes to the natural slot when it fits a u64. -/
+theorem clock_get_sysvar_decoded_of_prefix (rt : World)
+    (cached : ∃ tail, rt.sysvars.data Ids.sysvarClock = some (u64le rt.sysvars.clock.slot ++ tail))
+    (clockFits : rt.sysvars.clock.slot < U64_LIMIT) :
+    (match getSysvarReply (rt.sysvars.data Ids.sysvarClock) 0 8 with
+     | .ok ⟨0, [bytes]⟩ => some (leNat bytes)
+     | _ => none) = some rt.sysvars.clock.slot := by
+  rw [clock_get_sysvar_of_prefix rt cached]
+  simp only [u64le, leNat_leBytes_of_lt
+    (show rt.sysvars.clock.slot < 256 ^ 8 from clockFits)]
+
+/-- In a coherent sysvar cache the Clock reply decodes to the representable bank slot. -/
+theorem clock_get_sysvar_decoded (rt : World) (wf : rt.sysvars.WF)
+    (clockFits : rt.sysvars.clock.slot < U64_LIMIT) :
+    (match getSysvarReply (rt.sysvars.data Ids.sysvarClock) 0 8 with
+     | .ok ⟨0, [bytes]⟩ => some (leNat bytes)
+     | _ => none) = some rt.sysvars.clock.slot :=
+  clock_get_sysvar_decoded_of_prefix rt (clock_prefix_of_wf rt wf) clockFits
+
+/-- The effective reserve and slot agree with the coherent profile under its size and rate
+bounds and representable rent and slot outputs. -/
 theorem rent_clock (rt : World) (ks : List Pubkey) (u : ks.Nodup) (pid : Pubkey)
     (p : pid ≠ Ids.systemProgram) (len : Nat) (wf : rt.WF)
+    (size : len ≤ 10485760)
+    (sdkRate : rt.prof.rent.thresholdNum = 2 →
+      rt.prof.rent.lamportsPerByte ≤ 879598564933)
     (rentFits : rt.prof.rent.minBalance len < U64_LIMIT)
     (clockFits : rt.sysvars.clock.slot < U64_LIMIT) :
     ((shellWorld rt ks u pid p).rent len).val = rt.prof.rent.minBalance len ∧
     (word64 rt.sysvars.clock.slot).val = rt.sysvars.clock.slot ∧
+    getSysvarReply (rt.sysvars.data Ids.sysvarClock) 0 8 =
+      .ok ⟨0, [u64le rt.sysvars.clock.slot]⟩ ∧
     rt.sysvars.rent = rt.prof.rent.toSysvar ∧
     (∃ d, rt.sysvars.data Ids.sysvarClock = some d ∧ rt.sysvars.clock.encode <+: d) ∧
-    ∃ d, rt.sysvars.data Ids.sysvarRent = some d ∧ rt.sysvars.rent.bincode <+: d :=
-  ⟨word64_val rentFits, word64_val clockFits, wf.rent, wf.sysvars.1, wf.sysvars.2.1⟩
+    ∃ d, rt.sysvars.data Ids.sysvarRent = some d ∧ rt.sysvars.rent.bincode <+: d := by
+  have rateFits : rt.prof.rent.lamportsPerByte < U64_LIMIT := wf.profile.1.1
+  have den : rt.prof.rent.thresholdDen = 1 := wf.profile.1.2.1
+  have thresholds : rt.prof.rent.thresholdNum = 1 ∨ rt.prof.rent.thresholdNum = 2 :=
+    wf.profile.1.2.2.1
+  have product : (128 + len) * rt.prof.rent.lamportsPerByte ≤ U64.max := by
+    rw [U64.max_eq]
+    apply Nat.le_of_lt_succ
+    refine lt_of_le_of_lt ?_ rentFits
+    rcases thresholds with one | two
+    · simp [RentParams.minBalance, den, one]
+    · simp [RentParams.minBalance, den, two, Nat.mul_two]
+  have rateValue : (word64 rt.prof.rent.lamportsPerByte).val =
+      rt.prof.rent.lamportsPerByte := word64_val rateFits
+  have rentRateFits : rt.sysvars.rent.lamportsPerByte < U64_LIMIT := by
+    simpa [wf.rent, RentParams.toSysvar] using rateFits
+  have bitsFits : rt.sysvars.rent.thresholdBits < U64_LIMIT := by
+    rw [wf.rent]
+    simp only [RentParams.toSysvar]
+    split <;> decide
+  have read := read_rent_coherent rt wf.sysvars rentRateFits bitsFits
+  have rateEq : rt.sysvars.rent.lamportsPerByte = rt.prof.rent.lamportsPerByte := by
+    simp [wf.rent, RentParams.toSysvar]
+  rw [rateEq] at read
+  have supported : RentSupported rt.sysvars.rent.thresholdBits := by
+    rw [wf.rent]
+    simp only [RentParams.toSysvar, RentSupported]
+    split
+    · exact Or.inl rfl
+    · exact Or.inr rfl
+  have sdk : sdkMinimum (word64 rt.prof.rent.lamportsPerByte)
+      rt.sysvars.rent.thresholdBits len =
+      some (word64 (rt.prof.rent.minBalance len)) := by
+    rcases thresholds with one | two
+    · have bits : rt.sysvars.rent.thresholdBits = 0x3ff0000000000000 := by
+        simp [wf.rent, RentParams.toSysvar, one]
+      rw [bits, sdk_threshold_one _ len size, rateValue]
+      simp [RentParams.minBalance, one, den]
+    · have bits : rt.sysvars.rent.thresholdBits = 0x4000000000000000 := by
+        simp [wf.rent, RentParams.toSysvar, two]
+      rw [bits, sdk_threshold_two _ len size (by simpa [rateValue] using sdkRate two), rateValue]
+      simp [RentParams.minBalance, two, den, Nat.mul_comm, Nat.mul_left_comm]
+  have floor := rent_success rt ks u pid p len
+    (word64 rt.prof.rent.lamportsPerByte) (word64 (rt.prof.rent.minBalance len))
+    rt.sysvars.rent.thresholdBits read supported (by simpa [rateValue] using product) sdk
+  rw [floor]
+  exact ⟨word64_val rentFits, word64_val clockFits, clock_get_sysvar rt wf.sysvars,
+    wf.rent, wf.sysvars.1, wf.sysvars.2.1⟩
 
 /-- The application fields of one transaction account at a loader boundary. -/
 structure CellRep (c : Shell.Cell) (a : Account) : Prop where

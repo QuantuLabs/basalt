@@ -69,7 +69,7 @@ theorem execute_invoke_result (w : World n) {c : Callee n} (o : Oracle w c)
 
 /-- The exact production execute continuation after the checked field split. -/
 def executeParsed (w : World n) {c : Callee n} (o : Oracle w c) (slot : U64)
-    (h : Ledger n) (vault receipt target : Ref n) (accounts : Slice (Ref n))
+    (h : Ledger n) (vault receipt target sponsor : Ref n) (accounts : Slice (Ref n))
     (nonce expiry : U64) (count : U8) (metas data : Slice U8) := do
   let RuntimeInst := runtime w o slot (some vault.idx)
   let b ← basalt_core.uniform metas
@@ -78,117 +78,122 @@ def executeParsed (w : World n) {c : Callee n} (o : Oracle w c) (slot : U64)
     let b1 ← RuntimeInst.writable h vault
     if b1
     then
-      let b2 ← RuntimeInst.executable h target
+      let a ← RuntimeInst.address h target
+      let a1 ← RuntimeInst.program_id h
+      let b2 ←
+        core.array.equality.PartialEqArray.eq core.cmp.PartialEqU8 a
+          a1
       if b2
       then
-        let a ← RuntimeInst.address h target
-        let a1 ← RuntimeInst.program_id h
-        let b3 ←
-          core.array.equality.PartialEqArray.eq core.cmp.PartialEqU8
-            a a1
-        if b3
-        then
-          Result.ok (core.result.Result.Err
-            solana_program_error.ProgramError.IncorrectProgramId, h)
-        else
-          let (r2, h1) ← entry.load RuntimeInst h vault
-          let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
-          match cf2 with
+        Result.ok (core.result.Result.Err
+          solana_program_error.ProgramError.IncorrectProgramId, h)
+      else
+        let r2 ← entry.sponsor_signs RuntimeInst h sponsor
+        let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+        match cf2 with
+        | core.ops.control_flow.ControlFlow.Continue _ =>
+          let (r3, h1) ← entry.load RuntimeInst h vault
+          let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+          match cf3 with
           | core.ops.control_flow.ControlFlow.Continue val2 =>
             let s2 ← entry.Loaded.scope RuntimeInst val2 h1 vault
-            let a2 ← RuntimeInst.address h1 target
+            let a2 ← RuntimeInst.address h1 sponsor
+            let a3 ← RuntimeInst.address h1 target
             let header ←
-              basalt_core.execute_header s2 nonce expiry a2 count
+              basalt_core.execute_header s2 a2 nonce expiry a3 count
             let s3 ← lift (Array.to_slice header)
-            let (r3, h2) ←
+            let (r4, h2) ←
               entry.execute_signed RuntimeInst h1 receipt val2.key s3
                 accounts metas data
-            let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
-            match cf3 with
+            let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r4
+            match cf4 with
             | core.ops.control_flow.ControlFlow.Continue val3 =>
-              let r4 ← RuntimeInst.clock h2
-              let cf4 ←
-                core.result.Result.Insts.CoreOpsTry.branch r4
-              match cf4 with
+              let r5 ← RuntimeInst.clock h2
+              let cf5 ←
+                core.result.Result.Insts.CoreOpsTry.branch r5
+              match cf5 with
               | core.ops.control_flow.ControlFlow.Continue val4 =>
-                let r5 ←
-                  basalt_core.execute val2.vault nonce expiry val4 val3
                 let r6 ←
+                  basalt_core.execute val2.vault nonce expiry val4 val3
+                let r7 ←
                   core.result.Result.map_err
                     P.Insts.CoreOpsFunctionFnOnceTupleRefusalProgramError
-                    r5 (entry.refuse)
-                let cf5 ←
-                  core.result.Result.Insts.CoreOpsTry.branch r6
-                match cf5 with
+                    r6 (entry.refuse)
+                let cf6 ←
+                  core.result.Result.Insts.CoreOpsTry.branch r7
+                match cf6 with
                 | core.ops.control_flow.ControlFlow.Continue val5 =>
-                  let (r7, h3) ←
+                  let (r8, h3) ←
                     entry.store RuntimeInst h2 vault val5
-                  let cf6 ←
-                    core.result.Result.Insts.CoreOpsTry.branch r7
-                  match cf6 with
+                  let cf7 ←
+                    core.result.Result.Insts.CoreOpsTry.branch r8
+                  match cf7 with
                   | core.ops.control_flow.ControlFlow.Continue _ =>
                     let before ← RuntimeInst.lamports h3 vault
                     let s4 ← lift (Array.to_slice val2.domain)
                     let s5 ← lift (Array.to_slice val2.key)
                     let s6 ← lift (Array.to_slice val2.bump)
-                    let (r8, h4) ←
+                    let (r9, h4) ←
                       entry.call RuntimeInst h3 target accounts metas
                         data
                         (Array.make 4#usize [
                           entry.SEED, s4, s5, s6
                           ])
-                    let cf7 ←
-                      core.result.Result.Insts.CoreOpsTry.branch r8
-                    match cf7 with
+                    let cf8 ←
+                      core.result.Result.Insts.CoreOpsTry.branch r9
+                    match cf8 with
                     | core.ops.control_flow.ControlFlow.Continue _ =>
                       let i5 ← RuntimeInst.lamports h4 vault
-                      let r9 ← basalt_core.held before i5
-                      let r10 ←
+                      let r10 ← basalt_core.held before i5
+                      let r11 ←
                         core.result.Result.map_err
                           P.Insts.CoreOpsFunctionFnOnceTupleRefusalProgramError
-                          r9 (entry.refuse)
-                      Result.ok (r10, h4)
+                          r10 (entry.refuse)
+                      Result.ok (r11, h4)
                     | core.ops.control_flow.ControlFlow.Break
                       residual =>
-                      let r9 ←
+                      let r10 ←
                         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
                           Unit (core.convert.FromSame
                           solana_program_error.ProgramError) residual
-                      Result.ok (r9, h4)
+                      Result.ok (r10, h4)
                   | core.ops.control_flow.ControlFlow.Break residual
                     =>
-                    let r8 ←
+                    let r9 ←
                       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
                         Unit (core.convert.FromSame
                         solana_program_error.ProgramError) residual
-                    Result.ok (r8, h3)
+                    Result.ok (r9, h3)
                 | core.ops.control_flow.ControlFlow.Break residual =>
-                  let r7 ←
+                  let r8 ←
                     core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
                       Unit (core.convert.FromSame
                       solana_program_error.ProgramError) residual
-                  Result.ok (r7, h2)
+                  Result.ok (r8, h2)
               | core.ops.control_flow.ControlFlow.Break residual =>
-                let r5 ←
+                let r6 ←
                   core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
                     Unit (core.convert.FromSame
                     solana_program_error.ProgramError) residual
-                Result.ok (r5, h2)
+                Result.ok (r6, h2)
             | core.ops.control_flow.ControlFlow.Break residual =>
-              let r4 ←
+              let r5 ←
                 core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
                   Unit (core.convert.FromSame
                   solana_program_error.ProgramError) residual
-              Result.ok (r4, h2)
+              Result.ok (r5, h2)
           | core.ops.control_flow.ControlFlow.Break residual =>
-            let r3 ←
+            let r4 ←
               core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
                 Unit (core.convert.FromSame
                 solana_program_error.ProgramError) residual
-            Result.ok (r3, h1)
-      else
-        Result.ok (core.result.Result.Err
-          solana_program_error.ProgramError.IncorrectProgramId, h)
+            Result.ok (r4, h1)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r3 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              Unit (core.convert.FromSame
+              solana_program_error.ProgramError) residual
+          Result.ok (r3, h)
     else
       Result.ok (core.result.Result.Err
         solana_program_error.ProgramError.InvalidArgument, h)
@@ -200,7 +205,7 @@ def executeParsed (w : World n) {c : Callee n} (o : Oracle w c) (slot : U64)
 set_option linter.unusedSimpArgs false in
 /-- The actual execute parser reaches its continuation on the exact local slice equations. -/
 theorem execute_fields_continue (w : World n) {c : Callee n} (o : Oracle w c)
-    (slot : U64) (l : Ledger n) (v receipt target : Ref n)
+    (slot : U64) (l : Ledger n) (v receipt target sponsor : Ref n)
     (accounts : Slice (Ref n)) (fields : Slice U8) (req : ExecuteFields)
     (first second rest data : Slice U8)
     (size : 17 ≤ fields.length)
@@ -217,8 +222,8 @@ theorem execute_fields_continue (w : World n) {c : Callee n} (o : Oracle w c)
       (core.slice.index.SliceIndexRangeFromUsizeSlice U8) fields ⟨17#usize⟩ = .ok rest)
     (split_eq : core.slice.Slice.split_at rest (UScalar.cast .Usize req.count) =
       .ok (req.metas, data)) :
-    entry.execute (runtime w o slot (some v.idx)) l v receipt target accounts fields =
-      executeParsed w o slot l v receipt target accounts
+    entry.execute (runtime w o slot (some v.idx)) l v receipt target sponsor accounts fields =
+      executeParsed w o slot l v receipt target sponsor accounts
         req.nonce req.expiry req.count req.metas data := by
   have short : ¬ fields.len < 17#usize := by simpa using Nat.not_lt.mpr size
   have cap : ¬ UScalar.cast .Usize req.count > basalt_core.MAX_CPI_ACCOUNTS := by
@@ -238,13 +243,15 @@ set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1800000 in
 -- The extracted branches share a simp list for their Rust result and ledger equations.
 set_option linter.unusedSimpArgs false in
-/-- The production post-parser continuation retains every outcome under its local hash equation. -/
+/-- Given a successful field parse, the ordered vault, receipt, target, sponsor and extras, matching
+call data, at most 64 accounts and the local signed-hash equation, the continuation agrees with the
+shell on the refusal class or complete successful ledger. -/
 theorem execute_parsed_result (w : World n) {c : Callee n} (o : Oracle w c)
-    (slot : U64) (l : Ledger n) (v receipt target : Ref n) (extras : List (Ref n))
-    (accounts : Slice (Ref n)) (accounts_eq : accounts.val = v :: receipt :: target :: extras)
+    (slot : U64) (l : Ledger n) (v receipt target sponsor : Ref n) (extras : List (Ref n))
+    (accounts : Slice (Ref n)) (accounts_eq : accounts.val = v :: receipt :: target :: sponsor :: extras)
     (fields : Bytes) (req : ExecuteFields) (parsed : readExecute fields = .ok req)
     (data : Slice U8) (data_eq : data.val = req.data)
-    (bound : (v :: receipt :: target :: extras).length ≤ maxAccounts)
+    (bound : (v :: receipt :: target :: sponsor :: extras).length ≤ maxAccounts)
     (hash : ∀ (key : Addr) (header : Slice U8)
       (flags : FlagReads accounts.len req.metas.val)
       (rs : MetaReads accounts.val accounts.len req.metas.val),
@@ -255,21 +262,21 @@ theorem execute_parsed_result (w : World n) {c : Callee n} (o : Oracle w c)
         ((match Shell.signed w (l receipt.idx) key
             (header.val ++ executeSuffix w flags rs ++ req.data) with
           | .ok valid => .Ok valid | .error e => .Err (code e)), l)) :
-    outcome false (executeParsed w o slot l v receipt target accounts
+    outcome false (executeParsed w o slot l v receipt target sponsor accounts
       req.nonce req.expiry req.count req.metas data) =
       Except.map Executed.ledger
-        (walletExecute w c o l slot v receipt target extras fields bound) := by
-  have actual : accounts = Slice.from (v :: receipt :: target :: extras)
+        (walletExecute w c o l slot v receipt target sponsor extras fields bound) := by
+  have actual : accounts = Slice.from (v :: receipt :: target :: sponsor :: extras)
       (bound.trans (by change 64 ≤ _; scalar_tac)) := by
     apply (Slice.eq_iff _ _).mpr
     simpa only [Slice.from_val] using accounts_eq
   rw [actual] at hash ⊢
-  let accounts := Slice.from (v :: receipt :: target :: extras)
+  let accounts := Slice.from (v :: receipt :: target :: sponsor :: extras)
     (bound.trans (by change 64 ≤ _; scalar_tac))
-  have accounts_eq : accounts.val = v :: receipt :: target :: extras := by
+  have accounts_eq : accounts.val = v :: receipt :: target :: sponsor :: extras := by
     simp only [accounts, Slice.from_val]
   rw [Slice.from_val] at hash
-  have count_eq : Usize.ofNat (v :: receipt :: target :: extras).length
+  have count_eq : Usize.ofNat (v :: receipt :: target :: sponsor :: extras).length
       (bound.trans (by change 64 ≤ _; scalar_tac)) = accounts.len := by
     apply UScalar.eq_of_val_eq
     change _ = accounts.val.length
@@ -280,7 +287,7 @@ theorem execute_parsed_result (w : World n) {c : Callee n} (o : Oracle w c)
   have hp := Shell.observe_of_ok parsed
   simp only [walletExecute, hp, hux, Bind.bind, Except.bind]
   simp only [executeParsed, hu, Aeneas.Std.bind_ok, Bind.bind, run_writable,
-    run_executable, run_address, run_program,
+    run_address, run_program,
     Basalt.wallet_array_eq, load_result]
   cases u with
   | false => simp [check, Except.map, errorClass]
@@ -288,13 +295,15 @@ theorem execute_parsed_result (w : World n) {c : Callee n} (o : Oracle w c)
     simp only [check, _root_.dite_true, ↓reduceIte, Except.bind]
     by_cases hw : v.writable = true
     · simp only [hw, ↓reduceIte, _root_.dite_true, Except.bind]
-      by_cases he : (l target.idx).executable = true
-      · simp only [he, ↓reduceIte, _root_.dite_true, Except.bind]
-        by_cases ho : w.addr target.idx = w.program
-        · simp [ho, check, Except.bind, Except.map, errorClass]
-        · simp only [ho, decide_false, Bool.false_eq_true, ↓reduceIte,
-            not_false_eq_true, dite_eq_left ho, Except.bind, Aeneas.Std.bind_ok,
-            Bind.bind, load_result, ite_eq_right ho]
+      by_cases ho : w.addr target.idx = w.program
+      · simp [ho, check, Except.bind, Except.map, errorClass]
+      · simp only [ho, decide_false, Bool.false_eq_true, ↓reduceIte,
+          not_false_eq_true, dite_eq_left ho, Except.bind, Aeneas.Std.bind_ok,
+          Bind.bind, ite_eq_right ho, sponsor_signs_result]
+        by_cases he : sponsor.signer = true
+        · simp only [he, ↓reduceIte, _root_.dite_true, Except.bind,
+            Aeneas.Std.bind_ok, Bind.bind, core.result.Result.Insts.CoreOpsTry.branch,
+            load_result]
           cases hl : Shell.load w l v.idx with
           | error err =>
             simp [hl, ho, Except.bind, Except.map,
@@ -305,23 +314,23 @@ theorem execute_parsed_result (w : World n) {c : Callee n} (o : Oracle w c)
             simp only [hl, uncurry_apply_pair, Aeneas.Std.bind_ok, Bind.bind,
               core.result.Result.Insts.CoreOpsTry.branch, Except.bind]
             rw [loaded_scope_result]
-            obtain ⟨header, hh⟩ := Basalt.execute_header_total loaded.scope
+            obtain ⟨header, hh⟩ := Basalt.execute_header_total loaded.scope (w.addr sponsor.idx)
               req.nonce req.expiry (w.addr target.idx) req.count
             have hbound : req.metas.length ≤ 61 := req.length ▸ req.bounded
             simp only [hh, Shell.extracted_ok hh, Aeneas.Std.bind_ok, Bind.bind, lift,
               run_address, loadedRecord, Except.bind, Slice.from_val]
             rw [← count_eq] at hash
             rcases signed_flags_classification
-              (Usize.ofNat (v :: receipt :: target :: extras).length
+              (Usize.ofNat (v :: receipt :: target :: sponsor :: extras).length
                 (bound.trans (by change 64 ≤ _; scalar_tac))) req.metas.val with
               ⟨flags, hflags, hall⟩ | ⟨hflags, hbad⟩
             · rw [hflags]
               simp only [Except.bind]
-              obtain ⟨rs, hrs⟩ : ∃ rs : MetaReads (v :: receipt :: target :: extras)
-                  (Usize.ofNat (v :: receipt :: target :: extras).length
+              obtain ⟨rs, hrs⟩ : ∃ rs : MetaReads (v :: receipt :: target :: sponsor :: extras)
+                  (Usize.ofNat (v :: receipt :: target :: sponsor :: extras).length
                     (bound.trans (by change 64 ≤ _; scalar_tac))) req.metas.val,
-                  resolveMetas (v :: receipt :: target :: extras)
-                    (Usize.ofNat (v :: receipt :: target :: extras).length
+                  resolveMetas (v :: receipt :: target :: sponsor :: extras)
+                    (Usize.ofNat (v :: receipt :: target :: sponsor :: extras).length
                       (bound.trans (by change 64 ≤ _; scalar_tac))) req.metas.val =
                     .ok rs := by
                 have resolved := resolve_metas_classification accounts req.metas.val
@@ -451,28 +460,33 @@ theorem execute_parsed_result (w : World n) {c : Callee n} (o : Oracle w c)
                 core.result.Result.Insts.CoreOpsTry.branch,
                 core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
                 core.convert.FromSame, core.convert.FromSame.from, errorClass]
-      · simp [he, check, Except.bind, Except.map, errorClass]
+        · simp [he, check, Except.bind, Except.map, errorClass,
+            core.result.Result.Insts.CoreOpsTry.branch,
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+            core.convert.FromSame, core.convert.FromSame.from]
     · simp [hw, check, Except.bind, Except.map, errorClass]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1800000 in
-/-- Production execute has the shell's complete ledger outcome on its full account list. -/
+/-- On the ordered vault, receipt, target, sponsor and extras with pairwise-distinct indices and at
+most 64 accounts, execute agrees with the shell on the refusal class or complete successful ledger.
+-/
 theorem execute_result (w : World n) {c : Callee n} (o : Oracle w c)
-    (slot : U64) (l : Ledger n) (v receipt target : Ref n) (extras : List (Ref n))
+    (slot : U64) (l : Ledger n) (v receipt target sponsor : Ref n) (extras : List (Ref n))
     (fields : Slice U8)
-    (_distinct : ((v :: receipt :: target :: extras).map Ref.idx).Nodup)
-    (bound : (v :: receipt :: target :: extras).length ≤ maxAccounts) :
-    let accounts := Slice.from (v :: receipt :: target :: extras)
+    (_distinct : ((v :: receipt :: target :: sponsor :: extras).map Ref.idx).Nodup)
+    (bound : (v :: receipt :: target :: sponsor :: extras).length ≤ maxAccounts) :
+    let accounts := Slice.from (v :: receipt :: target :: sponsor :: extras)
       (bound.trans (by change 64 ≤ _; scalar_tac))
-    outcome false (entry.execute (runtime w o slot (some v.idx)) l v receipt target
+    outcome false (entry.execute (runtime w o slot (some v.idx)) l v receipt target sponsor
       accounts fields) = Except.map Executed.ledger
-        (walletExecute w c o l slot v receipt target extras fields.val bound) := by
+        (walletExecute w c o l slot v receipt target sponsor extras fields.val bound) := by
   dsimp only
-  let accounts := Slice.from (v :: receipt :: target :: extras)
+  let accounts := Slice.from (v :: receipt :: target :: sponsor :: extras)
     (bound.trans (by change 64 ≤ _; scalar_tac))
   rcases Basalt.Shell.error_or_ok (readExecute fields.val) with ⟨e, parsed⟩ | ⟨req, parsed⟩
   · obtain ⟨rfl, refused⟩ := execute_parse_refusal (runtime w o slot (some v.idx))
-      l v receipt target accounts fields e parsed
+      l v receipt target sponsor accounts fields e parsed
     dsimp only [accounts] at refused
     rw [refused]
     simp [walletExecute, Shell.observe_error parsed, Bind.bind, Except.bind,
@@ -482,10 +496,10 @@ theorem execute_result (w : World n) {c : Callee n} (o : Oracle w c)
         split_eq, data_eq⟩ := execute_fields_reads fields req parsed
     have available : req.count.val ≤ rest.length := by
       simpa only [Slice.length, rest_val, List.length_drop] using enough
-    rw [execute_fields_continue w o slot l v receipt target accounts fields req
+    rw [execute_fields_continue w o slot l v receipt target sponsor accounts fields req
       first second rest data size cast_eq available first_eq nonce_eq second_eq expiry_eq
       count_eq rest_eq split_eq]
-    apply execute_parsed_result w o slot l v receipt target extras accounts
+    apply execute_parsed_result w o slot l v receipt target sponsor extras accounts
       (by simp only [accounts, Slice.from_val]) fields.val req parsed data data_eq bound
     intro key header flags rs hflags hrs
     have hashed := execute_signed_resolved w o slot (some v.idx) l receipt

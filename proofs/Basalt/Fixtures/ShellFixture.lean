@@ -70,14 +70,31 @@ def crypto (request : Bytes) : Crypto where
     if ctx.length ≤ 255 ∧ msg.length ≤ 256 then some (hash request (frame ctx msg)) else none
   slhVerify := fun k ctx msg sig =>
     decide (k = key ∧ ctx = WALLET_CONTEXT.val ∧ msg = digest.val ∧ sig = signature)
-  start := fun _ k ctx msg h =>
-    if k = key ∧ ctx = WALLET_CONTEXT.val ∧ msg = digest.val ∧ h = head then
+  start := fun old k ctx msg h =>
+    if old.length = 93 ∧ k = key ∧ ctx = WALLET_CONTEXT.val ∧ msg = digest.val ∧ h = head then
       .ok started else .error .signature
   step := fun old layers =>
     if old = started ∧ layers = fiveLayers then .ok intermediate
     else if old = intermediate ∧ layers = twoLayers then .ok verified
     else .error .account
   proves := fun s k b => decide (s = verified ∧ k = key ∧ b = bound)
+  start_input_length := by
+    intro old k ctx msg h out success
+    split at success
+    · rename_i valid
+      exact valid.1
+    · cases success
+  step_input_length := by
+    intro old layers out success
+    split at success
+    · rename_i valid
+      rw [valid.1]
+      simp [receipt, started, Slice.length, key, address]
+    · split at success
+      · rename_i valid
+        rw [valid.1]
+        simp [receipt, intermediate, Slice.length, key, address]
+      · cases success
 
 theorem payload_lengths : head.length = 2928 ∧ fiveLayers.length = 3520 ∧
     twoLayers.length = 1408 ∧ signature.length = 7856 := by
@@ -158,12 +175,13 @@ theorem message_refused (request : Bytes) :
     (crypto request).slhVerify key WALLET_CONTEXT.val [] signature = false := by
   simp [crypto, WALLET_CONTEXT, digest, address, Array.repeat]
 
+/-- The synthetic crypto starts on the blank 93-byte receipt, then advances the actual five-layer and two-layer fragments to the verified state. -/
 theorem stages (request : Bytes) :
     (crypto request).start blank key WALLET_CONTEXT.val digest.val head = .ok started ∧
     (crypto request).step started fiveLayers = .ok intermediate ∧
     (crypto request).step intermediate twoLayers = .ok verified := by
   constructor
-  · simp [crypto]
+  · simp [crypto, blank, Slice.length]
   constructor
   · simp [crypto]
   · have ne : intermediate ≠ started := by decide
@@ -201,7 +219,8 @@ def world (request : Bytes) : World 6 where
     some (address 2, 255#u8) else none
   derivePda := fun p d k b => if p = program ∧ d = domain ∧ k = key ∧ b = 255#u8 then
     some (address 2) else none
-  rent := fun _ => 10#u64
+  rentRate := some 0#u64
+  minimum := fun _ => some 10#u64
 
 /-- In the fixture world the returned bump derives the requested address and is the greatest
 successful bump for that program, domain and key. -/
@@ -231,7 +250,9 @@ def initial : Ledger 6 := fun i =>
 
 /-- The allocated receipt in the example already covers its modeled rent minimum. -/
 theorem receipt_funded (request : Bytes) :
-    (world request).rent (initial 4).data.length = (initial 4).lamports := rfl
+    (world request).rent (initial 4).data.length = (initial 4).lamports := by
+  change (10#u64 : U64) = 10#u64
+  rfl
 
 theorem initial_integrity (request : Bytes) : Integrity (crypto request) program initial := by
   intro i _ hs
@@ -242,18 +263,20 @@ def scope : Scope := ⟨domain, program, address 2, key⟩
 /-- Encodes the signed three-lamport withdrawal to the fixture recipient using nonce zero and expiry
 90. -/
 def withdrawBytes : Bytes :=
-  WITHDRAW_TAG.val ++ Basalt.scopeBytes scope ++ (address 3).val ++
+  WITHDRAW_TAG.val ++ Basalt.scopeBytes scope ++ (address 1).val ++ (address 3).val ++
     Basalt.leBytes 3#u64 ++ Basalt.leBytes 0#u64 ++ Basalt.leBytes 90#u64
 
+/-- Canonical withdrawal encoding succeeds for the concrete scope, sponsor and recipient and equals the fixture request bytes. -/
 theorem withdraw_message_result : ∃ out,
-    withdraw_message scope (address 3) 3#u64 0#u64 90#u64 = .ok out ∧
+    withdraw_message scope (address 1) (address 3) 3#u64 0#u64 90#u64 = .ok out ∧
     out.val = withdrawBytes := by
-  obtain ⟨out, ho⟩ := Basalt.withdraw_message_total scope (address 3) 3#u64 0#u64 90#u64
-  have hb := Basalt.withdraw_message_bytes scope (address 3) 3#u64 0#u64 90#u64
+  obtain ⟨out, ho⟩ := Basalt.withdraw_message_total scope (address 1) (address 3) 3#u64 0#u64 90#u64
+  have hb := Basalt.withdraw_message_bytes scope (address 1) (address 3) 3#u64 0#u64 90#u64
   simp only [ho, WP.spec_ok] at hb
   exact ⟨out, ho, hb⟩
 
-theorem nominal_request_length : withdrawBytes.length = 201 := by
+/-- The nominal sponsor-bound withdrawal message is exactly 233 bytes. -/
+theorem nominal_request_length : withdrawBytes.length = 233 := by
   obtain ⟨out, _, bytes⟩ := withdraw_message_result
   rw [← bytes]
   exact out.property
@@ -312,17 +335,18 @@ theorem wrong_binding_refused :
 /-- Encodes the same fixture withdrawal with domain byte 9 in place of its original signing domain.
 -/
 def otherScopeBytes : Bytes :=
-  WITHDRAW_TAG.val ++ Basalt.scopeBytes {scope with domain := address 9} ++ (address 3).val ++
+  WITHDRAW_TAG.val ++ Basalt.scopeBytes {scope with domain := address 9} ++ (address 1).val ++ (address 3).val ++
     Basalt.leBytes 3#u64 ++ Basalt.leBytes 0#u64 ++ Basalt.leBytes 90#u64
 
 theorem other_scope_different : otherScopeBytes ≠ withdrawBytes := by
   unfold otherScopeBytes withdrawBytes WITHDRAW_TAG Basalt.scopeBytes scope domain
   decide
 
-theorem other_scope_length : otherScopeBytes.length = 201 := by
-  obtain ⟨out, ho⟩ := Basalt.withdraw_message_total {scope with domain := address 9}
+/-- Changing the fixture signing domain preserves the sponsor-bound withdrawal message length of 233 bytes. -/
+theorem other_scope_length : otherScopeBytes.length = 233 := by
+  obtain ⟨out, ho⟩ := Basalt.withdraw_message_total {scope with domain := address 9} (address 1)
     (address 3) 3#u64 0#u64 90#u64
-  have hb := Basalt.withdraw_message_bytes {scope with domain := address 9}
+  have hb := Basalt.withdraw_message_bytes {scope with domain := address 9} (address 1)
     (address 3) 3#u64 0#u64 90#u64
   simp only [ho, WP.spec_ok] at hb
   change out.val = otherScopeBytes at hb

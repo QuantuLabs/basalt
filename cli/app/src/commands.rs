@@ -2,12 +2,13 @@
 
 use crate::args::Args;
 use crate::{refuse, Fail};
-use basalt_base::{Error, Instruction, Pubkey};
+use basalt_base::{Error, Instruction, Pubkey, Reader};
 use basalt_flow::{self as flow, check_spendable, payee_cost, Vault};
 use basalt_keys::{public_key, read_fee_key, read_key, vault_address};
 use basalt_net::{minimum_balance, read_account, verify_genesis, Profile, Rpc};
 use basalt_wire::{
-    describe_sol, describe_token, execute_message, payment_plan, send_amount, withdraw_message,
+    describe_sol, describe_token, execute_message, last_fits, payment_plan, send_amount,
+    withdraw_message,
 };
 use ed25519_dalek::SigningKey;
 use serde_json::{json, Map, Value};
@@ -103,7 +104,7 @@ pub fn print_fee_budget(budget: &Map<String, Value>) {
     println!(
         "{}",
         crate::fit(&format!(
-        "Keep {} lamports at the fee address for one send ({} in fees, {} returned after the send, {} kept in the address). Its {} lamports cover {} sends.",
+        "Keep {} lamports at the fee address for one send ({} in fees, {} returned after the send, {} kept in the address). Its {} lamports cover {} such sends without a priority fee.",
         grouped(n(budget, "minimum")),
         grouped(n(budget, "fees")),
         grouped(n(budget, "receipt_rent")),
@@ -211,9 +212,9 @@ pub fn ask(args: &Args, question: &str) -> Result<(), Error> {
             "Add --yes to run this command without a prompt.".into(),
         ));
     }
-    discard_typed_ahead()?;
     print!("{question}");
     std::io::stdout().flush().ok();
+    discard_typed_ahead()?;
     let line = crate::answer();
     crate::line_read();
     let Some(line) = line else {
@@ -260,14 +261,13 @@ fn discard_typed_ahead() -> Result<(), Error> {
     Ok(())
 }
 
-/// The text Python prints for an interrupted prompt or send.
-pub const STOPPED: &str = "Stopped. Check the last send before trying again.";
+pub use flow::STOPPED;
 
 static RECLAIM: std::sync::Mutex<Option<(String, &'static str)>> = std::sync::Mutex::new(None);
 
 /// `text` with its reclaim command replaced by `line`, followed by `note`.
 fn with_reclaim(text: &str, line: &str, note: &str) -> String {
-    let marker = format!("To take back its deposit: {} ", basalt_net::RECLAIM);
+    let marker = format!("{} ", basalt_net::RECLAIM);
     let Some(at) = text.find(&marker) else {
         return text.to_string();
     };
@@ -282,19 +282,24 @@ fn with_reclaim(text: &str, line: &str, note: &str) -> String {
         format!(".{note}")
     };
     format!(
-        "{}To take back its deposit: {line} {}{note}{}",
+        "{}{line} {}{note}{}",
         &text[..at],
         &rest[..end],
         &rest[end..]
     )
 }
 
-/// A relay failure with the reclaim command of this command line.
-fn relayed(error: Error) -> Fail {
-    let fixed = |text: &str| match &*RECLAIM.lock().unwrap_or_else(|e| e.into_inner()) {
+/// `text` with the reclaim command of this command line.
+fn reclaim_shaped(text: &str) -> String {
+    match &*RECLAIM.lock().unwrap_or_else(|e| e.into_inner()) {
         Some((line, note)) => with_reclaim(text, line, note),
         None => text.to_string(),
-    };
+    }
+}
+
+/// A relay failure with the reclaim command of this command line.
+fn relayed(error: Error) -> Fail {
+    let fixed = reclaim_shaped;
     let error = match error {
         Error::Refused(text) => Error::Refused(fixed(&text)),
         Error::Rpc(text) => Error::Rpc(fixed(&text)),
@@ -315,6 +320,9 @@ pub fn approve(args: &Args, description: &str, cost: &Map<String, Value>) -> Res
     println!("{}", crate::fit(description));
     println!();
     println!("Network fees {} lamports.", grouped(n(cost, "fees")));
+    if let Some(address) = cost.get("fee_address").and_then(Value::as_str) {
+        println!("Paid from the fee address {address}.");
+    }
     if n(cost, "retry_fees") > 0 {
         println!(
             "Up to {} more only if a step has to be sent again.",
@@ -330,7 +338,16 @@ pub fn approve(args: &Args, description: &str, cost: &Map<String, Value>) -> Res
             ))
         );
     }
-    if n(cost, "receipt_refund") > 0 {
+    if n(cost, "receipt_held") > 0 {
+        println!(
+            "{}",
+            crate::fit(&format!(
+                "An earlier attempt of this request is closed first: its deposit of {} lamports returns to the fee address, which then pays this send's deposit of {}. That deposit returns when finished.",
+                grouped(n(cost, "receipt_held")),
+                grouped(n(cost, "receipt_refund"))
+            ))
+        );
+    } else if n(cost, "receipt_refund") > 0 {
         println!(
             "{}",
             crate::fit(&format!(
@@ -383,7 +400,7 @@ pub fn review_rows(
     let amount = |name: &str| n(cost, name) as u128;
     let head = rows
         .iter()
-        .take_while(|(label, _)| matches!(*label, "Send" | "To" | "Receives" | "Rent"))
+        .take_while(|(label, _)| matches!(*label, "From" | "Send" | "To" | "Receives" | "Rent"))
         .count();
     let mut out = rows[..head].to_vec();
     let mut fees = format!("{} SOL", sol(amount("fees")));
@@ -406,7 +423,12 @@ pub fn review_rows(
     let (refund, top_up) = (amount("receipt_refund"), amount("receipt_top_up"));
     if refund > 0 {
         let mut text = format!("{} SOL, returned when the send is finished", sol(refund));
-        if top_up < refund {
+        if amount("receipt_held") > 0 {
+            text += &format!(
+                "; paid after an earlier attempt is closed and its {} SOL returns to the fee key",
+                sol(amount("receipt_held"))
+            );
+        } else if top_up < refund {
             text += &format!("; {} SOL of it from the fee key now", sol(top_up));
         }
         out.push(("Deposit", text));
@@ -428,7 +450,11 @@ pub fn review_rows(
     out.push((
         "Paid by",
         format!(
-            "the fee key, which holds {} SOL{paid}",
+            "the fee key{}, which holds {} SOL{paid}",
+            cost.get("fee_address")
+                .and_then(Value::as_str)
+                .map(|address| format!(" {address}"))
+                .unwrap_or_default(),
             sol(amount("fee_balance"))
         ),
     ));
@@ -514,9 +540,6 @@ fn network() -> Error {
     Error::Invalid("Could not read the network response. Check the network and try again.".into())
 }
 
-/// The refusal for an account given twice with different flags.
-pub const CONFLICTING: &str = "The same account appears twice with different signer or writable flags. Give both entries the same flags.";
-
 /// The wallet's execute instruction for `call`; refuses when its last transaction would carry more than 64 account keys.
 pub fn execute_action(
     program: &Pubkey,
@@ -527,34 +550,7 @@ pub fn execute_action(
     nonce: u64,
     expiry: u64,
 ) -> Result<Instruction, Error> {
-    let action =
-        basalt_wire::execute_instruction(program, vault, receipt, payer, call, nonce, expiry)
-            .map_err(|error| match error {
-                Error::Refused(text) if text.contains("conflicting permissions") => {
-                    Error::Refused(CONFLICTING.into())
-                }
-                other => other,
-            })?;
-    last_fits(program, payer, std::slice::from_ref(&action))?;
-    Ok(action)
-}
-
-/// Refuses when the last transaction, with these instructions between its proof step and its receipt close, carries more than 64 keys.
-pub fn last_fits(program: &Pubkey, payer: &Pubkey, last: &[Instruction]) -> Result<(), Error> {
-    let mut keys = vec![*payer, *program];
-    for ix in last {
-        keys.push(ix.program_id);
-        keys.extend(ix.accounts.iter().map(|m| m.pubkey));
-    }
-    keys.sort_by_key(|key| key.0);
-    keys.dedup();
-    if keys.len() > 64 {
-        return Err(Error::Refused(format!(
-            "This call needs {} accounts in one transaction; the limit is 64. Use fewer distinct accounts.",
-            keys.len()
-        )));
-    }
-    Ok(())
+    basalt_wire::execute_instruction(program, vault, receipt, payer, call, nonce, expiry)
 }
 
 fn execute_builder<'a>(
@@ -581,6 +577,7 @@ fn execute_builder<'a>(
             .collect();
         let request = execute_message(
             &wallet.scope(program),
+            &payer.0,
             wallet.nonce,
             expiry,
             &call.program_id.0,
@@ -690,6 +687,48 @@ fn address_arg(text: &str) -> Result<Pubkey, Fail> {
     Ok(Pubkey(basalt_wire::recipient_address(text)?))
 }
 
+const LOADERS: [&str; 5] = [
+    "BPFLoader1111111111111111111111111111111111",
+    "BPFLoader2111111111111111111111111111111111",
+    "BPFLoaderUpgradeab1e11111111111111111111111",
+    "LoaderV411111111111111111111111111111111111",
+    "NativeLoader1111111111111111111111111111111",
+];
+
+/// Refuses a token or Core asset recipient that cannot hold what is sent; `blocked` adds the wallet, the program and the sent addresses.
+fn asset_recipient<R: Reader + ?Sized>(
+    rpc: &R,
+    recipient: &Pubkey,
+    blocked: &[Pubkey],
+    core: bool,
+) -> Result<(), Error> {
+    use basalt_assets::{ASSOCIATED_TOKEN, MPL_CORE, SYSTEM, TOKEN, TOKEN_2022};
+    let refused = |text: &str| Err(Error::Refused(text.to_string()));
+    if [SYSTEM, TOKEN, TOKEN_2022, ASSOCIATED_TOKEN, MPL_CORE]
+        .iter()
+        .chain(blocked)
+        .any(|address| address == recipient)
+    {
+        return refused("Choose a different recipient address.");
+    }
+    let sent = if core { "the asset" } else { "tokens" };
+    let Some(account) = flow::recipient_account(rpc, recipient, sent)? else {
+        return Ok(());
+    };
+    let owner = account.owner.to_string();
+    if account.owner == TOKEN || account.owner == TOKEN_2022 {
+        return refused("This address is a token account or a mint, not a wallet address. Use the address of the wallet that owns it.");
+    }
+    if account.owner == MPL_CORE || owner == flow::SYSVAR || LOADERS.contains(&owner.as_str()) {
+        return refused(if core {
+            "This address cannot receive this asset. Choose another recipient."
+        } else {
+            "This address cannot receive tokens. Choose another recipient."
+        });
+    }
+    Ok(())
+}
+
 /// Sends SOL, a token or a Core asset.
 pub fn send(
     args: &Args,
@@ -739,6 +778,12 @@ pub fn send(
             collection.map(Pubkey),
         )
         .map_err(|e| on_network(e, rpc.profile.name))?;
+        asset_recipient(
+            rpc,
+            &recipient,
+            &[wallet.address, *program, asset, call.accounts[1].pubkey],
+            true,
+        )?;
         flow::dry_run(rpc, &fee_address, std::slice::from_ref(&call))?;
         description =
             format!("Send one Core asset {asset} to {recipient}.\nThe fee address is the payer named to the Core program.");
@@ -762,6 +807,7 @@ pub fn send(
             amount,
             &details,
         )?;
+        asset_recipient(rpc, &recipient, &[wallet.address, *program, mint], false)?;
         flow::dry_run(
             rpc,
             &fee_address,
@@ -863,13 +909,21 @@ pub fn send(
                 &wallet.address,
                 &recipient,
                 receipt,
+                &fee_address,
                 amount,
                 wallet.nonce,
                 expiry,
             )?;
             Ok((
                 vec![ix],
-                withdraw_message(&scope, &recipient.0, amount, wallet.nonce, expiry),
+                withdraw_message(
+                    &scope,
+                    &fee_address.0,
+                    &recipient.0,
+                    amount,
+                    wallet.nonce,
+                    expiry,
+                ),
             ))
         })
     };
@@ -886,6 +940,7 @@ pub fn send(
         recipient.to_string()
     };
     rows.insert(1, ("To", to));
+    rows.insert(0, ("From", wallet.address.to_string()));
     let network = crate::session::network(&rpc.profile);
     let mut approve_send = |cost: &Map<String, Value>| {
         let mut cost = cost.clone();
@@ -967,9 +1022,11 @@ pub fn install_plan(
         None => slot.checked_add(1500).ok_or_else(network)?,
     };
     let scope: [u8; 128] = wallet.scope(program).try_into().unwrap();
-    let (request, plan) = payment_plan(&scope, wallet.nonce, expires, &payments)?;
+    let sponsor = fee_pubkey(payer);
+    let (request, plan) = payment_plan(&scope, &sponsor.0, wallet.nonce, expires, &payments)?;
     let details = plan_json(&plan);
-    let mut description = "Cancel the current payment plan.".to_string();
+    let from = format!("From wallet {}.\n", wallet.address);
+    let mut description = from.clone() + "Cancel the current payment plan.";
     if !payments.is_empty() {
         let total: u128 = payments.iter().map(|(_, a)| *a as u128).sum();
         check_spendable(rpc, wallet, total, Some(121))?;
@@ -980,9 +1037,8 @@ pub fn install_plan(
                 opened.push(*recipient);
             }
         }
-        description =
-            "Install this payment plan. Its payments run in order, each when it is submitted."
-                .into();
+        description = from
+            + "Install this payment plan. Its payments run in order, each when it is submitted.";
         description += &plan_window(expires, slot);
         for item in &plan.payments {
             description += &format!("\nPay {} to {}.", describe_sol(item.amount), item.recipient);
@@ -1006,6 +1062,7 @@ pub fn install_plan(
                 program,
                 &wallet.address,
                 receipt,
+                &sponsor,
                 &plan.authorize_data,
             )],
             request.clone(),
@@ -1234,32 +1291,45 @@ pub fn offline(args: &Args, key: &[u8; 32], profile: &Profile, sign: &mut flow::
     if expires == 0 {
         return refuse("Set --expires to the request's expiry slot.");
     }
+    let Some(sponsor) = args.bytes("sponsor") else {
+        return refuse("Set --sponsor to the fee address that will send the request.");
+    };
+    if sponsor == [0; 32] || sponsor == address || sponsor == program {
+        return refuse(
+            "The sponsor is the fee address that will send the request. Check --sponsor.",
+        );
+    }
     let mut scope = [0u8; 128];
     for (i, part) in [domain, program, address, *key].iter().enumerate() {
         scope[32 * i..32 * i + 32].copy_from_slice(part);
     }
     let nonce = args.number("request").unwrap_or(0);
+    let mut fields = Map::new();
+    fields.insert("sponsor".into(), json!(Pubkey(sponsor).to_string()));
     let (request, extra) = if args.command == "plan" {
-        let (request, plan) = payment_plan(&scope, nonce, expires, &args.payments())?;
+        let (request, plan) = payment_plan(&scope, &sponsor, nonce, expires, &args.payments())?;
         (request, plan_json(&plan))
     } else {
         let recipient = args.bytes("recipient").unwrap();
+        let amount = args.number("amount").unwrap();
+        fields.insert("recipient".into(), json!(Pubkey(recipient).to_string()));
+        fields.insert("amount".into(), json!(amount));
         (
-            withdraw_message(
-                &scope,
-                &recipient,
-                args.number("amount").unwrap(),
-                nonce,
-                expires,
-            ),
+            withdraw_message(&scope, &sponsor, &recipient, amount, nonce, expires),
             Map::new(),
         )
     };
+    fields.insert("request".into(), json!(nonce));
+    fields.insert("last_slot".into(), json!(expires));
+    fields.insert("wallet".into(), json!(Pubkey(address).to_string()));
+    fields.insert("program".into(), json!(Pubkey(program).to_string()));
+    fields.insert("domain".into(), json!(hex(&domain)));
     let (digest, signature) = sign(&request)?;
     let mut out = Map::new();
     out.insert("public_key".into(), json!(hex(key)));
     out.insert("digest".into(), json!(hex(&digest)));
     out.insert("signature".into(), json!(hex(&signature)));
+    out.extend(fields);
     out.extend(extra);
     println!("{}", basalt_net::py_json(&Value::Object(out)));
     Ok(Value::Null)
@@ -1319,6 +1389,38 @@ pub fn wallet_key(key_path: &Path, profile: &Profile) -> Result<WalletKey, Fail>
     Ok((pem, key, address))
 }
 
+/// The refusal when another process holds the wallet's send lock.
+pub const LOCKED: &str =
+    "Another Basalt command is already sending for this wallet. Wait for it to finish.";
+
+/// Takes the wallet's send lock in its state folder, held until the file is dropped; refused at once when another process holds it.
+pub fn wallet_lock(folder: &Path, wallet: &Pubkey) -> Result<std::fs::File, Error> {
+    let path = folder.join(format!("lock-{wallet}"));
+    let failed = |error: std::io::Error| {
+        Error::Invalid(format!(
+            "Could not open the lock file {}: {error}",
+            basalt_base::shown_path(&path)
+        ))
+    };
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true).write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+    }
+    #[cfg(windows)]
+    if std::fs::symlink_metadata(&path).is_ok_and(|meta| !meta.file_type().is_file()) {
+        return Err(failed(std::io::Error::other("expected a regular file")));
+    }
+    let file = options.open(&path).map_err(failed)?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(std::fs::TryLockError::WouldBlock) => Err(Error::Refused(LOCKED.to_string())),
+        Err(std::fs::TryLockError::Error(error)) => Err(failed(error)),
+    }
+}
+
 /// Runs a parsed command.
 pub fn run(args: &Args, profile: &Profile, key_path: Option<PathBuf>, fee_path: &Path) -> Out {
     let network_label = match profile.name {
@@ -1328,11 +1430,22 @@ pub fn run(args: &Args, profile: &Profile, key_path: Option<PathBuf>, fee_path: 
     };
     let command = args.command.as_str();
     let offline_plan = command == "plan" && args.number("request").is_some();
-    if matches!(
+    if command == "plan" && !offline_plan {
+        if args.bytes("sponsor").is_some() {
+            return refuse("Use --sponsor with --request to sign a plan offline.");
+        }
+        if ["domain", "program", "vault"]
+            .iter()
+            .any(|f| args.bytes(f).is_some())
+        {
+            return refuse("Use the selected network to install a plan.");
+        }
+    }
+    let sends = matches!(
         command,
         "send" | "reclaim" | "close-token" | "plan" | "claim"
-    ) && !offline_plan
-    {
+    ) && !offline_plan;
+    if sends {
         if let Some(text) = send_notice(profile)? {
             return refuse(text);
         }
@@ -1344,6 +1457,10 @@ pub fn run(args: &Args, profile: &Profile, key_path: Option<PathBuf>, fee_path: 
         command_text(args, "reclaim", Some(&fee_path.display().to_string()), true),
         rpc_note(args),
     ));
+    flow::stop::shape_with(reclaim_shaped);
+    if let Some(key) = key_path.as_deref() {
+        flow::pending::pending_in(&crate::state_folder(key), profile.name);
+    }
     let key_path = key_path.unwrap_or_default();
     if command == "import" {
         let paths: Vec<PathBuf> = ["path", "path2"]
@@ -1365,6 +1482,18 @@ pub fn run(args: &Args, profile: &Profile, key_path: Option<PathBuf>, fee_path: 
         None
     } else {
         Some(wallet_key(&key_path, profile)?)
+    };
+    let _lock = match (sends, key_path.as_os_str().is_empty()) {
+        (true, false) => {
+            let wallet = args
+                .bytes("wallet")
+                .map(Pubkey)
+                .or(owned.as_ref().map(|owned| owned.2));
+            wallet
+                .map(|wallet| wallet_lock(&crate::state_folder(&key_path), &wallet))
+                .transpose()?
+        }
+        _ => None,
     };
     if let (Some((shown, _)), Some((_, _, address))) = (&args.expect, &owned) {
         same_as_shown(Some(shown), address)?;
@@ -1395,13 +1524,6 @@ pub fn run(args: &Args, profile: &Profile, key_path: Option<PathBuf>, fee_path: 
     if command == "sign" || (command == "plan" && args.number("request").is_some()) {
         let (pem, key, _) = owned.unwrap();
         return offline(args, &key, profile, &mut signer(pem, key));
-    }
-    if command == "plan"
-        && ["domain", "program", "vault"]
-            .iter()
-            .any(|f| args.bytes(f).is_some())
-    {
-        return refuse("Use the selected network to install a plan.");
     }
     let (rpc, program) = basalt_net::open(profile)?;
     let payer = match command {
@@ -1660,7 +1782,7 @@ pub fn ensure_fee_key(rpc: &Rpc, fee_path: &Path) -> Result<SigningKey, Fail> {
     let budget = flow::fee_budget(rpc, &fee_pubkey(&payer))?;
     basalt_keys::save_key(fee_path, basalt_keys::fee_key_json(&payer).as_bytes())?;
     println!(
-        "Created the fee key at {}. Put at least {} lamports on its address {} to pay for one send.",
+        "Created the fee key at {}. Put at least {} lamports on its address {} to pay for one send without a priority fee.",
         fee_path.display(),
         grouped(n(&budget, "minimum")),
         fee_pubkey(&payer)
@@ -1714,6 +1836,7 @@ mod tests {
 
     #[test]
     fn endpoint_note_follows_the_command() {
+        std::env::remove_var("BASALT_RPC");
         let mut args = Args::default();
         args.values
             .insert("network", crate::args::Value::Text("devnet".into()));
@@ -1763,6 +1886,25 @@ mod tests {
                     "This wallet program is the one of {0}. Use --network {0}.",
                     public.name
                 )
+            );
+        }
+    }
+
+    #[test]
+    fn offline_signing_needs_the_sponsor() {
+        for command in ["sign", "plan"] {
+            let mut args = Args {
+                command: command.into(),
+                ..Args::default()
+            };
+            args.values.insert("request", crate::args::Value::Number(1));
+            args.values.insert("expires", crate::args::Value::Number(9));
+            args.values.insert("cancel", crate::args::Value::Flag);
+            let mut sign = |_: &[u8]| -> Result<([u8; 32], Vec<u8>), Error> { panic!("signed") };
+            let fail = offline(&args, &[7; 32], &basalt_net::local(), &mut sign).unwrap_err();
+            assert_eq!(
+                fail.text,
+                "Set --sponsor to the fee address that will send the request."
             );
         }
     }
@@ -1877,7 +2019,7 @@ mod tests {
 
     #[test]
     fn counts_the_accounts_of_the_last_transaction() {
-        assert_eq!(action(&call(60)).unwrap().accounts.len(), 62);
+        assert_eq!(action(&call(60)).unwrap().accounts.len(), 63);
         assert_eq!(
             action(&call(61)).unwrap_err().to_string(),
             "This call needs 65 accounts in one transaction; the limit is 64. Use fewer distinct accounts."
@@ -1887,7 +2029,10 @@ mod tests {
             is_writable: false,
             ..twice.accounts[1]
         });
-        assert_eq!(action(&twice).unwrap_err().to_string(), CONFLICTING);
+        assert_eq!(
+            action(&twice).unwrap_err().to_string(),
+            "The same account appears twice with different signer or writable flags. Give both entries the same flags."
+        );
     }
 
     #[test]
@@ -1958,6 +2103,98 @@ mod mistakes {
             Err(Error::Rpc(format!(
                 "Solana RPC {method}: Invalid param: could not find mint"
             )))
+        }
+    }
+
+    struct Holder(Option<(&'static str, bool)>);
+
+    impl Reader for Holder {
+        fn account(&self, _: &Pubkey) -> Result<Option<Account>, Error> {
+            unreachable!()
+        }
+        fn rpc(&self, _: &str, _: Value) -> Result<Value, Error> {
+            Ok(match self.0 {
+                None => json!({"context": {"slot": 1}, "value": null}),
+                Some((owner, executable)) => json!({"context": {"slot": 1}, "value": {
+                    "data": ["", "base64"], "owner": owner, "lamports": 1, "executable": executable}}),
+            })
+        }
+    }
+
+    #[test]
+    fn one_send_lock_per_wallet() {
+        let dir = std::env::temp_dir().join(format!("basalt-lock-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let wallet = Pubkey([4; 32]);
+        let first = wallet_lock(&dir, &wallet).unwrap();
+        assert_eq!(
+            wallet_lock(&dir, &wallet).unwrap_err(),
+            Error::Refused(LOCKED.to_string())
+        );
+        assert!(wallet_lock(&dir, &Pubkey([5; 32])).is_ok());
+        drop(first);
+        drop(wallet_lock(&dir, &wallet).unwrap());
+        let path = dir.join(format!("lock-{wallet}"));
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), 0);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            assert_eq!(std::fs::metadata(&path).unwrap().mode() & 0o777, 0o600);
+            std::fs::remove_file(&path).unwrap();
+            std::os::unix::fs::symlink(dir.join("elsewhere"), &path).unwrap();
+            assert!(wallet_lock(&dir, &wallet).is_err());
+            assert!(!dir.join("elsewhere").exists());
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn asset_recipients_that_cannot_hold_are_refused() {
+        let (vault, recipient) = (Pubkey([1; 32]), Pubkey([9; 32]));
+        let check = |held: Option<(&'static str, bool)>, address: &Pubkey, core: bool| {
+            asset_recipient(&Holder(held), address, &[vault], core).map_err(|e| e.to_string())
+        };
+        let other = "11111111111111111111111111111111";
+        for address in [
+            vault,
+            basalt_assets::SYSTEM,
+            basalt_assets::TOKEN_2022,
+            basalt_assets::MPL_CORE,
+        ] {
+            assert_eq!(
+                check(None, &address, false).unwrap_err(),
+                "Choose a different recipient address."
+            );
+        }
+        assert_eq!(
+            check(Some((other, true)), &recipient, false).unwrap_err(),
+            "This address is a program account: the network marks it executable. Only that program's authority could move tokens sent there. Choose another recipient."
+        );
+        assert_eq!(
+            check(Some(("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", false)), &recipient, true).unwrap_err(),
+            "This address is a token account or a mint, not a wallet address. Use the address of the wallet that owns it."
+        );
+        for owner in [
+            "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+            flow::SYSVAR,
+            LOADERS[2],
+        ] {
+            assert_eq!(
+                check(Some((owner, false)), &recipient, false).unwrap_err(),
+                "This address cannot receive tokens. Choose another recipient."
+            );
+        }
+        assert_eq!(
+            check(Some((flow::SYSVAR, false)), &recipient, true).unwrap_err(),
+            "This address cannot receive this asset. Choose another recipient."
+        );
+        for held in [
+            None,
+            Some((other, false)),
+            Some(("ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u", false)),
+        ] {
+            assert_eq!(check(held, &recipient, false), Ok(()));
         }
     }
 

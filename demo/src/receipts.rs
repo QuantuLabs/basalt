@@ -36,18 +36,18 @@ fn separation(demo: &mut Demo, key: &SlhKey) -> Result<()> {
     let recipient = Keypair::new().pubkey();
     let r = Receipt::new(payer, "basalt-receipt-C");
     let t = [wallet.address, recipient, r.address, stranger.pubkey()];
-    let digest = wallet.withdrawal_digest(recipient, AMOUNT, 0, EXPIRY);
+    let digest = wallet.withdrawal_digest(r.sponsor, recipient, AMOUNT, 0, EXPIRY);
     let p = key.wallet(&r, &digest)?;
     demo.send("C_create_blank", &[r.create(demo)])?;
     demo.reject_ix("C_advance_before_begin", p.advance(0, 1), InvalidAccountData, &t)?;
-    demo.reject_ix("C_withdraw_blank_receipt", wallet.withdraw(r.address, recipient, AMOUNT, 0, EXPIRY), Custom(1), &t)?;
+    demo.reject_ix("C_withdraw_blank_receipt", wallet.withdraw(r.address, r.sponsor, recipient, AMOUNT, 0, EXPIRY), Custom(1), &t)?;
     demo.send("C_begin", &[p.begin()])?;
     equal(r.stage(demo), Some(1))?;
     for (name, ix) in [("begin", p.begin()), ("advance", p.advance(0, 1)), ("close", r.close())] {
         let other = as_signer(ix.clone(), stranger.pubkey());
         demo.reject(&format!("C_{name}_other_signer"), Tx::v1(&[other]).cosigned(&[&stranger]), InvalidSeeds, &t)?;
         demo.reject_ix(&format!("C_{name}_wrong_seed"), with_seed(ix.clone()), InvalidSeeds, &t)?;
-        demo.reject_ix(&format!("C_{name}_vault_as_receipt"), with_receipt(ix, wallet.address), InvalidAccountData, &t)?;
+        demo.reject_ix(&format!("C_{name}_vault_as_receipt"), with_receipt(ix, wallet.address), InvalidSeeds, &t)?;
     }
     let seed = r.seed.as_bytes();
     for (name, len) in [("0", 0), ("703", LAYER - 1), ("705", LAYER + 1)] {
@@ -71,33 +71,33 @@ fn separation(demo: &mut Demo, key: &SlhKey) -> Result<()> {
     demo.send("C_create_second_blank", &[blank.create(demo)])?;
     let tb = [wallet.address, recipient, r.address, blank.address];
     let as_vault = [
-        ("withdraw", wallet.withdraw(blank.address, recipient, AMOUNT, 0, EXPIRY)),
-        ("authorize", wallet.authorize(blank.address, 0, EXPIRY, &[7; 32])),
+        ("withdraw", wallet.withdraw(blank.address, blank.sponsor, recipient, AMOUNT, 0, EXPIRY)),
+        ("authorize", wallet.authorize(blank.address, blank.sponsor, 0, EXPIRY, &[7; 32])),
         ("claim", wallet.claim(recipient, AMOUNT, 0, &EMPTY)),
-        ("execute", wallet.execute(blank.address, MEMO, 0, EXPIRY, &[], b"x", vec![])),
+        ("execute", wallet.execute(blank.address, blank.sponsor, MEMO, 0, EXPIRY, &[], b"x", vec![])),
     ];
     for (name, ix) in as_vault {
         demo.reject_ix(&format!("C_receipt_as_vault_{name}"), with_vault(ix, r.address), InvalidAccountData, &tb)?;
     }
 
     let other_vault = vault(demo, "C_other", 0xC1, key)?;
-    demo.reject_ix("C_receipt_for_other_vault", other_vault.withdraw(r.address, recipient, AMOUNT, 0, EXPIRY), Custom(1), &[other_vault.address, recipient, r.address])?;
-    demo.reject_ix("C_receipt_for_other_nonce", wallet.withdraw(r.address, recipient, AMOUNT, 1, EXPIRY), InvalidAccountData, &t)?;
+    demo.reject_ix("C_receipt_for_other_vault", other_vault.withdraw(r.address, r.sponsor, recipient, AMOUNT, 0, EXPIRY), Custom(1), &[other_vault.address, recipient, r.address])?;
+    demo.reject_ix("C_receipt_for_other_nonce", wallet.withdraw(r.address, r.sponsor, recipient, AMOUNT, 1, EXPIRY), InvalidAccountData, &t)?;
 
     demo.send("C_begin_restarts_verified", &[p.begin()])?;
     equal(r.stage(demo), Some(1))?;
     equal(&r.data(demo).ok_or("receipt missing")?[..65], &verified[..65].iter().enumerate().map(|(i, b)| if i == 0 { 1 } else { *b }).collect::<Vec<_>>()[..])?;
     demo.send("C_reverify", &[p.advance(0, 5)])?;
-    demo.accept("C_use_verified", Tx::v1(&[p.advance(5, 7), wallet.withdraw(r.address, recipient, AMOUNT, 0, EXPIRY)]), |demo, _| {
+    demo.accept("C_use_verified", Tx::v1(&[p.advance(5, 7), wallet.withdraw(r.address, r.sponsor, recipient, AMOUNT, 0, EXPIRY)]), |demo, _| {
         wallet.check(demo, DEPOSIT - AMOUNT, 1, None)
             .map(|_| Value::Null)
     })?;
-    demo.reject_ix("C_same_receipt_twice", wallet.withdraw(r.address, recipient, AMOUNT, 0, EXPIRY), InvalidAccountData, &t)?;
+    demo.reject_ix("C_same_receipt_twice", wallet.withdraw(r.address, r.sponsor, recipient, AMOUNT, 0, EXPIRY), InvalidAccountData, &t)?;
 
-    let digest = wallet.withdrawal_digest(recipient, AMOUNT, 1, EXPIRY);
+    let digest = wallet.withdrawal_digest(r.sponsor, recipient, AMOUNT, 1, EXPIRY);
     for (name, context) in [("empty", &b""[..]), ("other", &b"Basalt/wallet/1"[..])] {
         key.proof(&r, context, &digest)?.verify(demo, &format!("C_context_{name}"))?;
-        demo.reject_ix(&format!("C_context_{name}_refused"), wallet.withdraw(r.address, recipient, AMOUNT, 1, EXPIRY), Custom(1), &t)?;
+        demo.reject_ix(&format!("C_context_{name}_refused"), wallet.withdraw(r.address, r.sponsor, recipient, AMOUNT, 1, EXPIRY), Custom(1), &t)?;
     }
 
     let rent = demo.rent(RECEIPT_LEN);
@@ -116,7 +116,7 @@ fn separation(demo: &mut Demo, key: &SlhKey) -> Result<()> {
     })?;
     let p1 = key.wallet(&r, &digest)?;
     let rest = p1.stage(demo, "C_recreate_later", vec![], 5, false)?;
-    demo.accept("C_reuse_after_recreate", Tx::v1(&[rest, vec![wallet.withdraw(r.address, recipient, AMOUNT, 1, EXPIRY), r.close()]].concat()), |demo, _| {
+    demo.accept("C_reuse_after_recreate", Tx::v1(&[rest, vec![wallet.withdraw(r.address, r.sponsor, recipient, AMOUNT, 1, EXPIRY), r.close()]].concat()), |demo, _| {
         wallet.check(demo, DEPOSIT - 2 * AMOUNT, 2, None).map(|_| Value::Null)
     })?;
 
@@ -131,12 +131,12 @@ fn separation(demo: &mut Demo, key: &SlhKey) -> Result<()> {
         let a = k.pubkey();
         let ta = [wallet.address, recipient, a];
         if len == RECEIPT_LEN {
-            demo.reject_ix("C_blank93_withdraw", wallet.withdraw(a, recipient, AMOUNT, 2, EXPIRY), Custom(1), &ta)?;
+            demo.reject_ix("C_blank93_withdraw", wallet.withdraw(a, payer, recipient, AMOUNT, 2, EXPIRY), Custom(1), &ta)?;
             demo.reject_ix("C_blank93_begin", with_receipt(p1.begin(), a), InvalidSeeds, &ta)?;
             demo.reject_ix("C_blank93_advance", with_receipt(p1.advance(0, 1), a), InvalidSeeds, &ta)?;
             demo.reject_ix("C_blank93_close", with_receipt(r.close(), a), InvalidSeeds, &ta)?;
         }
-        demo.reject_ix(&format!("C_blank{len}_as_vault"), with_vault(wallet.withdraw(r.address, recipient, AMOUNT, 2, EXPIRY), a), InvalidAccountData, &ta)?;
+        demo.reject_ix(&format!("C_blank{len}_as_vault"), with_vault(wallet.withdraw(r.address, r.sponsor, recipient, AMOUNT, 2, EXPIRY), a), InvalidAccountData, &ta)?;
     }
     let _ = put;
     Ok(())
@@ -165,11 +165,11 @@ fn generic(demo: &mut Demo, key: &SlhKey, probe: bool) -> Result<()> {
     let wallet = vault(demo, "F", 0xF0, key)?;
     let recipient = Keypair::new().pubkey();
     let t = [wallet.address, recipient, r.address];
-    let digest = wallet.withdrawal_digest(recipient, AMOUNT, 0, EXPIRY);
+    let digest = wallet.withdrawal_digest(r.sponsor, recipient, AMOUNT, 0, EXPIRY);
     key.proof(&r, b"Example/session/1", &digest)?.verify(demo, "F_session_receipt")?;
-    demo.reject_ix("F_session_receipt_withdraw", wallet.withdraw(r.address, recipient, AMOUNT, 0, EXPIRY), Custom(1), &t)?;
-    demo.reject_ix("F_session_receipt_authorize", wallet.authorize(r.address, 0, EXPIRY, &[7; 32]), Custom(1), &t)?;
-    demo.reject_ix("F_session_receipt_execute", wallet.execute(r.address, MEMO, 0, EXPIRY, &[], b"x", vec![]), Custom(1), &t)?;
+    demo.reject_ix("F_session_receipt_withdraw", wallet.withdraw(r.address, r.sponsor, recipient, AMOUNT, 0, EXPIRY), Custom(1), &t)?;
+    demo.reject_ix("F_session_receipt_authorize", wallet.authorize(r.address, r.sponsor, 0, EXPIRY, &[7; 32]), Custom(1), &t)?;
+    demo.reject_ix("F_session_receipt_execute", wallet.execute(r.address, r.sponsor, MEMO, 0, EXPIRY, &[], b"x", vec![]), Custom(1), &t)?;
 
     if !probe {
         demo.skip("F_probe_program", "probe ELF not provided");

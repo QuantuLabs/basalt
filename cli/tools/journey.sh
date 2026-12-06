@@ -154,7 +154,7 @@ if [ "$NETWORK" = local ]; then HINT='basalt --local new'; else HINT="basalt --n
 grep -qF "Run $HINT to create your wallet." "$WORK/guided-start.out" || fail "no hint to create the wallet"
 [ ! -e "$HOME/.basalt" ] || fail "the guided start created files"
 step new 0 "$BASALT" "${NET[@]}" new
-[ -f "$HOME/.basalt/key.pem" ] || fail "no wallet key"
+[ -f "$HOME/.basalt/wallets/wallet-1.pem" ] || fail "no wallet key"
 VAULT=$("$BASALT" "${NET[@]}" address)
 rent() { netpy rpc getMinimumBalanceForRentExemption "[$1]"; }
 
@@ -248,6 +248,7 @@ step plan 0 "$BASALT" "${NET[@]}" plan --yes --pay "$P1:$PAY1" --pay "$P2:$PAY2"
 CLAIMS=$(grep -E ' claim [1-9A-HJ-NP-Za-km-z]+ [0-9]+ --request' "$WORK/plan.out" |
   sed 's/.* claim //' || true)
 [ "$(echo "$CLAIMS" | wc -l | tr -d ' ')" = 2 ] || fail "plan printed no claims"
+grep -q "^From wallet [1-9A-HJ-NP-Za-km-z]*\.$" "$WORK/plan.out" || fail "plan does not name the paying wallet"
 FIRST=$(echo "$CLAIMS" | sed -n 1p)
 SECOND=$(echo "$CLAIMS" | sed -n 2p)
 step claim-1 0 "$BASALT" "${NET[@]}" claim $FIRST --yes
@@ -282,6 +283,8 @@ while kill -0 "$PID" 2>/dev/null && ! grep -q '^2/3' "$WORK/interrupted.out"; do
 kill -9 "$PID" 2>/dev/null || true
 wait "$PID" 2>/dev/null || true
 grep -q '^2/3' "$WORK/interrupted.out" || fail "the send finished before it could be stopped"
+# The stop came before the last step left, so no pending send file is written.
+[ ! -e "$HOME/.basalt/pending-$VAULT" ] || fail "a pending send file after a stop before the last step"
 echo - > "$WORK/label"
 # A step sent just before the stop can still land: wait until the fee address history stops changing.
 history > "$WORK/settled.txt"
@@ -322,8 +325,9 @@ echo "fee address: $BEFORE before the stopped send; computed $EXPECTED = $BEFORE
 
 # Back up, remove the keys, import them from the backup: same wallet address, same balances.
 ASSETS_BEFORE=$("$BASALT" "${NET[@]}" assets 2>&1)
-rm -rf "$WORK/backup" && cp -Rp "$HOME/.basalt" "$WORK/backup"
-rm -f "$HOME/.basalt/key.pem" "$HOME/.basalt/fees.json"
+rm -rf "$WORK/backup" && mkdir "$WORK/backup"
+cp -p "$HOME/.basalt/wallets/wallet-1.pem" "$WORK/backup/key.pem" && cp -p "$HOME/.basalt/fees.json" "$WORK/backup/fees.json"
+rm -f "$HOME/.basalt/wallets/wallet-1.pem" "$HOME/.basalt/fees.json"
 step import 0 "$BASALT" "${NET[@]}" import "$WORK/backup"
 [ "$("$BASALT" "${NET[@]}" address)" = "$VAULT" ] || fail "another wallet address after the import"
 [ "$("$BASALT" "${NET[@]}" assets 2>&1)" = "$ASSETS_BEFORE" ] || fail "other balances after the import"
@@ -391,6 +395,7 @@ if [ "$NETWORK" != local ]; then
   step send-back 0 "$BASALT" "${NET[@]}" send "$FUNDER" "$(awk -v l="$BACK" 'BEGIN { printf "%.9f", l / 1e9 }')" --yes
   [ "$(lamports "$VAULT")" = "$KEEP" ] || fail "the wallet kept $(lamports "$VAULT"), expected its rent $KEEP"
   chain finalized $(cat "$WORK/send-back.sigs") >/dev/null || fail "the send back is not finalized without error"
+  [ ! -e "$HOME/.basalt/pending-$VAULT" ] || fail "the pending send file is still there after the send back"
   echo - > "$WORK/label"
   for name in r1 r2 p1 p2; do
     [ "$(lamports "$(solana-keygen pubkey "$WORK/$name.json")")" = 0 ] ||

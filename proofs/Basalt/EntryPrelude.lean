@@ -24,14 +24,14 @@ theorem account_count_eq (count : Usize) :
       ok (if 0 < count.val ∧ count.val ≤ 64 then .Ok () else
         .Err basalt.solana_program_error.ProgramError.InvalidArgument) := by
   unfold basalt.entry.account_count basalt.entry.MAX_ACCOUNTS
-  simp only [basalt_core.MAX_CPI_ACCOUNTS]
-  have hadd : 3#usize + 61#usize = ok 64#usize := by
-    have hs : 3#usize + 61#usize ⦃ r => r = 64#usize ⦄ := by
+  simp only [basalt.entry.MAX_FURTHER_ACCOUNTS]
+  have hadd : 4#usize + 60#usize = ok 64#usize := by
+    have hs : 4#usize + 60#usize ⦃ r => r = 64#usize ⦄ := by
       apply spec_mono (UScalar.add_spec (by scalar_tac))
       intro r hr
       apply UScalar.eq_of_val_eq
       simpa using hr
-    cases he : 3#usize + 61#usize <;> simp_all
+    cases he : 4#usize + 60#usize <;> simp_all
   rw [hadd]
   simp only [bind_ok]
   by_cases hz : count = 0#usize

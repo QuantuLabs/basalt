@@ -121,11 +121,11 @@ theorem authorize_edits (s out : Slice U8) (v : Vault)
 /-- The parser, account loader, signed-message result, authorization decision and encoder
 observations suffice for a successful public plan handler. -/
 theorem complete {n : Nat} {w : Shell.World n} {l : Shell.Ledger n} {slot : U64}
-    {v p : Shell.Ref n} (x : Shell.Authorized w l slot v p) :
-    Shell.walletAuthorize w l slot v p x.fields = .ok x := by
+    {v p sponsor : Shell.Ref n} (x : Shell.Authorized w l slot v p sponsor) :
+    Shell.walletAuthorize w l slot v p sponsor x.fields = .ok x := by
   unfold Shell.walletAuthorize
   simp only [Shell.observe_of_ok x.parsed, Bind.bind, Except.bind]
-  simp only [Shell.check, dite_eq_left x.writable, Shell.load_complete x.loaded,
+  simp only [Shell.check, dite_eq_left x.writable, dite_eq_left x.sponsorSigner, Shell.load_complete x.loaded,
     Shell.extracted_ok x.message_eq, Shell.observe_of_ok x.signed_eq,
     Shell.decision_ok x.decision_eq, Shell.store_ok x.encode_eq]
   rfl
@@ -147,15 +147,16 @@ theorem clear_base (s : Slice U8) (size : s.length = 81) :
 public and extracted dispatch. Every other complete runtime record survives the instruction. -/
 theorem proc_instruction {W : World} {before after : TxState} {f : Frame}
     (unique : before.keys.Nodup) (program : before.key f.programIdx ≠ Ids.systemProgram)
-    {l : Shell.Ledger before.keys.length} (v p : Shell.Ref before.keys.length)
+    {l : Shell.Ledger before.keys.length} (v p sponsor : Shell.Ref before.keys.length)
     (refs : Slice (Shell.Ref before.keys.length)) (wire : Slice U8)
-    (roles : refs.val = [v,p]) (wireEq : wire.val = shellBytes f.data)
-    (frame : f.accounts = [instrAcct v,instrAcct p]) (different : v.idx ≠ p.idx)
+    (roles : refs.val = [v,p,sponsor]) (wireEq : wire.val = shellBytes f.data)
+    (frame : f.accounts = [instrAcct v,instrAcct p,instrAcct sponsor]) (distinct : ([v.idx,p.idx,sponsor.idx]).Nodup)
     (x : Shell.Authorized (shellWorld W before.keys unique (before.key f.programIdx) program)
-      l (word64 W.sysvars.clock.slot) v p)
+      l (word64 W.sysvars.clock.slot) v p sponsor)
     (tag : shellBytes f.data = 2#u8 :: x.fields)
-    (rep : Represents (shellWorld W before.keys unique (before.key f.programIdx) program) l before)
-    (coherent : IndexCoherent before) (copied : W.prof.memConfig = .L)
+    (rep : Represents (shellWorld W before.keys unique (before.key f.programIdx) program) l
+      (instructionEntry before))
+    (copied : W.prof.memConfig = .L)
     (events : Emits W before f .first (edits (l v.idx).data x.next))
     (ran : ProcInstr W before f (.ok after))
     (callee : Shell.Callee before.keys.length)
@@ -163,30 +164,34 @@ theorem proc_instruction {W : World} {before after : TxState} {f : Frame}
       (before.key f.programIdx) program) callee) :
     let w := shellWorld W before.keys unique (before.key f.programIdx) program
     let slot := word64 W.sysvars.clock.slot
-    Shell.walletAuthorize w l slot v p x.fields = .ok x ∧
+    let entry := instructionEntry before
+    Shell.walletAuthorize w l slot v p sponsor x.fields = .ok x ∧
       Returned w oracle l x.ledger slot refs wire ∧
       Represents w x.ledger after ∧
-      after.acct v.idx.val = {before.acct v.idx.val with data := Slh.bytes x.data.val} ∧
+      after.acct v.idx.val = {entry.acct v.idx.val with data := Slh.bytes x.data.val} ∧
       (after.acct v.idx.val).data.length =
-        (if x.next.extended && decide ((before.acct v.idx.val).data.length = 81)
-         then 121 else (before.acct v.idx.val).data.length) ∧
-      ∀ i, i ≠ v.idx.val → after.acct i = before.acct i := by
+        (if x.next.extended && decide ((entry.acct v.idx.val).data.length = 81)
+         then 121 else (entry.acct v.idx.val).data.length) ∧
+      ∀ i, i ≠ v.idx.val → after.acct i = entry.acct i := by
   let w := shellWorld W before.keys unique (before.key f.programIdx) program
   let slot := word64 W.sysvars.clock.slot
   obtain ⟨safe,bytes⟩ := authorize_edits _ _ _ x.encode_eq
+  obtain ⟨written, runEntry⟩ := instruction_entry ran
   obtain ⟨represented,target,others⟩ :=
-    proc_records .first v p frame different rep coherent copied _ _ safe bytes events ran
+    proc_records_three v p sponsor frame (by simpa [frame,instrAcct, Fin.val_inj] using distinct)
+      rep (writeIxSysvarIndex_coherent written) copied _ _ safe bytes
+      (by simpa only [Emits, push_instructionEntry] using events) runEntry
   have size := (Shell.store_readback _ _ _ _ true x.loaded.decoded x.encode_eq
     (Basalt.wallet_authorize_base _ _ _ _ _ _ _ _ x.decision_eq)).2
-  have distinct : ([v,p].map Shell.Ref.idx).Nodup := by simpa using different
-  have bound : 0 < ([v,p] : List (Shell.Ref before.keys.length)).length ∧
-      ([v,p] : List (Shell.Ref before.keys.length)).length ≤ Shell.maxAccounts := by
+  have refsDistinct : ([v,p,sponsor].map Shell.Ref.idx).Nodup := by simpa using distinct
+  have bound : 0 < ([v,p,sponsor] : List (Shell.Ref before.keys.length)).length ∧
+      ([v,p,sponsor] : List (Shell.Ref before.keys.length)).length ≤ Shell.maxAccounts := by
     simp only [List.length_cons,List.length_nil]
     decide
   refine ⟨complete x, from_dispatch ?_, represented, target, ?_, others⟩
   · rw [roles,wireEq,tag]
     simp only [Shell.dispatch,Shell.run,Shell.route,Shell.check,dite_eq_left bound,
-      dite_eq_left distinct,show (2#u8).val = 2 from rfl,complete x,
+      dite_eq_left refsDistinct,show (2#u8).val = 2 from rfl,complete x,
       Shell.Success.ledger,Bind.bind,Except.bind,pure,Except.pure]
   · rw [target,(rep.cell v.idx).data]
     cases ext : x.next.extended <;> simpa [ext,Slh.bytes,Slice.length] using size

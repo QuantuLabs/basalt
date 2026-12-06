@@ -16,6 +16,7 @@ open Aeneas Aeneas.Std basalt_core
 
 namespace Basalt.Shell.Fixture
 
+/-- The raw nominal initialize instruction produces the expected initialized ledger. -/
 theorem nominal_initialize :
     dispatch (world withdrawBytes) unchangedCallee unusedOracle initial 90#u64
       [sponsorRef, vaultRef, systemRef] initializeData = .ok initializedLedger := by
@@ -29,7 +30,7 @@ theorem nominal_initialize :
   unfold «initialize»
   rw [observe_of_ok initialize_fields]
   dsimp only [Bind.bind, Except.bind]
-  simp [observe, check, world, sponsorRef, vaultRef, systemRef, empty, Slice.length,
+  simp [observe, check, World.rent, world, sponsorRef, vaultRef, systemRef, empty, Slice.length,
     nzD, nzK, fromOption, topup, initTransfer, initAllocate, initAssign, Initialized.ledger, Initialized.payerCell, Initialized.vaultCell,
     initializedLedger, Bind.bind, Except.bind, pure, Except.pure]
   change put (put initial 0 (initial 0)) 1 _ = put initial 1 _

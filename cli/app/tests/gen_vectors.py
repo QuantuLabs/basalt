@@ -22,12 +22,13 @@ CASES = [
     ["sign", "--amount", "0"], ["plan", "--pay", "abc"], ["plan", "--pay", A + ":0"], ["plan", "--domain", "12"],
     ["reclaim", A, "-1"], ["reclaim", A, "1", "2"], ["close-token"], ["address", "--verbose", "--devnet", "x"],
     ["send", "--asset"], ["--local", "--fees"], ["send", "--", A, "5"], ["send", A, "--nonce", "1"],
-    ["sign", "--nonce", "x"], ["claim", "--wallet", "bad"], ["-x"], ["--help", "bogus"],
+    ["sign", "--nonce", "x"], ["sign", "--sponsor", "bad"], ["plan", "--cancel", "--sponsor", "x"], ["claim", "--wallet", "bad"], ["-x"], ["--help", "bogus"],
 ]
 
 
 def run(argv):
-    env = {"PATH": os.environ["PATH"], "HOME": "/nonexistent-basalt-home", "LANG": "C.UTF-8", "COLUMNS": "80"}
+    env = {"PATH": os.environ["PATH"], "HOME": "/nonexistent-basalt-home", "LANG": "C.UTF-8", "COLUMNS": "80",
+           "BASALT_RPC": "http://127.0.0.1:9"}
     done = subprocess.run(["/usr/local/bin/python3", "./basalt", *argv], cwd=ROOT, env=env,
                           stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
     return {"argv": argv, "stdout": done.stdout.decode(), "stderr": done.stderr.decode(), "exit_code": done.returncode}

@@ -3,11 +3,11 @@
 use crate::args::{Args, Value};
 use crate::{expand, run_main};
 
-/// The wallet key path used when nothing is chosen: `BASALT_KEY`, else `~/.basalt/key.pem`.
+/// The wallet key path used when nothing is chosen: `BASALT_KEY`, else the default wallet key, else the wallets folder.
 pub fn default_key() -> std::path::PathBuf {
     match std::env::var("BASALT_KEY") {
         Ok(path) if !path.is_empty() => expand(&path),
-        _ => expand("~/.basalt/key.pem"),
+        _ => crate::default_key("assets").unwrap_or_else(|_| expand("~/.basalt/wallets")),
     }
 }
 
@@ -40,7 +40,7 @@ pub fn start(options: Vec<String>) -> i32 {
 /// The paragraph shown before a wallet exists.
 pub fn intro(key: &std::path::Path) -> String {
     format!(
-        "No wallet key yet. Basalt creates a wallet key at {} and a fee key next to it that pays the network fees of your sends. Nothing is sent to the network.",
+        "No wallet key yet. Basalt creates a wallet key at {} and a fee key in ~/.basalt that pays the network fees of your sends. Nothing is sent to the network.",
         key.display()
     )
 }

@@ -49,9 +49,6 @@
   ]
  ],
  "outcome": {
-  "error": {
-   "kind": "ValueError",
-   "text": "Basalt is unavailable at 7VDNjuhymdWkPh1isgKCw36ESFCKf6uieAyzbVJWiyxs on this network. Check the deployment."
-  }
+  "ok": null
  }
 }

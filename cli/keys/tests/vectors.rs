@@ -249,9 +249,9 @@ fn export_for_openssl() {
 
 fn rebind(message: &[u8], key: &[u8; 32]) -> Vec<u8> {
     let tag = [
-        &b"Basalt/withdraw/2"[..],
-        b"Basalt/plan/2",
-        b"Basalt/execute/2",
+        &b"Basalt/withdraw/3"[..],
+        b"Basalt/plan/3",
+        b"Basalt/execute/3",
     ]
     .into_iter()
     .find(|t| message.starts_with(t))

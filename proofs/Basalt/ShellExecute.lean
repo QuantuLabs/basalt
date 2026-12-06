@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Lean Colada Engine Contributors
 -/
 import Basalt.ShellLoad
+import Basalt.ShellAuth
 import Basalt.Helpers
 
 /-! # Signed invocation account model
@@ -144,7 +145,8 @@ theorem resolved_flags (f : MetaFlag count byte) (r : ResolvedMeta accounts coun
 
 /-- The maximum of 61 CPI account entries used by execute. -/
 @[simp] abbrev maxCpiAccounts : Nat := 61
-/-- The three fixed references plus the maximum CPI account count. -/
+/-- Execute accepts four fixed outer references and up to 60 further accounts. Its CPI limit is 61
+entries. -/
 @[simp] abbrev maxAccounts : Nat := 3 + maxCpiAccounts
 
 /-- The model’s two account limits equal the extracted CPI bound and the six-bit account index
@@ -163,6 +165,59 @@ structure ExecuteFields where
   data : Bytes
   bounded : count.val ≤ maxCpiAccounts
   length : metas.length = count.val
+
+/-- Resolved addresses paired in call order with the flag bytes used by the signed encoder. -/
+def executeEntries (w : World n) {accounts : List (Ref n)} {count : Usize} {bs : Bytes}
+    (flags : FlagReads count bs) (resolved : MetaReads accounts count bs) : List (Addr × U8) :=
+  match flags, resolved with
+  | .nil, .nil => []
+  | .cons f fs, .cons r rs => (w.addr r.outer.idx, f.flag) :: executeEntries w fs rs
+
+/-- At equal entry lengths each 32-byte address and its flag are recovered before the call data. -/
+private theorem execute_suffix_injective {w : World n} {w' : World n'}
+    {accounts : List (Ref n)} {accounts' : List (Ref n')} {count count' : Usize}
+    {bs bs' data data' : Bytes}
+    (fs : FlagReads count bs) (rs : MetaReads accounts count bs)
+    (fs' : FlagReads count' bs') (rs' : MetaReads accounts' count' bs')
+    (lengths : bs.length = bs'.length)
+    (equal : executeSuffix w fs rs ++ data = executeSuffix w' fs' rs' ++ data') :
+    executeEntries w fs rs = executeEntries w' fs' rs' ∧ data = data' := by
+  induction fs generalizing bs' with
+  | nil =>
+    cases rs
+    cases fs' with
+    | nil => cases rs'; exact ⟨rfl, equal⟩
+    | cons => simp at lengths
+  | cons f fs ih =>
+    cases rs with
+    | cons r rs =>
+      cases fs' with
+      | nil => simp at lengths
+      | cons f' fs' =>
+        cases rs' with
+        | cons r' rs' =>
+          simp only [executeSuffix, List.append_assoc, List.singleton_append] at equal
+          obtain ⟨addr, rest⟩ := List.append_inj equal (by simp)
+          obtain ⟨flag, tail⟩ := List.cons.inj rest
+          obtain ⟨entries, bytes⟩ := ih rs fs' rs' (Nat.succ.inj lengths) tail
+          exact ⟨by simp only [executeEntries, array_val_injective addr, flag, entries], bytes⟩
+
+/-- Equal complete execute preimages determine the ordered address/flag entries and call data. -/
+theorem execute_fields_injective {w : World n} {w' : World n'}
+    {accounts : List (Ref n)} {accounts' : List (Ref n')} {outer outer' : Usize}
+    {q q' : ExecuteFields} {s s' : Scope} {sp sp' target target' : Addr}
+    {header header' : Aeneas.Std.Array U8 225#usize}
+    (hx : execute_header s sp q.nonce q.expiry target q.count = .ok header)
+    (hy : execute_header s' sp' q'.nonce q'.expiry target' q'.count = .ok header')
+    (fs : FlagReads outer q.metas.val) (rs : MetaReads accounts outer q.metas.val)
+    (fs' : FlagReads outer' q'.metas.val) (rs' : MetaReads accounts' outer' q'.metas.val)
+    (equal : header.val ++ executeSuffix w fs rs ++ q.data =
+      header'.val ++ executeSuffix w' fs' rs' ++ q'.data) :
+    executeEntries w fs rs = executeEntries w' fs' rs' ∧ q.data = q'.data := by
+  obtain ⟨_, _, _, _, _, count, suffix⟩ :=
+    execute_preimage_injective hx hy (by simpa only [List.append_assoc] using equal)
+  exact execute_suffix_injective fs rs fs' rs'
+    (q.length.trans ((congrArg UScalar.val count).trans q'.length.symm)) suffix
 
 /-- Rust 358–367: two words, count byte, count bound, and checked split. -/
 def readExecute (fields : Bytes) : Res ExecuteFields := do
@@ -221,22 +276,22 @@ theorem execute_decode (loaded : Loaded w l i) (next : Vault) (nonce expiry slot
 
 /-- Evidence of a successful modeled execute, including the invocation and post-call checks. -/
 structure Executed (w : World n) (callee : Callee n) (l : Ledger n) (slot : U64)
-    (vault receipt target : Ref n) (extras : List (Ref n)) (fields : Bytes) where
+    (vault receipt target sponsor : Ref n) (extras : List (Ref n)) (fields : Bytes) where
   request : ExecuteFields
   parsed : readExecute fields = .ok request
   accountCount : Usize
-  accountCount_eq : accountCount.val = (vault :: receipt :: target :: extras).length
+  accountCount_eq : accountCount.val = (vault :: receipt :: target :: sponsor :: extras).length
   uniform : basalt_core.uniform request.metas = .ok true
   writable : vault.writable = true
-  executable : (l target.idx).executable = true
+  sponsorSigner : sponsor.signer = true
   otherProgram : w.addr target.idx ≠ w.program
   loaded : Loaded w l vault.idx
-  header : Aeneas.Std.Array U8 193#usize
-  header_eq : basalt_core.execute_header loaded.scope request.nonce request.expiry
+  header : Aeneas.Std.Array U8 225#usize
+  header_eq : basalt_core.execute_header loaded.scope (w.addr sponsor.idx) request.nonce request.expiry
     (w.addr target.idx) request.count = .ok header
   flags : FlagReads accountCount request.metas.val
-  signedMetas : MetaReads (vault :: receipt :: target :: extras) accountCount request.metas.val
-  signedMetas_eq : resolveMetas (vault :: receipt :: target :: extras) accountCount request.metas.val = .ok signedMetas
+  signedMetas : MetaReads (vault :: receipt :: target :: sponsor :: extras) accountCount request.metas.val
+  signedMetas_eq : resolveMetas (vault :: receipt :: target :: sponsor :: extras) accountCount request.metas.val = .ok signedMetas
   signature : Bool
   receipt_eq : signed w (l receipt.idx) loaded.record.key
     (header.val ++ executeSuffix w flags signedMetas ++ request.data) = .ok signature
@@ -246,36 +301,36 @@ structure Executed (w : World n) (callee : Callee n) (l : Ledger n) (slot : U64)
   store_eq : basalt_core.encode (l vault.idx).data next = .ok (true, stored)
   decoded : basalt_core.decode stored = .ok (some { loaded.record with
     nonce := next.nonce, extended := next.extended, head := next.head, expiry := next.expiry })
-  callMetas : MetaReads (vault :: receipt :: target :: extras) accountCount request.metas.val
-  callMetas_eq : resolveMetas (vault :: receipt :: target :: extras) accountCount request.metas.val = .ok callMetas
+  callMetas : MetaReads (vault :: receipt :: target :: sponsor :: extras) accountCount request.metas.val
+  callMetas_eq : resolveMetas (vault :: receipt :: target :: sponsor :: extras) accountCount request.metas.val = .ok callMetas
   invoked : Invoked w callee
     ⟨target.idx, vault.idx, loaded.record.domain, loaded.record.key, loaded.record.bump,
       callMetas.entries, request.data⟩ (executeStored l vault.idx stored)
   held_eq : basalt_core.held (l vault.idx).lamports (invoked.ledger vault.idx).lamports = .ok (.Ok ())
 
 variable {n : Nat} {w : World n} {callee : Callee n} {l : Ledger n} {slot : U64}
-  {vault receipt target : Ref n} {extras : List (Ref n)} {fields : Bytes}
+  {vault receipt target sponsor : Ref n} {extras : List (Ref n)} {fields : Bytes}
 
 /-- The ledger returned after execute has applied its account updates. -/
-def Executed.ledger (x : Executed w callee l slot vault receipt target extras fields) : Ledger n :=
+def Executed.ledger (x : Executed w callee l slot vault receipt target sponsor extras fields) : Ledger n :=
   x.invoked.ledger
 
 /-- The execute certificate records the signed message, ordered invocation and post-call balance. -/
 def walletExecute (w : World n) (callee : Callee n) (oracle : Oracle w callee)
-    (l : Ledger n) (slot : U64) (vault receipt target : Ref n)
+    (l : Ledger n) (slot : U64) (vault receipt target sponsor : Ref n)
     (extras : List (Ref n)) (fields : Bytes)
-    (dispatchBound : (vault :: receipt :: target :: extras).length ≤ maxAccounts) :
-    Res (Executed w callee l slot vault receipt target extras fields) := do
+    (dispatchBound : (vault :: receipt :: target :: sponsor :: extras).length ≤ maxAccounts) :
+    Res (Executed w callee l slot vault receipt target sponsor extras fields) := do
   let request ← observe (readExecute fields)
   let u ← extracted (basalt_core.uniform request.val.metas)
   let hu ← check (u.val = true) .argument
   let writable ← check (vault.writable = true) .argument
-  let executable ← check ((l target.idx).executable = true) .program
   let other ← check (w.addr target.idx ≠ w.program) .program
+  let sponsorSigner ← check (sponsor.signer = true) .signer
   let loaded ← load w l vault.idx
-  let header ← extracted (basalt_core.execute_header loaded.scope request.val.nonce
+  let header ← extracted (basalt_core.execute_header loaded.scope (w.addr sponsor.idx) request.val.nonce
     request.val.expiry (w.addr target.idx) request.val.count)
-  let accounts := vault :: receipt :: target :: extras
+  let accounts := vault :: receipt :: target :: sponsor :: extras
   let accountCount := Usize.ofNat accounts.length (dispatchBound.trans (by change 64 ≤ _; scalar_tac))
   have accountCountEq : accountCount.val = accounts.length := by simp [accountCount]
   let flags ← readFlags accountCount request.val.metas.val
@@ -294,7 +349,7 @@ def walletExecute (w : World n) (callee : Callee n) (oracle : Oracle w callee)
     request := request.val, parsed := request.property,
     accountCount, accountCount_eq := accountCountEq,
     uniform := u.property.trans (congrArg Aeneas.Std.Result.ok hu.down),
-    writable := writable.down, executable := executable.down, otherProgram := other.down,
+    writable := writable.down, sponsorSigner := sponsorSigner.down, otherProgram := other.down,
     loaded, header := header.val, header_eq := header.property,
     flags, signedMetas := signedMetas.val, signedMetas_eq := signedMetas.property,
     signature := signature.val, receipt_eq := signature.property,
@@ -309,32 +364,34 @@ def walletExecute (w : World n) (callee : Callee n) (oracle : Oracle w callee)
   }
 
 /-- Equality follows from the actual repeated resolver equations, without a repeated guard. -/
-theorem Executed.same_resolution (x : Executed w callee l slot vault receipt target extras fields) :
+theorem Executed.same_resolution (x : Executed w callee l slot vault receipt target sponsor extras fields) :
     x.signedMetas = x.callMetas :=
   Except.ok.inj (x.signedMetas_eq.symm.trans x.callMetas_eq)
 
-theorem Executed.conservation (x : Executed w callee l slot vault receipt target extras fields) :
+/-- A successful execute conserves total ledger lamports. -/
+theorem Executed.conservation (x : Executed w callee l slot vault receipt target sponsor extras fields) :
     total x.ledger = total l :=
   x.invoked.permitted.conserved.trans (executeStored_total ..)
 
 /-- This conclusion uses the post-CPI held call, independently of cell ownership. -/
-theorem Executed.nondecrease (x : Executed w callee l slot vault receipt target extras fields) :
+theorem Executed.nondecrease (x : Executed w callee l slot vault receipt target sponsor extras fields) :
     (l vault.idx).lamports.val ≤ (x.ledger vault.idx).lamports.val :=
   (Basalt.held_ok_iff ..).mp x.held_eq
 
 /-- A permitted callee cannot debit any account owned by Basalt. -/
-theorem Executed.owned_nondecrease (x : Executed w callee l slot vault receipt target extras fields)
+theorem Executed.owned_nondecrease (x : Executed w callee l slot vault receipt target sponsor extras fields)
     (i : Fin n) (owned : (l i).owner = w.program) :
     (l i).lamports.val ≤ (x.ledger i).lamports.val := by
   simpa only [Executed.ledger, executeStored_lamports] using
     (x.invoked.permitted.owned x.otherProgram i ((executeStored_owner ..).trans owned)).2.2
 
-theorem Executed.core_facts (x : Executed w callee l slot vault receipt target extras fields) :
+/-- The successful execution certificate satisfies the extracted core execute-success facts. -/
+theorem Executed.core_facts (x : Executed w callee l slot vault receipt target sponsor extras fields) :
     Basalt.WalletExecuteFacts x.loaded.vault x.request.nonce x.request.expiry slot x.signature x.next :=
   Basalt.wallet_execute_success _ _ _ _ _ _ x.core_eq
 
 /-- Basalt-owned bytes after store cannot be changed by this distinct target. -/
-theorem Executed.basalt_preserved (x : Executed w callee l slot vault receipt target extras fields)
+theorem Executed.basalt_preserved (x : Executed w callee l slot vault receipt target sponsor extras fields)
     (i : Fin n) (owned : (l i).owner = w.program) :
     (x.ledger i).owner = w.program ∧
       (x.ledger i).data = (executeStored l vault.idx x.stored i).data := by
@@ -342,33 +399,35 @@ theorem Executed.basalt_preserved (x : Executed w callee l slot vault receipt ta
   exact ⟨h.1.trans ((executeStored_owner ..).trans owned), h.2.1⟩
 
 /-- The receipt equation binds the same resolved addresses that are passed to CPI. -/
-theorem Executed.signed_invocation (x : Executed w callee l slot vault receipt target extras fields) :
+theorem Executed.signed_invocation (x : Executed w callee l slot vault receipt target sponsor extras fields) :
     signed w (l receipt.idx) x.loaded.record.key
       (x.header.val ++ executeSuffix w x.flags x.callMetas ++ x.request.data) = .ok true := by
   rw [← x.same_resolution]
   exact x.receipt_eq.trans (congrArg Except.ok x.core_facts.authorized)
 
-theorem Executed.vault_data (x : Executed w callee l slot vault receipt target extras fields) :
+/-- The successful execute output retains the stored vault bytes despite the permitted CPI. -/
+theorem Executed.vault_data (x : Executed w callee l slot vault receipt target sponsor extras fields) :
     (x.ledger vault.idx).data = x.stored := by
   have h := (x.basalt_preserved vault.idx x.loaded.owned).2
   simpa only [executeStored, put_here] using h
 
 /-- The final ledger decodes the advanced nonce and cleared plan, preserving domain/key/bump. -/
-theorem Executed.decoder (x : Executed w callee l slot vault receipt target extras fields) :
+theorem Executed.decoder (x : Executed w callee l slot vault receipt target sponsor extras fields) :
     basalt_core.decode (x.ledger vault.idx).data = .ok (some { x.loaded.record with
       nonce := x.next.nonce, extended := x.next.extended,
       head := x.next.head, expiry := x.next.expiry }) := by
   rw [x.vault_data]
   exact x.decoded
 
-theorem Executed.basalt_other (x : Executed w callee l slot vault receipt target extras fields)
+/-- During a permitted execute, any other Basalt-owned account retains owner and bytes. -/
+theorem Executed.basalt_other (x : Executed w callee l slot vault receipt target sponsor extras fields)
     (i : Fin n) (owned : (l i).owner = w.program) (other : i ≠ vault.idx) :
     (x.ledger i).owner = (l i).owner ∧ (x.ledger i).data = (l i).data := by
   have h := x.basalt_preserved i owned
   exact ⟨h.1.trans owned.symm, by simpa only [executeStored, put_other _ _ _ _ other] using h.2⟩
 
 /-- Unpassed and read-only cells are unchanged by CPI; store affects only the vault. -/
-theorem Executed.unchanged (x : Executed w callee l slot vault receipt target extras fields)
+theorem Executed.unchanged (x : Executed w callee l slot vault receipt target sponsor extras fields)
     (i : Fin n) (other : i ≠ vault.idx)
     (unwritten : ¬ (Call.writes
       ⟨target.idx, vault.idx, x.loaded.record.domain, x.loaded.record.key,

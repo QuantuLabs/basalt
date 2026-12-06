@@ -34,10 +34,10 @@ structure State (n : Nat) where
   balances : Fin n → U64
 /-- The four wallet actions admitted by the sequence semantics. -/
 inductive Request (n : Nat) where
-  | withdraw (recipient : Fin n) (amount nonce expiry : U64) (signature : List U8)
-  | authorize (nonce expiry : U64) (head : Address) (signature : List U8)
+  | withdraw (sponsor : Address) (recipient : Fin n) (amount nonce expiry : U64) (signature : List U8)
+  | authorize (sponsor : Address) (nonce expiry : U64) (head : Address) (signature : List U8)
   | claim (recipient : Fin n) (amount nonce : U64) (next : Address)
-  | execute (nonce expiry : U64) (target : Address) (count : U8)
+  | execute (sponsor : Address) (nonce expiry : U64) (target : Address) (count : U8)
       (suffix signature : List U8)
 /-- Ledger balance and rent are obtained from state, never from untrusted payment fields. -/
 def payment (c : Context n) (s : State n) (i : Fin n) (amount nonce : U64) : Payment :=
@@ -51,15 +51,15 @@ def vaultState (s : State n) (v : Vault) : State n := ⟨v, s.balances⟩
 execution suffix, then returns the projected wallet and recipient update or a refusal before
 external CPI effects. -/
 def attempt (c : Context n) (s : State n) (slot : U64) : Request n → Result (Option (State n))
-  | .withdraw i amount nonce expiry signature => do
-    let msg ← withdraw_message c.scope (c.address i) amount nonce expiry
+  | .withdraw sponsor i amount nonce expiry signature => do
+    let msg ← withdraw_message c.scope sponsor (c.address i) amount nonce expiry
     let result ← withdraw s.vault (payment c s i amount nonce) expiry slot
         (c.verify c.scope.key WALLET_CONTEXT.val (c.hash msg.val) signature)
     match result with
     | .Ok p => Result.ok (some (paidState s i p))
     | .Err _ => Result.ok none
-  | .authorize nonce expiry head signature => do
-    let msg ← plan_message c.scope nonce expiry head
+  | .authorize sponsor nonce expiry head signature => do
+    let msg ← plan_message c.scope sponsor nonce expiry head
     let result ← authorize s.vault nonce expiry head slot (c.rent true)
         (c.verify c.scope.key WALLET_CONTEXT.val (c.hash msg.val) signature)
     match result with
@@ -71,8 +71,8 @@ def attempt (c : Context n) (s : State n) (slot : U64) : Request n → Result (O
     match result with
     | .Ok p => Result.ok (some (paidState s i p))
     | .Err _ => Result.ok none
-  | .execute nonce expiry target count suffix signature => do
-    let msg ← execute_header c.scope nonce expiry target count
+  | .execute sponsor nonce expiry target count suffix signature => do
+    let msg ← execute_header c.scope sponsor nonce expiry target count
     let result ← execute s.vault nonce expiry slot
         (c.verify c.scope.key WALLET_CONTEXT.val (c.hash (msg.val ++ suffix)) signature)
     match result with
@@ -150,10 +150,10 @@ theorem vault_total (s : State n) (v : Vault) (h : v.lamports = s.vault.lamports
     total (vaultState s v) = total s := by simp [total, recipientTotal, vaultState, h]
 /-- Rust request nonce is supplied by the caller and checked by every successful core action. -/
 def requestNonce : Request n → U64
-  | .withdraw _ _ nonce _ _ => nonce
-  | .authorize nonce _ _ _ => nonce
+  | .withdraw _ _ _ nonce _ _ => nonce
+  | .authorize _ nonce _ _ _ => nonce
   | .claim _ _ nonce _ => nonce
-  | .execute nonce _ _ _ _ _ => nonce
+  | .execute _ nonce _ _ _ _ _ => nonce
 /-- A sequence state is rent-safe when its vault balance covers the rent for its current allocation.
 -/
 def RentSafe (c : Context n) (s : State n) : Prop :=
@@ -163,13 +163,13 @@ ledger. Hash and verifier answers are parameters. -/
 theorem attempt_total (c : Context n) (s : State n) (slot : U64) (q : Request n) :
     ∃ out, attempt c s slot q = .ok out := by
   cases q with
-  | withdraw i a no e sig =>
-    obtain ⟨msg, hm⟩ := withdraw_message_total c.scope (c.address i) a no e
+  | withdraw sponsor i a no e sig =>
+    obtain ⟨msg, hm⟩ := withdraw_message_total c.scope sponsor (c.address i) a no e
     obtain ⟨r, hr⟩ := wallet_withdraw_total s.vault (payment c s i a no) e slot
       (c.verify c.scope.key WALLET_CONTEXT.val (c.hash msg.val) sig)
     cases r <;> simp [attempt, hm, hr]
-  | authorize no e head sig =>
-    obtain ⟨msg, hm⟩ := plan_message_total c.scope no e head
+  | authorize sponsor no e head sig =>
+    obtain ⟨msg, hm⟩ := plan_message_total c.scope sponsor no e head
     obtain ⟨r, hr⟩ := wallet_authorize_total s.vault no e head slot (c.rent true)
       (c.verify c.scope.key WALLET_CONTEXT.val (c.hash msg.val) sig)
     cases r <;> simp [attempt, hm, hr]
@@ -177,8 +177,8 @@ theorem attempt_total (c : Context n) (s : State n) (slot : U64) (q : Request n)
     obtain ⟨msg, hm⟩ := pay_message_total c.scope (c.address i) a no s.vault.expiry next
     obtain ⟨r, hr⟩ := wallet_claim_total s.vault (payment c s i a no) next slot (c.hash msg.val)
     cases r <;> simp [attempt, hm, hr]
-  | execute no e target count suffix sig =>
-    obtain ⟨msg, hm⟩ := execute_header_total c.scope no e target count
+  | execute sponsor no e target count suffix sig =>
+    obtain ⟨msg, hm⟩ := execute_header_total c.scope sponsor no e target count
     obtain ⟨r, hr⟩ := wallet_execute_total s.vault no e slot
       (c.verify c.scope.key WALLET_CONTEXT.val (c.hash (msg.val ++ suffix)) sig)
     cases r <;> simp [attempt, hm, hr]
@@ -200,17 +200,18 @@ theorem runs_exist (c : Context n) (s : State n) (inputs : List (U64 × Request 
     obtain ⟨out,h⟩ := attempt_total c s input.1 input.2
     obtain ⟨final,run⟩ := ih (out.getD s)
     exact ⟨final,.cons (by simp [step,h]) run⟩
-/-- A request is authorized by verification of its canonical message under the enrolled key,
-including any execution suffix, or by a nonzero stored head matching its canonical payment hash. -/
+/-- Withdrawal, authorization and execute verify the digest of the canonical request under the
+enrolled key in the wallet context. Execute includes the supplied suffix. A claim matches the hash
+of the canonical payment to a nonzero stored head. -/
 def Authorized (c : Context n) (s : State n) (q : Request n) : Prop :=
   match q with
-  | .withdraw i a no e sig => ∃ msg, withdraw_message c.scope (c.address i) a no e = .ok msg ∧
+  | .withdraw sponsor i a no e sig => ∃ msg, withdraw_message c.scope sponsor (c.address i) a no e = .ok msg ∧
       c.verify c.scope.key WALLET_CONTEXT.val (c.hash msg.val) sig = true
-  | .authorize no e head sig => ∃ msg, plan_message c.scope no e head = .ok msg ∧
+  | .authorize sponsor no e head sig => ∃ msg, plan_message c.scope sponsor no e head = .ok msg ∧
       c.verify c.scope.key WALLET_CONTEXT.val (c.hash msg.val) sig = true
   | .claim i a no next => ∃ msg, pay_message c.scope (c.address i) a no s.vault.expiry next = .ok msg ∧
       s.vault.head ≠ zeroHead ∧ s.vault.head = c.hash msg.val
-  | .execute no e target count suffix sig => ∃ msg, execute_header c.scope no e target count = .ok msg ∧
+  | .execute sponsor no e target count suffix sig => ∃ msg, execute_header c.scope sponsor no e target count = .ok msg ∧
       c.verify c.scope.key WALLET_CONTEXT.val (c.hash (msg.val ++ suffix)) sig = true
 /-- Rust success summary used to lift local arithmetic to the full arbitrary trace. -/
 structure SuccessFacts (c : Context n) (s out : State n) (q : Request n) : Prop where
@@ -225,8 +226,8 @@ projected funds, and preserves any initial rent safety and positive vault balanc
 theorem attempt_success (c : Context n) (s out : State n) (slot : U64) (q : Request n)
     (h : attempt c s slot q = .ok (some out)) : SuccessFacts c s out q := by
   cases q with
-  | withdraw i a no e sig =>
-    obtain ⟨msg, hm⟩ := withdraw_message_total c.scope (c.address i) a no e
+  | withdraw sponsor i a no e sig =>
+    obtain ⟨msg, hm⟩ := withdraw_message_total c.scope sponsor (c.address i) a no e
     obtain ⟨r, hr⟩ := wallet_withdraw_total s.vault (payment c s i a no) e slot
       (c.verify c.scope.key WALLET_CONTEXT.val (c.hash msg.val) sig)
     cases r <;> simp [attempt, hm, hr] at h
@@ -238,8 +239,8 @@ theorem attempt_success (c : Context n) (s out : State n) (slot : U64) (q : Requ
       simp only [payment] at h₁ h₂; omega
     · intro _; simpa [RentSafe, paidState, f.extended, payment] using f.paid.rent
     · exact ⟨msg,hm,f.authorized⟩
-  | authorize no e head sig =>
-    obtain ⟨msg, hm⟩ := plan_message_total c.scope no e head
+  | authorize sponsor no e head sig =>
+    obtain ⟨msg, hm⟩ := plan_message_total c.scope sponsor no e head
     obtain ⟨r, hr⟩ := wallet_authorize_total s.vault no e head slot (c.rent true)
       (c.verify c.scope.key WALLET_CONTEXT.val (c.hash msg.val) sig)
     cases r <;> simp [attempt, hm, hr] at h
@@ -269,8 +270,8 @@ theorem attempt_success (c : Context n) (s out : State n) (slot : U64) (q : Requ
       simp only [payment] at h₁ h₂; omega
     · intro _; simpa [RentSafe, paidState, f.allocation, f.extended, payment] using f.paid.rent
     · exact ⟨msg,hm,f.active,f.committed⟩
-  | execute no e target count suffix sig =>
-    obtain ⟨msg, hm⟩ := execute_header_total c.scope no e target count
+  | execute sponsor no e target count suffix sig =>
+    obtain ⟨msg, hm⟩ := execute_header_total c.scope sponsor no e target count
     obtain ⟨r, hr⟩ := wallet_execute_total s.vault no e slot
       (c.verify c.scope.key WALLET_CONTEXT.val (c.hash (msg.val ++ suffix)) sig)
     cases r <;> simp [attempt, hm, hr] at h

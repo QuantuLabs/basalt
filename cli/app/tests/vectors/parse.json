@@ -44,7 +44,7 @@
    "sign"
   ],
   "stdout": "",
-  "stderr": "usage: basalt sign [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] --request NUMBER\n                   --expires SLOT --recipient RECIPIENT --amount LAMPORTS\nbasalt sign: error: the following arguments are required: --request/--nonce, --expires/--expiry-slot, --recipient, --amount\n",
+  "stderr": "usage: basalt sign [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] --request NUMBER\n                   --expires SLOT --sponsor ADDRESS --recipient RECIPIENT\n                   --amount LAMPORTS\nbasalt sign: error: the following arguments are required: --request/--nonce, --expires/--expiry-slot, --sponsor, --recipient, --amount\n",
   "exit_code": 2
  },
  {
@@ -52,7 +52,7 @@
    "plan"
   ],
   "stdout": "",
-  "stderr": "usage: basalt plan [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS] [--request NUMBER]\n                   [--expires SLOT] (--pay RECIPIENT:LAMPORTS | --cancel)\nbasalt plan: error: one of the arguments --pay --cancel is required\n",
+  "stderr": "usage: basalt plan [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS] [--request NUMBER]\n                   [--expires SLOT] [--sponsor ADDRESS]\n                   (--pay RECIPIENT:LAMPORTS | --cancel)\nbasalt plan: error: one of the arguments --pay --cancel is required\n",
   "exit_code": 2
  },
  {
@@ -137,7 +137,7 @@
    "--cancel"
   ],
   "stdout": "",
-  "stderr": "usage: basalt plan [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS] [--request NUMBER]\n                   [--expires SLOT] (--pay RECIPIENT:LAMPORTS | --cancel)\nbasalt plan: error: argument --pay: b is not a whole number. Enter digits only, such as 1000.\n",
+  "stderr": "usage: basalt plan [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS] [--request NUMBER]\n                   [--expires SLOT] [--sponsor ADDRESS]\n                   (--pay RECIPIENT:LAMPORTS | --cancel)\nbasalt plan: error: argument --pay: b is not a whole number. Enter digits only, such as 1000.\n",
   "exit_code": 2
  },
  {
@@ -148,7 +148,7 @@
    "US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx:5"
   ],
   "stdout": "",
-  "stderr": "usage: basalt plan [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS] [--request NUMBER]\n                   [--expires SLOT] (--pay RECIPIENT:LAMPORTS | --cancel)\nbasalt plan: error: argument --pay: not allowed with argument --cancel\n",
+  "stderr": "usage: basalt plan [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS] [--request NUMBER]\n                   [--expires SLOT] [--sponsor ADDRESS]\n                   (--pay RECIPIENT:LAMPORTS | --cancel)\nbasalt plan: error: argument --pay: not allowed with argument --cancel\n",
   "exit_code": 2
  },
  {
@@ -277,7 +277,7 @@
    "US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx"
   ],
   "stdout": "",
-  "stderr": "usage: basalt sign [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] --request NUMBER\n                   --expires SLOT --recipient RECIPIENT --amount LAMPORTS\nbasalt sign: error: the following arguments are required: --amount\n",
+  "stderr": "usage: basalt sign [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] --request NUMBER\n                   --expires SLOT --sponsor ADDRESS --recipient RECIPIENT\n                   --amount LAMPORTS\nbasalt sign: error: the following arguments are required: --sponsor, --amount\n",
   "exit_code": 2
  },
  {
@@ -287,7 +287,7 @@
    "0"
   ],
   "stdout": "",
-  "stderr": "usage: basalt sign [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] --request NUMBER\n                   --expires SLOT --recipient RECIPIENT --amount LAMPORTS\nbasalt sign: error: argument --amount: Enter a whole number of lamports, such as 250000.\n",
+  "stderr": "usage: basalt sign [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] --request NUMBER\n                   --expires SLOT --sponsor ADDRESS --recipient RECIPIENT\n                   --amount LAMPORTS\nbasalt sign: error: argument --amount: Enter a whole number of lamports, such as 250000.\n",
   "exit_code": 2
  },
  {
@@ -297,7 +297,7 @@
    "abc"
   ],
   "stdout": "",
-  "stderr": "usage: basalt plan [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS] [--request NUMBER]\n                   [--expires SLOT] (--pay RECIPIENT:LAMPORTS | --cancel)\nbasalt plan: error: argument --pay: abc is not a payment. Write it as RECIPIENT:LAMPORTS.\n",
+  "stderr": "usage: basalt plan [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS] [--request NUMBER]\n                   [--expires SLOT] [--sponsor ADDRESS]\n                   (--pay RECIPIENT:LAMPORTS | --cancel)\nbasalt plan: error: argument --pay: abc is not a payment. Write it as RECIPIENT:LAMPORTS.\n",
   "exit_code": 2
  },
  {
@@ -307,7 +307,7 @@
    "US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx:0"
   ],
   "stdout": "",
-  "stderr": "usage: basalt plan [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS] [--request NUMBER]\n                   [--expires SLOT] (--pay RECIPIENT:LAMPORTS | --cancel)\nbasalt plan: error: argument --pay: Enter a whole number of lamports, such as 250000.\n",
+  "stderr": "usage: basalt plan [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS] [--request NUMBER]\n                   [--expires SLOT] [--sponsor ADDRESS]\n                   (--pay RECIPIENT:LAMPORTS | --cancel)\nbasalt plan: error: argument --pay: Enter a whole number of lamports, such as 250000.\n",
   "exit_code": 2
  },
  {
@@ -317,7 +317,7 @@
    "12"
   ],
   "stdout": "",
-  "stderr": "usage: basalt plan [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS] [--request NUMBER]\n                   [--expires SLOT] (--pay RECIPIENT:LAMPORTS | --cancel)\nbasalt plan: error: argument --domain: 12 is not 64 hex digits.\n",
+  "stderr": "usage: basalt plan [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS] [--request NUMBER]\n                   [--expires SLOT] [--sponsor ADDRESS]\n                   (--pay RECIPIENT:LAMPORTS | --cancel)\nbasalt plan: error: argument --domain: 12 is not 64 hex digits.\n",
   "exit_code": 2
  },
  {
@@ -386,7 +386,7 @@
    "5"
   ],
   "stdout": "",
-  "stderr": "Error. Could not open /nonexistent-basalt-home/.basalt/key.pem. Check the path or run ./basalt new.\n",
+  "stderr": "Error. Could not read the network response. Check the network and try again.\n",
   "exit_code": 2
  },
  {
@@ -407,7 +407,28 @@
    "x"
   ],
   "stdout": "",
-  "stderr": "usage: basalt sign [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] --request NUMBER\n                   --expires SLOT --recipient RECIPIENT --amount LAMPORTS\nbasalt sign: error: argument --request/--nonce: x is not a whole number. Enter digits only, such as 1000.\n",
+  "stderr": "usage: basalt sign [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] --request NUMBER\n                   --expires SLOT --sponsor ADDRESS --recipient RECIPIENT\n                   --amount LAMPORTS\nbasalt sign: error: argument --request/--nonce: x is not a whole number. Enter digits only, such as 1000.\n",
+  "exit_code": 2
+ },
+ {
+  "argv": [
+   "sign",
+   "--sponsor",
+   "bad"
+  ],
+  "stdout": "",
+  "stderr": "usage: basalt sign [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] --request NUMBER\n                   --expires SLOT --sponsor ADDRESS --recipient RECIPIENT\n                   --amount LAMPORTS\nbasalt sign: error: argument --sponsor: bad is not a Solana address.\n",
+  "exit_code": 2
+ },
+ {
+  "argv": [
+   "plan",
+   "--cancel",
+   "--sponsor",
+   "x"
+  ],
+  "stdout": "",
+  "stderr": "usage: basalt plan [-h] [--local] [--devnet] [--verbose] [--key PATH]\n                   [--fees PATH] [--network NAME] [--rpc URL] [--yes]\n                   [--priority-fee MICROLAMPORTS] [--request NUMBER]\n                   [--expires SLOT] [--sponsor ADDRESS]\n                   (--pay RECIPIENT:LAMPORTS | --cancel)\nbasalt plan: error: argument --sponsor: x is not a Solana address.\n",
   "exit_code": 2
  },
  {

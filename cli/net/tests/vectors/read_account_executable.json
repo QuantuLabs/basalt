@@ -38,7 +38,7 @@
  "outcome": {
   "error": {
    "kind": "ValueError",
-   "text": "could not read account CktRuQ2mttgRGkXJtyksdKHjUdc2C4TgDzyB98oEzy8: invalid account fields"
+   "text": "could not read account CktRuQ2mttgRGkXJtyksdKHjUdc2C4TgDzyB98oEzy8: a program account"
   }
  }
 }

@@ -15,20 +15,18 @@ open Aeneas Aeneas.Std basalt_core
 
 namespace Basalt.Shell.Fixture
 
-private theorem sponsored_ok {w : World n} {l : Ledger n} {s r : Ref n} {sd : ReceiptSeed}
+/-- The concrete signed sponsor and derived target satisfy the shared sponsorship check. -/
+private theorem sponsored_ok {w : World n} {l : Ledger n} {s r : Ref n} {sd : Bytes}
     (q : SponsoredReceipt w l s r sd) : sponsoredReceipt w l s r sd = .ok q := by
-  have ha := And.intro q.owner (And.intro q.length q.nonexec)
   simp only [sponsoredReceipt, check, dite_eq_left q.signer, dite_eq_left q.writable,
-    dite_eq_left ha, dite_eq_left q.derived, Bind.bind, Except.bind, pure, Except.pure]
+    dite_eq_left q.owner, dite_eq_left q.derived, Bind.bind, Except.bind, pure, Except.pure]
 
 private def sponsorChecks (l : Ledger 6) (d : Slice U8)
-    (cell : l 4 = {initial 4 with data := d}) (length : d.length = 93) :
-    SponsoredReceipt (world withdrawBytes) l sponsorRef receiptRef seedArray where
+    (cell : l 4 = {initial 4 with data := d}) (_length : d.length = 93) :
+    SponsoredReceipt (world withdrawBytes) l sponsorRef receiptRef seedArray.val where
   signer := rfl
   writable := rfl
   owner := by change (l 4).owner = program; rw [cell]; rfl
-  length := by change (l 4).data.length = 93; rw [cell]; exact length
-  nonexec := by change (l 4).executable = false; rw [cell]; rfl
   derived := by
     change address 4 = hash withdrawBytes ((address 1).val ++ seed ++ program.val)
     simp [hash]
@@ -67,6 +65,7 @@ private theorem repeat_put (l : Ledger n) (i : Fin n) (a b : Cell) :
   · subst j; simp
   · simp [eq]
 
+/-- The raw nominal sponsored begin installs the concrete started receipt state. -/
 theorem nominal_begin :
     dispatch (world withdrawBytes) unchangedCallee unusedOracle initializedLedger 90#u64
       [sponsorRef,receiptRef] beginData = .ok begunLedger := by
@@ -86,7 +85,7 @@ theorem nominal_begin :
   have h : beginReceipt (world withdrawBytes) initializedLedger sponsorRef receiptRef beginFields =
       .ok change := by
     simp only [beginReceipt, observe_of_ok begin_parse, Bind.bind, Except.bind]
-    have chk : sponsoredReceipt (world withdrawBytes) initializedLedger sponsorRef receiptRef beginParsed.seed = .ok q := sponsored_ok q
+    have chk : sponsoredReceipt (world withdrawBytes) initializedLedger sponsorRef receiptRef beginParsed.seed.val = .ok q := sponsored_ok q
     rw [chk]
     simp only [observe_of_ok st, pure, Except.pure, change]
   have hraw := begin_raw _ _ _ h
@@ -129,6 +128,7 @@ theorem nominal_two :
     (by simp [intermediateLedger]) (receipt_length _) (stages withdrawBytes).2.2
   simpa only [intermediateLedger, repeat_put, verifiedLedger, twoData] using h
 
+/-- Given the stated sponsor/verified-receipt cells, raw close credits sponsor 1007 and clears the receipt. -/
 theorem nominal_close (l : Ledger 6) (s : l 0 = initial 0)
     (r : l 4 = {initial 4 with data := verified}) :
     dispatch (world withdrawBytes) unchangedCallee unusedOracle l 90#u64 [sponsorRef,receiptRef]
@@ -148,12 +148,18 @@ theorem nominal_close (l : Ledger 6) (s : l 0 = initial 0)
     generalize he : refund (l sponsorRef.idx).lamports (l receiptRef.idx).lamports = m at refunded ⊢
     cases refunded
     rfl
-  let change := ReceiptChange.close seed seedArray parsed q rfl 1007#u64 refunded
+  have noWallet : ¬ (((l receiptRef.idx).data.length = 81 ∨
+      (l receiptRef.idx).data.length = 121) ∧
+      (l receiptRef.idx).data.val.take 8 = MAGIC.val) := by
+    rw [show receiptRef.idx = 4 from rfl, r]
+    simp [verified, receipt, Slice.length, key, address]
+  let change := ReceiptChange.close seed (by decide) q rfl noWallet 1007#u64 refunded
   have h : closeReceipt (world withdrawBytes) l sponsorRef receiptRef seed = .ok change := by
-    simp only [closeReceipt, observe_of_ok parsed, Bind.bind, Except.bind]
-    rw [sponsored_ok q]
-    simp only [check, dite_eq_left (show sponsorRef.writable = true from rfl),
-      dec, pure, Except.pure, change]
+    simp only [closeReceipt, check, dite_eq_left (show seed.length ≤ 32 from by decide), Bind.bind, Except.bind]
+    have chk : sponsoredReceipt (world withdrawBytes) l sponsorRef receiptRef seed = .ok q := sponsored_ok q
+    rw [chk]
+    simp only [dite_eq_left (show sponsorRef.writable = true from rfl),
+      dite_eq_left noWallet, dec, pure, Except.pure, change]
   have hraw := close_raw _ _ _ h
   change _ = (Except.ok (ε := Err) (put (put l 0 {l 0 with lamports := 1007#u64}) 4 (closedReceipt (l 4)))) at hraw
   rw [s] at hraw

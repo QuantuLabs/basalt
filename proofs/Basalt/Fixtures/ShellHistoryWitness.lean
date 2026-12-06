@@ -34,19 +34,20 @@ private theorem fold_at (amount : U64) :
   change plan.head = digest
   exact plan_fields_read.2.2
 
+/-- The fixture dispatches the three-role authorization and installs its chosen plan. -/
 private theorem authorize_run :
-    run world identityCallee identityOracle entry 90#u64 [vaultRef,receiptRef] (2#u8 :: authFields) =
+    run world identityCallee identityOracle entry 90#u64 [vaultRef,receiptRef,sponsorRef] (2#u8 :: authFields) =
       .ok (.authorize plan) := by
   have h := plan_handler
-  simp only [vaultRef, receiptRef] at h
-  simp [run, route, check, vaultRef, receiptRef, h, Bind.bind, Except.bind, pure, Except.pure]
+  simp only [vaultRef, receiptRef, sponsorRef] at h
+  simp [run, route, check, vaultRef, receiptRef, h, Bind.bind, Except.bind, pure, Except.pure, sponsorRef]
 
 /-- The constant-hash shell fixture successfully authorizes and claims a plan matching a
 three-lamport intent while also exhibiting collision evidence for the alternative four-lamport
 intent. -/
 theorem plan_history_examples :
     ∃ (a : Claimed world planned 90#u64 vaultRef recipientRef),
-      run world identityCallee identityOracle entry 90#u64 [vaultRef,receiptRef] (2#u8 :: authFields) =
+      run world identityCallee identityOracle entry 90#u64 [vaultRef,receiptRef,sponsorRef] (2#u8 :: authFields) =
         .ok (.authorize plan) ∧
       run world identityCallee identityOracle planned 90#u64 [vaultRef,recipientRef] (3#u8 :: claimFields) =
         .ok (.claim (by decide) a) ∧
@@ -97,13 +98,13 @@ commits the unchanged entry ledger with its nonzero head and expiry 90. -/
 theorem late_execute_refusal :
     let refused : Oracle world identityCallee := fun _ _ => .error .runtime
     let result := dispatch world identityCallee refused planned 90#u64
-      [vaultRef,receiptRef,targetRef] (4#u8 :: executeFields)
+      [vaultRef,receiptRef,targetRef,sponsorRef] (4#u8 :: executeFields)
     result = .error .runtime ∧ commit planned result = planned ∧
       plannedLoad.vault.head ≠ Basalt.zeroHead ∧ plannedLoad.vault.expiry = 90#u64 := by
   intro refused result
   obtain ⟨_,h,_,_⟩ := execute_handler
   have handler : walletExecute world identityCallee refused planned 90#u64
-      vaultRef receiptRef targetRef [] executeFields (by decide) = .error .runtime := by
+      vaultRef receiptRef targetRef sponsorRef [] executeFields (by decide) = .error .runtime := by
     unfold walletExecute at h ⊢
     iterate 14
       apply prefix_refusal h
@@ -111,9 +112,9 @@ theorem late_execute_refusal :
       intro _ h
     rfl
   have outer : result = .error .runtime := by
-    simp only [vaultRef, receiptRef, targetRef] at handler
+    simp only [vaultRef, receiptRef, targetRef, sponsorRef] at handler
     simp [result, dispatch, run, route, check, vaultRef, receiptRef, targetRef, handler,
-      Bind.bind, Except.bind]
+      Bind.bind, Except.bind, sponsorRef]
   exact ⟨outer, by rw [outer]; rfl, planned_nonempty.1, planned_nonempty.2.1⟩
 
 end Basalt.Shell.Cases

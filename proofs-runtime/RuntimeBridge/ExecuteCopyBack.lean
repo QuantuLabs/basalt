@@ -155,4 +155,51 @@ theorem ordered_return {p : Profile} {c : InvCtx} {s t : InvState} {xs : List Tr
           simpa only [List.filter_cons,flag,ite_true,List.foldl_cons,List.map_cons,List.cons.injEq,
             true_and] using And.intro equal lengths
 
+
+/-- A write starting after a byte prefix preserves that prefix. -/
+private theorem write_after_prefix {pre buf : Bytes} (h : pre <+: buf) {off : Nat}
+    (later : pre.length ≤ off) (bs : Bytes) : pre <+: writeAt buf off bs :=
+  List.prefix_append_of_prefix (List.prefix_append_of_prefix
+    (List.prefix_take_iff.mpr ⟨h, later⟩))
+
+/-- All copy-back writes start at or beyond the returned record's owner field. -/
+private theorem return_after_prefix {pre buf : Bytes} (h : pre <+: buf)
+    (x : Translated) (a : Account) (later : pre.length ≤ x.ser.offset + 40) :
+    pre <+: returnedBuffer buf x a := by
+  unfold returnedBuffer shortened refreshed
+  split
+  · repeat apply write_after_prefix _ (by omega)
+    exact h
+  · split <;> repeat apply write_after_prefix _ (by omega)
+    all_goals exact h
+
+/-- In copied ABI-v1 memory every field of an earlier record survives all writable in-region
+returns whose writes start beyond its logical data, including growth and shrinkage. -/
+theorem earlier_fields {p : Profile} {c : InvCtx} {s t : InvState} {xs : List Translated}
+    {lens : List (Nat × Nat)} {off : Nat} {a : Account} (abi : c.abi = .v1) (cfg : c.cfg = .L)
+    (fields : Fields s.buf off a) (room : off + 88 + a.data.length ≤ s.buf.length)
+    (region : ∀ x ∈ xs, x.calleeWritable = true → x.inRegion = true)
+    (later : ∀ x ∈ xs, x.calleeWritable = true → off + 88 + a.data.length ≤ x.ser.offset + 40)
+    (ok : updateCaller p c s xs = .ok (t, lens)) : Fields t.buf off a := by
+  let pre := s.buf.take (off + 88 + a.data.length)
+  have size : pre.length = off + 88 + a.data.length := List.length_take_of_le room
+  have original : pre <+: s.buf := List.take_prefix ..
+  obtain ⟨back, _⟩ := ordered_return abi cfg region ok
+  have finalPrefix : pre <+: t.buf := by
+    rw [back]
+    apply List.foldlRecOn _ _ original
+    intro b hb x hx
+    obtain ⟨mem, flag⟩ := List.mem_filter.mp hx
+    exact return_after_prefix hb _ _ (size ▸ later x mem flag)
+  have same (i n : Nat) (within : i + n ≤ off + 88 + a.data.length) :
+      slice t.buf i n = slice s.buf i n := by
+    have bound : i + n ≤ pre.length := size ▸ within
+    obtain ⟨tail, ht⟩ := finalPrefix
+    have orig := List.prefix_iff_eq_append.mp original
+    calc
+      slice t.buf i n = slice pre i n := ht ▸ slice_append_left bound
+      _ = slice s.buf i n := orig ▸ (slice_append_left bound).symm
+  exact ⟨(same _ _ (by omega)).trans fields.owner, (same _ _ (by omega)).trans fields.lamports,
+    (same _ _ (by omega)).trans fields.length, (same _ _ (by omega)).trans fields.data⟩
+
 end Basalt.RuntimeBridge.ExecuteCopyBack

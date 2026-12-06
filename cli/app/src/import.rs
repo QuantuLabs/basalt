@@ -80,23 +80,36 @@ pub fn read(path: &Path) -> Result<Key, Fail> {
     })
 }
 
-/// The keys named by these paths: files, or folders holding `key.pem` and `fees.json`.
+/// The keys named by these paths: files, or backup folders holding `fees.json` and one wallet key, directly or in `wallets/`.
 pub fn sources(paths: &[PathBuf]) -> Result<(Option<Key>, Option<Key>), Fail> {
     let mut files = Vec::new();
     for path in paths {
         if path.is_dir() {
-            let inside: Vec<PathBuf> = ["key.pem", "fees.json"]
-                .iter()
-                .map(|name| path.join(name))
-                .filter(|file| file.exists())
+            let wallets = path.join("wallets");
+            let linked = std::fs::symlink_metadata(&wallets).is_ok_and(|info| !info.is_dir());
+            let mut keys: Vec<PathBuf> = [path.clone()]
+                .into_iter()
+                .chain((!linked).then_some(wallets))
+                .flat_map(|folder| crate::session::wallet_list(&folder))
+                .filter(|file| read(file).is_ok_and(|k| k.wallet))
                 .collect();
-            if inside.is_empty() {
+            if keys.len() > 1 {
                 return refuse(format!(
-                    "{} holds no key.pem or fees.json.",
+                    "{} holds several wallet keys. Pass the one key file to import.",
                     shown_path(path)
                 ));
             }
-            files.extend(inside);
+            let fees = path.join("fees.json");
+            if fees.exists() {
+                keys.push(fees);
+            }
+            if keys.is_empty() {
+                return refuse(format!(
+                    "{} holds no backup: no fees.json and no wallet key file such as key.pem or wallets/wallet-1.pem.",
+                    shown_path(path)
+                ));
+            }
+            files.extend(keys);
         } else if std::fs::symlink_metadata(path).is_err() {
             return refuse(format!("Nothing is at {}.", shown_path(path)));
         } else {
@@ -188,7 +201,35 @@ pub fn import(
     fee_path: &Path,
     profile: &basalt_net::Profile,
 ) -> Result<Value, Fail> {
+    import_in(
+        paths,
+        key_path,
+        fee_path,
+        profile,
+        &crate::session::wallets_folder(),
+    )
+}
+
+/// As `import`, with `folder` as the wallets folder.
+fn import_in(
+    paths: &[PathBuf],
+    key_path: &Path,
+    fee_path: &Path,
+    profile: &basalt_net::Profile,
+    folder: &Path,
+) -> Result<Value, Fail> {
     let (wallet, fee) = sources(paths)?;
+    let folder = crate::absolute(folder);
+    let key_path_abs = crate::absolute(key_path);
+    let found = wallet
+        .as_ref()
+        .filter(|_| key_path_abs.parent() == Some(&folder))
+        .and_then(|key| {
+            crate::session::wallet_list(&folder)
+                .into_iter()
+                .find(|other| read(other).is_ok_and(|o| o.wallet && o.public == key.public))
+        });
+    let key_path = found.as_deref().unwrap_or(key_path);
     let parts = [(wallet, key_path), (fee, fee_path)];
     let mut here = [false; 2];
     for (at, (key, dest)) in parts.iter().enumerate() {
@@ -343,6 +384,31 @@ mod tests {
     }
 
     #[test]
+    fn backup_folder_wallet_keys() {
+        let src = dir("bsrc");
+        let wallets = src.0.join("wallets");
+        std::fs::create_dir(&wallets).unwrap();
+        let e = sources(std::slice::from_ref(&src.0)).err().unwrap();
+        assert!(e.text.ends_with(
+            "holds no backup: no fees.json and no wallet key file such as key.pem or wallets/wallet-1.pem."
+        ));
+        basalt_keys::create_key(&wallets.join("wallet-1.pem")).unwrap();
+        let (wallet, fee) = sources(std::slice::from_ref(&src.0)).unwrap();
+        assert!(wallet.is_some() && fee.is_none());
+        put(&src.0.join("fees.json"), fee_json().as_bytes());
+        let (wallet, fee) = sources(std::slice::from_ref(&src.0)).unwrap();
+        assert!(wallet.is_some() && fee.is_some());
+        basalt_keys::create_key(&src.0.join("wallet-2.pem")).unwrap();
+        let e = sources(std::slice::from_ref(&src.0)).err().unwrap();
+        assert!(e
+            .text
+            .ends_with("holds several wallet keys. Pass the one key file to import."));
+        std::fs::remove_dir_all(&wallets).unwrap();
+        let (wallet, _) = sources(std::slice::from_ref(&src.0)).unwrap();
+        assert!(wallet.is_some());
+    }
+
+    #[test]
     fn refusals_write_nothing() {
         let (src, home) = (dir("rsrc"), dir("rhome"));
         basalt_keys::create_key(&src.0.join("key.pem")).unwrap();
@@ -444,6 +510,44 @@ mod tests {
             .err()
             .unwrap();
         assert!(e.text.contains("chmod go-w"), "{}", e.text);
+    }
+
+    #[test]
+    fn only_wallet_keys_count_and_a_linked_wallets_folder_is_not_followed() {
+        let (src, other) = (dir("lsrc"), dir("lother"));
+        basalt_keys::create_key(&src.0.join("key.pem")).unwrap();
+        put(&src.0.join("cert.pem"), b"not a key");
+        put(&src.0.join("fees.json"), fee_json().as_bytes());
+        let (wallet, fee) = sources(std::slice::from_ref(&src.0)).unwrap();
+        assert!(wallet.is_some() && fee.is_some());
+        basalt_keys::create_key(&other.0.join("wallet-1.pem")).unwrap();
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&other.0, src.0.join("wallets")).unwrap();
+            assert!(sources(std::slice::from_ref(&src.0)).is_ok());
+        }
+    }
+
+    #[test]
+    fn a_wallet_key_already_in_the_wallets_folder_is_not_copied_again() {
+        let (src, home) = (dir("wsrc"), dir("whome"));
+        let wallets = home.0.join("wallets");
+        basalt_keys::private_directory(&wallets, true).unwrap();
+        let held = wallets.join("wallet-1.pem");
+        basalt_keys::create_key(&held).unwrap();
+        std::fs::copy(&held, src.0.join("key.pem")).unwrap();
+        put(&src.0.join("fees.json"), fee_json().as_bytes());
+        let (key, fees) = (wallets.join("wallet-2.pem"), home.0.join("fees.json"));
+        let from = std::slice::from_ref(&src.0);
+        let out = import_in(from, &key, &fees, &profile(), &wallets).unwrap();
+        assert!(out["wallet"].is_string() && out["fee_address"].is_string());
+        assert!(fees.exists() && !key.exists());
+        assert_eq!(
+            import_in(from, &key, &fees, &profile(), &wallets).unwrap(),
+            out
+        );
+        assert!(!key.exists());
+        assert_eq!(crate::session::wallet_list(&wallets), vec![held]);
     }
 
     #[test]

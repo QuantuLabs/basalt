@@ -67,13 +67,13 @@ theorem Success.wallet_receipt (x : Success w c l slot)
   | init d x => simp [Success.opcode] at wallet
   | withdraw d x => exact paymentLedger_receipt _ _ _ _ x.loaded i size
   | claim d x => exact paymentLedger_receipt _ _ _ _ x.loaded i size
-  | @authorize v t x =>
+  | @authorize v t sponsor x =>
     have hv : i ≠ v.idx := by
       intro eq
       subst i
       exact decoded_not_receipt x.loaded size
     simp [Success.ledger, Authorized.ledger, hv]
-  | @execute v t g extras fields x =>
+  | @execute v t g sponsor extras fields x =>
     apply x.basalt_other i owned
     intro eq
     subst i
@@ -100,8 +100,9 @@ private theorem payment_integrity (v r : Ref n) (paid : Paid) (data : Slice U8)
     · rw [paymentLedger_frame _ _ _ _ _ i hv hr] at owner size ⊢
       exact initial i owner size
 
-/-- Newly program-owned CPI outputs are zeroed by the runtime reassignment rule. -/
-theorem Executed.integrity (x : Executed w c l slot v t g extras fields)
+/-- Execute preserves initial receipt integrity. Permitted.reassigned supplies zero-filled data for
+accounts newly assigned to Basalt. -/
+theorem Executed.integrity (x : Executed w c l slot v t g sponsor extras fields)
     (initial : Integrity w.crypto w.program l) : Integrity w.crypto w.program x.ledger := by
   intro i owner size
   by_cases old : (l i).owner = w.program
@@ -117,7 +118,8 @@ theorem Executed.integrity (x : Executed w c l slot v t g extras fields)
       exact Ne.symm old
     exact Or.inl (zero93 size (x.invoked.permitted.reassigned x.otherProgram i changed owner))
 
-/-- Aggregate integrity follows every actual successful handler's ledger. -/
+/-- Under ReceiptLayout, each successful handler preserves receipt integrity from its input ledger
+to its output. -/
 theorem Success.integrity (x : Success w c l slot) (layout : ReceiptLayout w.crypto)
     (initial : Integrity w.crypto w.program l) : Integrity w.crypto w.program x.ledger := by
   cases x with
@@ -140,7 +142,7 @@ theorem Success.integrity (x : Success w c l slot) (layout : ReceiptLayout w.cry
   | claim different x =>
     apply payment_integrity _ _ _ _ different _ initial
     exact ⟨_, by simpa only [Claimed.ledger, paymentLedger_vault _ _ _ _ _ different] using x.decoded different⟩
-  | @authorize v t x =>
+  | @authorize v t sponsor x =>
     intro i owner size
     simp only [Success.ledger] at owner size ⊢
     by_cases hv : i = v.idx
@@ -149,7 +151,7 @@ theorem Success.integrity (x : Success w c l slot) (layout : ReceiptLayout w.cry
       omega
     · simp only [Authorized.ledger, put_other _ _ _ _ hv] at owner size ⊢
       exact initial i owner size
-  | @execute v t g extras fields x => exact x.integrity initial
+  | @execute v t g sponsor extras fields x => exact x.integrity initial
   | receipt different x => exact x.integrity layout initial
 
 /-- Successful System allocation and assignment begin with empty System-owned data. -/
@@ -165,6 +167,14 @@ def SystemAllocation.data (a : SystemAllocation w l i) : Slice U8 :=
 /-- Applies the modeled System allocation to the account ledger. -/
 def SystemAllocation.ledger (a : SystemAllocation w l i) : Ledger n :=
   put l i { l i with owner := a.owner, data := a.data }
+
+/-- System allocation leaves every already program-owned account unchanged. -/
+theorem SystemAllocation.owned_unchanged (a : SystemAllocation w l i) (j : Fin n)
+    (owned : (l j).owner = w.program) : a.ledger j = l j := by
+  apply put_other
+  intro same
+  subst j
+  exact w.program_distinct (owned.symm.trans a.empty.1)
 
 theorem SystemAllocation.integrity (a : SystemAllocation w l i)
     (initial : Integrity w.crypto w.program l) : Integrity w.crypto w.program a.ledger := by
@@ -240,13 +250,13 @@ theorem Success.only_initialization (x : Success w c l slot) (layout : ReceiptLa
   | init => rfl
   | withdraw d x => exact False.elim (new (payment_no_creation _ _ _ _ x.loaded i after))
   | claim d x => exact False.elim (new (payment_no_creation _ _ _ _ x.loaded i after))
-  | @authorize v t x =>
+  | @authorize v t sponsor x =>
     apply False.elim
     apply new
     by_cases hv : i = v.idx
     · subst i; exact ⟨x.loaded.owned, x.loaded.record, x.loaded.decoded⟩
     · simpa only [OwnedVault, Success.ledger, Authorized.ledger, put_other _ _ _ _ hv] using after
-  | @execute v t g extras fields x =>
+  | @execute v t g sponsor extras fields x =>
     apply False.elim
     apply new
     by_cases old : (l i).owner = w.program
@@ -348,7 +358,7 @@ theorem system_allocate_receipt (empty : (l i).owner = systemId ∧
 
 /-- Close leaves a reusable empty System cell; allocation can install a new blank receipt. -/
 theorem close_reallocate_receipt (x : ReceiptChange w l s r)
-    (closed : x.kind = .close) :
+    (closed : x.kind = .close) (ordinary : (l r.idx).executable = false) :
     ∃ a : SystemAllocation w x.ledger r.idx,
       (a.ledger r.idx).owner = w.program ∧ (a.ledger r.idx).data = blank := by
   cases x with
@@ -356,6 +366,6 @@ theorem close_reallocate_receipt (x : ReceiptChange w l s r)
   | advance => simp [ReceiptChange.kind] at closed
   | close fields seed parse checks writable credited refunded =>
     apply system_allocate_receipt
-    simp [ReceiptChange.ledger, closedReceipt, emptyReceiptData, Slice.length, checks.nonexec]
+    simp [ReceiptChange.ledger, closedReceipt, emptyReceiptData, Slice.length, ordinary]
 
 end Basalt.Shell

@@ -1,6 +1,6 @@
 # Runtime bridge theorems
 
-Close, withdrawal, claim, initialization, authorization, receipt begin and receipt advance cover successful outer instructions under ABI v1 with copied account memory and their SDK event contracts. Initialization follows the conditional funding transfer, signed allocation and assignment, enrollment writes and loader return.
+For close, withdrawal, claim, initialization, authorization, receipt begin and receipt advance, the input ledger represents the account table after the runtime writes the current instruction index. The write preserves every account outside the Instructions sysvar. Under each instruction's role, source and SDK event conditions, successful ABI-v1 execution with copied account memory agrees with the wallet result after pop. Initialization follows the conditional funding transfer, signed allocation and assignment, enrollment writes and loader return.
 
 ## General results
 
@@ -17,7 +17,7 @@ Close, withdrawal, claim, initialization, authorization, receipt begin and recei
 | `Basalt.RuntimeBridge.find_pda_canonical` | A successful runtime PDA search returns a derivable address and the greatest working bump. The search tries 255 down to 1. |
 | `Basalt.RuntimeBridge.word64_val` | A runtime natural number below 2⁶⁴ retains its value in a Shell u64. |
 | `Basalt.RuntimeBridge.world_canonical` | The world built from the runtime satisfies the public Shell canonical-PDA condition. |
-| `Basalt.RuntimeBridge.rent_clock` | Bounded rent and clock values project exactly. A coherent runtime supplies their cached byte prefixes. |
+| `Basalt.RuntimeBridge.rent_clock` | For unique keys and a non-System program in a coherent world, length at most 10,485,760, rate at most 879,598,564,933 at threshold two, and u64 rent and slot outputs give the exact profile reserve and slot. The result also identifies both cache prefixes and the eight-byte Clock reply. |
 | `Basalt.RuntimeBridge.shell_cell_rep` | A well-formed runtime account yields the same owner, lamports, logical bytes and executable bit in the Shell. |
 | `Basalt.RuntimeBridge.represented_entry` | A bounded account table with distinct keys and matching lengths has a represented Shell ledger. |
 | `Basalt.RuntimeBridge.frame_refs` | Re-encoding all in-range invocation references preserves indices, order, signer and writable bits. |
@@ -31,23 +31,24 @@ Close, withdrawal, claim, initialization, authorization, receipt begin and recei
 | `Basalt.RuntimeBridge.close_layout` | Two distinct close accounts produce a full sponsor record followed by a full receipt record. |
 | `Basalt.RuntimeBridge.sponsor_offset` | The sponsor record starts at byte 8. |
 | `Basalt.RuntimeBridge.receipt_offset` | The receipt starts after the sponsor record, including reserved backing and padding. |
-| `Basalt.RuntimeBridge.close_buffer_store_region` | Three successful memory-L stores produce the exact copied buffer for close and preserve the other invocation state. |
-| `Basalt.RuntimeBridge.close_buffer_slice_unchanged` | Every slice disjoint from the three close writes retains its serialized bytes. |
-| `Basalt.RuntimeBridge.close_buffer_receipt_backing` | Close preserves the original receipt data in its backing region. |
-| `Basalt.RuntimeBridge.close_buffer_zero_header` | The final buffer has 48 zeros across receipt owner, lamports and length. |
+| `Basalt.RuntimeBridge.close_buffer_store_region` | The source-ordered stores credit the sponsor, write the original-length resize counter and zero the target header. |
+| `Basalt.RuntimeBridge.close_marker_pair` | Two successful copied-memory stores of 254 then 255 at a free marker expose 254 while held and restore the whole invocation state on release. |
+| `Basalt.RuntimeBridge.close_buffer_slice_unchanged` | Every slice disjoint from the balance, original-length resize-counter and zero-header writes retains its serialized bytes. |
+| `Basalt.RuntimeBridge.close_buffer_receipt_backing` | Close preserves the original target data in its serialized backing region. |
+| `Basalt.RuntimeBridge.close_buffer_zero_header` | The final close buffer has 48 zeros across target owner, balance and length. |
 | `Basalt.RuntimeBridge.close_buffer_receipt_vals` | Loader read-back sees a System-owned receipt, zero lamports and zero logical bytes. |
-| `Basalt.RuntimeBridge.close_buffer_sponsor_vals` | Loader read-back sees the credited sponsor and its original owner, length and bytes. |
+| `Basalt.RuntimeBridge.close_buffer_sponsor_vals` | Loader read-back sees the credited sponsor with its original owner, length and bytes. |
 | `Basalt.RuntimeBridge.receipt_entry_padding` | The fresh receipt record has a zero four-byte resize counter. |
-| `Basalt.RuntimeBridge.close_buffer_resize_counter` | Closing a 93-byte receipt writes the little-endian i32 representation of −93. |
-| `Basalt.RuntimeBridge.close_buffer_receipt_tail` | The receipt bytes beginning at its data offset, including reserved backing, are unchanged. |
-| `Basalt.RuntimeBridge.close_buffer_sponsor_nonzero` | A positive refund is visible as a nonzero sponsor balance in the loader buffer. |
+| `Basalt.RuntimeBridge.close_buffer_resize_counter` | The shrink counter encodes minus the original length modulo 2^32. |
+| `Basalt.RuntimeBridge.close_buffer_receipt_tail` | Close preserves target bytes from the data offset onward, including reserved backing. |
+| `Basalt.RuntimeBridge.close_buffer_sponsor_nonzero` | A positive refund produces a nonzero sponsor balance in the loader buffer. |
 
 ### CloseEntry
 
 | Lean name | Checked statement |
 | --- | --- |
-| `Basalt.RuntimeBridge.CloseReads.separate` | The accepted runtime duplicate check distinguishes the sponsor and receipt positions. |
-| `Basalt.RuntimeBridge.close_dispatch` | The checked runtime inputs, SHA-256 match and bounded balance addition produce a successful raw Shell close dispatch and its refund ledger. |
+| `Basalt.RuntimeBridge.CloseReads.separate` | Accepted close inputs with seed bytes distinguish sponsor and target indices. |
+| `Basalt.RuntimeBridge.close_dispatch` | Close accepts a seed of 0–32 bytes when ownership, derivation, signer, writable, wallet-protection and refund checks succeed. |
 
 ### Execution
 
@@ -58,6 +59,10 @@ Close, withdrawal, claim, initialization, authorization, receipt begin and recei
 | `Basalt.RuntimeBridge.Represents.of_accounts` | Unchanged transaction keys and accounts preserve the represented ledger across metadata updates. |
 | `Basalt.RuntimeBridge.close_guard_release` | An initial account lease is free. Releasing the last shared or exclusive lease preserves the cell and restores its free lease. |
 | `Basalt.RuntimeBridge.instruction_body` | A successful instruction has an admitted frame, successful program execution and accepted pop. |
+| `Basalt.RuntimeBridge.instructionEntry_of_write` | The account table projected for an instruction is the state returned by a successful Instructions-sysvar index write. |
+| `Basalt.RuntimeBridge.push_instructionEntry` | Pushing a frame from the projected entry gives the same result as pushing it from the raw table. |
+| `Basalt.RuntimeBridge.instruction_entry` | A successful instruction supplies the actual index write and the same successful execution from its result. |
+| `Basalt.RuntimeBridge.instruction_entry_ordinary` | Every complete account outside the Instructions sysvar is identical before and after the administrative write. |
 | `Basalt.RuntimeBridge.sbf_run` | Successful execution of the selected SBF code supplies an emitted run and a successful runtime invocation. |
 
 ### Commit
@@ -71,23 +76,27 @@ Close, withdrawal, claim, initialization, authorization, receipt begin and recei
 
 | Lean name | Checked statement |
 | --- | --- |
-| `Basalt.RuntimeBridge.close_readback` | The successful ordered loader read-back represents the exact close ledger, conserves loaded lamports and touches the receipt. |
-| `Basalt.RuntimeBridge.close_invocation` | Every accepted invocation with the checked close inputs and the three stores has a successful Shell dispatch with the same account effects. |
-| `Basalt.RuntimeBridge.close_proc_instruction` | Every successful bound close ProcInstr on an index-coherent entry yields that public Shell dispatch, equal application cells, conserved balances and a touched receipt after pop. |
-| `Basalt.RuntimeBridge.close_guard_byte` | The serialized receipt carries the unborrowed SDK marker 255 at entry and after the close writes. |
+| `Basalt.RuntimeBridge.close_readback` | Accepted ABI-v1 copied-memory close read-back represents the exact refund ledger, conserves loaded lamports and touches the closed target under the bounded-seed and wallet-exclusion checks. |
+| `Basalt.RuntimeBridge.close_invocation` | Under the checked close inputs and either ordered schedule, successful runtime invocation gives Shell dispatch, the same refund ledger, conservation and a touched receipt. |
+| `Basalt.RuntimeBridge.close_trace_buffer` | Each accepted store schedule produces exactly the ordered close buffer and preserves the other invocation fields. The sponsor and receipt field, backing and marker results apply to both schedules. |
+| `Basalt.RuntimeBridge.close_trace_readback` | With actual load and hash replies, either successful trace reads back the ordered close buffer. |
+| `Basalt.RuntimeBridge.close_invocation_of_stores` | Given the close reads, representation, matching program and hash, size bound, copied memory and successful execution, the three account stores are one sufficient store schedule. |
+| `Basalt.RuntimeBridge.close_proc_instruction` | For a close satisfying its source and trace contract, the ledger at the index write dispatches to the post-pop ledger. Total loaded lamports equal the raw pre-push total, and the receipt is touched. |
+| `Basalt.RuntimeBridge.close_proc_instruction_of_coherent` | On a coherent pre-push table the close theorem takes the represented raw ledger directly. |
+| `Basalt.RuntimeBridge.close_guard_byte` | The serialized close target carries the free SDK marker at entry and after the close writes. |
 | `Basalt.RuntimeBridge.close_removed` | A final zero-lamport, touched, save-eligible receipt is absent after the runtime commit fold. |
-| `Basalt.RuntimeBridge.close_transaction` | A successful transaction ending in the represented close ledger commits a bank without the touched, eligible receipt at its unique key. |
+| `Basalt.RuntimeBridge.close_transaction` | A successful transaction ending in the represented close ledger removes the touched, zero-balance, save-eligible target from the bank at its unique key. |
 
 ### PaymentEntry
 
 | Lean name | Checked statement |
 | --- | --- |
-| `Basalt.RuntimeBridge.withdraw_complete` | The parser, load, receipt, decision and encoder observations are sufficient for the public withdrawal handler to return their certificate. |
-| `Basalt.RuntimeBridge.claim_complete` | The parser, load, message hash, decision and encoder observations are sufficient for the public claim handler to return their certificate. |
-| `Basalt.RuntimeBridge.withdraw_dispatch` | The checked withdrawal observations, distinct references and exact opcode and fields yield the public dispatch result. |
-| `Basalt.RuntimeBridge.claim_dispatch` | The checked claim observations, distinct references and exact opcode and fields yield the public dispatch result. |
-| `Basalt.RuntimeBridge.raw_withdraw_entry` | A well-formed runtime table, withdrawal frame and bank slot project to the same entry ledger and raw Shell dispatch. |
-| `Basalt.RuntimeBridge.raw_claim_entry` | A well-formed runtime table, claim frame and bank slot project to the same entry ledger and raw Shell dispatch. |
+| `Basalt.RuntimeBridge.withdraw_complete` | Explicit acting sponsor signature and sponsor-bound signed message are part of the certificate. |
+| `Basalt.RuntimeBridge.claim_complete` | The successful parse, load, claim-message hash, core decision and encoder observations imply the public permissionless claim certificate. |
+| `Basalt.RuntimeBridge.withdraw_dispatch` | Four-role sponsored withdrawal dispatch, with instruction-wide distinctness. |
+| `Basalt.RuntimeBridge.claim_dispatch` | Two distinct claim references and the exact opcode and fields select the public payment ledger. |
+| `Basalt.RuntimeBridge.raw_withdraw_entry` | Raw frame has four distinct roles [vault, recipient, receipt, sponsor]. |
+| `Basalt.RuntimeBridge.raw_claim_entry` | A well-formed runtime table and two-role permissionless claim frame project to the same entry ledger and public Shell dispatch at the bank slot. |
 
 ### PaymentBuffer
 
@@ -104,7 +113,7 @@ Close, withdrawal, claim, initialization, authorization, receipt begin and recei
 | `Basalt.RuntimeBridge.PaymentBuffer.records_two` | The two distinct claim records serialize the actual vault and recipient accounts. |
 | `Basalt.RuntimeBridge.PaymentBuffer.layout_three` | Three distinct withdrawal references occupy three full loader slots. |
 | `Basalt.RuntimeBridge.PaymentBuffer.records_three` | The withdrawal records serialize the actual vault, recipient and receipt in order. |
-| `Basalt.RuntimeBridge.PaymentBuffer.payment_records` | For a claim or withdrawal frame the source encode and ordered stores determine every nonduplicate loader value and include slots for both paid accounts. |
+| `Basalt.RuntimeBridge.PaymentBuffer.payment_records` | For a vault, recipient and optional receipt with pairwise-distinct indices, the copied ABI-v1 layout, width bounds and ordered store conditions give both paid slots and the expected owner, lamports, logical length and data for every account slot. The optional receipt retains all four values. |
 
 ### PaymentTrace
 
@@ -125,18 +134,23 @@ Close, withdrawal, claim, initialization, authorization, receipt begin and recei
 
 | Lean name | Checked statement |
 | --- | --- |
-| `Basalt.RuntimeBridge.withdraw_exit_rent` | In a represented withdrawal exit, the runtime vault stays positive and covers runtime rent at its actual byte length. |
-| `Basalt.RuntimeBridge.claim_exit_rent` | In a represented claim exit, the runtime vault stays positive and covers runtime rent at its actual byte length. |
-| `Basalt.RuntimeBridge.committed_vault_present` | A funded enrolled vault in a represented committed trace stays positive. Saving writes the whole final account, and a previously present unsaved vault keeps its bank record. |
-| `Basalt.RuntimeBridge.enrolled_vault_committed` | Mainnet enrollment supplies the positive balance. At a represented committed prefix the vault is present in the bank if saved or previously present. |
-| `Basalt.RuntimeBridge.enrollment_bank_presence` | Under every rent schedule, including zero rent, an enrolled vault remains positive at each represented committed prefix and remains in the bank whenever already present or saved. |
+| `Basalt.RuntimeBridge.withdraw_exit_rent` | A successful sponsored withdrawal leaves the represented vault positive and covering its program-computed floor. |
+| `Basalt.RuntimeBridge.claim_exit_rent` | Covers positive vault balance and the program-computed effective floor, without unconditional profile-rent equality. |
+| `Basalt.RuntimeBridge.committed_vault_present` | From a funded, owned, decodable vault and a represented committed trace with aligned unique keys, a positive prior bank record or a save gives a committed record with positive lamports. Saving writes the whole final runtime account. |
+| `Basalt.RuntimeBridge.committed_vault_record` | For a funded decodable vault on a represented committed trace and aligned unique keys, the runtime balance is positive. The bank contains the final record if saved and otherwise retains the prior lookup. |
+| `Basalt.RuntimeBridge.committed_vault_present_of_present` | Any prior record or a save gives an occupied committed lookup for a funded represented vault. An unsaved prior record can hold zero lamports. |
+| `Basalt.RuntimeBridge.enrolled_vault_committed` | With the mainnet rent equality and aligned unique keys, the enrolled runtime vault and the committed bank record both have positive lamports if the prior record was positive or the account is saved. |
+| `Basalt.RuntimeBridge.enrolled_vault_committed_of_present` | With the mainnet rent equality, any prior record or a save gives bank presence for the represented enrollment. |
+| `Basalt.RuntimeBridge.enrollment_bank_presence` | Under any rent schedule and at each represented committed prefix with aligned unique keys, enrollment gives positive runtime lamports. A positive prior bank record or a save gives a positive committed record. An unsaved key retains its prior record. |
+| `Basalt.RuntimeBridge.enrollment_bank_presence_of_present` | Under any rent schedule, any prior record or a save gives bank presence for the represented enrollment. |
 
 ### Payments
 
 | Lean name | Checked statement |
 | --- | --- |
-| `Basalt.RuntimeBridge.payment_invocation` | A successful payment invocation with the source reads and writes yields public Shell dispatch, equal account effects and a positive rent-covered runtime vault. |
-| `Basalt.RuntimeBridge.payment_proc_instruction` | Every such successful withdrawal or claim through actual push, SBF execution and pop yields a successful dispatch in the canonical runtime world, represented post-pop accounts and a positive rent-covered vault. |
+| `Basalt.RuntimeBridge.payment_invocation` | A successful claim or withdrawal in either account shape yields the represented payment ledger and a positive vault covering the effective floor. |
+| `Basalt.RuntimeBridge.payment_proc_instruction` | With the ledger at the index write and the payment trace contract, a successful claim or either withdrawal shape dispatches to the represented post-pop ledger. The vault stays positive and covers its effective floor. |
+| `Basalt.RuntimeBridge.payment_proc_instruction_of_coherent` | On a coherent pre-push table the payment theorem takes the represented raw ledger directly. |
 
 ### InitCpi
 
@@ -173,7 +187,7 @@ Close, withdrawal, claim, initialization, authorization, receipt begin and recei
 | Lean name | Checked statement |
 | --- | --- |
 | `Basalt.RuntimeBridge.InitBridge.transfer_subcall` | A skipped top-up or successful native System transfer determines the public Shell transfer and matching payer and vault records. |
-| `Basalt.RuntimeBridge.InitBridge.allocate_subcall` | Successful native allocation, the source executable check and canonical vault derivation yield public Shell allocation and the same zero-filled record. |
+| `Basalt.RuntimeBridge.InitBridge.allocate_subcall` | Given a represented vault, canonical derivation and the normalized SDK account-info premise that the vault is nonexecutable, successful native allocation gives the matching Shell allocation and zero-filled 81-byte record. |
 | `Basalt.RuntimeBridge.InitBridge.assign_subcall` | Native assignment from a different owner under the canonical vault derivation gives the public Shell owner update and the same account. |
 
 ### InitStages
@@ -181,7 +195,7 @@ Close, withdrawal, claim, initialization, authorization, receipt begin and recei
 | Lean name | Checked statement |
 | --- | --- |
 | `Basalt.RuntimeBridge.InitStages.initialize_complete` | The elementary checks and subcall equations in an initialization certificate imply that the public initialize handler returns it. |
-| `Basalt.RuntimeBridge.InitStages.initialize_from_subcalls` | The successive native System operations and source checks yield successful raw Shell initialization and matching payer and assigned vault at the boundary before the final enrollment stores. |
+| `Basalt.RuntimeBridge.InitStages.initialize_from_subcalls` | Successful native transfer, allocation and assignment with the source checks and an explicit nonexecutable-vault allocation premise produce public initialization and matching payer and vault records. |
 
 ## Fixtures and examples
 
@@ -216,7 +230,7 @@ The close fixture uses a constant test digest.
 
 | Lean name | Checked statement |
 | --- | --- |
-| `Basalt.RuntimeBridge.CloseFixture.checked_reads` | The concrete fixture meets all close input checks with its constant test digest. |
+| `Basalt.RuntimeBridge.CloseFixture.checked_reads` | The concrete close fixture satisfies the bounded-seed, seeded-owner, signature, writable, wallet-exclusion and refund checks. |
 | `Basalt.RuntimeBridge.CloseFixture.initial_receipt_free` | The concrete receipt begins with a free data lease. |
 | `Basalt.RuntimeBridge.CloseFixture.credited` | The fixture refund adds the 10-lamport receipt to the 997-lamport sponsor. |
 | `Basalt.RuntimeBridge.CloseFixture.wrong_address_refused` | Changing the receipt key fails the seeded-address check with the same digest. |
@@ -239,12 +253,19 @@ The close fixture uses a constant test digest.
 | `Basalt.RuntimeBridge.CloseFixture.table_wf` | Every loaded account in the concrete close input satisfies the runtime account bounds. |
 | `Basalt.RuntimeBridge.CloseFixture.program_distinct` | The concrete executable program key differs from the System program. |
 | `Basalt.RuntimeBridge.CloseFixture.fixture_correspondence` | One concrete successful runtime close dispatches on the canonical Shell table and represents the same post-pop accounts. |
+| `Basalt.RuntimeBridge.CloseFixture.Later.constructed` | The two-instruction message starts with the Instructions sysvar constructed from its keys and instructions. |
+| `Basalt.RuntimeBridge.CloseFixture.Later.budget_runs` | The first compute-budget instruction succeeds and leaves the wallet instruction at index one. |
+| `Basalt.RuntimeBridge.CloseFixture.Later.second_index` | The wallet pre-push table fails index coherence. The actual index write changes its sysvar trailer from [0, 0] to [1, 0]. |
+| `Basalt.RuntimeBridge.CloseFixture.Later.wallet_runs` | The second instruction executes the finite close program through push, SBF invocation, loader readback and pop. |
+| `Basalt.RuntimeBridge.CloseFixture.Later.two_instructions` | The complete two-instruction message succeeds, leaves the sponsor with 1007 lamports, closes the receipt and records index one in the sysvar. |
+| `Basalt.RuntimeBridge.CloseFixture.Guarded.execution` | The fixture reads marker 254 and receipt length 93 while borrowed, reads 255 on release, and executes the three account stores and loader readback. |
+| `Basalt.RuntimeBridge.CloseFixture.Guarded.instruction` | The finite guarded program satisfies the close contract and succeeds through pop with 1007 sponsor lamports and an empty receipt. |
 
 ### PaymentWitness
 
 | Lean name | Checked statement |
 | --- | --- |
-| `Basalt.RuntimeBridge.PaymentFixture.withdrawal_occurs` | The nominal Shell fixture makes a successful withdrawal with the specified vault and recipient effects. |
+| `Basalt.RuntimeBridge.PaymentFixture.withdrawal_occurs` | The concrete four-role withdrawal fixture returns its certificate with the acting sponsor. |
 | `Basalt.RuntimeBridge.PaymentFixture.claim_occurs` | The claim fixture pays three lamports, leaves balances 97 and 43 and advances the nonce to two. |
 | `Basalt.RuntimeBridge.PaymentFixture.vault_readback` | The loader applies the program-owned vault debit to 97 and its 81-byte data update. |
 | `Basalt.RuntimeBridge.PaymentFixture.recipient_readback` | The loader credits the System-owned recipient to 43 following the vault update. |
@@ -290,7 +311,7 @@ The close fixture uses a constant test digest.
 | `Basalt.RuntimeBridge.EnrollmentNative.native_accounts` | A successful prepared native System instruction, including push and pop, applies the exact Transfer, Allocate or Assign effects to the two ordinary account records. |
 | `Basalt.RuntimeBridge.EnrollmentNative.native_writable` | Writable accounts of each enrollment System frame are limited to its payer and vault. |
 | `Basalt.RuntimeBridge.EnrollmentNative.native_selection` | The registered System builtin is selected after a successful push for the ordinary, native-owned System key. |
-| `Basalt.RuntimeBridge.EnrollmentCalls.synchronized_call` | One successful CPI advances the represented payer and vault through real copy-in, native instruction processing and copy-back in the original caller layout. |
+| `Basalt.RuntimeBridge.EnrollmentCalls.synchronized_call` | Successful copy-in, native processing and copy-back advance payer and vault records, preserve the System record and preserve every buffer slice after the vault payload. |
 | `Basalt.RuntimeBridge.EnrollmentCalls.returned_lengths` | Successful copy-back of writable translated roles returns their info indices and actual native lengths in order. |
 | `Basalt.RuntimeBridge.EnrollmentCalls.vault_reply` | A successful single-vault copy-back places its current native length in the actual syscall reply at its writable, in-region info index. |
 | `Basalt.RuntimeBridge.EnrollmentFixture.allocate_copyback` | The finite native allocation grows the originally empty vault to 81. Its actual CPI copy-back and reply return the new SDK length. |
@@ -302,8 +323,9 @@ The close fixture uses a constant test digest.
 
 | Lean name | Checked statement |
 | --- | --- |
-| `Basalt.RuntimeBridge.initialize_proc_instruction` | A successful admitted ABI-v1 initialization with the normalized SDK calls and stores produces a successful public initialization, the same full ledger from the translated dispatcher, and a post-pop runtime table representing that ledger. |
-| `Basalt.RuntimeBridge.initialize_readback` | Successful loader return represents the payer and enrolled vault of the public initialization under the ordered SDK event contract. |
+| `Basalt.RuntimeBridge.initialize_proc_instruction` | Under the role, source and SDK event conditions, successful copied ABI-v1 enrollment agrees with public and translated dispatch. After pop, every complete record outside the payer and vault equals its record at the index write, including a writable System reference. |
+| `Basalt.RuntimeBridge.initialize_proc_instruction_of_coherent` | On a coherent pre-push table enrollment preserves complete peer records against that raw table. |
+| `Basalt.RuntimeBridge.initialize_readback` | Successful initialization read-back represents the enrolled payer/vault records and preserves the exact System record. |
 | `Basalt.RuntimeBridge.stores_append` | A successful concatenation of store lists factors into consecutive successful executions at an intermediate invocation state. |
 | `Basalt.RuntimeBridge.InitBridge.transfer_ok` | Positive funding from an empty System-owned source with sufficient balance and a bounded credit, or a zero top-up, admits a Shell initialization transfer. |
 | `Basalt.RuntimeBridge.EnrollmentTranslation.prepared_roles` | Successful pointer-checked request translation derives the ordered writable in-region account infos with their supplied live SDK lengths. |
@@ -314,18 +336,18 @@ The close fixture uses a constant test digest.
 | `Basalt.RuntimeBridge.EnrollmentLedger.program_calls_issued` | Only a positive top-up issues a transfer. Allocate and Assign occur in both branches. |
 | `Basalt.RuntimeBridge.EnrollmentLedger.program_accounts` | The native sequence yields the exact payer debit, vault credit, 81 zero bytes and assigned program owner. |
 | `Basalt.RuntimeBridge.EnrollmentLedger.program_funding` | A successful positive top-up supplies the source ownership, empty-data, available-balance and bounded-credit conditions. |
-| `Basalt.RuntimeBridge.EnrollmentLedger.initialized` | Accepted source inputs and actual native funding determine a successful Shell initializer and the full payer and enrolled-vault records. |
+| `Basalt.RuntimeBridge.EnrollmentLedger.initialized` | The source checks, represented inputs, funding and explicit native nonexecutable-vault premise produce public initialization and matching payer and vault records. |
 | `Basalt.RuntimeBridge.EnrollmentLedger.dispatch_initialized` | The public dispatcher returns the initialized ledger on its distinct three-role opcode-zero envelope. |
-| `Basalt.RuntimeBridge.EnrollmentReadBack.entry_images` | The original three-role serialization supplies the payer and empty-vault field images, valid positions, separation and room for 81 bytes. |
+| `Basalt.RuntimeBridge.EnrollmentReadBack.entry_images` | Three distinct enrollment records supply bounded payer/vault images, the unchanged System record and original post-vault buffer slices. |
 | `Basalt.RuntimeBridge.EnrollmentReadBack.selected_record` | Successful copied ABI-v1 loader read-back applies the decoded fields of a selected valid full record in a nonduplicated layout. |
-| `Basalt.RuntimeBridge.EnrollmentReadBack.final_records` | Bounded borrow-marker writes around the five enrollment stores preserve the payer and install the full vault record. |
+| `Basalt.RuntimeBridge.EnrollmentReadBack.final_records` | Final enrollment guard and stores determine both complete payer/vault images, preserve the transaction state and preserve every copied-buffer slice after the vault 81-byte payload. |
 | `Basalt.RuntimeBridge.EnrollmentFixture.assign_copyback` | Actual native Assign and copy-back refresh the owner of the grown vault, returning the unchanged SDK length of 81. |
 | `Basalt.RuntimeBridge.EnrollmentFixture.assigned_fields` | After the second copy-back the original slot holds the program owner and 81 zero bytes. |
 | `Basalt.RuntimeBridge.EnrollmentFixture.five_writes` | The five fitting stores after Assign succeed and install exactly the result of the extracted Rust slice writes for every 81-byte source. |
 | `Basalt.RuntimeBridge.EnrollmentFixture.enrollment_return` | On the two-record vault/System fixture the five stores, full loader read-back and outer pop succeed, preserving the System record and installing the extracted enrollment bytes. |
-| `Basalt.RuntimeBridge.EnrollmentEntryFixture.valid_reads` | A fresh three-role frame satisfies the initialization input checks with a rent-funded empty vault and canonical mock search. |
+| `Basalt.RuntimeBridge.EnrollmentEntryFixture.valid_reads` | The concrete enrollment fixture supplies the parsed domain/key, source flags, System identity, empty vault, PDA search and top-up observations. |
 | `Basalt.RuntimeBridge.EnrollmentEntryFixture.unbound_program` | A separately loaded SBF program can return zero on that fixture and preserve the original empty vault through loader read-back and pop. |
-| `Basalt.RuntimeBridge.EnrollmentEntryFixture.source_enrolls` | Public initialization on the same ledger succeeds and produces an 81-byte vault. |
+| `Basalt.RuntimeBridge.EnrollmentEntryFixture.source_enrolls` | The concrete enrollment fixture satisfies public initialization with the staged effective rent floor. |
 | `Basalt.RuntimeBridge.EnrollmentFixture.chunks_exist` | Fitting consecutive copied-memory store chunks admit an actual successful store sequence. |
 | `Basalt.RuntimeBridge.EnrollmentRunFixture.enrollment_execution` | A three-role, rent-funded empty vault runs both signed System CPIs and all five writes through the actual outer instruction and pop. |
 | `Basalt.RuntimeBridge.EnrollmentRunFixture.enrollment_adapter` | The concrete loaded program supplies the normalized primitive event contract for that successful instruction. |
@@ -347,12 +369,12 @@ The close fixture uses a constant test digest.
 | `Basalt.RuntimeBridge.UpdateBytes.from_dispatch` | A successful public Shell dispatch fixes the raw ledger entry and the translated Rust dispatcher return with the identical ledger and input. |
 | `Basalt.RuntimeBridge.Authorization.encode_edits` | A successful extracted vault encoder determines the exact relative nonce write and, for an extended vault, the head and expiry writes. |
 | `Basalt.RuntimeBridge.Authorization.authorize_edits` | On successful extraction the SDK resize condition, forty new zeros and subsequent exact encoder stores produce the authorization result, including both no-growth layouts. |
-| `Basalt.RuntimeBridge.Authorization.complete` | The individual authorization parser, writable flag, loader, message, receipt, decision and encoder observations yield a successful public handler. |
-| `Basalt.RuntimeBridge.Authorization.proc_instruction` | Successful copied ABI-v1 authorization under its primitive event binding installs exactly the public and extracted authorization ledger, changing only the vault's data in the runtime table. |
+| `Basalt.RuntimeBridge.Authorization.complete` | Authorization checks the sponsor signature before loading the vault and includes the sponsor address in its signed message. |
+| `Basalt.RuntimeBridge.Authorization.proc_instruction` | With the ledger at the index write and the source and event conditions, successful authorization installs the plan. Every other complete record, including the receipt and a writable sponsor, equals its entry record. |
 | `Basalt.RuntimeBridge.ReceiptUpdates.codec_parts` | The six stores of a canonical receipt contain its stage, key, binding, node, little-endian tree and little-endian leaf in source order. |
 | `Basalt.RuntimeBridge.ReceiptUpdates.receipt_edits` | The six receipt fields have widths 1, 32, 32, 16, 8 and 4 and overwrite exactly the 93-byte verifier result on any correctly sized input. |
-| `Basalt.RuntimeBridge.ReceiptUpdates.begin_proc_instruction` | A successful copied opcode-five instruction with the admitted sponsoring and linked verifier operations returns the public begin ledger, the normal translated entry return and the precise post-pop account table. |
-| `Basalt.RuntimeBridge.ReceiptUpdates.advance_proc_instruction` | A successful copied opcode-six instruction with the admitted sponsoring and linked verifier operations returns the public advance ledger, the normal translated entry return and the precise post-pop account table. |
+| `Basalt.RuntimeBridge.ReceiptUpdates.begin_proc_instruction` | Under the begin source and event conditions, successful readback and pop install all 93 start bytes. Every record outside the receipt equals its record at the index write. |
+| `Basalt.RuntimeBridge.ReceiptUpdates.advance_proc_instruction` | Under the advance source and event conditions, successful readback and pop install all 93 step bytes. Every record outside the receipt equals its record at the index write. |
 | `Basalt.RuntimeBridge.UpdateBytes.Pair.resize_possible` | Every reserved 81-byte view has an actual successful run of all three SDK resize stores, yielding the complete 121-byte view and preserving the peer. |
 | `Basalt.RuntimeBridge.Authorization.clear_base` | Clearing a base vault succeeds and advances its nonce while keeping its 81-byte allocation, even with a plan rent floor above its balance. |
 
@@ -377,7 +399,7 @@ The close fixture uses a constant test digest.
 | `Basalt.RuntimeBridge.ExecuteTrace.held_refusal` | A decreased representable balance returns Funds, the translated refusal returns InsufficientFunds, and runtime exit word 6 × 2³² gives the same instruction error. |
 | `Basalt.RuntimeBridge.EnrollmentBuffer.overwrite` | One in-bounds byte write preserves the buffer length and every slice disjoint from its written interval. |
 | `Basalt.RuntimeBridge.EnrollmentBuffer.combine` | The combined footprint of consecutive bounded overwrites is contained in any interval covering both. |
-| `Basalt.RuntimeBridge.ExecuteCopyBack.fields` | An actual copied ABI-v1 account return writes all four child fields, its SDK length and exact footprint. Shrink clears the removed suffix, and the child transaction table is preserved. |
+| `Basalt.RuntimeBridge.ExecuteCopyBack.fields` | For a successful in-region copied ABI-v1 return with a matching previous length and enough room, the buffer has the child’s owner, lamports, length and data. The SDK reports the child’s length, and slices outside the stated interval are unchanged. Shrink clears the removed suffix, and the child transaction table is preserved. |
 | `Basalt.RuntimeBridge.ExecuteAuthority.Protects.of_accounts` | Equal transaction account arrays protect every index. |
 | `Basalt.RuntimeBridge.ExecuteAuthority.Protects.trans` | The runtime protection of an entire account table composes pointwise. |
 | `Basalt.RuntimeBridge.ExecuteAuthority.setter` | All five successful runtime setters protect records belonging to another program and require zero data for new assignments to it. |
@@ -393,10 +415,54 @@ The close fixture uses a constant test digest.
 | `Basalt.RuntimeBridge.Represents.total` | The total balance of a represented public ledger equals the transaction table’s lamport sum. |
 | `Basalt.RuntimeBridge.ExecuteMetas.writable` | Writable membership in the prepared merged frame is equivalent to an originally requested writable occurrence for the same index. |
 | `Basalt.RuntimeBridge.execute_permitted` | A successful copied foreign child between two represented synchronized ledgers derives the public callee permission from prepared privileges, PDA validation, readonly framing, ownership and conservation. |
-| `Basalt.RuntimeBridge.execute_call` | An actual invocation with the wire instruction and vault-seed derivation determines the target, payload, ordered OR-merged flags and full public callee permission, including the native and SBF descendant effects. |
-| `Basalt.RuntimeBridge.ExecuteCopyBack.ordered_return` | Actual return synchronization applies the writable child fields in translation order, leaves the child transaction table intact and emits precisely the SDK info indices and final lengths. |
-| `Basalt.RuntimeBridge.ExecuteCopyIn.accounts` | Successful copied CPI entry puts the caller’s observed fields into the child table at exactly the translated indices and preserves the original records elsewhere. |
+| `Basalt.RuntimeBridge.execute_call` | For a successful copied-memory invocation with the stated caller, key, frame, privilege and PDA conditions, a coherent synchronized entry and represented child input and output, the runtime determines the target, payload and ordered OR-merged flags and establishes all six callee permission clauses, including for nested effects. |
+| `Basalt.RuntimeBridge.ExecuteCopyBack.ordered_return` | In copied ABI v1, if every writable translated slot is in-region, successful return synchronization applies their buffer updates in order, preserves the child table and returns their SDK info indices and final lengths. |
+| `Basalt.RuntimeBridge.ExecuteCopyBack.earlier_fields` | In copied ABI v1, a preceding in-bounds field image survives successful copy-back if every writable translated slot is in-region and starts its field writes after that image. |
+| `Basalt.RuntimeBridge.ExecuteCopyIn.accounts` | For a successful copied ABI-v1 entry, suppose every translated occurrence is in-region, has a valid index and matches one account image per index in fields and live length, with a balance fitting in 64 bits. Copy-in applies those images at the translated indices and keeps all other records. |
+| `Basalt.RuntimeBridge.ExecuteCopyIn.represented` | In copied ABI v1, successful copy-in preserves an initially represented ledger if every translated peer has a valid index, is in-region, and exposes the original account fields and live length. |
 | `Basalt.RuntimeBridge.ExecuteTrace.translated_member` | Each translated account corresponds to a real first occurrence in the prepared child frame. |
-| `Basalt.RuntimeBridge.ExecuteTrace.omitted_record` | An omitted child index retains the caller’s transaction record through copy-in, authorized child execution and return, even if its caller buffer contains a pending store. |
-| `Basalt.RuntimeBridge.ExecuteSource.Reads.encoder` | The source execute encoder’s nonce and optional head and expiry stores are admitted at the original allocation and produce exactly its encoded slice. |
-| `Basalt.RuntimeBridge.ExecuteSource.returned` | Given the source decisions, the selected invocation and its held comparison, the public, ledger and translated Rust dispatchers return the child ledger. |
+| `Basalt.RuntimeBridge.ExecuteTrace.translated_after_first` | In the canonical vault-first ABI-v1 layout, the loader fields of each translated account with a different index start after the first account’s logical bytes. |
+| `Basalt.RuntimeBridge.ExecuteTrace.omitted_record` | With an index-coherent synchronized child entry, an omitted index retains its complete caller transaction record through successful copy-in, child execution and return, including when its caller buffer contains a pending store. |
+| `Basalt.RuntimeBridge.ExecuteTrace.copy_in_buffer` | CPI copy-in in copied memory preserves the complete caller byte buffer. |
+| `Basalt.RuntimeBridge.ExecuteSource.Reads.encoder` | Successful execute reads with the sponsor at index 3 and a 225-byte signed header yield the expected vault edits. |
+| `Basalt.RuntimeBridge.ExecuteSource.returned` | For the source reads, distinct roles and matching wire, the three dispatchers return the selected child witness’s output ledger when the supplied oracle selects that witness on the encoded input and the held-balance comparison succeeds. |
+| `Basalt.RuntimeBridge.ExecuteSource.permitted_omitted_store` | If the call omits its vault, installing the same data at that vault in both ledgers preserves all six public callee permission clauses. |
+| `Basalt.RuntimeBridge.ExecuteSource.returned_omitted` | For a successful copied-memory call omitting the vault, take the matching source reads, wire, caller frame, signing seeds and PDA interpretation, the unique keys, the index-coherent synchronized entry and the represented child input and output required by `Basalt.RuntimeBridge.ExecuteSource.returned_omitted`. The raw and caller-visible ledger pairs both satisfy the public callee permission. The raw vault record survives, the visible vault carries the source bytes and balance, and an oracle for that observed call selects the same result for all three dispatchers. |
+| `Basalt.RuntimeBridge.ExecuteSource.omitted_buffer` | For a successful invocation omitting the vault, assume copied ABI v1, the canonical vault-first layout, a two-record initial buffer, a represented and index-coherent synchronized entry, successful source-ordered stores and an in-region slot for every writable return. The resumed buffer contains the child vault’s owner and lamports and the source encoding’s length and bytes. |
+
+## Additional results
+
+| Lean name | Statement |
+| --- | --- |
+| `Basalt.RuntimeBridge.EnrollmentLedger.program_calls_nonempty` | Allocation and assignment occur even when the conditional funding transfer is skipped. |
+| `Basalt.RuntimeBridge.EnrollmentTrace.vault_plain_of_nonempty` | The first call in a supplied nonempty normalized enrollment trace carries the account-info premise that the vault is nonexecutable. |
+| `Basalt.RuntimeBridge.EnrollmentEntryFixture.fixture_rent` | The concrete enrollment fixture establishes its staged effective-rent floor. |
+| `Basalt.RuntimeBridge.claim_exit_reserve` | Mathematical profile reserve follows only with explicit equality to the program-computed effective floor. |
+| `Basalt.RuntimeBridge.withdraw_exit_reserve` | Mathematical profile reserve follows only with explicit equality to the program-computed effective floor. |
+| `Basalt.RuntimeBridge.PaymentBuffer.layout_four` | Four distinct sponsored-withdrawal roles occupy four full serialized records. |
+| `Basalt.RuntimeBridge.PaymentBuffer.payment_records_roles` | For a vault, recipient and up to two peers with pairwise-distinct indices, the copied ABI-v1 layout, width bounds and ordered store conditions fix each slot’s owner, lamports, logical length and data. Both paid slots exist and every peer retains those fields, including a writable sponsor. |
+| `Basalt.RuntimeBridge.PaymentBuffer.records_four` | Four distinct sponsored-withdrawal records serialize vault, recipient, receipt and sponsor in order. |
+| `Basalt.RuntimeBridge.raw_withdraw_self_entry` | For the matching three-role frame, payload and withdrawal certificate, the input ledger represents the transaction table and public dispatch returns the signing recipient’s payment ledger. Exit representation follows from `Basalt.RuntimeBridge.payment_proc_instruction` under its execution premises. |
+| `Basalt.RuntimeBridge.withdraw_self_dispatch` | Three-role withdrawal dispatch uses the recipient as acting sponsor, preserving self-funded support. |
+| `Basalt.RuntimeBridge.payment_invocation_reserve` | Successful payment invocation covers mathematical profile rent when the effective floor equals that minimum. |
+| `Basalt.RuntimeBridge.payment_proc_instruction_reserve` | The payment result at the index write covers the post-pop mathematical profile reserve when the effective floor equals that minimum. |
+| `Basalt.RuntimeBridge.clock_get_sysvar_of_prefix` | A cache entry starting with the eight little-endian slot bytes makes the Clock getter return exactly those bytes. |
+| `Basalt.RuntimeBridge.clock_get_sysvar_decoded_of_prefix` | With that eight-byte Clock prefix and a slot below 2⁶⁴, decoding the getter reply returns the natural slot. |
+| `Basalt.RuntimeBridge.rent_get_sysvar_of_prefix` | A Rent cache entry starting with the eight rate bytes and eight threshold bytes makes the getter return exactly those 16 bytes. |
+| `Basalt.RuntimeBridge.read_rent_of_prefix` | With the 16-byte Rent prefix and threshold bits below 2⁶⁴, the read returns the rate modulo 2⁶⁴ and the exact natural threshold bits. |
+| `Basalt.RuntimeBridge.clock_get_sysvar` | The full sysvar cache invariant supplies the slot prefix for the eight-byte Clock getter. |
+| `Basalt.RuntimeBridge.clock_get_sysvar_decoded` | Under the full cache invariant and a slot below 2⁶⁴, the eight-byte Clock reply decodes to that natural slot. |
+| `Basalt.RuntimeBridge.read_rent_coherent` | With the full cache invariant and representable rate and threshold fields, the Rent read returns the rate word and the natural threshold bits. |
+| `Basalt.RuntimeBridge.rent_get_sysvar` | The full sysvar cache invariant supplies the rate and threshold bytes for the 16-byte Rent getter. |
+| `Basalt.RuntimeBridge.rent_positive` | After a successful Rent read and a fitting checked product, a strictly positive minimum returned at a supported threshold gives a strictly positive effective floor. |
+| `Basalt.RuntimeBridge.rent_product_failure` | Overflow of the preliminary checked product yields effective floor zero after successful Rent read. |
+| `Basalt.RuntimeBridge.rent_read_failure` | Failure to read the Rent object yields effective floor zero. |
+| `Basalt.RuntimeBridge.rent_sdk_failure` | Supported SDK refusal yields effective floor zero even if preliminary multiplication fits. |
+| `Basalt.RuntimeBridge.rent_success` | After a successful Rent read, if the preliminary product fits and the supported minimum query succeeds, the effective floor equals the returned word. |
+| `Basalt.RuntimeBridge.sdk_length_failure` | SDK refuses allocation lengths exceeding 10,485,760. |
+| `Basalt.RuntimeBridge.sdk_threshold_one` | For threshold one and length at most 10,485,760, the model returns the u64 word of (128 + length) times the rate. |
+| `Basalt.RuntimeBridge.sdk_threshold_two` | For threshold two, length at most 10,485,760 and rate at most 879,598,564,933, the model returns the u64 word of twice (128 + length) times the rate. |
+| `Basalt.RuntimeBridge.UpdateBytes.Pair.marker_outside` | Borrow-marker writes outside both loader field spans preserve their complete images. |
+| `Basalt.RuntimeBridge.UpdateBytes.proc_records_three` | For an index-coherent input and an admitted three-role edit schedule, successful copied-memory execution changes only target data and preserves every other complete input record. |
+| `Basalt.RuntimeBridge.UpdateBytes.entry_three` | Three distinct serialized slots supply both preserved peers and the target growth reservation. |
+| `Basalt.RuntimeBridge.UpdateBytes.ordered_fields_later` | Ordered target edits and peer marker writes preserve a later third record. |

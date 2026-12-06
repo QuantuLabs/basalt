@@ -3,7 +3,7 @@ Copyright (c) 2026 QuantuLabs. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Lean Colada Engine Contributors
 -/
-import Basalt.Shell
+import Basalt.ShellIntegrity
 import Basalt.ShellPlan
 import Basalt.ShellEffects
 
@@ -109,7 +109,8 @@ theorem outside {s i intent} (h : State w s i l intent)
   exact ⟨r, f.1.trans owned, by rw [f.2.1]; exact dec, scope, fields⟩
 
 
-/-- Each success is handled once, including instructions on every other account. -/
+/-- Given a tracked pre-state and a valid plan annotation, success yields the next tracked state and
+a matching event, or a collision. -/
 theorem success_conformance {s i t} (x : Success w c l slot) (ps : Option (List Pay))
     (note : Annotation i x ps) (initial : State w s i l t) :
     (State w s i x.ledger (nextIntent i x ps t) ∧ Matches s i t x) ∨ Collision s i t x := by
@@ -120,7 +121,7 @@ theorem success_conformance {s i t} (x : Success w c l slot) (ps : Option (List 
   | @receipt sponsor r d a =>
     exact .inl ⟨outside initial (.receipt d a) (by simp [Success.active]), by
       cases t <;> simp [Matches, event, ShellPlan.Matches]⟩
-  | @authorize v receipt a =>
+  | @authorize v receipt sponsor a =>
     by_cases active : v.idx = i
     · subst i
       have scope := (loaded_state initial a.loaded).1
@@ -142,7 +143,7 @@ theorem success_conformance {s i t} (x : Success w c l slot) (ps : Option (List 
     · refine .inl ⟨?_, by cases t <;> simp [Matches, event, ShellPlan.Matches]⟩
       simpa only [nextIntent, ite_eq_right active] using
         outside initial (.authorize a) (by simpa [Success.active] using active)
-  | @withdraw v r receipt d a =>
+  | @withdraw v r receipt sponsor d a =>
     by_cases active : v.idx = i
     · subst i
       refine .inl ⟨?_, by cases t <;> simp [Matches, event, ShellPlan.Matches]⟩
@@ -153,7 +154,7 @@ theorem success_conformance {s i t} (x : Success w c l slot) (ps : Option (List 
     · refine .inl ⟨?_, by cases t <;> simp [Matches, event, ShellPlan.Matches]⟩
       simpa only [nextIntent, ite_eq_right active] using
         outside initial (.withdraw d a) (by simpa [Success.active] using active)
-  | @execute v receipt target extras fields a =>
+  | @execute v receipt target sponsor extras fields a =>
     by_cases active : v.idx = i
     · subst i
       refine .inl ⟨?_, by cases t <;> simp [Matches, event, ShellPlan.Matches]⟩
@@ -196,10 +197,13 @@ theorem success_conformance {s i t} (x : Success w c l slot) (ps : Option (List 
           outside initial (.claim d a) (by simpa [Success.active] using active)
       · cases t <;> simp [Matches, event, active, ShellPlan.Matches]
 
-/-- A raw history records every run result; refusals retain the full entry ledger. -/
+/-- A history records System allocations and wallet run results. Allocation preserves the tracked
+annotation. A refusal retains the full entry ledger. -/
 inductive History (w : World n) (c : Callee n) (s : Scope) (i : Fin n) :
     Ledger n → Option Tracked → Ledger n → Option Tracked → Type where
   | nil {l t} : History w c s i l t l t
+  | system {l t out final} {target : Fin n} (a : SystemAllocation w l target)
+      (rest : History w c s i a.ledger t out final) : History w c s i l t out final
   | success {o : Oracle w c} {l t slot refs data x ps out final}
       (observed : run w c o l slot refs data = .ok x)
       (annotation : Annotation i x ps)
@@ -212,12 +216,14 @@ inductive History (w : World n) (c : Callee n) (s : Scope) (i : Fin n) :
 /-- Verdicts are indexed by the same complete raw history. -/
 def Conforms {s i l t out final} : History w c s i l t out final → Prop
   | .nil => True
+  | .system _ rest => Conforms rest
   | .success (x := x) (t := t) _ _ rest => Matches s i t x ∧ Conforms rest
   | .refusal _ rest => Conforms rest
 
 /-- Some tracked step in this account history supplies collision evidence. -/
 def HasCollision {s i l t out final} : History w c s i l t out final → Prop
   | .nil => False
+  | .system _ rest => HasCollision rest
   | .success (x := x) (t := t) _ _ rest => Collision s i t x ∨ HasCollision rest
   | .refusal _ rest => HasCollision rest
 
@@ -226,6 +232,12 @@ theorem history_conformance {s i l t out final}
     (State w s i out final ∧ Conforms history) ∨ HasCollision history := by
   induction history with
   | nil => exact .inl ⟨initial, trivial⟩
+  | system a rest ih =>
+    obtain ⟨r, owned, decoded, scope, fields⟩ := initial
+    apply ih
+    unfold State
+    rw [a.owned_unchanged i owned]
+    exact ⟨r, owned, decoded, scope, fields⟩
   | success observed annotation rest ih =>
     rcases success_conformance _ _ annotation initial with good | collision
     · rcases ih good.1 with complete | found
@@ -235,7 +247,7 @@ theorem history_conformance {s i l t out final}
   | refusal observed rest ih => exact ih initial
 
 /-- The initial invariant follows from the actual successful authorize and its decoder. -/
-theorem authorized_state {v receipt : Ref n} (a : Authorized w l slot v receipt)
+theorem authorized_state {v receipt sponsor : Ref n} (a : Authorized w l slot v receipt sponsor)
     (payments : List Pay)
     (head : a.head = root a.loaded.scope w.crypto.sha256 a.expiry payments) :
     State w a.loaded.scope v.idx a.ledger (some ⟨a.expiry, payments⟩) := by
@@ -300,6 +312,7 @@ theorem collision_evidence {s i l t out final}
     CollisionEvidence w c s i := by
   induction history with
   | nil => exact False.elim found
+  | system a rest ih => exact ih found
   | @success o l t slot refs data x ps out final observed annotation rest ih =>
     rcases found with here | later
     · obtain ⟨q, _, collision⟩ := here
@@ -335,8 +348,8 @@ theorem refused_commit {o : Oracle w c} {refs data e}
 /-- Given an observed authorization installing the supplied intended payment fold and an annotated
 continuation history, that history preserves tracked state and conforms to the payments or supplies
 unequal payment encodings with equal hashes. -/
-theorem plan_history_conforms_or_collision {o : Oracle w c} {v receipt : Ref n} {refs : List (Ref n)} {data : Bytes}
-    (a : Authorized w l slot v receipt)
+theorem plan_history_conforms_or_collision {o : Oracle w c} {v receipt sponsor : Ref n} {refs : List (Ref n)} {data : Bytes}
+    (a : Authorized w l slot v receipt sponsor)
     (_observed : run w c o l slot refs data = .ok (.authorize a))
     (payments : List Pay)
     (head : a.head = root a.loaded.scope w.crypto.sha256 a.expiry payments)

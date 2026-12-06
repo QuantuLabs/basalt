@@ -11,15 +11,15 @@ pub const MAGIC: [u8; 8] = *b"QKEEPV01";
 /// FIPS 205 context string of every wallet signature. Other uses of a key carry another context.
 pub const WALLET_CONTEXT: [u8; 15] = *b"Basalt/wallet/2";
 
-pub const WITHDRAW_TAG: [u8; 17] = *b"Basalt/withdraw/2";
-pub const PLAN_TAG: [u8; 13] = *b"Basalt/plan/2";
+pub const WITHDRAW_TAG: [u8; 17] = *b"Basalt/withdraw/3";
+pub const PLAN_TAG: [u8; 13] = *b"Basalt/plan/3";
 pub const PAY_TAG: [u8; 12] = *b"Basalt/pay/2";
-pub const EXECUTE_TAG: [u8; 16] = *b"Basalt/execute/2";
+pub const EXECUTE_TAG: [u8; 16] = *b"Basalt/execute/3";
 
-pub const WITHDRAW_MESSAGE_LEN: usize = 17 + 128 + 32 + 24;
-pub const PLAN_MESSAGE_LEN: usize = 13 + 128 + 16 + 32;
+pub const WITHDRAW_MESSAGE_LEN: usize = 17 + 128 + 32 + 32 + 24;
+pub const PLAN_MESSAGE_LEN: usize = 13 + 128 + 32 + 16 + 32;
 pub const PAY_MESSAGE_LEN: usize = 12 + 128 + 32 + 24 + 32;
-pub const EXECUTE_HEADER_LEN: usize = 16 + 128 + 16 + 32 + 1;
+pub const EXECUTE_HEADER_LEN: usize = 16 + 128 + 32 + 16 + 32 + 1;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Refusal {
@@ -351,6 +351,7 @@ fn put_scope(out: &mut [u8], at: usize, scope: &Scope) -> usize {
 
 pub fn withdraw_message(
     scope: &Scope,
+    sponsor: &[u8; 32],
     recipient: &[u8; 32],
     amount: u64,
     nonce: u64,
@@ -359,6 +360,7 @@ pub fn withdraw_message(
     let mut out = [0; WITHDRAW_MESSAGE_LEN];
     let at = put(&mut out, 0, &WITHDRAW_TAG);
     let at = put_scope(&mut out, at, scope);
+    let at = put(&mut out, at, sponsor);
     let at = put(&mut out, at, recipient);
     let at = put(&mut out, at, &amount.to_le_bytes());
     let at = put(&mut out, at, &nonce.to_le_bytes());
@@ -368,6 +370,7 @@ pub fn withdraw_message(
 
 pub fn plan_message(
     scope: &Scope,
+    sponsor: &[u8; 32],
     nonce: u64,
     expiry: u64,
     head: &[u8; 32],
@@ -375,6 +378,7 @@ pub fn plan_message(
     let mut out = [0; PLAN_MESSAGE_LEN];
     let at = put(&mut out, 0, &PLAN_TAG);
     let at = put_scope(&mut out, at, scope);
+    let at = put(&mut out, at, sponsor);
     let at = put(&mut out, at, &nonce.to_le_bytes());
     let at = put(&mut out, at, &expiry.to_le_bytes());
     put(&mut out, at, head);
@@ -404,6 +408,7 @@ pub fn pay_message(
 /// account, its 32-byte address and `meta_flags`, then the call data.
 pub fn execute_header(
     scope: &Scope,
+    sponsor: &[u8; 32],
     nonce: u64,
     expiry: u64,
     target: &[u8; 32],
@@ -412,6 +417,7 @@ pub fn execute_header(
     let mut out = [0; EXECUTE_HEADER_LEN];
     let at = put(&mut out, 0, &EXECUTE_TAG);
     let at = put_scope(&mut out, at, scope);
+    let at = put(&mut out, at, sponsor);
     let at = put(&mut out, at, &nonce.to_le_bytes());
     let at = put(&mut out, at, &expiry.to_le_bytes());
     let at = put(&mut out, at, target);
@@ -718,22 +724,26 @@ mod tests {
             vault: &[3; 32],
             key: &[4; 32],
         };
-        let message = withdraw_message(&scope, &[5; 32], 6, 7, 8);
-        assert_eq!(&message[..17], b"Basalt/withdraw/2");
+        let message = withdraw_message(&scope, &[11; 32], &[5; 32], 6, 7, 8);
+        assert_eq!(&message[..17], b"Basalt/withdraw/3");
         assert_eq!(&message[17..49], &[1; 32]);
         assert_eq!(&message[113..145], &[4; 32]);
-        assert_eq!(&message[145..177], &[5; 32]);
-        assert_eq!(&message[177..185], &6u64.to_le_bytes());
-        assert_eq!(&message[193..], &8u64.to_le_bytes());
-        let plan = plan_message(&scope, 7, 8, &[9; 32]);
-        assert_eq!(&plan[141..149], &7u64.to_le_bytes());
-        assert_eq!(&plan[157..], &[9; 32]);
+        assert_eq!(&message[145..177], &[11; 32]);
+        assert_eq!(&message[177..209], &[5; 32]);
+        assert_eq!(&message[209..217], &6u64.to_le_bytes());
+        assert_eq!(&message[225..], &8u64.to_le_bytes());
+        let plan = plan_message(&scope, &[11; 32], 7, 8, &[9; 32]);
+        assert_eq!(&plan[..13], b"Basalt/plan/3");
+        assert_eq!(&plan[141..173], &[11; 32]);
+        assert_eq!(&plan[173..181], &7u64.to_le_bytes());
+        assert_eq!(&plan[189..], &[9; 32]);
         let pay = pay_message(&scope, &[5; 32], 6, 7, 8, &[9; 32]);
         assert_eq!(&pay[..12], b"Basalt/pay/2");
         assert_eq!(&pay[196..], &[9; 32]);
-        let header = execute_header(&scope, 7, 8, &[10; 32], 3);
-        assert_eq!(&header[..16], b"Basalt/execute/2");
-        assert_eq!(&header[160..192], &[10; 32]);
-        assert_eq!(header[192], 3);
+        let header = execute_header(&scope, &[11; 32], 7, 8, &[10; 32], 3);
+        assert_eq!(&header[..16], b"Basalt/execute/3");
+        assert_eq!(&header[144..176], &[11; 32]);
+        assert_eq!(&header[192..224], &[10; 32]);
+        assert_eq!(header[224], 3);
     }
 }

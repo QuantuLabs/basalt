@@ -145,12 +145,19 @@ fn messages() {
         let out = match case["fn"].as_str().unwrap() {
             "withdraw" => withdraw_message(
                 &scope,
+                &b32(&case["sponsor"]),
                 &b32(&case["recipient"]),
                 n("amount"),
                 n("nonce"),
                 n("expiry"),
             ),
-            "plan" => plan_message(&scope, n("nonce"), n("expiry"), &b32(&case["head"])),
+            "plan" => plan_message(
+                &scope,
+                &b32(&case["sponsor"]),
+                n("nonce"),
+                n("expiry"),
+                &b32(&case["head"]),
+            ),
             "pay" => pay_message(
                 &scope,
                 &b32(&case["recipient"]),
@@ -168,6 +175,7 @@ fn messages() {
                     .collect();
                 execute_message(
                     &scope,
+                    &b32(&case["sponsor"]),
                     n("nonce"),
                     n("expiry"),
                     &b32(&case["target"]),
@@ -184,6 +192,7 @@ fn messages() {
                     .collect();
                 let result = payment_plan(
                     &scope.clone().try_into().unwrap(),
+                    &b32(&case["sponsor"]),
                     n("nonce"),
                     n("expiry"),
                     &payments,
@@ -233,22 +242,29 @@ fn instructions() {
                     (text(&case["ok"][0]), text(&case["ok"][1]))
                 );
             }
-            "close" => assert_eq!(
-                close(
-                    &k("program"),
-                    &k("sponsor"),
-                    &k("receipt"),
-                    &text(&case["seed"])
-                ),
-                ix(&case["ok"])
-            ),
+            "close" => {
+                let seed = match case.get("seed_hex") {
+                    Some(seed) => {
+                        let seed = seed.as_str().unwrap();
+                        (0..seed.len())
+                            .step_by(2)
+                            .map(|at| u8::from_str_radix(&seed[at..at + 2], 16).unwrap())
+                            .collect()
+                    }
+                    None => text(&case["seed"]).into_bytes(),
+                };
+                let made = close(&k("program"), &k("sponsor"), &k("receipt"), &seed);
+                match case.get("ok") {
+                    Some(ok) => assert_eq!(made.unwrap(), ix(ok)),
+                    None => assert_eq!(made.unwrap_err().to_string(), text(&case["error"])),
+                }
+            }
             "receipt_setup" => {
                 let out = receipt_setup(
                     &k("program"),
                     &k("payer"),
                     &k("address"),
                     &text(&case["seed"]),
-                    case["owned"].as_bool().unwrap(),
                     case["existing"].as_bool().unwrap(),
                     num(&case["top_up"]),
                 );
@@ -372,7 +388,7 @@ fn flows() {
             }
             "reclaim" => {
                 steps.push((
-                    vec![close(&program, &payer, &receipt, &seed)],
+                    vec![close(&program, &payer, &receipt, seed.as_bytes()).unwrap()],
                     hashes[1],
                     limits.next().unwrap(),
                 ));
@@ -382,27 +398,33 @@ fn flows() {
                 if size == 0 {
                     first.push(initialize(&program, &payer, &vault, &domain, &pq));
                 }
-                let top_up = rent.saturating_sub(existing);
+                let (existing, at) = if owned { (0, 2) } else { (existing, 1) };
+                if owned {
+                    steps.push((
+                        vec![close(&program, &payer, &receipt, seed.as_bytes()).unwrap()],
+                        hashes[1],
+                        limits.next().unwrap(),
+                    ));
+                }
                 first.extend(receipt_setup(
                     &program,
                     &payer,
                     &receipt,
                     &seed,
-                    owned,
-                    existing > 0 || owned,
-                    top_up,
+                    existing > 0,
+                    rent.saturating_sub(existing),
                 ));
                 let (last, request) = match kind {
                     "sol" => {
                         let recipient = key(&case["recipient"]);
                         let amount = num(&case["amount"]);
                         let ins = withdraw(
-                            &program, &vault, &recipient, &receipt, amount, nonce, expiry,
+                            &program, &vault, &recipient, &receipt, &payer, amount, nonce, expiry,
                         )
                         .unwrap();
                         (
                             vec![ins],
-                            withdraw_message(&scope, &recipient.0, amount, nonce, expiry),
+                            withdraw_message(&scope, &payer.0, &recipient.0, amount, nonce, expiry),
                         )
                     }
                     "token" => {
@@ -418,6 +440,7 @@ fn flows() {
                             .collect();
                         let request = execute_message(
                             &scope,
+                            &payer.0,
                             nonce,
                             expiry,
                             &call.program_id.0,
@@ -436,13 +459,20 @@ fn flows() {
                             .collect();
                         let (request, plan) = payment_plan(
                             &scope.clone().try_into().unwrap(),
+                            &payer.0,
                             nonce,
                             expires,
                             &payments,
                         )
                         .unwrap();
                         (
-                            vec![authorize(&program, &vault, &receipt, &plan.authorize_data)],
+                            vec![authorize(
+                                &program,
+                                &vault,
+                                &receipt,
+                                &payer,
+                                &plan.authorize_data,
+                            )],
                             request,
                         )
                     }
@@ -471,7 +501,7 @@ fn flows() {
                     steps.push((three, hashes[1], BURST_LIMITS.1));
                 } else {
                     for (i, s) in [one, two, three].into_iter().enumerate() {
-                        steps.push((s, hashes[i + 1], limits.next().unwrap()));
+                        steps.push((s, hashes[i + at], limits.next().unwrap()));
                     }
                 }
             }
@@ -509,7 +539,16 @@ fn flows() {
 fn withdraw_refuses_the_receipt_as_recipient() {
     let (program, vault, receipt) = (Pubkey([1; 32]), Pubkey([2; 32]), Pubkey([3; 32]));
     assert_eq!(
-        withdraw(&program, &vault, &receipt, &receipt, 1, 0, 1),
+        withdraw(
+            &program,
+            &vault,
+            &receipt,
+            &receipt,
+            &Pubkey([4; 32]),
+            1,
+            0,
+            1
+        ),
         Err(Error::Refused(
             "Choose a different recipient address.".to_string()
         ))

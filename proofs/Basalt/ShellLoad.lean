@@ -7,7 +7,7 @@ import Basalt.ShellBase
 
 /-! # Checked vault loading and storage
 
-Defines vault loading with ownership, executable, decoding and PDA checks and projects the
+Defines vault loading with ownership, decoding and PDA checks and projects the
 loaded vault and signing scope. Connects successful storage to the extracted encoder and
 excludes receipt-sized input from vault loading.
 -/
@@ -16,18 +16,16 @@ open Aeneas Aeneas.Std basalt_core
 
 namespace Basalt.Shell
 
-/-- The owner, executable flag, actual decoder result and stored-bump derivation checked by load. -/
+/-- The owner, actual decoder result and stored-bump derivation checked by load. -/
 structure Loaded (w : World n) (l : Ledger n) (i : Fin n) where
   record : basalt_core.Record
   owned : (l i).owner = w.program
-  nonExecutable : (l i).executable = false
   decoded : basalt_core.decode (l i).data = .ok (some record)
   derived : w.derivePda w.program record.domain record.key record.bump = some (w.addr i)
 
-/-- Read a program-owned, non-executable vault and verify its stored PDA seeds. -/
+/-- Read a program-owned vault and verify its stored PDA seeds. -/
 def load (w : World n) (l : Ledger n) (i : Fin n) : Res (Loaded w l i) := do
   let owned ← check ((l i).owner = w.program) .account
-  let nonExecutable ← check ((l i).executable = false) .account
   let decoded ← extracted (basalt_core.decode (l i).data)
   match hr : decoded.val with
   | none => .error .account
@@ -39,7 +37,6 @@ def load (w : World n) (l : Ledger n) (i : Fin n) : Res (Loaded w l i) := do
       return {
         record
         owned := owned.down
-        nonExecutable := nonExecutable.down
         decoded := decoded.property.trans (congrArg Aeneas.Std.Result.ok hr)
         derived := hd.trans (congrArg some same.down.symm)
       }
@@ -83,7 +80,7 @@ theorem load_complete {w : World n} {l : Ledger n} {i : Fin n}
     generalize hm : basalt_core.decode (l i).data = m at hd ⊢
     cases hd
     rfl
-  simp only [load, check, dite_eq_left x.owned, dite_eq_left x.nonExecutable, hx,
+  simp only [load, check, dite_eq_left x.owned, hx,
     Bind.bind, Except.bind, pure, Except.pure]
   split
   · rename_i hderive
@@ -107,8 +104,7 @@ theorem load_refuses_93 (w : World n) (l : Ledger n) (i : Fin n)
     cases hd
     rfl
   by_cases ho : (l i).owner = w.program <;>
-    by_cases he : (l i).executable = false <;>
-    simp [load, check, ho, he, hx, Bind.bind, Except.bind]
+    simp [load, check, ho, hx, Bind.bind, Except.bind]
 
 theorem store_ok {s out : Slice U8} {v : Vault} (h : encode s v = .ok (true, out)) :
     store s v = .ok ⟨out, h⟩ := by

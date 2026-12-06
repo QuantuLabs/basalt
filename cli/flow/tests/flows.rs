@@ -1,3 +1,5 @@
+//! The send pipeline replayed against the Python client's recorded flows: requests, timing rules and texts; the wallet requests are synthetic bytes the program never runs.
+
 use basalt_base::{AccountMeta, Error, Instruction, Pubkey};
 use basalt_flow::*;
 use basalt_net::{local, Rpc};
@@ -45,11 +47,42 @@ fn shrink(value: &Value) -> Value {
 struct State {
     script: Map<String, Value>,
     log: Vec<Value>,
+    folder: Option<std::path::PathBuf>,
+    stops: Vec<Value>,
 }
 
-fn answer(script: &mut Map<String, Value>, request: &Value) -> (u16, Option<Value>) {
-    let method = request["method"].as_str().unwrap();
+fn write_pending(folder: &std::path::Path, vault: &str, fields: &Value) {
+    let path = folder.join(format!("pending-{vault}"));
+    std::fs::write(
+        &path,
+        format!(
+            "wallet={vault}\nnetwork=local\nrequest={}\nlast_slot={}\nlast_block_height={}\n",
+            fields["request"], fields["last_slot"], fields["last_block_height"]
+        ),
+    )
+    .unwrap();
+    #[cfg(unix)]
+    std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
+}
+
+#[cfg(unix)]
+fn set_mode(folder: &std::path::Path, mode: u32) {
+    std::fs::set_permissions(folder, std::os::unix::fs::PermissionsExt::from_mode(mode)).unwrap();
+}
+
+fn answer(
+    script: &mut Map<String, Value>,
+    request: &Value,
+    folder: Option<&std::path::Path>,
+) -> (u16, Option<Value>, bool) {
+    let mut method = request["method"].as_str().unwrap();
     let params = &request["params"];
+    if method == "getSignatureStatuses"
+        && params.as_array().is_some_and(|list| list.len() > 1)
+        && script.contains_key("getSignatureStatuses+history")
+    {
+        method = "getSignatureStatuses+history";
+    }
     let queue = script
         .get_mut(method)
         .and_then(Value::as_array_mut)
@@ -59,13 +92,22 @@ fn answer(script: &mut Map<String, Value>, request: &Value) -> (u16, Option<Valu
     } else {
         queue[0].clone()
     };
+    let stop = entry.get("stop").is_some();
     if let Some(status) = entry.get("http") {
-        return (status.as_u64().unwrap() as u16, None);
+        return (status.as_u64().unwrap() as u16, None, stop);
+    }
+    if entry.get("close_folder").is_some() {
+        #[cfg(unix)]
+        set_mode(folder.unwrap(), 0o500);
+    }
+    if let Some(fields) = entry.get("pending_file") {
+        write_pending(folder.unwrap(), &fixed().vault.to_string(), fields);
     }
     if entry.get("rent").is_some() {
         return (
             200,
             Some(json!({"result": (128 + params[0].as_u64().unwrap()) * 6960})),
+            stop,
         );
     }
     if entry.get("echo").is_some() {
@@ -73,12 +115,13 @@ fn answer(script: &mut Map<String, Value>, request: &Value) -> (u16, Option<Valu
         return (
             200,
             Some(json!({"result": bs58::encode(&tx[tx.len() - 64..]).into_string()})),
+            stop,
         );
     }
     if let Some(error) = entry.get("error") {
-        return (200, Some(json!({"error": error})));
+        return (200, Some(json!({"error": error})), stop);
     }
-    (200, Some(json!({"result": entry["result"]})))
+    (200, Some(json!({"result": entry["result"]})), stop)
 }
 
 fn serve(stream: TcpStream, state: Arc<Mutex<State>>) {
@@ -108,7 +151,12 @@ fn serve(stream: TcpStream, state: Arc<Mutex<State>>) {
             state
                 .log
                 .push(json!({"sha256": hex(&Sha256::digest(&body)), "body": shrink(&request)}));
-            answer(&mut state.script, &request)
+            let folder = state.folder.clone();
+            let (status, reply, stop) = answer(&mut state.script, &request, folder.as_deref());
+            if stop {
+                state.stops.push(json!(basalt_flow::stop::text()));
+            }
+            (status, reply)
         };
         let data = match reply {
             Some(Value::Object(mut map)) => {
@@ -333,8 +381,12 @@ fn run(case: &Value, f: &Fixed) -> (Value, Vec<Value>) {
 
 fn normalize(log: &[Value], hang: bool) -> Vec<Value> {
     let start = if hang {
-        log.iter()
-            .position(|entry| entry["body"]["method"] == "getSignatureStatuses")
+        let at = |method: &str| {
+            log.iter()
+                .position(|entry| entry["body"]["method"] == method)
+        };
+        at("getSignatureStatuses")
+            .or_else(|| at("getEpochInfo"))
             .unwrap()
     } else {
         log.len()
@@ -343,6 +395,11 @@ fn normalize(log: &[Value], hang: bool) -> Vec<Value> {
     tail.sort_by_key(|entry| entry["sha256"].as_str().unwrap().to_string());
     tail.dedup();
     [&log[..start], &tail[..]].concat()
+}
+
+/// Whether a case closes its folder to writes, which only Unix file modes can do here.
+fn needs_folder_modes(case: &Value) -> bool {
+    case["folder_closed"] == true || case["script"].to_string().contains("\"close_folder\"")
 }
 
 #[test]
@@ -360,15 +417,53 @@ fn flows_match_the_python_client() {
         {
             continue;
         }
+        if cfg!(not(unix)) && needs_folder_modes(case) {
+            continue;
+        }
         {
             let mut state = state.lock().unwrap();
             state.script = case["script"].as_object().unwrap().clone();
             state.log.clear();
+            state.stops.clear();
         }
         basalt_net::forget();
-        let (result, events) = run(case, &f);
+        let folder = case["pending"].as_object().map(|pending| {
+            let folder =
+                std::env::temp_dir().join(format!("basalt-flow-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&folder);
+            std::fs::create_dir_all(&folder).unwrap();
+            if !pending.is_empty() {
+                write_pending(&folder, &f.vault.to_string(), &case["pending"]);
+            }
+            #[cfg(unix)]
+            if case["folder_closed"] == true {
+                set_mode(&folder, 0o500);
+            }
+            pending::pending_in(&folder, "local");
+            folder
+        });
+        state.lock().unwrap().folder = folder.clone();
+        let (mut result, events) = run(case, &f);
+        if let Some(folder) = folder {
+            #[cfg(unix)]
+            set_mode(&folder, 0o700);
+            if let Some(text) = result["error"].as_str() {
+                let shown = text
+                    .replace(&folder.display().to_string(), "{FOLDER}")
+                    .replace("{FOLDER}\\", "{FOLDER}/");
+                result["error"] = json!(shown);
+            }
+            let mut left: Vec<String> = std::fs::read_dir(&folder)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+                .collect();
+            left.sort();
+            result["pending_left"] = json!(left);
+            std::fs::remove_dir_all(&folder).unwrap();
+            pending::pending_off();
+        }
         let log = state.lock().unwrap().log.clone();
-        let hang = name == "never_confirms";
+        let hang = case["hang"] == true;
         let (got, want) = (
             normalize(&log, hang),
             normalize(case["requests"].as_array().unwrap(), hang),
@@ -382,13 +477,21 @@ fn flows_match_the_python_client() {
             case["events"].as_array().unwrap().clone(),
             "{name}: events"
         );
-        let expected = match case.get("ok") {
+        let mut expected = match case.get("ok") {
             Some(ok) => json!({"ok": ok}),
             None => json!({
                 "error": case["error"].as_str().unwrap().replace("./basalt", "basalt"),
                 "refused": case["refused"]
             }),
         };
+        if let Some(left) = case.get("pending_left") {
+            expected["pending_left"] = left.clone();
+        }
+        if let Some(stops) = case.get("stops") {
+            let stops = stops.to_string().replace("./basalt", "basalt");
+            expected["stops"] = serde_json::from_str(&stops).unwrap();
+            result["stops"] = json!(std::mem::take(&mut state.lock().unwrap().stops));
+        }
         assert_eq!(result, expected, "{name}: result");
         checked += 1;
     }

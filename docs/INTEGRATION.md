@@ -23,7 +23,7 @@ The sponsor uses System `CreateAccountWithSeed` with itself as payer and base, a
 | --- | --- |
 | 5 `begin` | Seed (16 bytes), public key (32), signature head (2,928), context length (one byte), context, message (0–256 bytes) |
 | 6 `advance` | Seed (16 bytes), one or more consecutive whole layers |
-| 7 `close` | Seed (16 bytes) |
+| 7 `close` | Seed (0 to 32 bytes) |
 
 `begin` sets stage 1. `advance` sets stage 8 when the seventh layer produces the public root. The final transaction can call the integrating program immediately after verification and then return the receipt deposit to the sponsor with `close`.
 
@@ -31,9 +31,9 @@ The [LiteSVM test](../examples/session/tests/session.rs) sends three V1 transact
 
 | Transaction | Instructions in order | Bytes | CU | Fee (lamports) |
 | --- | --- | ---: | ---: | ---: |
-| 1 | Create receipt, `begin` | 3,389 | 35,415 | 5,000 |
-| 2 | `advance` five layers | 3,753 | 229,468 | 5,000 |
-| 3 | `advance` two layers, `open`, `close` | 1,849 | 85,040 | 5,000 |
+| 1 | Create receipt, `begin` | 3,389 | 35,352 | 5,000 |
+| 2 | `advance` five layers | 3,753 | 236,168 | 5,000 |
+| 3 | `advance` two layers, `open`, `close` | 1,849 | 94,754 | 5,000 |
 
 Transaction 1 deposits 1,122,680 lamports for the receipt at the test rate of 5,080 lamports per byte. Transaction 3 returns the full deposit. At 6,960 lamports per byte, the deposit and refund are both 1,538,160 lamports, including the 128-byte account overhead. The 89-byte session holds a separate 1,102,360 lamports at the test rate. Simulate each transaction to choose its compute-unit limit.
 
@@ -48,6 +48,9 @@ Encode the signed message unambiguously and check it against the actual instruct
 - Action fields fix the requested terms, such as the session key and expiry.
 - Nonce permits one use. Check and consume it in the same instruction as the action.
 - Expiry limits when the action can execute. Check it against the current slot.
+- The key that presents the action, checked as a signer of the acting instruction, so that a copy of the signature serves no one else.
+
+Basalt's own wallet requests do this: each names the fee key that must sign the transaction that acts on it. A relay gives its fee address to the signer, who passes it to `basalt sign --sponsor ADDRESS`, and signs the acting transaction with that key. The command-line clients keep a pending send file beside the wallet key of each command and wait on it before they sign again (see the [local guide](LOCALNET.md)); a program that calls the client functions as a library keeps none and tracks its own sends in flight.
 
 Use the integrating program's own FIPS 205 context string on both the signing and receipt-checking sides. The example uses `Example/session/1`. Reserve `Basalt/wallet/2` for wallet operations.
 
