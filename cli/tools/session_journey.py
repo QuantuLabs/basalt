@@ -655,18 +655,26 @@ def bad_input():
     J.tty.expect(r"This is not a Solana address\.")
     J.tty.expect(r"To +> ")
     J.tty.type("")
-    J.tty.expect(r"Press Enter to continue")
-    J.tty.type("")
-    J.tty.main()
+    cancelled("To")
     open_send()
     J.tty.type("abc")
     J.tty.expect(r"Type an amount such as 0\.5\.")
     J.tty.expect(r"Amount +\(up to [0-9.]+\) > ")
     J.tty.type("")
-    J.tty.expect(r"Press Enter to continue")
+    cancelled("Amount")
+    J.tty.type("1")
+    J.tty.expect(r"Asset +> ")
+    J.tty.type("")
+    cancelled("Asset")
+    J.txs("send-bad-input", 0)
+
+
+def cancelled(prompt):
+    """An empty answer at this Send prompt says nothing was sent, then returns to the main screen."""
+    seen = J.tty.expect(r"Press Enter to continue")
+    check(re.search(r"^  Cancelled\. Nothing was sent\.$", seen, re.M), f"empty {prompt}: no cancel line:\n{seen}")
     J.tty.type("")
     J.tty.main()
-    J.txs("send-bad-input", 0)
 
 
 def send_token(name, mint, decimals, amount, held, program=None, fee_bps=None):

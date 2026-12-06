@@ -112,8 +112,9 @@ class World:
     """Account state answered by the stub while recording."""
 
     def __init__(self, accounts=(), tokens=(), fee_lamports=50_000_000, busy=None, refuse_simulation=False,
-                 genesis=GENESIS, program=None, after_send=()):
+                 genesis=GENESIS, program=None, after_send=(), vault_nonces=()):
         self.genesis, self.program = genesis, program
+        self.vault_nonces = list(vault_nonces)
         self.after_send = list(after_send)
         self.slot = SLOT
         self.accounts = {str(a): (owner, data, lamports) for a, owner, data, lamports in accounts}
@@ -167,6 +168,10 @@ class World:
         if address not in self.accounts:
             return self.context(None)
         owner, data, lamports = self.accounts[address]
+        if address == str(VAULT) and self.vault_nonces:
+            nonce = self.vault_nonces.pop(0)
+            if nonce is not None:
+                data = data[:72] + struct.pack("<Q", nonce) + data[80:]
         return self.context({"data": [base64.b64encode(data).decode(), "base64"], "executable": False,
                              "lamports": lamports, "owner": owner, "rentEpoch": 18446744073709551615,
                              "space": len(data)})
@@ -391,6 +396,15 @@ BASALT_ONLY["session_claim"] = (["--local", *KEY_ARGS], SCENARIOS["claim"][1],
                                 {"key.pem": PEM, "fees.json": PAYER.to_json()},
                                 f"4\n2\n2\nbasalt --local claim {RECIPIENT} 1000000 --request {FIRST['nonce']} "
                                 f"--next {FIRST['next']} --wallet {VAULT}\ny\n\nq\n")
+VAULT_NONCES = (None, None, None, 5, 5)
+PENDING_5 = f"wallet={VAULT}\nnetwork=local\nrequest=5\nlast_slot={SLOT + 150}\nlast_block_height={SLOT + 150}\n"
+BASALT_ONLY["session_send_went_through"] = (["--local", *KEY_ARGS], World([opened(nonce=6), recipient()],
+                                            vault_nonces=VAULT_NONCES),
+                                            {"key.pem": PEM, "fees.json": PAYER.to_json(), f"pending-{VAULT}": PENDING_5},
+                                            f"1\n1\n0.25\n{RECIPIENT}\n\nq\n")
+BASALT_ONLY["session_send_blank"] = (["--local", *KEY_ARGS], World([opened(), recipient()]),
+                                     {"key.pem": PEM, "fees.json": PAYER.to_json()},
+                                     f"1\n\n\n1\n1\n\n\n1\n1\n0.25\n\n\nq\n")
 BASALT_ONLY["session_tokens_25"] = (["--local", *KEY_ARGS], World([opened()], held(25)),
                                     {"key.pem": PEM, "fees.json": PAYER.to_json()}, "n\np\nq\n")
 

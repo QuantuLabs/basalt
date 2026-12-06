@@ -988,6 +988,21 @@ struct Session {
     styled: Level,
     ended: bool,
     changed: bool,
+    /// True when the last prompt was answered with an empty line.
+    blank: bool,
+    /// The request number the last action was refused for as already used.
+    used: Option<u64>,
+}
+
+/// The request number a refusal names as already used by an earlier send.
+pub fn used_request(text: &str) -> Option<u64> {
+    let number = match text.strip_prefix("Request ") {
+        Some(rest) if rest.contains(" of this wallet was used ") => rest.split(' ').next(),
+        _ => text
+            .strip_prefix("The earlier send of this wallet went through (request ")
+            .and_then(|rest| rest.split(')').next()),
+    };
+    number?.parse().ok()
 }
 
 /// The program and argument that open a folder in the system file manager.
@@ -1023,6 +1038,13 @@ impl Session {
         };
         crate::line_read();
         Some(line.trim().to_string())
+    }
+
+    /// One answer; an empty line gives `None` and is remembered.
+    fn answered(&mut self, prompt: &str) -> Option<String> {
+        let line = self.read(prompt)?;
+        self.blank = line.is_empty();
+        (!self.blank).then_some(line)
     }
 
     fn pause(&mut self, text: &str) {
@@ -1072,9 +1094,7 @@ impl Session {
         check: impl Fn(&str) -> Option<T>,
     ) -> Option<T> {
         for _ in 0..3 {
-            let line = self
-                .read(&prompt.replace('>', &key(">", self.styled)))
-                .filter(|l| !l.is_empty())?;
+            let line = self.answered(&prompt.replace('>', &key(">", self.styled)))?;
             match check(&line) {
                 Some(value) => return Some(value),
                 None => println!("{error}"),
@@ -1101,6 +1121,7 @@ impl Session {
                 crate::indent(true);
                 let result = execute(args);
                 self.changed = matches!(&result, Err(f) if f.text == CHANGED);
+                self.used = result.as_ref().err().and_then(|f| used_request(&f.text));
                 let no_asset = matches!(&result, Err(f) if f.text.contains(" is not a Metaplex Core asset on "));
                 match result {
                     Err(f) if f.text == "Cancelled." => println!("{CANCELLED}"),
@@ -1301,7 +1322,43 @@ impl Session {
         })
     }
 
-    fn send(&mut self, wallet: &Wallet) -> Option<()> {
+    /// Send; an empty answer at its prompts cancels it.
+    fn send(&mut self, wallet: &Wallet) {
+        self.blank = false;
+        if self.send_steps(wallet).is_none() && std::mem::take(&mut self.blank) {
+            crate::indent(true);
+            println!("{CANCELLED}");
+            crate::indent(false);
+        }
+    }
+
+    /// Reads the wallet until its request number is past `request`, at most as often as a read behind the network;
+    /// later reads of this process are then not served from an earlier slot.
+    fn catch_up(&self, address: &str, request: u64) {
+        let (Ok(profile), Ok(address)) = (self.profile(), address.parse()) else {
+            return;
+        };
+        let Ok((rpc, _)) = basalt_net::open(&profile) else {
+            return;
+        };
+        for left in (0..=basalt_net::BEHIND_READS).rev() {
+            if let Ok((Some(account), Some(at))) = basalt_net::read_account_at(&rpc, &address) {
+                let nonce = account
+                    .data
+                    .get(72..80)
+                    .map(|word| u64::from_le_bytes(word.try_into().unwrap()));
+                if nonce.is_some_and(|nonce| nonce > request) {
+                    rpc.confirmed_in(at);
+                    return;
+                }
+            }
+            if left > 0 {
+                std::thread::sleep(basalt_net::BEHIND_PAUSE);
+            }
+        }
+    }
+
+    fn send_steps(&mut self, wallet: &Wallet) -> Option<()> {
         self.title(SEND_TITLE);
         if wallet.unread {
             println!("{UNREAD}");
@@ -1354,9 +1411,7 @@ impl Session {
             }
             println!("{}", send_list(wallet, tokens, page, self.styled));
             println!("{ASSET_HINT}");
-            let line = self
-                .read(&ASSET.replace('>', &key(">", self.styled)))
-                .filter(|l| !l.is_empty())?;
+            let line = self.answered(&ASSET.replace('>', &key(">", self.styled)))?;
             match line.trim().to_lowercase().as_str() {
                 "n" if end < tokens.len() => page += 1,
                 "p" if start > 0 => page -= 1,
@@ -1726,6 +1781,8 @@ pub fn run(options: Vec<String>) -> i32 {
         styled: styled(),
         ended: false,
         changed: false,
+        blank: false,
+        used: None,
         priority: None,
     };
     let first = session
@@ -1776,6 +1833,9 @@ pub fn run(options: Vec<String>) -> i32 {
                     session.pause(CONTINUE);
                 }
             }
+        }
+        if let Some(request) = session.used.take() {
+            session.catch_up(&wallet.address, request);
         }
         match session.wallet(page) {
             Ok(fresh) => {
@@ -2016,6 +2076,8 @@ mod tests {
             styled: Level::None,
             ended: false,
             changed: false,
+            blank: false,
+            used: None,
             priority: None,
         };
         let (_, _, address) = crate::commands::wallet_key(&a, &basalt_net::local()).unwrap();
@@ -2169,6 +2231,20 @@ mod tests {
         let mut absent = wallet(0, vec![], 0);
         absent.notice = Some(basalt_net::MAINNET_ABSENT.into());
         assert!(screen(&absent, "mainnet", Level::None, false).contains(basalt_net::MAINNET_ABSENT));
+    }
+
+    #[test]
+    fn a_used_request_is_read_from_its_refusal() {
+        assert_eq!(
+            used_request("Request 8 of this wallet was used by an earlier attempt or another transaction. Check the balances before sending again."),
+            Some(8)
+        );
+        assert_eq!(
+            used_request("The earlier send of this wallet went through (request 7). Check the balances before sending again."),
+            Some(7)
+        );
+        assert_eq!(used_request("Request 7 of this wallet was used while this send was in flight: it most likely completed."), Some(7));
+        assert_eq!(used_request("Cancelled."), None);
     }
 
     #[test]
