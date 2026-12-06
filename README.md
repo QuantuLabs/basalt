@@ -148,15 +148,15 @@ stays under it, so a busy moment shows as a short wait.
 
 ### Keys
 
-- **`~/.basalt/key.pem` is the wallet.** Back it up before receiving funds: it
+- **`~/.basalt/wallets/wallet-1.pem` is the wallet.** Back it up before receiving funds: it
   is the only way in.
 - **`~/.basalt/fees.json` is the fee key**, an ordinary Solana key. It pays
   the fees and the deposit of each send, and it is the key that returns the
   deposit of an interrupted send. Back it up too.
 - In the wallet screen, **More → Back up your keys** shows both files and opens
   their folder.
-- **Further wallets** are key files in `~/.basalt/wallets/`, chosen in the
-  screen under **More → Wallets** or with `--key`; they share the fee key.
+- **Each wallet** is a key file in `~/.basalt/wallets/`, chosen in the screen
+  under **Wallets** or with `--key`; all share the fee key.
 - **Restoring** is `basalt import FOLDER`, or **Import a wallet from a backup**
   at first start. It copies the keys back and never replaces a file.
 

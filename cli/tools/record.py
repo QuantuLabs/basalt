@@ -369,7 +369,7 @@ BASALT_ONLY = {
     "guided_start_no_key": (["--local"], World(), {}),
     "guided_start_with_key": (["--local"], World([
         opened(nonce=5), (RECEIPT, str(PROGRAM), b"\x03" + bytes(92), rent(93)),
-    ]), {".basalt/key.pem": PEM, ".basalt/fees.json": PAYER.to_json()}),
+    ]), {".basalt/fees.json": PAYER.to_json(), ".basalt/wallets/wallet-1.pem": PEM}),
     "send_guided_spl": (["--local", "send", "0.5", str(MINT), str(RECIPIENT), *KEY_ARGS, "--yes"],
                         SCENARIOS["send_spl_existing"][1], {"key.pem": PEM, "fees.json": PAYER.to_json()}),
     "fee_key_created": ([*SEND[:2], str(RECIPIENT), "0.25", *SEND[2:]], World([opened(), recipient()]),
@@ -414,9 +414,9 @@ BASALT_ONLY["session_tokens_25"] = (["--local", *KEY_ARGS], World([opened()], he
 BACKUP = {"backup/key.pem": PEM, "backup/fees.json": PAYER.to_json()}
 BASALT_ONLY["session_import"] = (["--local"], World([opened()]), BACKUP, "2\n'~/backup'\n\nq\n")
 BASALT_ONLY["session_import_both"] = (["--local"], World([opened()]),
-                                      {".basalt/key.pem": PEM, ".basalt/fees.json": PAYER.to_json()}, "4\n4\n\nq\n")
+                                      {".basalt/fees.json": PAYER.to_json(), ".basalt/wallets/wallet-1.pem": PEM}, "4\n4\n\nq\n")
 BASALT_ONLY["session_wallets"] = (["--local"], World([opened()]),
-                                  {".basalt/key.pem": PEM, ".basalt/fees.json": PAYER.to_json()}, "4\n6\nn\n\n\n4\n6\n1\nq\n")
+                                  {".basalt/fees.json": PAYER.to_json(), ".basalt/wallets/wallet-1.pem": PEM}, "5\nn\n\n5\n1\nq\n")
 BASALT_ONLY["import_folder"] = (["--local", "import", "backup"], World(), BACKUP)
 
 BORROWED = {"fee_key_created": "send_sol_later", "send_guided_spl": "send_spl_existing",

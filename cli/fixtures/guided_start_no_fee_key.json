@@ -141,6 +141,6 @@
  ],
  "transactions": [],
  "stdout": "Local network for test SOL.\n\nWallet SOL 2 SOL (2,000,000,000 lamports) total,\n1.99854536 SOL (1,998,545,360 lamports) spendable.\n\nNo fee key at {HOME}/.basalt/fees.json.\nIf you had one, restore your copy before sending: a deposit from an interrupted send can only be returned with the fee key that paid it.\n\nReceive: basalt address\nSend:    basalt send 0.1 SOL <recipient>\nHelp:    basalt --help\n",
- "stderr": "",
+ "stderr": "Your wallet key is now at ~/.basalt/wallets/wallet-1.pem.\n",
  "exit_code": 0
 }

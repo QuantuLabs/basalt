@@ -457,14 +457,16 @@ def first_start():
     tty.type("")
     seen = tty.expect(r"Press Enter to continue\n  > ")
     folder = os.path.join(J.home, ".basalt")
+    wallets = os.path.join(folder, "wallets")
     check("Your wallet is ready." in seen, f"no ready line:\n{seen}")
-    check(re.search(rf"^  Folder +{re.escape(folder)}$", seen, re.M), f"the key folder is not shown:\n{seen}")
-    check("~/.basalt/key.pem" in seen and "~/.basalt/fees.json" in seen, f"key paths not shown:\n{seen}")
-    for name in ("key.pem", "fees.json"):
+    check(re.search(rf"^  Folder +{re.escape(wallets)}$", seen, re.M), f"the key folder is not shown:\n{seen}")
+    check("~/.basalt/wallets/wallet-1.pem" in seen and "~/.basalt/fees.json" in seen, f"key paths not shown:\n{seen}")
+    for name in ("wallets/wallet-1.pem", "fees.json"):
         mode = stat.S_IMODE(os.stat(os.path.join(folder, name)).st_mode)
         check(mode == 0o600, f"{name} mode {oct(mode)}, expected 0o600")
-    mode = stat.S_IMODE(os.stat(folder).st_mode)
-    check(mode == 0o700, f"key folder mode {oct(mode)}, expected 0o700")
+    for path in (folder, wallets):
+        mode = stat.S_IMODE(os.stat(path).st_mode)
+        check(mode == 0o700, f"{path} mode {oct(mode)}, expected 0o700")
     tty.type("")
     screen = tty.main()
     J.wallet = screen_value(screen, "Wallet")
@@ -841,13 +843,13 @@ def keys_changed():
     env = dict(J.env, HOME=other)
     run(BASALT, *NET_ARGS, "new", env=env)
     b = run(BASALT, *NET_ARGS, "address", env=env).strip().split()[-1]
-    key = os.path.join(J.home, ".basalt", "key.pem")
+    key = os.path.join(J.home, ".basalt", "wallets", "wallet-1.pem")
     saved = open(key, "rb").read()
     J.tty.type("3")
     J.tty.main()
     try:
         with open(key, "wb") as out:
-            out.write(open(os.path.join(other, ".basalt", "key.pem"), "rb").read())
+            out.write(open(os.path.join(other, ".basalt", "wallets", "wallet-1.pem"), "rb").read())
         open_send()
         J.tty.type(SEND)
         J.tty.expect(r"To +> ")
@@ -899,9 +901,9 @@ def backup():
     check(entry is not None, f"no backup entry:\n{menu}")
     J.tty.type(entry.group(1))
     seen = J.tty.expect(r"Press Enter to continue\n  > ")
-    folder = os.path.join(J.home, ".basalt")
+    folder = os.path.join(J.home, ".basalt", "wallets")
     shown = [p.replace("~", J.home, 1) for p in re.findall(r"(~?/\S+)", seen)]
-    for path in (os.path.join(folder, "key.pem"), os.path.join(folder, "fees.json")):
+    for path in (os.path.join(folder, "wallet-1.pem"), os.path.join(J.home, ".basalt", "fees.json")):
         check(path in shown and os.path.exists(path), f"{path} not shown:\n{seen}")
     check(any(p.rstrip("/") == folder for p in shown), f"the key folder is not shown:\n{seen}")
     check(re.search(r"^  o +Open the folder with both files$", seen, re.M), f"no key o to open the folder:\n{seen}")
@@ -923,8 +925,13 @@ def restore():
     before = J.tty.main()
     folder = os.path.join(J.home, ".basalt")
     saved = os.path.join(WORK, "my backup")
-    shutil.rmtree(saved, ignore_errors=True)
-    shutil.copytree(folder, saved)
+    whole = os.path.join(WORK, "basalt-folder")
+    for path in (saved, whole):
+        shutil.rmtree(path, ignore_errors=True)
+    shutil.copytree(folder, whole)
+    os.makedirs(saved)
+    shutil.copy(os.path.join(folder, "wallets", "wallet-1.pem"), os.path.join(saved, "key.pem"))
+    shutil.copy(os.path.join(folder, "fees.json"), os.path.join(saved, "fees.json"))
     try:
         J.tty.type("q")
         check(J.tty.finish() == 0, "q did not close the session")
@@ -935,7 +942,7 @@ def restore():
         tty.expect(r"Folder or key file > ")
         tty.type(saved.replace(" ", "\\ "))
         seen = tty.expect(r"Press Enter to continue\n  > ")
-        check(re.search(r"Wallet key +~/\.basalt/key\.pem +imported", seen), f"wallet key not imported:\n{seen}")
+        check(re.search(r"Wallet key +~/\.basalt/wallets/wallet-1\.pem +imported", seen), f"wallet key not imported:\n{seen}")
         check(re.search(r"Fee key +~/\.basalt/fees\.json +imported", seen), f"fee key not imported:\n{seen}")
         check(f"Wallet address {J.wallet}" in seen and f"Fee address {J.fee}" in seen, f"addresses differ:\n{seen}")
         tty.type("")
@@ -945,10 +952,11 @@ def restore():
                   f"{label} {nth} differs after the import:\n{after}")
         check(os.path.exists(os.path.join(saved, "key.pem")), "the backup copy was changed")
     finally:
-        if not os.path.exists(os.path.join(folder, "key.pem")):
+        if not os.path.exists(os.path.join(folder, "wallets", "wallet-1.pem")):
             shutil.rmtree(folder, ignore_errors=True)
-            shutil.copytree(saved, folder)
-        shutil.rmtree(saved, ignore_errors=True)
+            shutil.copytree(whole, folder)
+        for path in (saved, whole):
+            shutil.rmtree(path, ignore_errors=True)
     J.txs("restore-from-backup", 0)
 
 

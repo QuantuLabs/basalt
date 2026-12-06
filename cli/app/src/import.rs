@@ -189,6 +189,18 @@ pub fn import(
     profile: &basalt_net::Profile,
 ) -> Result<Value, Fail> {
     let (wallet, fee) = sources(paths)?;
+    let folder = crate::session::wallets_folder();
+    if let Some(key) = wallet
+        .as_ref()
+        .filter(|_| key_path.parent() == Some(&folder))
+    {
+        for other in crate::session::wallet_list(&folder) {
+            let same = read(&other).is_ok_and(|o| o.wallet && o.public == key.public);
+            if same && other != key_path {
+                return refuse(format!("This wallet key is already in {}.", tilde(&other)));
+            }
+        }
+    }
     let parts = [(wallet, key_path), (fee, fee_path)];
     let mut here = [false; 2];
     for (at, (key, dest)) in parts.iter().enumerate() {

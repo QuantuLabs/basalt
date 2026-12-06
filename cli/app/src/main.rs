@@ -131,12 +131,11 @@ pub fn key_paths(args: &Args, profile: &Profile) -> Result<(Option<PathBuf>, Pat
     let env = |name: &str| std::env::var(name).ok();
     let named =
         matches!(args.command.as_str(), "claim" | "reclaim") && args.bytes("wallet").is_some();
-    let key = (!named).then(|| {
-        expand(
-            &chosen(&[args.text("key").map(str::to_string), env("BASALT_KEY")])
-                .unwrap_or(format!("{}/key.pem", directory.display())),
-        )
-    });
+    let key = match chosen(&[args.text("key").map(str::to_string), env("BASALT_KEY")]) {
+        _ if named => None,
+        Some(key) => Some(expand(&key)),
+        None => Some(default_key(&args.command)?),
+    };
     let fees = expand(
         &chosen(&[
             args.text("fees").map(str::to_string),
@@ -184,6 +183,61 @@ pub fn key_paths(args: &Args, profile: &Profile) -> Result<(Option<PathBuf>, Pat
         basalt_keys::private_directory(folder, false)?;
     }
     Ok((key, fees))
+}
+
+/// The wallet key used when none is chosen; first moves `~/.basalt/key.pem` into an empty `~/.basalt/wallets`.
+pub fn default_key(command: &str) -> Result<PathBuf, Fail> {
+    default_key_in(&expand("~/.basalt"), command)
+}
+
+/// The default wallet key under this Basalt folder.
+fn default_key_in(directory: &Path, command: &str) -> Result<PathBuf, Fail> {
+    let folder = directory.join("wallets");
+    let first = folder.join("wallet-1.pem");
+    let earlier = directory.join("key.pem");
+    let mut list = session::wallet_list(&folder);
+    if list.is_empty() && std::fs::symlink_metadata(&earlier).is_ok() {
+        let moved = basalt_keys::private_directory(&folder, true)
+            .map_err(|e| e.to_string())
+            .and_then(|_| match std::fs::symlink_metadata(&first) {
+                Ok(_) => Err("a file is already there".to_string()),
+                Err(_) => std::fs::rename(&earlier, &first).map_err(|e| e.to_string()),
+            });
+        if let Err(reason) = moved {
+            return refuse(format!(
+                "Basalt cannot move {} to {}: {}.",
+                earlier.display(),
+                first.display(),
+                reason.trim_end_matches('.')
+            ));
+        }
+        eprintln!("Your wallet key is now at ~/.basalt/wallets/wallet-1.pem.");
+        list = vec![first.clone()];
+    }
+    match (command, list.len()) {
+        ("import", _) => Ok(session::next_wallet(&folder)),
+        (_, 0) => Ok(first),
+        ("new" | "keygen", _) => refuse(NEW_WALLET),
+        (_, 1) => Ok(list.remove(0)),
+        _ => refuse(SEVERAL_WALLETS),
+    }
+}
+
+/// The refusal of `new` without `--key` when a wallet exists.
+pub const NEW_WALLET: &str = "A wallet is already in ~/.basalt/wallets. Create another in the screen under Wallets, or choose a new file with --key FILE.";
+/// The refusal of a command without `--key` when several wallets exist.
+pub const SEVERAL_WALLETS: &str =
+    "Several wallets are in ~/.basalt/wallets. Choose one with --key FILE.";
+
+/// The folder of the files kept beside a wallet key: `~/.basalt` for a key in `~/.basalt/wallets`.
+pub fn state_folder(key: &Path) -> PathBuf {
+    let folder = key.parent().unwrap_or(key);
+    match folder.parent() {
+        Some(basalt) if absolute(folder) == absolute(&expand("~/.basalt/wallets")) => {
+            basalt.to_path_buf()
+        }
+        _ => folder.to_path_buf(),
+    }
 }
 
 /// The refusal when the key folder cannot be created or written.
@@ -480,14 +534,13 @@ fn chosen_key(args: &Args) -> PathBuf {
         args.text("key").map(str::to_string),
         std::env::var("BASALT_KEY").ok(),
     ])
-    .unwrap_or("~/.basalt/key.pem".into());
+    .unwrap_or("~/.basalt/wallets/wallet-1.pem".into());
     absolute(&expand(&key))
 }
 
 /// The settings file beside the wallet key.
 pub fn settings_path(args: &Args) -> PathBuf {
-    let key = chosen_key(args);
-    key.parent().unwrap_or(&key).join("settings")
+    state_folder(&chosen_key(args)).join("settings")
 }
 
 /// True when both paths name one entry: the same file when both exist, else the same canonical path in any case.
@@ -820,6 +873,42 @@ mod tests {
             Path::new(&home).join(".basalt/key.pem")
         );
         assert_eq!(expand("~x/k.pem"), PathBuf::from("~x/k.pem"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn default_wallet_key() {
+        let home = std::env::temp_dir().join(format!("basalt-default-{}", std::process::id()));
+        let wallets = home.join("wallets");
+        std::fs::create_dir_all(&home).unwrap();
+        let first = wallets.join("wallet-1.pem");
+        assert_eq!(default_key_in(&home, "assets").unwrap(), first);
+        assert_eq!(default_key_in(&home, "new").unwrap(), first);
+        assert_eq!(default_key_in(&home, "import").unwrap(), first);
+        std::fs::write(home.join("key.pem"), "k").unwrap();
+        assert_eq!(default_key_in(&home, "assets").unwrap(), first);
+        assert_eq!(std::fs::read(&first).unwrap(), b"k");
+        assert!(!home.join("key.pem").exists());
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&wallets).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
+        assert_eq!(default_key_in(&home, "address").unwrap(), first);
+        assert_eq!(default_key_in(&home, "new").unwrap_err().text, NEW_WALLET);
+        assert_eq!(
+            default_key_in(&home, "import").unwrap(),
+            wallets.join("wallet-2.pem")
+        );
+        std::fs::write(home.join("key.pem"), "e").unwrap();
+        std::fs::write(wallets.join("wallet-2.pem"), "b").unwrap();
+        let fail = default_key_in(&home, "assets").unwrap_err();
+        assert_eq!(fail.text, SEVERAL_WALLETS);
+        assert_eq!(std::fs::read(home.join("key.pem")).unwrap(), b"e");
+        assert_eq!(state_folder(&first), wallets);
+        assert_eq!(
+            state_folder(&expand("~/.basalt/wallets/wallet-1.pem")),
+            expand("~/.basalt")
+        );
+        std::fs::remove_dir_all(&home).unwrap();
     }
 
     #[cfg(unix)]

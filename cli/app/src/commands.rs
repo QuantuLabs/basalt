@@ -1376,8 +1376,8 @@ pub fn run(args: &Args, profile: &Profile, key_path: Option<PathBuf>, fee_path: 
         rpc_note(args),
     ));
     flow::stop::shape_with(reclaim_shaped);
-    if let Some(folder) = key_path.as_deref().and_then(Path::parent) {
-        flow::pending::pending_in(folder, profile.name);
+    if let Some(key) = key_path.as_deref() {
+        flow::pending::pending_in(&crate::state_folder(key), profile.name);
     }
     let key_path = key_path.unwrap_or_default();
     if command == "import" {

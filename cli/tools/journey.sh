@@ -154,7 +154,7 @@ if [ "$NETWORK" = local ]; then HINT='basalt --local new'; else HINT="basalt --n
 grep -qF "Run $HINT to create your wallet." "$WORK/guided-start.out" || fail "no hint to create the wallet"
 [ ! -e "$HOME/.basalt" ] || fail "the guided start created files"
 step new 0 "$BASALT" "${NET[@]}" new
-[ -f "$HOME/.basalt/key.pem" ] || fail "no wallet key"
+[ -f "$HOME/.basalt/wallets/wallet-1.pem" ] || fail "no wallet key"
 VAULT=$("$BASALT" "${NET[@]}" address)
 rent() { netpy rpc getMinimumBalanceForRentExemption "[$1]"; }
 
@@ -324,8 +324,9 @@ echo "fee address: $BEFORE before the stopped send; computed $EXPECTED = $BEFORE
 
 # Back up, remove the keys, import them from the backup: same wallet address, same balances.
 ASSETS_BEFORE=$("$BASALT" "${NET[@]}" assets 2>&1)
-rm -rf "$WORK/backup" && cp -Rp "$HOME/.basalt" "$WORK/backup"
-rm -f "$HOME/.basalt/key.pem" "$HOME/.basalt/fees.json"
+rm -rf "$WORK/backup" && mkdir "$WORK/backup"
+cp -p "$HOME/.basalt/wallets/wallet-1.pem" "$WORK/backup/key.pem" && cp -p "$HOME/.basalt/fees.json" "$WORK/backup/fees.json"
+rm -f "$HOME/.basalt/wallets/wallet-1.pem" "$HOME/.basalt/fees.json"
 step import 0 "$BASALT" "${NET[@]}" import "$WORK/backup"
 [ "$("$BASALT" "${NET[@]}" address)" = "$VAULT" ] || fail "another wallet address after the import"
 [ "$("$BASALT" "${NET[@]}" assets 2>&1)" = "$ASSETS_BEFORE" ] || fail "other balances after the import"

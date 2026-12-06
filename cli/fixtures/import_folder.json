@@ -15,7 +15,7 @@
  "reference": "basalt",
  "exchanges": [],
  "transactions": [],
- "stdout": "Wallet key  ~/.basalt/key.pem    imported\nFee key     ~/.basalt/fees.json  imported\n\nWallet address 41MkY92DWnoAskgEg4mWiwpV1oAJAam9TsP8faZiXDar\nFee address J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf pays for your sends.\n",
+ "stdout": "Wallet key  ~/.basalt/wallets/wallet-1.pem  imported\nFee key     ~/.basalt/fees.json             imported\n\nWallet address 41MkY92DWnoAskgEg4mWiwpV1oAJAam9TsP8faZiXDar\nFee address J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf pays for your sends.\n",
  "stderr": "",
  "exit_code": 0
 }

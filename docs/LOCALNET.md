@@ -53,7 +53,7 @@ solana --config /dev/null --url "$RPC" --keypair "$PQS_LOCAL_FEE_PAYER" \
 ./basalt --local send RECIPIENT 0.002
 ```
 
-`new` creates `~/.basalt/key.pem` and uses the named local fee key, or
+`new` creates `~/.basalt/wallets/wallet-1.pem` and uses the named local fee key, or
 creates `~/.basalt/fees.json` when none is named. Back up the wallet key
 before receiving funds. `--key PATH` and `--fees PATH`, or `BASALT_KEY` and
 `BASALT_FEES`, select another wallet. `address` prints the wallet address,

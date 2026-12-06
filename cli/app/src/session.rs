@@ -39,7 +39,6 @@ const CLOSE_TOKEN: &str = "Close an empty token account";
 const TOP_UP: &str = "Refill the fee key from the wallet";
 const HELP: &str = "Command-line help";
 const WALLETS: &str = "Wallets";
-const NOT_NAME: &str = "  A name is 1 to 24 letters, digits, - or _, not starting with -.";
 const NOT_READABLE: &str = "  This wallet key cannot be read.";
 const BACK: &str = "  Press Enter to go back";
 const PLANS: &str = "Payment plans";
@@ -81,8 +80,6 @@ pub struct Wallet {
     pub profile: basalt_net::Profile,
     /// True when the network chosen last has not been read yet: no address is shown.
     pub unread: bool,
-    /// The wallet's name when there are further wallets.
-    pub name: Option<String>,
 }
 
 impl Wallet {
@@ -102,7 +99,6 @@ impl Wallet {
             notice: None,
             profile,
             unread: true,
-            name: None,
         }
     }
 
@@ -170,6 +166,7 @@ pub enum Choice {
     Receive,
     Refresh,
     More,
+    Wallets,
     Reclaim,
     Next,
     Previous,
@@ -184,6 +181,7 @@ pub fn choice(line: &str, deposit: bool) -> Choice {
         "2" => Choice::Receive,
         "3" => Choice::Refresh,
         "4" => Choice::More,
+        "5" => Choice::Wallets,
         "r" if deposit => Choice::Reclaim,
         "n" => Choice::Next,
         "p" => Choice::Previous,
@@ -598,12 +596,12 @@ pub fn first_choices(level: Level) -> String {
 
 /// The More → Import text when both key files are in place.
 pub fn both_present(key: &std::path::Path, fees: &std::path::Path) -> String {
-    let folder = key.parent().unwrap_or(key);
+    let folder = crate::state_folder(key);
     format!(
         "  Both keys are in place: {} and {}.\n  A file is never replaced: move the current ones out of {} first.\n",
         tilde(key),
         tilde(fees),
-        tilde(folder)
+        tilde(&folder)
     )
 }
 
@@ -642,7 +640,7 @@ pub fn screen(wallet: &Wallet, right: &str, styled: Level, first: bool) -> Strin
     };
     if wallet.unread {
         out += &format!("{UNREAD}\n\n");
-        for (k, label) in [("3", "Refresh"), ("4", "More")] {
+        for (k, label) in [("3", "Refresh"), ("4", "More"), ("5", WALLETS)] {
             out += &entry(k, label, styled);
         }
         return out + &entry("q", "Quit", styled);
@@ -650,11 +648,7 @@ pub fn screen(wallet: &Wallet, right: &str, styled: Level, first: bool) -> Strin
     if wallet.stale {
         out += &format!("{STALE}\n");
     }
-    let name = wallet
-        .name
-        .as_ref()
-        .map_or(String::new(), |n| format!("  {n}"));
-    out += &format!("  {}{}{name}\n", label("Wallet"), wallet.address);
+    out += &format!("  {}{}\n", label("Wallet"), wallet.address);
     out += &format!("  {}{}\n", label("SOL"), sol(wallet.sol));
     let (start, end) = page_range(wallet.tokens.len(), wallet.page);
     let shorts = short_labels(&wallet.tokens[start..end]);
@@ -715,6 +709,7 @@ pub fn screen(wallet: &Wallet, right: &str, styled: Level, first: bool) -> Strin
         ("2", "Receive"),
         ("3", "Refresh"),
         ("4", "More"),
+        ("5", WALLETS),
     ] {
         out += &entry(k, label, styled);
     }
@@ -992,45 +987,51 @@ fn more_entries(
             BACKUP_TITLE.to_string(),
             IMPORT_TITLE.to_string(),
             priority_label(priority),
-            WALLETS.to_string(),
             HELP.to_string(),
         ])
         .collect()
 }
 
-/// Whether a wallet name is 1 to 24 of `a-z A-Z 0-9 - _`, not starting with `-` and not `main`.
+/// Whether a wallet file name is 1 to 24 of `a-z A-Z 0-9 - _`, not starting with `-`.
 pub fn valid_name(name: &str) -> bool {
     (1..=24).contains(&name.len())
-        && name != "main"
         && !name.starts_with('-')
         && name
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-/// The folder of the wallets after `main`.
+/// The folder of the wallet keys.
 pub fn wallets_folder() -> std::path::PathBuf {
     crate::expand("~/.basalt/wallets")
 }
 
-/// The wallets: `main` at `main_key`, then each `NAME.pem` of `folder` ordered by name.
-pub fn wallet_list(
-    main_key: &std::path::Path,
-    folder: &std::path::Path,
-) -> Vec<(String, std::path::PathBuf)> {
-    let mut named: Vec<(String, std::path::PathBuf)> = std::fs::read_dir(folder)
+/// The wallet keys: each regular `NAME.pem` of `folder`, ordered by the number of `wallet-N` then by name.
+pub fn wallet_list(folder: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut found: Vec<(u64, String, std::path::PathBuf)> = std::fs::read_dir(folder)
         .into_iter()
         .flatten()
         .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
         .filter_map(|e| {
             let name = e.file_name().to_str()?.strip_suffix(".pem")?.to_string();
-            valid_name(&name).then(|| (name, e.path()))
+            let number = name
+                .strip_prefix("wallet-")
+                .and_then(|n| n.parse().ok())
+                .unwrap_or(u64::MAX);
+            valid_name(&name).then(|| (number, name, e.path()))
         })
         .collect();
-    named.sort();
-    std::iter::once(("main".to_string(), main_key.to_path_buf()))
-        .chain(named)
-        .collect()
+    found.sort();
+    found.into_iter().map(|(_, _, path)| path).collect()
+}
+
+/// The first `wallet-N.pem` of `folder` with no file at it.
+pub fn next_wallet(folder: &std::path::Path) -> std::path::PathBuf {
+    (1..)
+        .map(|n| folder.join(format!("wallet-{n}.pem")))
+        .find(|path| std::fs::symlink_metadata(path).is_err())
+        .unwrap_or_default()
 }
 
 /// The options with `--key` set to this file, or without `--key` for `None`.
@@ -1051,24 +1052,24 @@ pub fn with_key(options: &[String], key: Option<&std::path::Path>) -> Vec<String
     kept
 }
 
-/// One row of the Wallets list: number, name, address or why the key cannot be read, and `current`.
+/// One row of the Wallets list: number, address or the file name and why its key cannot be read, and `current`.
 pub fn wallet_row(
     number: usize,
-    name: &str,
+    path: &std::path::Path,
     address: &Result<String, String>,
     current: bool,
     level: Level,
 ) -> String {
     let shown = match address {
-        Ok(address) => address.as_str(),
-        Err(text) => text.lines().next().unwrap_or_default(),
+        Ok(address) => address.clone(),
+        Err(text) => format!(
+            "{}  {}",
+            path.file_name().unwrap_or_default().to_string_lossy(),
+            text.lines().next().unwrap_or_default()
+        ),
     };
-    let mark = if current { "  current" } else { "" };
-    entry(
-        &number.to_string(),
-        &format!("{name:<26}{shown}{mark}"),
-        level,
-    )
+    let mark = if current { "   current" } else { "" };
+    entry(&number.to_string(), &format!("{shown}{mark}"), level)
 }
 
 fn words(items: &[&str]) -> Vec<String> {
@@ -1486,14 +1487,7 @@ impl Session {
         let no_fee = fee
             .is_none()
             .then(|| crate::commands::no_fee_line(&fee_path));
-        let list = wallet_list(&crate::expand("~/.basalt/key.pem"), &wallets_folder());
-        let name = list
-            .iter()
-            .find(|(_, path)| *path == key_path)
-            .filter(|_| list.len() > 1)
-            .map(|(name, _)| name.clone());
         Ok(Wallet {
-            name,
             fee,
             no_fee,
             stale: false,
@@ -1771,13 +1765,6 @@ impl Session {
                     Err(fail) => self.fail(&fail),
                 }
             }
-            WALLETS => {
-                return match self.wallets(true) {
-                    Some(true) => Step::Done,
-                    Some(false) => Step::Quiet,
-                    None => Step::Back,
-                };
-            }
             _ => {
                 print!("{}", crate::args::help(None));
                 self.pause(CONTINUE);
@@ -1787,28 +1774,28 @@ impl Session {
         Step::Done
     }
 
-    /// Uses this wallet key for the rest of the session; `None` for `main`.
-    fn select(&mut self, key: Option<&std::path::Path>) {
-        self.options = with_key(&self.options, key);
+    /// Uses this wallet key for the rest of the session.
+    fn select(&mut self, key: &std::path::Path) {
+        self.options = with_key(&self.options, Some(key));
         self.switched = true;
     }
 
-    /// The Wallets list; `more` adds the create and import entries.
+    /// The Wallets list; `more` adds the create and import entries and lets Enter go back.
     /// `Some(true)` after a wallet was created or imported, `Some(false)` after one was chosen.
     fn wallets(&mut self, more: bool) -> Option<bool> {
         let profile = self.profile().ok()?;
-        let (current, _) = self.paths("assets").ok()?;
-        let main = crate::expand("~/.basalt/key.pem");
-        let list = wallet_list(&main, &wallets_folder());
+        let current = self.paths("assets").ok().map(|(key, _)| key);
+        let list = wallet_list(&wallets_folder());
         self.title(WALLETS);
         let mut text = String::new();
         let mut readable = Vec::new();
-        for (at, (name, path)) in list.iter().enumerate() {
+        for (at, path) in list.iter().enumerate() {
             let address = crate::commands::wallet_key(path, &profile)
                 .map(|(_, _, a)| a.to_string())
                 .map_err(|f| f.text);
             readable.push(address.is_ok());
-            text += &wallet_row(at + 1, name, &address, *path == current, self.styled);
+            let here = current.as_ref() == Some(path);
+            text += &wallet_row(at + 1, path, &address, here, self.styled);
         }
         if more {
             text += &format!(
@@ -1817,50 +1804,38 @@ impl Session {
                 entry("i", "Import a wallet key from a backup", self.styled)
             );
         }
-        self.menu(&text, true);
-        self.start = list.iter().position(|(_, p)| *p == current).unwrap_or(0);
-        println!("\n{}", self.hint());
-        let chosen = self.ask_with(PICK, |l| match l.to_lowercase().as_str() {
-            "n" | "i" if more => Ok(l.to_lowercase()),
-            _ => match pick(l, list.len()) {
-                Some(at) if readable[at] => Ok(at.to_string()),
-                Some(_) => Err(NOT_READABLE.to_string()),
-                None => Err(NOT_CHOICE.to_string()),
-            },
-        })?;
-        let Ok(at) = chosen.parse::<usize>() else {
-            return self.add_wallet(&list, chosen == "n").then_some(true);
-        };
-        self.select((at > 0).then_some(list[at].1.as_path()));
-        Some(false)
+        loop {
+            self.menu(&text, true);
+            self.start = list
+                .iter()
+                .position(|p| current.as_ref() == Some(p))
+                .unwrap_or(0);
+            println!("\n{}", self.hint());
+            let chosen = self.ask_with(PICK, |l| match l.to_lowercase().as_str() {
+                "n" | "i" if more => Ok(l.to_lowercase()),
+                _ => match pick(l, list.len()) {
+                    Some(at) if readable[at] => Ok(at.to_string()),
+                    Some(_) => Err(NOT_READABLE.to_string()),
+                    None => Err(NOT_CHOICE.to_string()),
+                },
+            });
+            let Some(chosen) = chosen else {
+                if more || self.ended {
+                    return None;
+                }
+                continue;
+            };
+            let Ok(at) = chosen.parse::<usize>() else {
+                return self.add_wallet(chosen == "n").map(|_| true);
+            };
+            self.select(&list[at]);
+            return Some(false);
+        }
     }
 
-    /// Asks a free wallet name, three tries.
-    fn wallet_name(&mut self, list: &[(String, std::path::PathBuf)]) -> Option<String> {
-        let free = (2..)
-            .map(|n| format!("wallet-{n}"))
-            .find(|n| list.iter().all(|(m, _)| m != n))?;
-        let prompt = format!("  Name (Enter for {free}) > ");
-        self.back();
-        self.ask_with(&prompt, |l| {
-            let name = if l.is_empty() { free.as_str() } else { l };
-            if name == "main" || list.iter().any(|(m, _)| m == name) {
-                Err(format!("  A wallet named {name} already exists."))
-            } else if valid_name(name) {
-                Ok(name.to_string())
-            } else {
-                Err(NOT_NAME.to_string())
-            }
-        })
-        .or_else(|| (self.blank && !self.escaped && !self.ended).then(|| free.clone()))
-    }
-
-    /// Creates a wallet key, or imports one when `create` is false, and uses it; whether it is in place.
-    fn add_wallet(&mut self, list: &[(String, std::path::PathBuf)], create: bool) -> bool {
-        let Some(name) = self.wallet_name(list) else {
-            return false;
-        };
-        let path = wallets_folder().join(format!("{name}.pem"));
+    /// Creates a wallet key, or imports one when `create` is false, at the next `wallet-N.pem` and uses it; whether it is in place, `None` when no key file is given.
+    fn add_wallet(&mut self, create: bool) -> Option<bool> {
+        let path = next_wallet(&wallets_folder());
         let before = self.options.clone();
         self.options = with_key(&self.options, Some(&path));
         let done = if create {
@@ -1891,18 +1866,19 @@ impl Session {
                 }
             }
         } else {
+            self.back();
             let Some(line) = self.answered(&"  Key file > ".replace('>', &key(">", self.styled)))
             else {
                 self.options = before;
-                return false;
+                return None;
             };
             self.import(&line) && std::fs::symlink_metadata(&path).is_ok()
         };
         self.options = before;
         if done {
-            self.select(Some(&path));
+            self.select(&path);
         }
-        done
+        Some(done)
     }
 
     /// The Payment plans menu, shown again after a step back.
@@ -2068,7 +2044,7 @@ impl Session {
             return Ok(true);
         }
         print!("{}", banner(&self.label(), self.styled));
-        let folder = tilde(key.parent().unwrap_or(&key));
+        let folder = tilde(&crate::state_folder(&key));
         loop {
             print!("{}", first_text(&folder));
             self.menu(&first_choices(self.styled), false);
@@ -2172,8 +2148,17 @@ pub fn run(options: Vec<String>) -> i32 {
         .iter()
         .any(|w| w == "--key" || w.starts_with("--key="))
         || crate::chosen(&[std::env::var("BASALT_KEY").ok()]).is_some();
-    if !keyed && wallet_list(std::path::Path::new(""), &wallets_folder()).len() > 1 {
-        session.wallets(false);
+    if !keyed {
+        if let Err(fail) = crate::default_key("assets") {
+            if wallet_list(&wallets_folder()).len() < 2 {
+                session.fail(&fail);
+                return 1;
+            }
+            if session.wallets(false).is_none() {
+                return 0;
+            }
+            session.switched = false;
+        }
     }
     let first = session
         .paths("assets")
@@ -2214,6 +2199,11 @@ pub fn run(options: Vec<String>) -> i32 {
             }
             Choice::More => {
                 if session.more(&wallet) == Step::Done && !std::mem::take(&mut session.changed) {
+                    session.pause(CONTINUE);
+                }
+            }
+            Choice::Wallets => {
+                if session.wallets(true) == Some(true) {
                     session.pause(CONTINUE);
                 }
             }
@@ -2283,7 +2273,6 @@ mod tests {
             stale: false,
             profile: basalt_net::devnet(),
             unread: false,
-            name: None,
         }
     }
 
@@ -2365,7 +2354,7 @@ mod tests {
             "  Wallet    {A}\n  SOL       0\n\n  {FUND_DEVNET}\n\n  1"
         )));
         assert!(!text.contains("  r  "));
-        assert!(text.ends_with("  4  More\n  q  Quit\n"));
+        assert!(text.ends_with("  4  More\n  5  Wallets\n  q  Quit\n"));
     }
 
     #[test]
@@ -2495,7 +2484,7 @@ mod tests {
         session.act(&send_words(None, "1", A), &shown);
         assert!(session.changed);
         std::fs::write(&a, &pa).unwrap();
-        session.select(Some(&b));
+        session.select(&b);
         session.act(&send_words(None, "1", A), &shown);
         assert!(session.changed);
         session.options = with_key(&session.options, Some(&a));
@@ -2536,7 +2525,7 @@ mod tests {
         );
         assert!(text.starts_with("  \x1b[1mBasalt\x1b[0m"));
         assert!(text.contains("\x1b[2mWallet    \x1b[0m"));
-        assert_eq!(text.matches("\x1b[").count(), 16);
+        assert_eq!(text.matches("\x1b[").count(), 18);
         assert_eq!(entry("1", "Send", Level::None), "  1  Send\n");
         assert_eq!(
             entry("1", "Send", Level::Basic),
@@ -2568,29 +2557,20 @@ mod tests {
     }
 
     #[test]
-    fn wallet_names_list_options_and_rows() {
-        for good in ["a", "wallet-2", "Savings_1", &"x".repeat(24)] {
+    fn wallet_list_order_rows_and_options() {
+        for good in ["a", "wallet-2", "main", "Savings_1", &"x".repeat(24)] {
             assert!(valid_name(good), "{good}");
         }
-        for bad in [
-            "",
-            "main",
-            "-a",
-            "a.b",
-            "a/b",
-            "a\\b",
-            "..",
-            "é",
-            &"x".repeat(25),
-        ] {
+        for bad in ["", "-a", "a.b", "a/b", "a\\b", "..", "é", &"x".repeat(25)] {
             assert!(!valid_name(bad), "{bad}");
         }
         let dir = std::env::temp_dir().join(format!("basalt-wallets-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::create_dir_all(dir.join("wallet-3.pem")).unwrap();
         for file in [
+            "wallet-10.pem",
             "b.pem",
+            "wallet-2.pem",
             "a.pem",
-            "main.pem",
             "-x.pem",
             "c.txt",
             "pending-A",
@@ -2598,15 +2578,17 @@ mod tests {
         ] {
             std::fs::write(dir.join(file), "").unwrap();
         }
-        let main = std::path::Path::new("k.pem");
-        let names: Vec<String> = wallet_list(main, &dir)
-            .into_iter()
-            .map(|(n, _)| n)
+        let names: Vec<String> = wallet_list(&dir)
+            .iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
             .collect();
-        assert_eq!(names, ["main", "a", "b"]);
-        assert_eq!(wallet_list(main, &dir.join("none")).len(), 1);
+        assert_eq!(names, ["wallet-2.pem", "wallet-10.pem", "a.pem", "b.pem"]);
+        assert_eq!(next_wallet(&dir), dir.join("wallet-1.pem"));
+        std::fs::write(dir.join("wallet-1.pem"), "").unwrap();
+        assert_eq!(next_wallet(&dir), dir.join("wallet-4.pem"));
+        assert!(wallet_list(&dir.join("none")).is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
-        let w = std::path::Path::new("/h/.basalt/wallets/a.pem");
+        let w = std::path::Path::new("/h/.basalt/wallets/wallet-2.pem");
         let opts = words(&["--local", "--key", "k.pem", "--fees=f.json"]);
         assert_eq!(
             with_key(&opts, Some(w)),
@@ -2614,32 +2596,31 @@ mod tests {
                 "--local",
                 "--fees=f.json",
                 "--key",
-                "/h/.basalt/wallets/a.pem"
+                "/h/.basalt/wallets/wallet-2.pem"
             ])
         );
         assert_eq!(
-            with_key(&words(&["--key=k.pem", "--devnet"]), None),
-            words(&["--devnet"])
+            with_key(&words(&["--key=k.pem", "--devnet"]), Some(w)),
+            words(&["--devnet", "--key", "/h/.basalt/wallets/wallet-2.pem"])
         );
-        assert_eq!(with_key(&words(&["--local"]), Some(w)).len(), 3);
         assert_eq!(
-            wallet_row(2, "wallet-2", &Ok(A.into()), true, Level::None),
-            format!("  2  wallet-2                  {A}  current\n")
+            wallet_row(2, w, &Ok(A.into()), true, Level::None),
+            format!("  2  {A}   current\n")
         );
         assert_eq!(
             wallet_row(
                 1,
-                "main",
+                w,
                 &Err("Could not open k.pem.\nmore".into()),
                 false,
                 Level::None
             ),
-            "  1  main                      Could not open k.pem.\n"
+            "  1  wallet-2.pem  Could not open k.pem.\n"
         );
-        let mut named = wallet(0, vec![], 0);
-        named.name = Some("wallet-2".into());
-        assert!(screen(&named, "devnet", Level::None, false)
-            .contains(&format!("  Wallet    {A}  wallet-2\n")));
+        let text = screen(&wallet(0, vec![], 0), "devnet", Level::None, false);
+        assert!(text.contains(&format!("  Wallet    {A}\n")));
+        assert!(text.contains("  4  More\n  5  Wallets\n"));
+        assert_eq!(choice("5", false), Choice::Wallets);
     }
 
     #[test]
@@ -2664,31 +2645,19 @@ mod tests {
         #[cfg(unix)]
         {
             let home = std::path::PathBuf::from(std::env::var_os("HOME").unwrap());
-            let (k, f) = (home.join(".basalt/key.pem"), home.join(".basalt/fees.json"));
-            assert_eq!(both_present(&k, &f), "  Both keys are in place: ~/.basalt/key.pem and ~/.basalt/fees.json.\n  A file is never replaced: move the current ones out of ~/.basalt first.\n");
+            let (k, f) = (
+                home.join(".basalt/wallets/wallet-1.pem"),
+                home.join(".basalt/fees.json"),
+            );
+            assert_eq!(both_present(&k, &f), "  Both keys are in place: ~/.basalt/wallets/wallet-1.pem and ~/.basalt/fees.json.\n  A file is never replaced: move the current ones out of ~/.basalt first.\n");
         }
         assert_eq!(
             more_entries(false, true, None, None),
-            vec![
-                CLOSE_TOKEN,
-                PLANS,
-                BACKUP_TITLE,
-                IMPORT_TITLE,
-                none,
-                WALLETS,
-                HELP
-            ]
+            vec![CLOSE_TOKEN, PLANS, BACKUP_TITLE, IMPORT_TITLE, none, HELP]
         );
         assert_eq!(
             more_entries(false, false, None, Some(5)),
-            vec![
-                PLANS,
-                BACKUP_TITLE,
-                IMPORT_TITLE,
-                "Priority fee: 5",
-                WALLETS,
-                HELP
-            ]
+            vec![PLANS, BACKUP_TITLE, IMPORT_TITLE, "Priority fee: 5", HELP]
         );
         assert_eq!(
             more_entries(true, true, None, None),
@@ -2699,7 +2668,6 @@ mod tests {
                 BACKUP_TITLE,
                 IMPORT_TITLE,
                 none,
-                WALLETS,
                 HELP
             ]
         );
@@ -2715,7 +2683,6 @@ mod tests {
                 BACKUP_TITLE,
                 IMPORT_TITLE,
                 "Priority fee: none",
-                WALLETS,
                 HELP
             ]
         );

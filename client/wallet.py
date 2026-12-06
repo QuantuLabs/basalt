@@ -338,10 +338,44 @@ def _private_directory(path, create):
         raise ValueError(f"{path} must be a private directory you own with mode 0700.")
 
 
+NEW_WALLET = ("A wallet is already in ~/.basalt/wallets. Create another in the screen under Wallets, "
+              "or choose a new file with --key FILE.")
+SEVERAL_WALLETS = "Several wallets are in ~/.basalt/wallets. Choose one with --key FILE."
+
+
+def wallet_list(folder):
+    found = []
+    for entry in os.scandir(folder) if os.path.isdir(folder) else ():
+        name = entry.name[:-4] if entry.name.endswith(".pem") else ""
+        if entry.is_file(follow_symlinks=False) and re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,23}", name):
+            number = name[7:] if name.startswith("wallet-") else ""
+            found.append((int(number) if number.isdigit() else 1 << 64, name, entry.path))
+    return [path for _, _, path in sorted(found)]
+
+
+def default_key(command, folder):
+    found = wallet_list(folder)
+    if not found:
+        return os.path.join(folder, "wallet-1.pem")
+    if command in ("new", "keygen"):
+        raise ValueError(NEW_WALLET)
+    if len(found) > 1:
+        raise ValueError(SEVERAL_WALLETS)
+    return found[0]
+
+
+def state_folder(key_path):
+    folder = os.path.dirname(os.path.abspath(key_path))
+    basalt = os.path.abspath(os.path.expanduser("~/.basalt"))
+    return basalt if folder == os.path.join(basalt, "wallets") else folder
+
+
 def key_paths(args, profile):
     directory = os.path.expanduser("~/.basalt")
+    wallets = os.path.join(directory, "wallets")
+    chosen = getattr(args, "key", None) or os.environ.get("BASALT_KEY")
     key = None if args.command in ("claim", "reclaim") and args.wallet is not None else os.path.expanduser(
-        getattr(args, "key", None) or os.environ.get("BASALT_KEY") or f"{directory}/key.pem")
+        chosen or default_key(args.command, wallets))
     fees = os.path.expanduser(getattr(args, "fees", None) or os.environ.get("BASALT_FEES")
                               or os.environ.get(profile.payer_env) or f"{directory}/fees.json")
     uses_fees = args.command not in ("address", "keygen", "sign") and not (
@@ -350,8 +384,9 @@ def key_paths(args, profile):
     if uses_fees and key is not None and os.path.realpath(key) == os.path.realpath(fees):
         raise ValueError("Choose different paths for the wallet key and fee key.")
     paths = [path for path in (key, fees if uses_fees else None) if path is not None]
-    if any(os.path.dirname(os.path.abspath(path)) == directory for path in paths):
-        _private_directory(directory, args.command in ("new", "keygen"))
+    parents = [os.path.dirname(os.path.abspath(path)) for path in paths]
+    for folder in (directory, wallets) if wallets in parents else (directory,) if directory in parents else ():
+        _private_directory(folder, args.command in ("new", "keygen"))
     return key, fees
 
 
@@ -898,7 +933,7 @@ def run(args, profile, key_path, fee_path):
     localnet.RECLAIM = command_text(args, "reclaim", fee_path)
     localnet.RECLAIM_NOTE = "." + rpc_note(args) if rpc_note(args) else ""
     if key_path is not None:
-        localnet.PENDING_DIR = os.path.dirname(os.path.abspath(key_path))
+        localnet.PENDING_DIR = state_folder(key_path)
         localnet.PENDING_NETWORK = profile.name
     from assets import describe, list_tokens, over_limit_text
 
