@@ -79,7 +79,7 @@ jobs:
           run: ${{ matrix.run }}
       - name: Check the Linux binary is static
         if: contains(matrix.target, 'musl')
-        run: file dist/* | tee /dev/stderr | grep -q 'statically linked'
+        run: file dist/* | tee /dev/stderr | grep -Eq 'statically linked|static-pie linked'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: basalt-${{ matrix.target }}
