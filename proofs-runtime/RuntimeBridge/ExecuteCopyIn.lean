@@ -91,4 +91,24 @@ theorem accounts {p : Profile} {c : InvCtx} {s t : InvState} {tr : List Translat
         cases seen : xs.any (fun y => y.t == x.t) <;> simp [own,List.any_cons,seen,applyView]
       · simp [other i hit,List.any_cons,Ne.symm hit]
 
+
+/-- If every translated peer exposes its entry record, copy-in preserves the represented
+ledger even when an omitted account has pending bytes in the caller buffer. -/
+theorem represented {n : Nat} {w : Shell.World n} {l : Shell.Ledger n}
+    {p : Profile} {c : InvCtx} {s t : InvState} {tr : List Translated}
+    (rep : Represents w l s.ts) (abi : c.abi = .v1) (cfg : c.cfg = .L)
+    (peers : ∀ x ∈ tr, x.inRegion = true ∧ x.info.dataLen = (s.ts.acct x.t).data.length ∧
+      Fields s.buf x.ser.offset (s.ts.acct x.t) ∧ x.t < s.ts.accts.length)
+    (ok : updateCallee p c s tr = .ok t) : Represents w l t.ts := by
+  obtain ⟨_, view⟩ := accounts s.ts.acct abi cfg (fun x mem => by
+    obtain ⟨region, len, fields, valid⟩ := peers x mem
+    let i : Fin n := ⟨x.t, rep.accountCount ▸ valid⟩
+    refine ⟨region, len, fields, ?_, valid⟩
+    rw [(rep.cell i).balance]
+    exact (l i).lamports.bv.isLt) ok
+  have shape := Changes.of_updateCallee ok
+  refine ⟨shape.keys ▸ rep.keyCount, shape.length ▸ rep.accountCount, ?_, ?_⟩
+  · intro i; simpa only [TxState.key, shape.keys] using rep.key i
+  · intro i; simpa only [view, applyView, ite_self] using rep.cell i
+
 end Basalt.RuntimeBridge.ExecuteCopyIn
