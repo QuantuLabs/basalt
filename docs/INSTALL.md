@@ -92,7 +92,7 @@ The binary lands in `cli/target/release/basalt` (`basalt.exe` on Windows). Copy 
 Versions follow 0.1.0, 0.1.1, 0.2.0.
 
 1. Set `version` in `cli/app/Cargo.toml` and run `cargo update -p basalt` in `cli/` so `cli/Cargo.lock` carries the new version.
-2. Commit: `git commit -am "Release 1.0.1"` and push to `main`.
+2. Commit: `git commit -am "Release 0.1.1"` and push to `main`.
 3. Tag and push the tag: `git tag v0.1.1 && git push origin v0.1.1`.
 
 The release workflow runs only on such a tag. It fails if the tag differs from the `Cargo.toml` version, if the tagged commit is not on `main`, if the client tests fail, or if any platform fails to build. Otherwise it creates a draft release with the five binaries, the three zips, `SHA256SUMS` and generated notes; publish the draft by hand on GitHub.

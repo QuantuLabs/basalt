@@ -40,7 +40,7 @@ runs:
         $run sh scripts/install.sh
         $run "$basalt" --version
         $run "$basalt" keygen
-        test -f "$HOME/.basalt/key.pem"
+        test -f "$HOME/.basalt/wallets/wallet-1.pem"
         $run "$basalt" address
         before=$(digest "$basalt")
         echo "0000000000000000000000000000000000000000000000000000000000000000  $(cd "$RUNNER_TEMP/rel" && ls basalt-*)" > "$RUNNER_TEMP/rel/SHA256SUMS"
@@ -64,7 +64,7 @@ runs:
           & basalt --version; if ($LASTEXITCODE -ne 0) { throw 'basalt is not found by name after the install' }
           if (-not (([Environment]::GetEnvironmentVariable('Path', 'User') -split ';') -contains (Resolve-Path $env:BASALT_INSTALL_DIR).ProviderPath)) { throw 'the install folder is not on the user Path' }
           & $basalt keygen; if ($LASTEXITCODE -ne 0) { throw 'keygen at the default path failed' }
-          if (-not (Test-Path (Join-Path $env:USERPROFILE '.basalt\key.pem'))) { throw 'no key at the default path' }
+          if (-not (Test-Path (Join-Path $env:USERPROFILE '.basalt\wallets\wallet-1.pem'))) { throw 'no key at the default path' }
           & $basalt address; if ($LASTEXITCODE -ne 0) { throw 'address failed' }
           $before = (Get-FileHash $basalt -Algorithm SHA256).Hash
           $name = (Get-ChildItem $rel -Filter 'basalt-*').Name
