@@ -1006,6 +1006,10 @@ struct Session {
     changed: bool,
     /// True when the last prompt was answered with an empty line.
     blank: bool,
+    /// True when the last prompt was answered with Esc.
+    escaped: bool,
+    /// The row the next question highlights first.
+    start: usize,
     /// The request number the last action was refused for as already used.
     used: Option<u64>,
 }
@@ -1066,11 +1070,16 @@ impl Session {
 
     fn line(&mut self) -> Option<String> {
         let rows = std::mem::take(&mut self.rows);
+        let start = std::mem::take(&mut self.start);
+        self.escaped = false;
         #[cfg(unix)]
         if self.keys {
             let esc = self.esc || rows.is_empty();
-            return crate::keys::ask(rows, esc, self.styled);
+            let (line, escaped) = crate::keys::ask(rows, start, esc, self.styled)?;
+            self.escaped = escaped;
+            return Some(line);
         }
+        let _ = start;
         drop(rows);
         crate::answer()
     }
@@ -1305,6 +1314,7 @@ impl Session {
         };
         self.title("Network");
         self.menu(&network_text(profile.name, self.styled), true);
+        self.start = usize::from(profile.name == "devnet");
         println!("\n{}", self.hint());
         let Some(chosen) = self.pick_entry(2) else {
             return false;
@@ -1738,8 +1748,13 @@ impl Session {
                         valid_address(l).then(|| l.to_string())
                     }) {
                         Some(address) => to = Some(address),
+                        None if self.escaped && !out.is_empty() => {
+                            let (address, _) = out.pop()?;
+                            println!("  Payment {}: {address}", out.len() + 1);
+                            to = Some(address);
+                        }
                         None if self.blank && !self.ended && !out.is_empty() => return Some(out),
-                        None => to = Some(out.pop()?.0),
+                        None => return None,
                     }
                 }
                 Some(address) => {
@@ -1805,6 +1820,9 @@ impl Session {
             let Some(line) = self.read(&FEE_FROM.replace('>', &key(">", self.styled))) else {
                 return Ok(false);
             };
+            if self.escaped {
+                return Ok(false);
+            }
             if line.is_empty() {
                 let payer = crate::commands::fresh_fee_key()?;
                 basalt_keys::save_key(&fees, basalt_keys::fee_key_json(&payer).as_bytes())?;
@@ -1925,6 +1943,8 @@ pub fn run(options: Vec<String>) -> i32 {
         ended: false,
         changed: false,
         blank: false,
+        escaped: false,
+        start: 0,
         used: None,
         priority: None,
     };
@@ -2223,6 +2243,8 @@ mod tests {
             ended: false,
             changed: false,
             blank: false,
+            escaped: false,
+            start: 0,
             used: None,
             priority: None,
         };

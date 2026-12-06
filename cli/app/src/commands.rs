@@ -212,9 +212,9 @@ pub fn ask(args: &Args, question: &str) -> Result<(), Error> {
             "Add --yes to run this command without a prompt.".into(),
         ));
     }
-    discard_typed_ahead()?;
     print!("{question}");
     std::io::stdout().flush().ok();
+    discard_typed_ahead()?;
     let line = crate::answer();
     crate::line_read();
     let Some(line) = line else {

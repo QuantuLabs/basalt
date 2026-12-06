@@ -1,6 +1,8 @@
 //! Questions of the screen read key by key on a styled terminal: the arrows move over the rows of a menu.
 
-use crate::session::{key, paint, test_session, Level};
+#[cfg(any(unix, test))]
+use crate::session::paint;
+use crate::session::{key, test_session, Level};
 
 /// The hint under a menu.
 pub const MENU_HINT: &str = "  ↑↓ choose · Enter select · Esc back";
@@ -166,11 +168,29 @@ impl Keys {
     pub fn lone(&mut self) -> Option<Read> {
         let lead = matches!(self.esc, Esc::Lead);
         self.esc = Esc::No;
-        (lead && self.esc_back).then_some(Read::Back)
+        let read = (lead && self.esc_back).then_some(Read::Back);
+        self.done(read)
     }
 
-    /// One byte typed; the answer once the question is answered.
+    /// One byte typed; the answer once the question is answered, the highlighted row then shown plain.
     pub fn feed(&mut self, byte: u8) -> Option<Read> {
+        let read = self.key(byte);
+        self.done(read)
+    }
+
+    /// Moves the highlight to this row.
+    pub fn start(&mut self, at: usize) {
+        self.go(at);
+    }
+
+    fn done(&mut self, read: Option<Read>) -> Option<Read> {
+        if read.is_some() {
+            self.draw(self.at, false);
+        }
+        read
+    }
+
+    fn key(&mut self, byte: u8) -> Option<Read> {
         match self.esc {
             Esc::Lead => {
                 self.esc = match byte {
@@ -183,8 +203,10 @@ impl Keys {
                 if (0x40..=0x7e).contains(&byte) {
                     self.esc = Esc::No;
                     match byte {
-                        b'A' => self.go(self.at.saturating_sub(1)),
-                        b'B' => self.go(self.at + 1),
+                        b'A' if self.typed.is_empty() && !self.long => {
+                            self.go(self.at.saturating_sub(1))
+                        }
+                        b'B' if self.typed.is_empty() && !self.long => self.go(self.at + 1),
                         _ => {}
                     }
                 }
@@ -238,7 +260,7 @@ impl Keys {
         } else if !self.rows.is_empty() {
             Read::Row(self.at)
         } else {
-            Read::Back
+            Read::Line(String::new())
         }
     }
 }
@@ -305,16 +327,17 @@ fn height() -> usize {
     }
 }
 
-/// Reads one answer key by key with these rows on screen; the terminal settings are back when it returns.
+/// Reads one answer key by key with these rows on screen, the highlight on row `start`; whether it was Esc;
+/// the terminal settings are back when it returns.
 #[cfg(unix)]
-pub fn ask(rows: Vec<Row>, esc_back: bool, level: Level) -> Option<String> {
+pub fn ask(rows: Vec<Row>, start: usize, esc_back: bool, level: Level) -> Option<(String, bool)> {
     use std::io::Write;
-    let mut saved = std::mem::MaybeUninit::<libc::termios>::uninit();
+    let mut saved = std::mem::MaybeUninit::<libc::termios>::zeroed();
     // SAFETY: tcgetattr fills the termios on success.
     let Some(saved) = (unsafe { libc::tcgetattr(0, saved.as_mut_ptr()) } == 0)
         .then(|| unsafe { saved.assume_init() })
     else {
-        return crate::answer();
+        return crate::answer().map(|l| (l, false));
     };
     let mut raw = saved;
     raw.c_lflag &= !(libc::ICANON | libc::ECHO);
@@ -346,9 +369,10 @@ pub fn ask(rows: Vec<Row>, esc_back: bool, level: Level) -> Option<String> {
     // SAFETY: raw is a copy of the current settings.
     if unsafe { libc::tcsetattr(0, libc::TCSANOW, &raw) } != 0 {
         restore();
-        return crate::answer();
+        return crate::answer().map(|l| (l, false));
     }
     let mut keys = Keys::new(rows, crate::lines(), height(), esc_back, level);
+    keys.start(start);
     let mut out = std::io::stdout();
     let read = loop {
         out.write_all(std::mem::take(&mut keys.out).as_bytes()).ok();
@@ -363,14 +387,15 @@ pub fn ask(rows: Vec<Row>, esc_back: bool, level: Level) -> Option<String> {
             break read;
         }
     };
+    out.write_all(keys.out.as_bytes()).ok();
     restore();
     if read != Read::End {
         print!("\n");
     }
     match read {
-        Read::Line(line) => Some(line),
-        Read::Row(at) => Some(keys.answer(at)),
-        Read::Back => Some(String::new()),
+        Read::Line(line) => Some((line, false)),
+        Read::Row(at) => Some((keys.answer(at), false)),
+        Read::Back => Some((String::new(), true)),
         Read::End => None,
     }
 }
@@ -435,14 +460,23 @@ mod tests {
     fn typing_backspace_and_clear() {
         assert_eq!(
             press(b"12\r", 3, true),
-            (Some(Read::Line("12".into())), "12".into())
+            (
+                Some(Read::Line("12".into())),
+                "12\x1b7\x1b[4A\r  1  Row\x1b[K\x1b8".into()
+            )
         );
         assert_eq!(
             press(b"ab\x7fc\r", 3, true),
-            (Some(Read::Line("ac".into())), "ab\x08 \x08c".into())
+            (
+                Some(Read::Line("ac".into())),
+                "ab\x08 \x08c\x1b7\x1b[4A\r  1  Row\x1b[K\x1b8".into()
+            )
         );
         assert_eq!(press(b"ab\x15\r", 3, true).0, Some(Read::Row(0)));
-        assert_eq!(press(b"ab\x15\r", 0, true).0, Some(Read::Back));
+        assert_eq!(
+            press(b"ab\x15\r", 0, true).0,
+            Some(Read::Line(String::new()))
+        );
         assert_eq!(
             press("é\r".as_bytes(), 0, true).0,
             Some(Read::Line("é".into()))
@@ -456,9 +490,32 @@ mod tests {
         assert_eq!(press(b"\x1b", 0, true).0, Some(Read::Back));
         assert_eq!(press(b"\x1b", 3, false).0, None);
         assert_eq!(press(b"\x1b[B", 3, true).0, None);
-        assert_eq!(press(b"\r", 0, true).0, Some(Read::Back));
+        assert_eq!(press(b"\r", 0, true).0, Some(Read::Line(String::new())));
         assert_eq!(press(b"\x04", 3, true).0, Some(Read::End));
         assert_eq!(press(b"a\x04\r", 3, true).0, Some(Read::Line("a".into())));
+    }
+
+    #[test]
+    fn esc_and_enter_on_an_empty_line_differ() {
+        assert_eq!(press(b"\x1b", 0, true).0, Some(Read::Back));
+        assert_eq!(press(b"\r", 0, true).0, Some(Read::Line(String::new())));
+    }
+
+    #[test]
+    fn arrows_do_nothing_while_typed_and_the_row_is_plain_at_the_end() {
+        assert_eq!(
+            press(b"1\x1b[B\r", 3, true),
+            (
+                Some(Read::Line("1".into())),
+                "1\x1b7\x1b[4A\r  1  Row\x1b[K\x1b8".into()
+            )
+        );
+        let (read, out) = press(b"\x1b[B\r", 3, true);
+        assert_eq!(read, Some(Read::Row(1)));
+        assert!(out.ends_with("\x1b7\x1b[3A\r  2  Row\x1b[K\x1b8"));
+        let mut keys = Keys::new(menu(2), 14, 24, true, Level::Basic);
+        keys.start(1);
+        assert_eq!(keys.feed(b'\r'), Some(Read::Row(1)));
     }
 
     #[test]
