@@ -343,7 +343,7 @@ class Journey:
         for name in ("open", "xdg-open"):
             stub = os.path.join(WORK, "bin", name)
             with open(stub, "w") as out:
-                out.write(f'#!/bin/sh\nprintf "%s\\n" "$1" >> "{self.opened}"\n')
+                out.write(f'#!/bin/sh\nfor a; do last=$a; done\nprintf "%s\\n" "$last" >> "{self.opened}"\n')
             os.chmod(stub, 0o755)
         os.makedirs(os.path.join(WORK, ".config", "solana"))
         os.symlink(PAYER, os.path.join(WORK, ".config", "solana", "id.json"))
