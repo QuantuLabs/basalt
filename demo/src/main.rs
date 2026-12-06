@@ -15,6 +15,7 @@ use solana_transaction::versioned::VersionedTransaction;
 use solana_transaction_error::TransactionError;
 use std::{env, error::Error, fmt::Debug, fs, path::Path, time::Instant};
 
+mod cov;
 mod exec;
 mod plan;
 mod receipts;
@@ -474,6 +475,7 @@ fn main() -> Result<()> {
     receipts::run(&mut demo, &key, probe.is_some());
     plan::run(&mut demo, &key);
     exec::run(&mut demo, &key, &other_key, core.is_some(), probe.is_some());
+    cov::run(&mut demo, &key, probe.is_some());
     sol::measurements(&mut demo);
     if let Some(path) = env::var_os("BASALT_MEASUREMENTS") {
         use std::io::Write;
