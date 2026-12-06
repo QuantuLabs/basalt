@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "basalt"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "basalt-assets",
  "basalt-base",
@@ -23,7 +23,7 @@ dependencies = [
 
 [[package]]
 name = "basalt-assets"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "basalt-base",
  "base64",
@@ -32,7 +32,7 @@ dependencies = [
 
 [[package]]
 name = "basalt-base"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "bs58",
  "curve25519-dalek",
@@ -43,7 +43,7 @@ dependencies = [
 
 [[package]]
 name = "basalt-flow"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "basalt-base",
  "basalt-keys",
@@ -58,7 +58,7 @@ dependencies = [
 
 [[package]]
 name = "basalt-keys"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "basalt-base",
  "basalt-slh",
@@ -75,7 +75,7 @@ dependencies = [
 
 [[package]]
 name = "basalt-net"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "basalt-base",
  "base64",
@@ -95,7 +95,7 @@ dependencies = [
 
 [[package]]
 name = "basalt-wire"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "basalt-base",
  "base64",

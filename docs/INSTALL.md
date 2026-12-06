@@ -31,18 +31,18 @@ The Windows executable is statically linked: it runs on a stock Windows 10 or 11
 To install a given release with that release's own installer:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/QuantuLabs/basalt/v0.1.0/scripts/install.sh | BASALT_VERSION=0.1.0 sh
+curl -fsSL https://raw.githubusercontent.com/QuantuLabs/basalt/v1.0.0/scripts/install.sh | BASALT_VERSION=1.0.0 sh
 ```
 
 ```powershell
-$env:BASALT_VERSION = '0.1.0'; irm https://raw.githubusercontent.com/QuantuLabs/basalt/v0.1.0/scripts/install.ps1 | iex
+$env:BASALT_VERSION = '1.0.0'; irm https://raw.githubusercontent.com/QuantuLabs/basalt/v1.0.0/scripts/install.ps1 | iex
 ```
 
 The script downloads the binary for your platform from the latest GitHub release, checks its SHA-256 against the release's `SHA256SUMS`, and refuses to install on a mismatch. When the GitHub CLI `gh` is installed, both scripts also verify the release's build attestation and refuse to install if it does not verify; a download override skips that check. Both scripts print the checks they ran. It downloads into the install directory and moves the file into place only after the check, so a failed install keeps the previous `basalt`. It installs to `~/.local/bin/basalt` (Windows: `%LOCALAPPDATA%\Programs\basalt\basalt.exe`), and prints the full path it installed. On Windows it adds that folder to your user `Path`, so `basalt` works in this window and in new ones. On macOS and Linux it tells you if the directory is not on your `PATH`. On every system it tells you if another `basalt` comes first. It never uses `sudo` or administrator rights.
 
 `BASALT_DOWNLOAD_URL` sets another download location; it must start with `https://`.
 
-Set `BASALT_VERSION=0.1.0` to install a given release, or `BASALT_INSTALL_DIR` to install somewhere else.
+Set `BASALT_VERSION=1.0.0` to install a given release, or `BASALT_INSTALL_DIR` to install somewhere else.
 
 Prebuilt binaries: macOS arm64 and x86-64, Linux x86-64 and arm64 (static, musl), Windows x86-64.
 
@@ -89,10 +89,10 @@ The binary lands in `cli/target/release/basalt` (`basalt.exe` on Windows). Copy 
 
 ## Cutting a release (maintainers)
 
-Versions follow 0.1.0, 0.1.1, 0.2.0.
+Versions follow 1.0.0, 1.0.1, 1.1.0.
 
 1. Set `version` in `cli/app/Cargo.toml` and run `cargo update -p basalt` in `cli/` so `cli/Cargo.lock` carries the new version.
-2. Commit: `git commit -am "Release 0.1.1"` and push to `main`.
-3. Tag and push the tag: `git tag v0.1.1 && git push origin v0.1.1`.
+2. Commit: `git commit -am "Release 1.0.1"` and push to `main`.
+3. Tag and push the tag: `git tag v1.0.1 && git push origin v1.0.1`.
 
 The release workflow runs only on such a tag. It fails if the tag differs from the `Cargo.toml` version, if the tagged commit is not on `main`, if the client tests fail, or if any platform fails to build. Otherwise it creates a draft release with the five binaries, the three zips, `SHA256SUMS` and generated notes; publish the draft by hand on GitHub.
