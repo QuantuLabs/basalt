@@ -404,7 +404,10 @@ BASALT_ONLY["session_send_went_through"] = (["--local", *KEY_ARGS], World([opene
                                             f"1\n1\n0.25\n{RECIPIENT}\n\nq\n")
 BASALT_ONLY["session_send_blank"] = (["--local", *KEY_ARGS], World([opened(), recipient()]),
                                      {"key.pem": PEM, "fees.json": PAYER.to_json()},
-                                     f"1\n\n\n1\n1\n\n\n1\n1\n0.25\n\n\nq\n")
+                                     f"1\n\n1\n1\n\n\n1\n1\n0.25\n\n\n\nq\n")
+BASALT_ONLY["session_back_steps"] = (["--local", *KEY_ARGS], World([opened()]),
+                                     {"key.pem": PEM, "fees.json": PAYER.to_json()},
+                                     "4\n2\n1\n\n\n5\n\n\n1\n1\n\n\nq\n")
 BASALT_ONLY["session_tokens_25"] = (["--local", *KEY_ARGS], World([opened()], held(25)),
                                     {"key.pem": PEM, "fees.json": PAYER.to_json()}, "n\np\nq\n")
 

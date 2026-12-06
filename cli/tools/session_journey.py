@@ -555,11 +555,11 @@ def plan_from_screen():
     J.tty.expect(r"Enter  Back\n  > ")
     J.tty.type("1")
     for to in (J.p1, p2):
-        J.tty.expect(r"Pay \d to  > ")
+        J.tty.expect(r"Pay \d to  (\(Enter to finish\) )?> ")
         J.tty.type(to)
         J.tty.expect(r"Amount +> ")
         J.tty.type(SEND)
-    J.tty.expect(r"Pay 3 to  > ")
+    J.tty.expect(r"Pay 3 to  \(Enter to finish\) > ")
     J.tty.type("")
     J.tty.expect(r"Continue\? \[y/N\] ")
     J.tty.type("y")
@@ -655,26 +655,30 @@ def bad_input():
     J.tty.expect(r"This is not a Solana address\.")
     J.tty.expect(r"To +> ")
     J.tty.type("")
-    cancelled("To")
+    went_back("To", r"Amount +\(up to [0-9.]+\) > ")
+    went_back("Amount", r"Asset +> ")
+    went_back("Asset", None)
     open_send()
     J.tty.type("abc")
     J.tty.expect(r"Type an amount such as 0\.5\.")
     J.tty.expect(r"Amount +\(up to [0-9.]+\) > ")
     J.tty.type("")
-    cancelled("Amount")
+    went_back("Amount", r"Asset +> ")
+    went_back("Asset", None)
     J.tty.type("1")
     J.tty.expect(r"Asset +> ")
     J.tty.type("")
-    cancelled("Asset")
+    went_back("Asset", None)
     J.txs("send-bad-input", 0)
 
 
-def cancelled(prompt):
-    """An empty answer at this Send prompt says nothing was sent, then returns to the main screen."""
-    seen = J.tty.expect(r"Press Enter to continue")
-    check(re.search(r"^  Cancelled\. Nothing was sent\.$", seen, re.M), f"empty {prompt}: no cancel line:\n{seen}")
-    J.tty.type("")
-    J.tty.main()
+def went_back(prompt, before):
+    """An empty answer at this Send prompt asks the one before it again, or shows the main screen after the list;
+    nothing is said to be sent or cancelled."""
+    seen = J.tty.main() if before is None else J.tty.expect(before)
+    check("Cancelled" not in seen and "Press Enter" not in seen, f"empty {prompt}: more than a step back:\n{seen}")
+    if before is not None:
+        J.tty.type("")
 
 
 def send_token(name, mint, decimals, amount, held, program=None, fee_bps=None):
@@ -896,8 +900,10 @@ def backup():
     check(any(p.rstrip("/") == folder for p in shown), f"the key folder is not shown:\n{seen}")
     check(re.search(r"^  o +Open the folder with both files$", seen, re.M), f"no key o to open the folder:\n{seen}")
     J.tty.type("o")
-    seen = J.tty.main()
+    seen = J.tty.expect(r"Enter  Back\n  > ")
     check("Could not open the folder" not in seen, f"the folder was not opened:\n{seen}")
+    J.tty.type("")
+    J.tty.main()
     deadline = time.time() + 10
     while not os.path.exists(J.opened) and time.time() < deadline:
         time.sleep(0.1)
