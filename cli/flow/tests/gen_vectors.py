@@ -66,6 +66,8 @@ def answer(script, request):
         os.chmod(answer.folder, 0o500)
     if "pending_file" in entry:
         write_pending(answer.folder, entry["pending_file"])
+    if entry.get("stop"):
+        answer.stops.append(localnet.stop_text())
     if "rent" in entry:
         return 200, {"result": (128 + params[0]) * 6960}
     if "echo" in entry:
@@ -77,6 +79,7 @@ def answer(script, request):
 
 
 answer.folder = None
+answer.stops = []
 
 
 def write_pending(folder, fields):
@@ -204,7 +207,20 @@ def PENDING(request, last_slot, last_block_height=2000):
     return {"request": request, "last_slot": last_slot, "last_block_height": last_block_height}
 
 EXP = expected_receipt
+STOP_HERE = {"echo": True, "stop": True}
+FEE_STOP = {"result": {"context": {"slot": SLOT}, "value": 5000}, "stop": True}
 CASES = [
+    relay_case("stop_stages_burst", vault=(81, 4, 10 ** 9), getLatestBlockhash=hashes(2),
+               simulateTransaction=[simulated(80_000)], getSignatureStatuses=[OK3],
+               getFeeForMessage=[FEE_STOP, BASE["getFeeForMessage"][0]],
+               sendTransaction=[STOP_HERE, {"echo": True}, STOP_HERE, {"echo": True}]),
+    relay_case("stop_stages_sequential", vault=(81, 2, 10 ** 9), price=1000, pipeline=False, burst=False,
+               getLatestBlockhash=hashes(4),
+               simulateTransaction=[simulated(80_000), simulated(400_000, EXP(2, 1150)), simulated(600_000)],
+               getSignatureStatuses=[statuses(status(1001)), statuses(status(1001), status(1002)),
+                                     statuses(status(1003))],
+               getFeeForMessage=[FEE_STOP, BASE["getFeeForMessage"][0]],
+               sendTransaction=[STOP_HERE, {"echo": True}, STOP_HERE, {"echo": True}]),
     relay_case("first_burst", getLatestBlockhash=hashes(2), simulateTransaction=[simulated(90_000)],
                getSignatureStatuses=[OK3]),
     relay_case("later_burst", vault=(81, 4, 3 * 10 ** 9), getLatestBlockhash=hashes(2),
@@ -426,6 +442,7 @@ localnet._FLOORS = NoFloors()
 def run(stub, case):
     stub.script = json.loads(json.dumps(case["script"]))
     stub.log = []
+    answer.stops = []
     localnet._SENT.clear()
     localnet.forget()
     for connection in localnet._CONNECTIONS.values():
@@ -500,6 +517,8 @@ def run(stub, case):
         result["pending_left"] = sorted(os.listdir(folder))
         shutil.rmtree(folder)
     localnet.PENDING_DIR = None
+    if answer.stops:
+        result["stops"] = answer.stops
     log = stub.log
     if case.get("hang"):
         methods = [entry["body"]["method"] for entry in log]

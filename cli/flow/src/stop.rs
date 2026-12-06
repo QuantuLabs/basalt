@@ -5,6 +5,10 @@ use std::sync::OnceLock;
 
 static TEXT: AtomicPtr<Vec<u8>> = AtomicPtr::new(std::ptr::null_mut());
 static PAID: AtomicPtr<Vec<u8>> = AtomicPtr::new(std::ptr::null_mut());
+static STAGES: [AtomicPtr<Vec<u8>>; 2] = [
+    AtomicPtr::new(std::ptr::null_mut()),
+    AtomicPtr::new(std::ptr::null_mut()),
+];
 static SHAPE: OnceLock<fn(&str) -> String> = OnceLock::new();
 
 /// Sets how the command line shapes a stop text (its reclaim command); first call wins.
@@ -12,12 +16,42 @@ pub fn shape_with(shape: fn(&str) -> String) {
     let _ = SHAPE.set(shape);
 }
 
+fn shaped(text: &str) -> *mut Vec<u8> {
+    let text = SHAPE.get().map_or(text.to_string(), |shape| shape(text));
+    Box::into_raw(Box::new(format!("Error. {text}").into_bytes()))
+}
+
 /// From now on, a stop prints `Error. {text}` and ends the command with exit code 2.
 pub fn on_stop(text: &str) {
-    let text = SHAPE.get().map_or(text.to_string(), |shape| shape(text));
-    let bytes = Box::new(format!("Error. {text}").into_bytes());
-    TEXT.swap(Box::into_raw(bytes), Ordering::SeqCst);
+    TEXT.swap(shaped(text), Ordering::SeqCst);
     install(true);
+}
+
+/// The texts a stop prints once the first step, then the last step, starts to leave.
+pub fn stages(first: &str, last: &str) {
+    STAGES[0].swap(shaped(first), Ordering::SeqCst);
+    STAGES[1].swap(shaped(last), Ordering::SeqCst);
+}
+
+/// From now on, a stop prints the text of this stage: 0 for the first step, 1 for the last.
+pub fn leaving(stage: usize) {
+    let text = STAGES[stage].load(Ordering::SeqCst);
+    if !text.is_null() {
+        TEXT.swap(text, Ordering::SeqCst);
+    }
+}
+
+/// The text a stop prints now, without its `Error. ` prefix.
+pub fn text() -> Option<String> {
+    let [text, paid] = [TEXT.load(Ordering::SeqCst), PAID.load(Ordering::SeqCst)];
+    // SAFETY: the texts are leaked once set and never freed.
+    let part = |part: *mut Vec<u8>| {
+        unsafe { part.as_ref() }.map(|bytes| String::from_utf8_lossy(bytes).into_owned())
+    };
+    let text = part(text)?;
+    Some(
+        text.strip_prefix("Error. ").unwrap_or(&text).to_string() + &part(paid).unwrap_or_default(),
+    )
 }
 
 /// A stop also names the signatures of earlier attempts that paid a fee.
@@ -30,8 +64,9 @@ pub fn paid(signatures: &[String]) {
 /// A stop ends the command as it does by default.
 pub fn clear() {
     install(false);
-    TEXT.swap(std::ptr::null_mut(), Ordering::SeqCst);
-    PAID.swap(std::ptr::null_mut(), Ordering::SeqCst);
+    for slot in [&TEXT, &PAID, &STAGES[0], &STAGES[1]] {
+        slot.swap(std::ptr::null_mut(), Ordering::SeqCst);
+    }
 }
 
 fn stopped() -> ! {
@@ -111,7 +146,12 @@ mod tests {
     #[test]
     fn a_stop_prints_the_text_and_the_fees_paid() {
         if std::env::var_os("BASALT_STOP_CHILD").is_some() {
-            on_stop("Stopped. Check the last send before trying again.");
+            on_stop("Stopped. Nothing was sent.");
+            stages(
+                "Stopped. The send did not leave.",
+                "Stopped. The send may still go through.",
+            );
+            leaving(1);
             paid(&["A".into(), "B".into()]);
             extern "C" {
                 fn raise(signum: i32) -> i32;
@@ -131,7 +171,7 @@ mod tests {
             .unwrap();
         assert_eq!(out.status.code(), Some(2));
         assert!(String::from_utf8_lossy(&out.stderr).ends_with(
-            "Error. Stopped. Check the last send before trying again. Earlier attempts paid a fee: A B.\n"
+            "Error. Stopped. The send may still go through. Earlier attempts paid a fee: A B.\n"
         ));
     }
 }

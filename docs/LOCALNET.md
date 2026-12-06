@@ -137,10 +137,15 @@ key of the command that wrote it: other copies of the key, other machines and
 programs that call the client as a library have none. The offline forms `sign`
 and `plan --request` do not read it.
 
-Ctrl-C during a send prints
-`Stopped. Check the last send before trying again.` with the `reclaim`
-command for its deposit and the signatures of earlier attempts that paid a
-fee. An account read after a confirmation comes from that slot or later. `reclaim WALLET REQUEST` with the same fee key takes
+Ctrl-C during a send prints `Stopped. Nothing was sent.` while no
+transaction has left. Once the last transaction has left it prints
+`Stopped. The send may still go through until slot N: check the balances
+before sending again.` with the `reclaim` command for its deposit if it did
+not; in between it prints `Stopped. The send did not leave.` with that
+command. The signatures of earlier attempts that paid a fee follow. A command
+that finds the pending send file of a request already used says
+`The earlier send of this wallet went through (request N).` and removes the
+file. An account read after a confirmation comes from that slot or later. `reclaim WALLET REQUEST` with the same fee key takes
 a deposit back, also for an earlier request. A later send that finds the
 receipt of an earlier attempt closes it first; that deposit returns to the fee
 address, which pays the deposit of the new attempt.

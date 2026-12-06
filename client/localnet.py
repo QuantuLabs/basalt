@@ -699,6 +699,7 @@ PIPELINE = True
 
 def _steps_one_two(rpc, first, second, payer, price, progress, receipt, expiry, retry_cost, paid, fee):
     progress("1/3 Starting the send")
+    _leaving(0)
     one = _send_step(rpc, "step 1", first, payer, price)
     state, = _wait(rpc, [one], processed=PIPELINE)
     if state["err"] is not None:
@@ -741,8 +742,10 @@ def _burst(rpc, first, second, third, payer, progress, receipt, expiry, reserve,
     """Send the three steps back to back; they usually run in order, and a step that ran too early is sent again."""
     progress("Sending")
     blockhash = mark()
+    _leaving(0)
     one = _send_step(rpc, "step 1", first, payer, 0, blockhash=blockhash)
     two = _send_step(rpc, "step 2", second, payer, 0, blockhash=blockhash, limit=BURST_LIMITS[0])
+    _leaving(1)
     three = _send_step(rpc, "step 3", third, payer, 0, blockhash=blockhash, limit=BURST_LIMITS[1])
     failed = [state["err"] for state in _wait(rpc, [one, two, three])]
     if failed[2] is None:
@@ -776,9 +779,49 @@ HEIGHTS_AHEAD = 1_000
 ASSETS = "./basalt assets"
 
 
+NOTHING_SENT = "Stopped. Nothing was sent."
+_STOP = {"text": None, "stages": None, "paid": []}
+
+
+def _on_stop(text):
+    _STOP["text"] = text
+
+
+def _leaving(stage):
+    """From now on, a stop gives the text of this stage: 0 for the first step, 1 for the last."""
+    if _STOP["stages"]:
+        _STOP["text"] = _STOP["stages"][stage]
+
+
+def stop_text():
+    """The text a stop during a send gives now, or None outside a send."""
+    if _STOP["text"] is None:
+        return None
+    paid = _STOP["paid"]
+    return _STOP["text"] + (f" Earlier attempts paid a fee: {' '.join(paid)}." if paid else "")
+
+
+def _reclaim_command(wallet):
+    return f"{RECLAIM} {wallet.address} {wallet.nonce}{RECLAIM_NOTE}"
+
+
+def _did_not_leave(wallet):
+    return f"Stopped. The send did not leave. Take back its deposit with: {_reclaim_command(wallet)}"
+
+
+def _may_go_through(wallet, slot):
+    return (f"Stopped. The send may still go through until slot {slot}: check the balances before sending again. "
+            f"If it did not go through, take back its deposit with: {_reclaim_command(wallet)}")
+
+
 def _used(nonce):
     return Refused(f"Request {nonce} of this wallet was used by an earlier attempt or another transaction. "
-                   f"Check balances with {ASSETS} before sending again.", None)
+                   "Check the balances before sending again.", None)
+
+
+def _went_through(nonce):
+    return Refused(f"The earlier send of this wallet went through (request {nonce}). "
+                   "Check the balances before sending again.", None)
 
 
 def _pending_path(wallet):
@@ -904,7 +947,7 @@ def _wait_pending(rpc, program, wallet, progress):
             if nonce > request or slot > last or height > last_height:
                 _drop_pending(path, request, last)
                 if nonce > request:
-                    raise _used(request)
+                    raise _went_through(request)
                 return
             fails = 0
             if not told:
@@ -956,16 +999,27 @@ def relay(rpc, program, wallet, payer, build, sign, approve, progress, *, price=
           expiry=None, new_account_rent=0):
     if wallet.nonce == U64_LIMIT - 1:
         raise ValueError("This wallet cannot make any more requests.")
+    paid = []
+    _STOP.update(text=NOTHING_SENT, stages=None, paid=paid)
+    try:
+        return _relay(rpc, program, wallet, payer, build, sign, approve, progress, price, expiry, new_account_rent,
+                      paid)
+    except KeyboardInterrupt:
+        raise ValueError(stop_text()) from None
+    finally:
+        _STOP.update(text=None, stages=None, paid=[])
+
+
+def _relay(rpc, program, wallet, payer, build, sign, approve, progress, price, expiry, new_account_rent, paid):
     _wait_pending(rpc, program, wallet, progress)
     pending = _pending_path(wallet.address)
-    paid = []
     for retry in (False, True):
         state = {"expires": expiry, "deposit": False, "signed": False, "owned": False, "height": None,
                  "sent": [], "done": None}
         try:
             return _relay_once(rpc, program, wallet, payer, build, sign, approve, progress, price, expiry,
                                new_account_rent, paid, pending, state)
-        except (ValueError, LookupError, TypeError, OSError, KeyboardInterrupt, EOFError) as error:
+        except (ValueError, LookupError, TypeError, OSError, EOFError) as error:
             if not state["deposit"]:
                 raise
             if not retry and _refused_step_one(error) and not state["owned"]:
@@ -1022,7 +1076,7 @@ def _relay_failure(rpc, program, wallet, payer, progress, paid, pending, state, 
         recover += f" Earlier attempts paid a fee: {' '.join(paid)}."
     stopped = ValueError(f"Stopped. Check the last send before trying again. {recover}")
     text = str(error.args[0]) if isinstance(error, ValueError) and error.args else ""
-    if isinstance(error, (KeyboardInterrupt, EOFError)):
+    if isinstance(error, EOFError):
         return stopped
     unknown = not isinstance(error, ValueError) or not text or text.startswith(("Outcome unknown", "Solana RPC"))
     outcome = None
@@ -1033,7 +1087,7 @@ def _relay_failure(rpc, program, wallet, payer, progress, paid, pending, state, 
                 outcome = _watch(rpc, program, wallet, expires,
                                  U64_LIMIT if state["height"] is None else state["height"])
             except KeyboardInterrupt:
-                return stopped
+                return ValueError(stop_text())
         else:
             try:
                 moved = _vault_state(rpc, program, wallet.domain, wallet.key, wallet.address).nonce != wallet.nonce
@@ -1124,6 +1178,7 @@ def _relay_once(rpc, program, wallet, payer, build, sign, approve, progress, pri
     approve(cost)
     closed = failure = None
     if owned:
+        _on_stop(_did_not_leave(wallet))
         progress("Closing the earlier attempt of this request")
         try:
             closed = submit(rpc, "closing the earlier attempt", [close], payer, price)
@@ -1137,6 +1192,8 @@ def _relay_once(rpc, program, wallet, payer, build, sign, approve, progress, pri
         raise used
     if failure is not None:
         raise failure
+    if owned:
+        _on_stop(NOTHING_SENT)
     state["deposit"] = False
     expires = state["expires"] = last_slot()
     final, request = build(address, expires)
@@ -1148,6 +1205,7 @@ def _relay_once(rpc, program, wallet, payer, build, sign, approve, progress, pri
     expected_receipt = (address, b"\x06" + wallet.key + binding)
     retry_cost = quote["fee_reserve"] + 2 * (quote["fees"] + quote["priority_max"]) // count + new_account_rent
     state["deposit"] = True
+    _STOP["stages"] = (_did_not_leave(wallet), _may_go_through(wallet, expires))
     state["done"] = (closed, address, cost)
     state["signed"] = True
 
@@ -1167,7 +1225,9 @@ def _relay_once(rpc, program, wallet, payer, build, sign, approve, progress, pri
         state["sent"] = [one, two]
         _check_expiry(rpc, expires)
         progress("3/3 Completing the send")
-        signature = _send_step(rpc, "step 3", third, payer, price, blockhash=mark())
+        blockhash = mark()
+        _leaving(1)
+        signature = _send_step(rpc, "step 3", third, payer, price, blockhash=blockhash)
         _confirmed(rpc, signature, "step 3")
     try:
         _drop_pending(pending, wallet.nonce, expires)

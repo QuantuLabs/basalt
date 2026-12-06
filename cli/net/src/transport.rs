@@ -461,7 +461,7 @@ pub fn forget() {
 
 impl Rpc {
     /// Records a confirmation seen in `slot`: later reads on this endpoint and chain are not served from an earlier slot.
-    pub(crate) fn confirmed_in(&self, slot: u64) {
+    pub fn confirmed_in(&self, slot: u64) {
         if let Some(chain) = self.chain() {
             let mut floors = floors().lock().unwrap();
             let floor = floors.entry(chain).or_insert(0);

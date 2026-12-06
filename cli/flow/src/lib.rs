@@ -21,6 +21,8 @@ use serde_json::{json, Map, Value};
 const U64_LIMIT: u128 = 1 << 64;
 /// The text Python prints for an interrupted prompt or send.
 pub const STOPPED: &str = "Stopped. Check the last send before trying again.";
+/// The text of a send stopped before any of its transactions left.
+pub const NOTHING_SENT: &str = "Stopped. Nothing was sent.";
 const SYSVAR: &str = "Sysvar1111111111111111111111111111111111111";
 
 /// Builds the final instructions and the signed request for a receipt address and an expiry slot.
@@ -364,6 +366,7 @@ pub fn steps_one_two(
     pipeline: bool,
 ) -> Result<(String, String), Fault> {
     progress("1/3 Starting the send");
+    stop::leaving(0);
     let one = step(rpc, "step 1", payer, first, price, Step::default())?;
     let state = wait(rpc, std::slice::from_ref(&one), pipeline)?.remove(0);
     if !state["err"].is_null() {
@@ -446,8 +449,10 @@ pub fn burst(
         limit: limit.map(u64::from),
         ..Step::default()
     };
+    stop::leaving(0);
     let one = step(rpc, "step 1", payer, first, 0, at(None))?;
     let mut two = step(rpc, "step 2", payer, second, 0, at(Some(BURST_LIMITS.0)))?;
+    stop::leaving(1);
     let three = step(rpc, "step 3", payer, third, 0, at(Some(BURST_LIMITS.1)))?;
     let states = wait(rpc, &[one.clone(), two.clone(), three.clone()], false)?;
     let failures: Vec<&Value> = states.iter().map(|state| &state["err"]).collect();
@@ -538,7 +543,31 @@ pub const HEIGHTS_AHEAD: u64 = 1_000;
 
 fn used(nonce: u64) -> String {
     format!(
-        "Request {nonce} of this wallet was used by an earlier attempt or another transaction. Check balances with basalt assets before sending again."
+        "Request {nonce} of this wallet was used by an earlier attempt or another transaction. Check the balances before sending again."
+    )
+}
+
+fn went_through(nonce: u64) -> String {
+    format!(
+        "The earlier send of this wallet went through (request {nonce}). Check the balances before sending again."
+    )
+}
+
+fn reclaim_command(wallet: &Vault) -> String {
+    format!("{RECLAIM} {} {}", wallet.address, wallet.nonce)
+}
+
+fn did_not_leave(wallet: &Vault) -> String {
+    format!(
+        "Stopped. The send did not leave. Take back its deposit with: {}",
+        reclaim_command(wallet)
+    )
+}
+
+fn may_go_through(wallet: &Vault, slot: u64) -> String {
+    format!(
+        "Stopped. The send may still go through until slot {slot}: check the balances before sending again. If it did not go through, take back its deposit with: {}",
+        reclaim_command(wallet)
     )
 }
 
@@ -659,7 +688,7 @@ fn wait_pending(
                 if over {
                     pending::drop(&path, found.request, Some(found.last_slot))?;
                     if nonce > found.request {
-                        return Err(Error::Refused(used(found.request)));
+                        return Err(Error::Refused(went_through(found.request)));
                     }
                     return Ok(());
                 }
@@ -731,7 +760,7 @@ pub fn relay_timed(
     if wallet.nonce == u64::MAX {
         return Err(invalid("This wallet cannot make any more requests."));
     }
-    stop::on_stop(STOPPED);
+    stop::on_stop(NOTHING_SENT);
     let result = (|| {
         wait_pending(rpc, program, wallet, progress)?;
         let place = pending::place(&wallet.address).map(|(path, _)| path);
@@ -1057,10 +1086,7 @@ fn attempt(
     approve(&cost)?;
     let mut closed = None;
     if owned {
-        stop::on_stop(&format!(
-            "{STOPPED} No expiry slot was chosen for this request yet.{}",
-            reclaim_line(wallet)
-        ));
+        stop::on_stop(&did_not_leave(wallet));
         progress("Closing the earlier attempt of this request");
         closed = Some(submit(
             rpc,
@@ -1080,6 +1106,9 @@ fn attempt(
         .into());
     }
     let closed = closed.transpose()?;
+    if owned {
+        stop::on_stop(NOTHING_SENT);
+    }
     state.deposit = false;
     let slot = last_slot()?;
     state.expires = Some(slot);
@@ -1102,10 +1131,7 @@ fn attempt(
     let receipt = (address, expected_receipt(&wallet.key, &digest));
     let retry_cost = reserve + 2 * (fees + priority_max) / count as u128 + new_account_rent as u128;
     state.deposit = true;
-    stop::on_stop(&format!(
-        "{STOPPED} This request cannot complete after slot {slot}.{}",
-        reclaim_line(wallet)
-    ));
+    stop::stages(&did_not_leave(wallet), &may_go_through(wallet, slot));
     state.done = Some((closed.clone(), address, cost.clone()));
     state.signed = true;
     let height = &mut state.height;
@@ -1165,6 +1191,7 @@ fn attempt(
             blockhash: Some(mark(rpc)?),
             ..Step::default()
         };
+        stop::leaving(1);
         let signature = step(rpc, "step 3", payer, &third, price, options)?;
         confirmed(rpc, &signature, "step 3")?;
         [one, two, signature]

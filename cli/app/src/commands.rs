@@ -267,7 +267,7 @@ static RECLAIM: std::sync::Mutex<Option<(String, &'static str)>> = std::sync::Mu
 
 /// `text` with its reclaim command replaced by `line`, followed by `note`.
 fn with_reclaim(text: &str, line: &str, note: &str) -> String {
-    let marker = format!("To take back its deposit: {} ", basalt_net::RECLAIM);
+    let marker = format!("{} ", basalt_net::RECLAIM);
     let Some(at) = text.find(&marker) else {
         return text.to_string();
     };
@@ -282,7 +282,7 @@ fn with_reclaim(text: &str, line: &str, note: &str) -> String {
         format!(".{note}")
     };
     format!(
-        "{}To take back its deposit: {line} {}{note}{}",
+        "{}{line} {}{note}{}",
         &text[..at],
         &rest[..end],
         &rest[end..]

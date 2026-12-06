@@ -48,6 +48,7 @@ struct State {
     script: Map<String, Value>,
     log: Vec<Value>,
     folder: Option<std::path::PathBuf>,
+    stops: Vec<Value>,
 }
 
 fn write_pending(folder: &std::path::Path, vault: &str, fields: &Value) {
@@ -73,7 +74,7 @@ fn answer(
     script: &mut Map<String, Value>,
     request: &Value,
     folder: Option<&std::path::Path>,
-) -> (u16, Option<Value>) {
+) -> (u16, Option<Value>, bool) {
     let mut method = request["method"].as_str().unwrap();
     let params = &request["params"];
     if method == "getSignatureStatuses"
@@ -91,8 +92,9 @@ fn answer(
     } else {
         queue[0].clone()
     };
+    let stop = entry.get("stop").is_some();
     if let Some(status) = entry.get("http") {
-        return (status.as_u64().unwrap() as u16, None);
+        return (status.as_u64().unwrap() as u16, None, stop);
     }
     if entry.get("close_folder").is_some() {
         #[cfg(unix)]
@@ -105,6 +107,7 @@ fn answer(
         return (
             200,
             Some(json!({"result": (128 + params[0].as_u64().unwrap()) * 6960})),
+            stop,
         );
     }
     if entry.get("echo").is_some() {
@@ -112,12 +115,13 @@ fn answer(
         return (
             200,
             Some(json!({"result": bs58::encode(&tx[tx.len() - 64..]).into_string()})),
+            stop,
         );
     }
     if let Some(error) = entry.get("error") {
-        return (200, Some(json!({"error": error})));
+        return (200, Some(json!({"error": error})), stop);
     }
-    (200, Some(json!({"result": entry["result"]})))
+    (200, Some(json!({"result": entry["result"]})), stop)
 }
 
 fn serve(stream: TcpStream, state: Arc<Mutex<State>>) {
@@ -148,7 +152,11 @@ fn serve(stream: TcpStream, state: Arc<Mutex<State>>) {
                 .log
                 .push(json!({"sha256": hex(&Sha256::digest(&body)), "body": shrink(&request)}));
             let folder = state.folder.clone();
-            answer(&mut state.script, &request, folder.as_deref())
+            let (status, reply, stop) = answer(&mut state.script, &request, folder.as_deref());
+            if stop {
+                state.stops.push(json!(basalt_flow::stop::text()));
+            }
+            (status, reply)
         };
         let data = match reply {
             Some(Value::Object(mut map)) => {
@@ -416,6 +424,7 @@ fn flows_match_the_python_client() {
             let mut state = state.lock().unwrap();
             state.script = case["script"].as_object().unwrap().clone();
             state.log.clear();
+            state.stops.clear();
         }
         basalt_net::forget();
         let folder = case["pending"].as_object().map(|pending| {
@@ -477,6 +486,11 @@ fn flows_match_the_python_client() {
         };
         if let Some(left) = case.get("pending_left") {
             expected["pending_left"] = left.clone();
+        }
+        if let Some(stops) = case.get("stops") {
+            let stops = stops.to_string().replace("./basalt", "basalt");
+            expected["stops"] = serde_json::from_str(&stops).unwrap();
+            result["stops"] = json!(std::mem::take(&mut state.lock().unwrap().stops));
         }
         assert_eq!(result, expected, "{name}: result");
         checked += 1;
