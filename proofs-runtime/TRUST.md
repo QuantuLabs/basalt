@@ -11,6 +11,9 @@ models and backend semantics faithfully represent `core/src/lib.rs`, `program/sr
 and `slh/src`, including reachable private callees and byte layouts. Reused compiled
 proofs and dependencies must correspond to those pinned sources and logical foundations.
 Compilation to SBF and execution of that output are external assumptions.
+For the declaration audit, the first source token after comments determines the
+import mode. A module header selects the import of all declarations. The pinned
+import-only runtime facade is checked separately.
 
 The Pinocchio entry in `program/src/adapter.rs` must call `entry::dispatch`. The loader
 must supply ordered account views, duplicate markers, the program id and instruction
@@ -30,9 +33,15 @@ and bank admission supply the provenance required for claims about outer signers
 ## Accounts and runtime inputs
 
 Application cells represent owner, balance, logical data and executable status.
-Transaction keys supply the addresses. Successful instruction correspondence starts
-from loaded accounts after fee deduction. Bank storage and rollback concern the full
-runtime account records.
+Transaction keys supply the addresses. For a successful outer instruction the
+represented input is the loaded, fee-adjusted table after the runtime writes
+the current instruction index into the Instructions sysvar. Successful push
+supplies that write and its coherence. Every other complete account still
+equals its raw pre-push record. Post-pop account frames compare against the
+table at the write, including for a later top-level wallet instruction. In the
+two-instruction fixture, the wallet closes the receipt in the second position
+and the Instructions-sysvar trailer changes from `[0, 0]` to `[1, 0]`.
+Bank storage and rollback concern complete runtime records.
 
 The wallet interpretation uses normal returns for account borrowing, validated context
 access, sysvar reads, vault growth and receipt closure. Runtime failures at these
@@ -100,24 +109,27 @@ including nested calls, requires the wallet callee contract. [Callee contract](.
 `PerformsClose` constrains successful traces after an admitted push. Close checks a
 seed of at most 32 bytes, sponsor signature, writable references, target ownership and
 seeded derivation. It refuses targets of length 81 or 121 with the wallet magic prefix.
-The stores credit the sponsor, write minus the original target length modulo 2^32 to
-the resize counter and zero the target owner/balance/length header. To apply this
-three-store contract to a compiled close, the SDK borrow and release around the
-discriminator read must leave no visible marker stores, or a proof must normalize
-the balanced marker writes while preserving the execution observations. This
-correspondence remains open. Runtime setter and loader checks govern whether the
-stores succeed. Successful correspondence
-retains refund, conservation, touched-target and framing conclusions. Bank deletion
-requires the separate final zero-balance, touched and save-eligible commit conditions.
+The schedule admits the three account stores alone or a shared borrow and
+release at the receipt record’s marker byte before those stores. The marker
+starts at 255, reads 254 while held, and returns to 255 on release. The pair
+restores the entire invocation state. Both schedules then credit the sponsor,
+write minus the original receipt length modulo 2^32 to the resize counter,
+and zero the target owner, balance and length. The runtime checks the actual
+replies to intervening loads and SHA-256 calls. Both schedules produce the
+same loader fields, preserved receipt backing, refund, conserved balance
+and touched receipt. The finite guarded fixture observes the marker and
+the receipt length and reaches the refunded post-pop state. Applying this
+contract to the deployed ELF requires its successful runs to satisfy one of
+these schedules. Bank deletion requires a touched, save-eligible receipt
+whose balance is zero at commit.
 
 `PerformsPayment` covers all three distinct-role shapes: two-account permissionless
 claim, three-account withdrawal whose recipient is the acting sponsor, and four-account
 withdrawal with a separate acting sponsor. The withdrawal sponsor signs before vault
 loading and is bound into the signed message. Every peer record, including a writable
 receipt or sponsor, is preserved by the prefix contract and actual read-back. The two
-balance stores remain ordered after encoding. ABI v1 copied-memory execution, represented
-input, coherent indices and source observations produce matching dispatch and post-pop
-accounts with a positive vault covering the effective floor. Mathematical profile
+balance stores remain ordered after encoding. ABI-v1 copied-memory execution, a ledger represented at the index write,
+and the checked source observations produce matching dispatch and post-pop accounts with a positive vault covering the effective floor. Mathematical profile
 reserve coverage additionally requires the explicit floor-equality premise.
 
 ## Authorization and sponsored receipts
@@ -127,8 +139,9 @@ The compiled SDK and selected program must meet the copied ABI-v1 event contract
 The sponsor signs before vault loading and is bound into the signed message. Receipt
 begin and advance retain their original two slots. Loads and pure syscalls carry their actual replies. Normalized source copies
 issue the specified input-region stores, with borrow-marker writes confined to the admitted marker locations.
-The three-role update theorem preserves both peers as complete records, even when
-the sponsor is writable. Event normalization and compilation to SBF remain external.
+The three-role loader theorem preserves both peers relative to its coherent input.
+The outer authorization theorem applies it at the runtime index write, including
+when the sponsor is writable. Event normalization and compilation to SBF remain external.
 
 `Basalt.RuntimeBridge.Authorization.proc_instruction` uses the parser, loaded vault,
 signed-message result, authorization decision and encoder observations for the bank
@@ -140,7 +153,8 @@ retains its allocation. The translated dispatcher returns the same updated ledge
 `Basalt.RuntimeBridge.ReceiptUpdates.advance_proc_instruction` require the actual
 field parse, sponsored-account checks and a successful result from the linked verifier.
 The normalized stores carry its six field payloads. Runtime read-back and pop install
-all 93 bytes and preserve every other complete record, including a writable sponsor.
+all 93 bytes. Every other complete record, including a writable sponsor, equals its
+record at the index write.
 
 ## Initialization and external System operations
 
@@ -169,9 +183,9 @@ before enrollment bytes are written. Nonexecutable vault evidence remains an
 explicit native-allocation premise, separate from the source entry guards.
 
 For ABI v1 in copied memory, `Basalt.RuntimeBridge.initialize_proc_instruction`
-takes a represented input ledger, three distinct transaction roles and the
-initializer's checked input facts. It requires unique message keys, coherent
-Instructions-sysvar metadata, ordinary payer and vault indices, and a
+takes the ledger represented at the index write, three distinct transaction roles
+and the initializer's checked input facts. It requires unique message keys,
+ordinary payer and vault indices, and a
 native-loader-owned System account with its builtin registered. The loaded
 program supplies the SDK event sequence. A positive top-up requests Transfer.
 Both paths request Allocate and Assign with the source seeds. The nonexecutable
@@ -182,8 +196,8 @@ vault borrow-marker writes.
 For each successful invocation the runtime supplies privilege preparation,
 copy-in, native processing, copy-back and returned lengths. The 81-byte
 vault stays in its original serialized reservation. Loader read-back and pop
-produce the two complete runtime records and preserve every other account, including
-the System reference even if writable. The source accepts either writable or readonly
+produce the two complete runtime records. Every other account equals its record
+at the index write, including the System reference when writable. The source accepts either writable or readonly
 System views. The first call in the normalized SDK trace explicitly supplies the
 nonexecutable vault through its account-info premise.
 The public initializer produces the certificate for this ledger. Public
@@ -223,11 +237,25 @@ The program account's owner selects native builtin or loader dispatch, using the
 builtin table or loaded program cache. Withdrawal and claim check the recipient's
 nonexecutable flag in the source.
 
-`ExecuteSource.returned` takes the child witness, its oracle-selection equation
-and a successful held comparison. Given its source reads, roles and wire, the
-public dispatcher, ledger entry and translated dispatcher return that child ledger. Connecting
-the pending outer stores, every returned slot, loader read-back and pop to that
-same ledger for arbitrary opcode-four metadata remains an external obligation.
+For a call omitting the vault, `ExecuteSource.returned_omitted` takes the
+successful signed invocation, matching source reads, roles and wire, and
+representations of its synchronized entry and child result. On the raw tables
+the omitted vault retains its record. Installing the source-encoded vault
+bytes in both public ledgers transports all six permission clauses and
+preserves the held balance. The theorem constructs a callee relation and an
+oracle selecting this call, encoded input and visible result. Public dispatch,
+ledger entry and the translated dispatcher all return that visible ledger.
+For a supplied callee and oracle, `ExecuteSource.returned` requires a witness
+selected on the encoded input and a successful held comparison.
+
+For a vault-first copied ABI-v1 frame, `ExecuteSource.omitted_buffer` uses the
+source encoder, actual stores and CPI stages, an initial two-record buffer
+view, a represented synchronized table and in-region writable returns.
+The resumed caller buffer carries the omitted vault’s owner and lamports,
+its encoded logical length and its source bytes. The layout and translation
+place the returned peers’ field writes beyond those bytes. The passed-vault
+case and correspondence through every final outer loader record and pop for
+arbitrary opcode-four metadata require separate proofs.
 
 ## Bank storage
 
@@ -240,15 +268,20 @@ that result to bank admission, successful nonce, fee-payer and load checks, succ
 transaction execution, representation of the final close ledger and aligned unique keys.
 Any subsequent instructions must leave the required final close state in place.
 
-`Basalt.RuntimeBridge.enrollment_bank_presence` proves a positive runtime vault and bank
-presence under every rent schedule. It requires successful enrollment, a finite committed
-ledger trace from its exit, representation of the final runtime state, aligned unique
-message keys and either a prior bank record or final `savesAccount` eligibility.
+`Basalt.RuntimeBridge.enrollment_bank_presence` starts from successful enrollment,
+a finite committed ledger trace, representation of the final runtime state and
+aligned unique message keys. Under any rent schedule the runtime vault has
+positive lamports. If the prior bank record was positive or the account is
+saved, the committed lookup returns a record with positive lamports. Saving
+writes the whole final runtime account. An unsaved key keeps its prior record,
+including its owner and bytes. Positive prior lamports alone establish no
+identity between that record and the final runtime vault.
 `Basalt.RuntimeBridge.committed_vault_present` starts from a funded, Basalt-owned,
-decodable vault and also identifies the entire saved record. The mainnet specialization
-`Basalt.RuntimeBridge.enrolled_vault_committed` takes the mainnet rent equality at 81
-bytes. General correspondence between transaction execution and the supplied committed
-ledger trace remains an external obligation.
+decodable vault. `Basalt.RuntimeBridge.enrolled_vault_committed` specializes
+enrollment to the mainnet rent equality at 81 bytes. The optional-presence
+corollaries also cover an unsaved prior record with zero lamports. Correspondence
+between transaction execution and the supplied committed ledger trace, and
+the validator convention for zero-balance bank inputs, are external.
 
 `Basalt.RuntimeBridge.refusal_keeps_account` preserves the full pretransaction record
 on unsuccessful bank processing for every key distinct from the fee payer and every
