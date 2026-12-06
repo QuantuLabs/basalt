@@ -910,9 +910,9 @@ def backup():
     check(entry is not None, f"no backup entry:\n{menu}")
     J.tty.type(entry.group(1))
     seen = J.tty.expect(r"Press Enter to continue\n  > ")
-    folder = os.path.join(J.home, ".basalt", "wallets")
+    folder = os.path.join(J.home, ".basalt")
     shown = [p.replace("~", J.home, 1) for p in re.findall(r"(~?/\S+)", seen)]
-    for path in (os.path.join(folder, "wallet-1.pem"), os.path.join(J.home, ".basalt", "fees.json")):
+    for path in (os.path.join(folder, "wallets", "wallet-1.pem"), os.path.join(folder, "fees.json")):
         check(path in shown and os.path.exists(path), f"{path} not shown:\n{seen}")
     check(any(p.rstrip("/") == folder for p in shown), f"the key folder is not shown:\n{seen}")
     check(re.search(r"^  o +Open the folder with both files$", seen, re.M), f"no key o to open the folder:\n{seen}")
