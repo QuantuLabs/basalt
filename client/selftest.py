@@ -95,6 +95,15 @@ if __name__ == "__main__":
             raise AssertionError(name)
         except ValueError as error:
             assert str(error) == f"Give a file after --{name}.", error
+    import tempfile
+    with tempfile.TemporaryDirectory() as root:
+        home, link = os.path.join(root, "home"), os.path.join(root, "link")
+        os.makedirs(os.path.join(home, ".basalt", "wallets"))
+        os.symlink(home, link)
+        with patch.dict(os.environ, {"HOME": home}):
+            plain = wallet.state_folder(os.path.join(home, ".basalt", "wallets", "wallet-1.pem"))
+            assert plain == os.path.join(home, ".basalt")
+            assert wallet.state_folder(os.path.join(link, ".basalt", "wallets", "wallet-1.pem")) == plain
     from assets import _mint_kinds
     cut = bytes(166) + bytes([10, 0, 8, 0]) + bytes(8) + bytes([25, 0, 40, 0, 1, 2])
     assert _mint_kinds(cut) == [10] and _mint_kinds(cut[:170]) == []

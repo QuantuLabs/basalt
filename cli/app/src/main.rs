@@ -83,6 +83,12 @@ pub fn expand(path: &str) -> PathBuf {
 
 /// `os.path.abspath`: absolute and normalized without reading links.
 pub fn absolute(path: &Path) -> PathBuf {
+    if let Some(path) = cfg!(windows)
+        .then(|| std::path::absolute(path).ok())
+        .flatten()
+    {
+        return path;
+    }
     let joined = std::env::current_dir().unwrap_or_default().join(path);
     let mut out = PathBuf::from("/");
     for part in joined.components() {
@@ -164,9 +170,10 @@ pub fn key_paths(args: &Args, profile: &Profile) -> Result<(Option<PathBuf>, Pat
         .filter_map(|path| absolute(path).parent().map(Path::to_path_buf))
         .collect();
     let folders = [&directory, &wallets];
-    let used = if parents.contains(&absolute(&wallets)) {
+    let has = |folder: &Path| parents.iter().any(|parent| same_entry(parent, folder));
+    let used = if has(&wallets) {
         &folders[..]
-    } else if parents.contains(&absolute(&directory)) {
+    } else if has(&directory) {
         &folders[..1]
     } else {
         &[]
@@ -224,7 +231,13 @@ pub fn state_folder(key: &Path) -> PathBuf {
 fn state_folder_in(key: &Path, wallets: &Path) -> PathBuf {
     let key = absolute(key);
     match wallets.parent() {
-        Some(basalt) if key.parent() == Some(&absolute(wallets)) => basalt.to_path_buf(),
+        Some(basalt)
+            if key
+                .parent()
+                .is_some_and(|folder| same_entry(folder, wallets)) =>
+        {
+            basalt.to_path_buf()
+        }
         _ => key.parent().unwrap_or(&key).to_path_buf(),
     }
 }
@@ -533,7 +546,8 @@ pub fn settings_path(args: &Args) -> PathBuf {
 }
 
 /// True when both paths name one entry: the same file when both exist, else the same canonical path in any case.
-fn same_entry(a: &Path, b: &Path) -> bool {
+/// Whether two paths name the same entry: device and inode on Unix when both exist, else the canonical path.
+pub fn same_entry(a: &Path, b: &Path) -> bool {
     match (std::fs::metadata(a), std::fs::metadata(b)) {
         #[cfg(unix)]
         (Ok(a), Ok(b)) => {
@@ -835,6 +849,22 @@ mod tests {
         assert_eq!(read_answer(&mut input), None);
         let mut short = std::io::Cursor::new(b"no newline".to_vec());
         assert_eq!(read_answer(&mut short).as_deref(), Some("no newline"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_key_named_through_a_linked_home_has_the_same_state_folder() {
+        let root = std::env::temp_dir().join(format!("basalt-linked-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (home, link) = (root.join("home"), root.join("link"));
+        let wallets = home.join(".basalt/wallets");
+        std::fs::create_dir_all(&wallets).unwrap();
+        std::os::unix::fs::symlink(&home, &link).unwrap();
+        let plain = state_folder_in(&wallets.join("wallet-1.pem"), &wallets);
+        assert_eq!(plain, home.join(".basalt"));
+        let linked = link.join(".basalt/wallets/wallet-1.pem");
+        assert_eq!(state_folder_in(&linked, &wallets), plain);
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[cfg(unix)]

@@ -223,7 +223,11 @@ fn import_in(
     let key_path_abs = crate::absolute(key_path);
     let found = wallet
         .as_ref()
-        .filter(|_| key_path_abs.parent() == Some(&folder))
+        .filter(|_| {
+            key_path_abs
+                .parent()
+                .is_some_and(|p| crate::same_entry(p, &folder))
+        })
         .and_then(|key| {
             crate::session::wallet_list(&folder)
                 .into_iter()

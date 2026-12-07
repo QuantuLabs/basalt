@@ -1844,7 +1844,7 @@ impl Session {
                 .map(|(_, _, a)| a.to_string())
                 .map_err(|f| f.text);
             readable.push(address.is_ok());
-            let here = current.as_ref() == Some(path);
+            let here = current.as_ref().is_some_and(|c| crate::same_entry(c, path));
             text += &wallet_row(at + 1, path, &address, here, self.styled);
         }
         if more {
@@ -1863,7 +1863,7 @@ impl Session {
             self.menu(&text, more);
             self.start = list
                 .iter()
-                .position(|p| current.as_ref() == Some(p))
+                .position(|p| current.as_ref().is_some_and(|c| crate::same_entry(c, p)))
                 .unwrap_or(0);
             if more || self.keys {
                 println!("\n{}", self.hint());

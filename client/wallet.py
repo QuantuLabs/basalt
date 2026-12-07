@@ -371,10 +371,17 @@ def default_key(command, folder):
     return found[0]
 
 
+def same_folder(a, b):
+    """Whether two paths name the same folder: the same entry when both exist, else the same real path."""
+    if os.path.exists(a) and os.path.exists(b):
+        return os.path.samefile(a, b)
+    return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
+
+
 def state_folder(key_path):
     folder = os.path.dirname(os.path.abspath(key_path))
     basalt = os.path.abspath(os.path.expanduser("~/.basalt"))
-    return basalt if folder == os.path.join(basalt, "wallets") else folder
+    return basalt if same_folder(folder, os.path.join(basalt, "wallets")) else folder
 
 
 def key_paths(args, profile):
@@ -398,7 +405,8 @@ def key_paths(args, profile):
         raise ValueError("Choose different paths for the wallet key and fee key.")
     paths = [path for path in (key, fees if uses_fees else None) if path is not None]
     parents = [os.path.dirname(os.path.abspath(path)) for path in paths]
-    for folder in (directory, wallets) if wallets in parents else (directory,) if directory in parents else ():
+    has = lambda folder: any(same_folder(parent, folder) for parent in parents)
+    for folder in (directory, wallets) if has(wallets) else (directory,) if has(directory) else ():
         _private_directory(folder, args.command in ("new", "keygen"))
     return key, fees
 
