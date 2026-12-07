@@ -51,6 +51,8 @@ const IMPORT_TITLE: &str = "Import keys from a backup";
 const CREATE_NEW: &str = "Create a new wallet";
 const FROM: &str = "  Folder or key file > ";
 const FEE_FROM: &str = "  Fee key file (Enter to create a new one) > ";
+const NOT_FEE: &str =
+    "  This is a wallet key, not a fee key. Give the fee key file, or press Enter to create a new one.";
 const CLOSE_TITLE: &str = "Close an empty token account";
 const SEND_TITLE: &str = "Send";
 const RECEIVE_TITLE: &str = "Receive";
@@ -1815,7 +1817,7 @@ impl Session {
                         else {
                             return Step::Back;
                         };
-                        self.import(&line);
+                        self.import(&line, None);
                     }
                     Err(fail) => self.fail(&fail),
                 }
@@ -1947,7 +1949,7 @@ impl Session {
                 self.options = before;
                 return None;
             };
-            self.import(&line) && std::fs::symlink_metadata(&path).is_ok()
+            self.import(&line, None) && std::fs::symlink_metadata(&path).is_ok()
         };
         self.options = before;
         if done {
@@ -2036,8 +2038,8 @@ impl Session {
         (!self.ended).then_some(out)
     }
 
-    /// Runs `import PATH` on a typed or dragged path; whether it succeeded.
-    fn import(&mut self, line: &str) -> bool {
+    /// Runs `import PATH` on a typed or dragged path, with `fee_for` for the fee key beside that wallet key; whether it succeeded.
+    fn import(&mut self, line: &str, fee_for: Option<&std::path::Path>) -> bool {
         let path = match crate::import::clean_path(line, cfg!(windows)) {
             Ok(path) => path,
             Err(fail) => {
@@ -2045,10 +2047,18 @@ impl Session {
                 return false;
             }
         };
-        match command(
-            &words(&["import", &path.display().to_string()]),
-            &self.options,
-        ) {
+        let options = match fee_for {
+            Some(key) => {
+                let sources = crate::import::sources(std::slice::from_ref(&path));
+                if sources.is_ok_and(|(wallet, fee)| wallet.is_some() && fee.is_none()) {
+                    println!("\n{NOT_FEE}");
+                    return false;
+                }
+                with_key(&self.options, Some(key))
+            }
+            None => self.options.clone(),
+        };
+        match command(&words(&["import", &path.display().to_string()]), &options) {
             Ok(args) => {
                 println!();
                 let verbose = args.flag("verbose");
@@ -2073,7 +2083,7 @@ impl Session {
         let Some(line) = self.read(&FROM.replace('>', &key(">", self.styled))) else {
             return Ok(false);
         };
-        if line.is_empty() || !self.import(&line) {
+        if line.is_empty() || !self.import(&line, None) {
             return Ok(false);
         }
         let (wallet_key, fees) = self.paths("assets")?;
@@ -2097,7 +2107,7 @@ impl Session {
                 basalt_keys::save_key(&fees, basalt_keys::fee_key_json(&payer).as_bytes())?;
                 break;
             }
-            self.import(&line);
+            self.import(&line, Some(&wallet_key));
         }
         if let Err(e) = fee_in_place() {
             if std::fs::symlink_metadata(&fees).is_ok() {
@@ -2138,7 +2148,7 @@ impl Session {
                     return Ok(false);
                 }
                 "2" => {
-                    if self.import_first()? {
+                    if self.import_first()? || std::fs::symlink_metadata(&key).is_ok() {
                         return Ok(!self.ended);
                     }
                     if self.ended {
