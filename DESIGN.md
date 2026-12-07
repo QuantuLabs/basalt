@@ -256,8 +256,8 @@ the RPC endpoint it is given. The endpoint decides the expiry and the request
 number a signature carries, and whether a transaction is forwarded or
 reported. It cannot make a signature usable by any key other than the fee key
 the signature names: the program acts on a request only in a transaction that
-key signs. Until the final release removes it, the upgrade authority can
-upgrade the program on both networks.
+key signs. The program has no upgrade authority on
+either network: its bytes are final.
 
 ## What the program relies on
 

@@ -164,7 +164,11 @@ stays under it, so a busy moment shows as a short wait.
 | Mainnet | [`BASALLukwuXwv7d2iNsg1DeC6wmooo5GuoUfLzuRdQrz`](https://explorer.solana.com/address/BASALLukwuXwv7d2iNsg1DeC6wmooo5GuoUfLzuRdQrz) | `9dc0552dfb41222ea37b3099f5aef7e264db2657b33ee0992d120b682969caf6` | 36,144 bytes |
 | Devnet | [`ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u`](https://explorer.solana.com/address/ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u?cluster=devnet) | `9dc0552dfb41222ea37b3099f5aef7e264db2657b33ee0992d120b682969caf6` | 36,144 bytes |
 
-Both networks run the same bytes. Each has its own address, so a request
+Both networks run the same bytes, and the program is final on both: its
+upgrade authority is removed
+([mainnet](https://explorer.solana.com/tx/5UtHV7KJjntRJiJB9wVCNYBHDGi43szcPN27HCZDvNMyXesK9kGJSKRmwajSEEHXfYSey9xHVW9teDkQY4HVHSgi),
+[devnet](https://explorer.solana.com/tx/379Ftqgk4DVnsuWqFSZUXY7FXrnghgyVtsEDTnbXMDHoZCFStLS2nfXVCCkgFMCwbXcDxtrvxHVt1t8RcFMh7Ct1?cluster=devnet)),
+so the bytes cannot change. Each network has its own address, so a request
 signed for one network is not valid on the other. The build is reproducible:
 `scripts/elf-digest.sh` rebuilds the program and compares its digest with
 [`program/ELF.sha256`](program/ELF.sha256).
@@ -243,8 +247,6 @@ working [example](examples/session) that opens a trading session.
 
 ## Scope
 
-- **Upgrade authority.** On both networks the program stays upgradeable
-  until its final release, which removes the upgrade authority.
 - **Assets.** SOL, SPL Token and Token-2022 tokens, Metaplex NFTs and Core
   assets. Programmable NFTs, compressed NFTs and tokens with an active transfer
   hook need calls the client does not build yet.
