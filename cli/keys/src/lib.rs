@@ -255,6 +255,16 @@ pub fn system_file(root: Option<std::ffi::OsString>, file: &str) -> Option<std::
     root.is_absolute().then(|| root.join(file))
 }
 
+/// The SID in the output of `whoami /user /fo csv /nh`: the text between its last pair of double quotes.
+pub fn user_sid(output: &[u8]) -> Option<String> {
+    let end = output.iter().rposition(|&b| b == b'"')?;
+    let start = output[..end].iter().rposition(|&b| b == b'"')? + 1;
+    let sid = std::str::from_utf8(&output[start..end]).ok()?;
+    let rest = sid.strip_prefix("S-1-")?;
+    (!rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit() || b == b'-'))
+        .then(|| sid.to_string())
+}
+
 /// Gives the current user alone full access to a file or, with `folder`, to a folder and what it will hold.
 #[cfg(windows)]
 pub fn restrict(path: &Path, folder: bool) -> bool {
@@ -267,19 +277,19 @@ pub fn restrict(path: &Path, folder: bool) -> bool {
         return false;
     };
     let Some(user) = Command::new(whoami)
+        .args(["/user", "/fo", "csv", "/nh"])
         .stderr(Stdio::null())
         .output()
         .ok()
         .filter(|out| out.status.success())
-        .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
-        .filter(|user| !user.is_empty())
+        .and_then(|out| user_sid(&out.stdout))
     else {
         return false;
     };
     let grant = if folder {
-        format!("{user}:(OI)(CI)F")
+        format!("*{user}:(OI)(CI)F")
     } else {
-        format!("{user}:F")
+        format!("*{user}:F")
     };
     Command::new(icacls)
         .arg(path)
@@ -543,4 +553,24 @@ pub fn fee_key_json(key: &SigningKey) -> Zeroizing<String> {
 /// Ed25519 signature by the fee key.
 pub fn fee_signature(key: &SigningKey, message: &[u8]) -> [u8; 64] {
     key.sign(message).to_bytes()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_sid_is_read_from_raw_whoami_output() {
+        let out = b"\"PC\\Ren\xe9, J\x82 R\",\"S-1-5-21-1004336348-1177238915-682003330-1001\"\r\n";
+        assert_eq!(
+            super::user_sid(out).as_deref(),
+            Some("S-1-5-21-1004336348-1177238915-682003330-1001")
+        );
+        for bad in [
+            &b"\"PC\\a\",\"S-1-\"\r\n"[..],
+            b"\"PC\\a\",\"S-1-5 x\"",
+            b"PC\\a",
+            b"\"S-2-5\"",
+        ] {
+            assert_eq!(super::user_sid(bad), None);
+        }
+    }
 }
