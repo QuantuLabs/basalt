@@ -104,6 +104,9 @@ if __name__ == "__main__":
             plain = wallet.state_folder(os.path.join(home, ".basalt", "wallets", "wallet-1.pem"))
             assert plain == os.path.join(home, ".basalt")
             assert wallet.state_folder(os.path.join(link, ".basalt", "wallets", "wallet-1.pem")) == plain
+        for name in ("wallet-1.PEM", "a.pem", "c.txt"):
+            open(os.path.join(home, name), "w").close()
+        assert [os.path.basename(p) for p in wallet.wallet_list(home)] == ["wallet-1.PEM", "a.pem"]
     from assets import _mint_kinds
     cut = bytes(166) + bytes([10, 0, 8, 0]) + bytes(8) + bytes([25, 0, 40, 0, 1, 2])
     assert _mint_kinds(cut) == [10] and _mint_kinds(cut[:170]) == []

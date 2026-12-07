@@ -84,7 +84,7 @@ pub fn read(path: &Path) -> Result<Key, Fail> {
 pub fn sources(paths: &[PathBuf]) -> Result<(Option<Key>, Option<Key>), Fail> {
     let mut files = Vec::new();
     for path in paths {
-        if path.is_dir() {
+        if std::fs::symlink_metadata(path).is_ok_and(|info| info.is_dir()) {
             let wallets = path.join("wallets");
             let linked = std::fs::symlink_metadata(&wallets).is_ok_and(|info| !info.is_dir());
             let mut keys: Vec<PathBuf> = [path.clone()]
@@ -529,6 +529,13 @@ mod tests {
         {
             std::os::unix::fs::symlink(&other.0, src.0.join("wallets")).unwrap();
             assert!(sources(std::slice::from_ref(&src.0)).is_ok());
+            let linked = other.0.join("linked");
+            std::os::unix::fs::symlink(&src.0, &linked).unwrap();
+            let refused = sources(&[linked]).err().unwrap().text;
+            assert!(
+                refused.ends_with("is not a Basalt wallet key or a fee key."),
+                "{refused}"
+            );
         }
     }
 

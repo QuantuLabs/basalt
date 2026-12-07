@@ -353,7 +353,7 @@ SEVERAL_WALLETS = "Several wallets are in ~/.basalt/wallets. Choose one with --k
 def wallet_list(folder):
     found = []
     for entry in os.scandir(folder) if os.path.isdir(folder) and not os.path.islink(folder) else ():
-        name = entry.name[:-4] if entry.name.endswith(".pem") else ""
+        name = entry.name[:-4] if entry.name.lower().endswith(".pem") else ""
         if entry.is_file(follow_symlinks=False) and re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,23}", name):
             number = name[7:] if name.startswith("wallet-") else ""
             found.append((int(number) if number.isdigit() else 1 << 64, name, entry.path))

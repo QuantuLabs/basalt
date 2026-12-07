@@ -1024,7 +1024,11 @@ pub fn wallet_list(folder: &std::path::Path) -> Vec<std::path::PathBuf> {
         .flatten()
         .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
         .filter_map(|e| {
-            let name = e.file_name().to_str()?.strip_suffix(".pem")?.to_string();
+            let file = e.file_name().to_str()?.to_string();
+            let (name, suffix) = file.split_at_checked(file.len().checked_sub(4)?)?;
+            let name = suffix
+                .eq_ignore_ascii_case(".pem")
+                .then(|| name.to_string())?;
             let number = name
                 .strip_prefix("wallet-")
                 .and_then(|n| n.parse().ok())
@@ -2650,6 +2654,7 @@ mod tests {
             "c.txt",
             "pending-A",
             "a.b.pem",
+            "d.PEM",
         ] {
             std::fs::write(dir.join(file), "").unwrap();
         }
@@ -2657,7 +2662,10 @@ mod tests {
             .iter()
             .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
             .collect();
-        assert_eq!(names, ["wallet-2.pem", "wallet-10.pem", "a.pem", "b.pem"]);
+        assert_eq!(
+            names,
+            ["wallet-2.pem", "wallet-10.pem", "a.pem", "b.pem", "d.PEM"]
+        );
         assert_eq!(next_wallet(&dir), dir.join("wallet-1.pem"));
         std::fs::write(dir.join("wallet-1.pem"), "").unwrap();
         assert_eq!(next_wallet(&dir), dir.join("wallet-4.pem"));
