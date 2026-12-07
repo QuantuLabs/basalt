@@ -111,7 +111,10 @@ fn account_at<R: Reader + ?Sized>(
             slot,
         ))
     };
-    read().map_err(|error| Error::Invalid(format!("could not read account {address}: {error}")))
+    read().map_err(|error| match error {
+        Error::Rpc(text) if text == crate::BEHIND => Error::Rpc(text),
+        error => Error::Invalid(format!("could not read account {address}: {error}")),
+    })
 }
 
 /// The latest blockhash at a commitment.

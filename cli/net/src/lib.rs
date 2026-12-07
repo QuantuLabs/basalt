@@ -515,6 +515,27 @@ mod tests {
         }
     }
 
+    struct Behind;
+
+    impl Reader for Behind {
+        fn account(&self, _: &Pubkey) -> Result<Option<Account>, Error> {
+            unreachable!()
+        }
+        fn rpc(&self, _: &str, _: Value) -> Result<Value, Error> {
+            Err(Error::Rpc(BEHIND.into()))
+        }
+    }
+
+    #[test]
+    fn a_read_behind_stays_behind() {
+        for read in [read_account_at, read_account_fresh_at] {
+            assert_eq!(
+                read(&Behind, &Pubkey([1; 32])).unwrap_err(),
+                Error::Rpc(BEHIND.into())
+            );
+        }
+    }
+
     fn loader_account(address: &str, data: &[u8], executable: bool) -> Value {
         json!({"address": address, "value": {"owner": UPGRADEABLE_LOADER, "executable": executable, "lamports": 1,
             "data": [STANDARD.encode(data), "base64"]}})
