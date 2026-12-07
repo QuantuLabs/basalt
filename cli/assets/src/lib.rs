@@ -796,7 +796,15 @@ fn read_mints(reader: &dyn Reader, tokens: &mut [TokenEntry], listing: bool) -> 
                 let owner: Pubkey = value.get("owner")?.as_str()?.parse().ok()?;
                 Some((owner, STANDARD.decode(data[0].as_str()?).ok()?))
             };
-            let (owner, raw) = read()
+            let read = read();
+            if listing
+                && !read
+                    .as_ref()
+                    .is_some_and(|(_, raw)| raw.len() >= 82 && raw[45] == 1)
+            {
+                continue;
+            }
+            let (owner, raw) = read
                 .ok_or_else(|| refused("A token in this wallet has a mint basalt cannot read."))?;
             if raw.len() < 82 || raw[45] != 1 {
                 return Err(refused(
@@ -813,6 +821,10 @@ fn read_mints(reader: &dyn Reader, tokens: &mut [TokenEntry], listing: bool) -> 
             token.unread = true;
             continue;
         };
+        if owner != token.token_program && listing {
+            token.unread = true;
+            continue;
+        }
         if owner != token.token_program {
             return Err(refused(
                 "A token in this wallet has a mint basalt cannot read.",
@@ -884,24 +896,41 @@ mod tests {
         assert_eq!(listing.over, None);
     }
 
-    struct NoMint;
+    struct Mint(Value);
 
-    impl Reader for NoMint {
+    impl Reader for Mint {
         fn account(&self, _: &Pubkey) -> Result<Option<basalt_base::Account>, Error> {
             unreachable!()
         }
         fn rpc(&self, _: &str, _: Value) -> Result<Value, Error> {
-            Ok(json!({"value": [null]}))
+            Ok(json!({"value": [self.0]}))
         }
     }
 
     #[test]
-    fn listing_keeps_a_token_whose_mint_is_missing() {
+    fn listing_keeps_a_token_whose_mint_is_missing_or_unreadable() {
+        use base64::{engine::general_purpose::STANDARD, Engine};
         let vault = Pubkey([9; 32]);
+        let open = |raw: &[u8], owner: Pubkey| json!({"data": [STANDARD.encode(raw), "base64"], "executable": false, "owner": owner.to_string()});
+        let mut shut = vec![0; 82];
+        shut[44] = 6;
+        let mut good = shut.clone();
+        good[45] = 1;
+        for mint in [
+            Value::Null,
+            open(&good[..81], TOKEN),
+            open(&shut, TOKEN),
+            json!({"data": ["!", "base64"], "executable": false, "owner": TOKEN.to_string()}),
+            open(&good, MPL_CORE),
+        ] {
+            let mut tokens = list_tokens(&Many(1, vault), &vault).unwrap().empty;
+            assert!(describe(&Mint(mint.clone()), &mut tokens).is_err());
+            describe_listing(&Mint(mint), &mut tokens).unwrap();
+            assert!(tokens[0].unread && tokens[0].decimals == 0);
+        }
         let mut tokens = list_tokens(&Many(1, vault), &vault).unwrap().empty;
-        assert!(describe(&NoMint, &mut tokens).is_err());
-        describe_listing(&NoMint, &mut tokens).unwrap();
-        assert!(tokens[0].unread && tokens[0].decimals == 0);
+        describe_listing(&Mint(open(&good, tokens[0].token_program)), &mut tokens).unwrap();
+        assert!(!tokens[0].unread && tokens[0].decimals == 6);
     }
 
     #[test]

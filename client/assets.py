@@ -281,7 +281,7 @@ SLICE = {'encoding': 'base64', 'dataSlice': {'offset': 0, 'length': 72}, 'commit
 
 def over_limit_text(count):
     return (f"This wallet has more token accounts than Basalt can list ({count}+). "
-            "Send by mint address: basalt send AMOUNT MINT RECIPIENT.")
+            "Send by mint address: ./basalt send RECIPIENT AMOUNT --token MINT.")
 
 
 def _entries(response):
@@ -343,7 +343,7 @@ MINT_SLICE = 4096
 def describe(rpc, tokens, listing=False):
     """Reads the mints of these tokens, at most 100 per call, and fills decimals and scaling.
 
-    A read-only listing marks a token whose mint is missing with `unread` instead of refusing."""
+    A read-only listing marks a token whose mint is missing or unreadable with `unread` instead of refusing."""
     mints = sorted({token['mint'] for token in tokens}, key=lambda mint: bytes(Pubkey.from_string(mint)))
     facts = {}
     for at in range(0, len(mints), 100):
@@ -363,7 +363,11 @@ def describe(rpc, tokens, listing=False):
                 owner = Pubkey.from_string(value['owner'])
                 raw = base64.b64decode(encoded, validate=True)
             except (KeyError, TypeError, ValueError) as exc:
+                if listing:
+                    continue
                 raise ValueError('A token in this wallet has a mint basalt cannot read.') from exc
+            if listing and (len(raw) < 82 or raw[45] != 1):
+                continue
             if len(raw) < 82 or raw[45] != 1:
                 raise ValueError('This token mint is not open. Check the mint with ./basalt assets.')
             kinds = _mint_kinds(raw)
@@ -373,5 +377,7 @@ def describe(rpc, tokens, listing=False):
             token['unread'] = True
             continue
         owner, token['decimals'], token['scaled'] = facts[token['mint']]
-        if owner != token['token_program']:
+        if owner != token['token_program'] and listing:
+            token['unread'] = True
+        elif owner != token['token_program']:
             raise ValueError('A token in this wallet has a mint basalt cannot read.')

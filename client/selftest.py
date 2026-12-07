@@ -107,7 +107,28 @@ if __name__ == "__main__":
         for name in ("wallet-1.PEM", "a.pem", "c.txt"):
             open(os.path.join(home, name), "w").close()
         assert [os.path.basename(p) for p in wallet.wallet_list(home)] == ["wallet-1.PEM", "a.pem"]
-    from assets import _mint_kinds
+    from assets import TOKEN, MPL_CORE, _mint_kinds, describe
+    good, shut = bytes(44) + bytes([6, 1]) + bytes(36), bytes(44) + bytes([6, 0]) + bytes(36)
+    mint_at = lambda raw, owner=TOKEN: {"data": [base64.b64encode(raw).decode(), "base64"],
+                                         "executable": False, "owner": str(owner)}
+    one = lambda value: lambda method, params: {"value": [value]}
+    fresh = lambda: [{"mint": str(Pubkey.from_bytes(b"m" * 32)), "token_program": str(TOKEN), "amount": 1}]
+    for value in (None, mint_at(good[:81]), mint_at(shut), {"data": ["!", "base64"], "executable": False,
+                                                             "owner": str(TOKEN)}, mint_at(good, MPL_CORE)):
+        tokens = fresh()
+        try:
+            describe(one(value), tokens)
+            raise AssertionError(value)
+        except ValueError:
+            pass
+        tokens = fresh()
+        describe(one(value), tokens, listing=True)
+        assert tokens[0].get("unread"), value
+    from assets import over_limit_text
+    assert over_limit_text(20001).endswith("Send by mint address: ./basalt send RECIPIENT AMOUNT --token MINT.")
+    tokens = fresh()
+    describe(one(mint_at(good)), tokens, listing=True)
+    assert not tokens[0].get("unread") and tokens[0]["decimals"] == 6
     cut = bytes(166) + bytes([10, 0, 8, 0]) + bytes(8) + bytes([25, 0, 40, 0, 1, 2])
     assert _mint_kinds(cut) == [10] and _mint_kinds(cut[:170]) == []
     built = localnet.Vault(None, bytes(32), bytes(32), 9, 4, 81)
