@@ -506,9 +506,13 @@ pub fn network(profile: &basalt_net::Profile) -> String {
     }
 }
 
-/// Short mint labels for rows shown together, longer until no two of them are equal.
+/// Short mint labels, longer until no two mints share one.
 pub fn short_labels(tokens: &[TokenEntry]) -> Vec<String> {
     let texts: Vec<String> = tokens.iter().map(|t| t.mint.to_string()).collect();
+    let mints = texts
+        .iter()
+        .collect::<std::collections::BTreeSet<_>>()
+        .len();
     let longest = texts.iter().map(String::len).min().unwrap_or(0);
     for more in 0.. {
         if 7 + 2 * more >= longest {
@@ -519,7 +523,7 @@ pub fn short_labels(tokens: &[TokenEntry]) -> Vec<String> {
             .map(|t| format!("{}…{}", &t[..4 + more], &t[t.len() - 3 - more..]))
             .collect();
         let distinct: std::collections::BTreeSet<&String> = labels.iter().collect();
-        if distinct.len() == labels.len() {
+        if distinct.len() == mints {
             return labels;
         }
     }
@@ -530,10 +534,11 @@ fn units(token: &TokenEntry) -> String {
     basalt_wire::display_amount(token.amount, token.decimals)
 }
 
-/// An amount in its column of the wallet rows, never touching the text after it; past 40 characters, its first 37 then `…`.
+/// An amount in its column of the wallet rows, never touching the text after it; a number past 40 characters shows its first 37 then `…`.
 fn column(amount: &str) -> String {
-    let shown = if amount.chars().count() > 40 {
-        format!("{}…", amount.chars().take(37).collect::<String>())
+    let (number, rest) = amount.split_at(amount.find(' ').unwrap_or(amount.len()));
+    let shown = if number.chars().count() > 40 {
+        format!("{}…{rest}", number.chars().take(37).collect::<String>())
     } else {
         amount.to_string()
     };
@@ -620,9 +625,14 @@ pub fn send_list(wallet: &Wallet, tokens: &[TokenEntry], page: usize, level: Lev
     let label = |text: &str| paint(&format!("{text:<10}"), "2", level);
     let mut out = entry("1", &format!("{}{}", label("SOL"), sol(wallet.sol)), level);
     let (start, end) = page_range(tokens.len(), page);
-    let shorts = short_labels(&tokens[start..end]);
+    let shorts = short_labels(tokens);
     for (at, t) in tokens[start..end].iter().enumerate() {
-        let line = format!("{}{}{}", label("Token"), column(&units(t)), shorts[at]);
+        let line = format!(
+            "{}{}{}",
+            label("Token"),
+            column(&units(t)),
+            shorts[start + at]
+        );
         out += &entry(&(start + at + 2).to_string(), &line, level);
     }
     out + &pager(tokens.len(), page, level)
@@ -661,8 +671,8 @@ pub fn screen(wallet: &Wallet, right: &str, styled: Level, first: bool) -> Strin
     out += &format!("  {}{}\n", label("Wallet"), wallet.address);
     out += &format!("  {}{}\n", label("SOL"), sol(wallet.sol));
     let (start, end) = page_range(wallet.tokens.len(), wallet.page);
-    let shorts = short_labels(&wallet.tokens[start..end]);
-    for (token, short) in wallet.tokens[start..end].iter().zip(shorts) {
+    let shorts = short_labels(&wallet.tokens);
+    for (token, short) in wallet.tokens[start..end].iter().zip(&shorts[start..end]) {
         let amount = column(&crate::commands::token_units(token));
         out += &format!("  {}{amount}{short}\n", label("Token"));
     }
@@ -2442,6 +2452,14 @@ mod tests {
         let long = "1".repeat(40);
         assert_eq!(column(&long), format!("{long}  "));
         assert_eq!(column(&"2".repeat(41)), format!("{}…  ", "2".repeat(37)));
+        assert_eq!(
+            column(&format!("{} (unscaled)", "2".repeat(41))),
+            format!("{}… (unscaled)  ", "2".repeat(37))
+        );
+        assert_eq!(
+            column(&format!("{} base units, mint not readable", "2".repeat(41))),
+            format!("{}… base units, mint not readable  ", "2".repeat(37))
+        );
     }
 
     #[test]
@@ -2480,6 +2498,24 @@ mod tests {
             token("So11111111111111111111111111111111111112112", 1, 0, false),
         ];
         assert_eq!(short_labels(&close), ["So111…1112", "So111…2112"]);
+        let mut pages = vec![token(A, 1, 0, false); PAGE + 1];
+        pages[0] = close[0].clone();
+        pages[PAGE] = close[1].clone();
+        w.tokens = pages.clone();
+        w.page = 0;
+        assert!(screen(&w, "local", Level::None, false).contains("So111…1112"));
+        w.page = 1;
+        assert!(screen(&w, "local", Level::None, false).contains("So111…2112"));
+        assert!(send_list(&w, &pages, 1, Level::None).contains("So111…2112"));
+        w.tokens.clear();
+        w.over = Some(20_001);
+        let shown = screen(&w, "local", Level::None, false);
+        assert!(
+            shown.contains("can list (20001+)")
+                && shown.contains("Send")
+                && shown.contains("Receive")
+        );
+        assert!(!shown.contains(UNREAD));
         assert_eq!(by_prefix(&list, "zz"), Err(NOT_CHOICE.into()));
         let usdc = "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU";
         let rows = vec![
