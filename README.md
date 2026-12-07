@@ -258,3 +258,11 @@ working [example](examples/session) that opens a trading session.
 ## License
 
 [Apache 2.0](LICENSE).
+
+## Donations
+
+Basalt is free and open source. To support its development, send SOL or
+tokens on Solana mainnet to this address. It is a Basalt wallet, so the
+funds are protected by the post-quantum signature:
+
+`2veJf3U8Hxk7n2hmSUbCRSMSDxJvvY7h3X8vJJuWcgrW`
