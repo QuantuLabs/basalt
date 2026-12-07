@@ -266,3 +266,5 @@ tokens on Solana mainnet to this address. It is a Basalt wallet, so the
 funds are protected by the post-quantum signature:
 
 `2veJf3U8Hxk7n2hmSUbCRSMSDxJvvY7h3X8vJJuWcgrW`
+
+Basalt is a wallet: it has no token, will never have one, and endorses none.
