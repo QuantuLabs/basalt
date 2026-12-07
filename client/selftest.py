@@ -1,6 +1,7 @@
 """Offline ABI and command-line checks."""
 
 import argparse
+import base64
 import hashlib
 import os
 from unittest.mock import patch
@@ -243,13 +244,16 @@ if __name__ == "__main__":
             assert text(lambda: localnet.read_account(stub, payer.pubkey())) == localnet.BEHIND and not answers
         localnet._FLOORS.clear()
 
-        def holder(owner, executable=False):
-            value = None if owner is None else {"owner": owner, "lamports": 1, "data": ["", "base64"],
+        def holder(owner, executable=False, data=b""):
+            value = None if owner is None else {"owner": owner, "lamports": 1,
+                                                "data": [base64.b64encode(data).decode(), "base64"],
                                                 "executable": executable}
             return lambda method, params, *rest: {"context": {"slot": 1}, "value": value}
         import assets
         other, target = "11111111111111111111111111111111", Pubkey.from_bytes(b"t" * 32)
-        check = lambda rpc, to, core: text(lambda: wallet.asset_recipient(rpc, to, (vault,), core))
+        program = Pubkey.from_bytes(b"p" * 32)
+        record = lambda size: b"QKEEPV01" + bytes(size - 8)
+        check = lambda rpc, to, core: text(lambda: wallet.asset_recipient(rpc, program, to, (vault,), core))
         for to in (vault, localnet.SYSTEM, assets.TOKEN_2022, assets.MPL_CORE):
             assert check(holder(None), to, False) == "Choose a different recipient address."
         assert check(holder(other, True), target, False) == (
@@ -257,9 +261,21 @@ if __name__ == "__main__":
             "Only that program's authority could move tokens sent there. Choose another recipient.")
         assert check(holder(str(assets.TOKEN)), target, True) == (
             "This address is a token account or a mint, not a wallet address. Use the address of the wallet that owns it.")
-        for owner in (str(assets.MPL_CORE), wallet.SYSVAR, wallet.LOADERS[2]):
-            assert check(holder(owner), target, False) == "This address cannot receive tokens. Choose another recipient."
+        for owner, data in ((str(assets.MPL_CORE), b""), (wallet.SYSVAR, b""), (wallet.LOADERS[2], b""),
+                            (str(program), bytes(93)), (str(program), record(93)),
+                            ("ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u", b""), (other, b"x")):
+            assert check(holder(owner, data=data), target, False) == "This address cannot receive tokens. Choose another recipient."
         assert check(holder(wallet.SYSVAR), target, True) == "This address cannot receive this asset. Choose another recipient."
-        for owner in (None, other, "ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u"):
-            assert wallet.asset_recipient(holder(owner), target, (vault,), False) is None
+        for owner, data in ((None, b""), (other, b""), (str(program), record(81)), (str(program), record(121))):
+            assert wallet.asset_recipient(holder(owner, data=data), program, target, (vault,), False) is None
+        pay = lambda owner, data=b"": text(lambda: wallet.payee_cost(holder(owner, data=data), vault, program, target, 1))
+        for owner in (assets.TOKEN, assets.TOKEN_2022):
+            assert pay(str(owner)) == ("This address is a token account or a mint, not a wallet address. "
+                                       "Use the address of the wallet that owns it.")
+        for owner, data in ((str(assets.MPL_CORE), b""), (wallet.LOADERS[2], b""), (wallet.SYSVAR, b""),
+                            (str(program), bytes(93)), (str(program), record(93))):
+            assert pay(owner, data) == "This address cannot receive SOL. Choose another recipient."
+        for owner, data in ((other, b""), (other, b"x"), (str(Pubkey.from_bytes(b"q" * 32)), b"x"),
+                            (str(program), record(81)), (str(program), record(121))):
+            assert wallet.payee_cost(holder(owner, data=data), vault, program, target, 1) == 0
     print("Basalt client self-test passed")

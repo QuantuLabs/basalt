@@ -12,6 +12,7 @@ dependencies = [
  "basalt-keys",
  "basalt-net",
  "basalt-wire",
+ "base64",
  "bs58",
  "ed25519-dalek",
  "libc",
@@ -45,6 +46,7 @@ dependencies = [
 name = "basalt-flow"
 version = "1.0.0"
 dependencies = [
+ "basalt-assets",
  "basalt-base",
  "basalt-keys",
  "basalt-net",

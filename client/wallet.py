@@ -537,7 +537,23 @@ def recipient_account(rpc, recipient, sent="SOL"):
         raise
 
 
-def asset_recipient(rpc, recipient, blocked, core):
+def token_owned(account):
+    """Whether an account belongs to the Token program or Token-2022."""
+    from assets import TOKEN, TOKEN_2022
+
+    return account[0] in (str(TOKEN), str(TOKEN_2022))
+
+
+def wallet_account(account, program):
+    """Whether an account is a Basalt wallet account of the program."""
+    return account[0] == str(program) and account[1].startswith(b"QKEEPV01") and len(account[1]) in (81, 121)
+
+
+TOKEN_RECIPIENT = ("This address is a token account or a mint, not a wallet address. "
+                   "Use the address of the wallet that owns it.")
+
+
+def asset_recipient(rpc, program, recipient, blocked, core):
     """Refuses a token or Core asset recipient that cannot hold what is sent."""
     from assets import ASSOCIATED_TOKEN, MPL_CORE, TOKEN, TOKEN_2022
     from localnet import SYSTEM
@@ -547,21 +563,24 @@ def asset_recipient(rpc, recipient, blocked, core):
     account = recipient_account(rpc, recipient, "the asset" if core else "tokens")
     if account is None:
         return
-    owner = str(account[0])
-    if owner in (str(TOKEN), str(TOKEN_2022)):
-        raise ValueError("This address is a token account or a mint, not a wallet address. "
-                         "Use the address of the wallet that owns it.")
-    if owner in (str(MPL_CORE), SYSVAR, *LOADERS):
-        raise ValueError(f"This address cannot receive {'this asset' if core else 'tokens'}. Choose another recipient.")
+    if token_owned(account):
+        raise ValueError(TOKEN_RECIPIENT)
+    if (account[0] == str(SYSTEM) and not account[1]) or wallet_account(account, program):
+        return
+    raise ValueError(f"This address cannot receive {'this asset' if core else 'tokens'}. Choose another recipient.")
 
 
 def payee_cost(rpc, vault, program, recipient, amount):
+    from assets import MPL_CORE
     from localnet import SYSTEM, _minimum_balance
 
     if recipient in (vault, SYSTEM, program):
         raise ValueError("Choose a different recipient address.")
     account = recipient_account(rpc, recipient)
-    if account is not None and account[0] == SYSVAR:
+    if account is not None and token_owned(account):
+        raise ValueError(TOKEN_RECIPIENT)
+    if account is not None and (account[0] in (str(MPL_CORE), SYSVAR, *LOADERS)
+                                or (account[0] == str(program) and not wallet_account(account, program))):
         raise ValueError("This address cannot receive SOL. Choose another recipient.")
     if account is None:
         minimum = _minimum_balance(rpc, 0)
@@ -698,7 +717,7 @@ def send(args, rpc, program, wallet, payer, sign):
         collection = pubkey(args.collection) if args.collection is not None else None
         call = on_network(lambda: prepare_core(rpc, read_account, wallet.address, fee_address, asset, recipient, collection),
                           args)
-        asset_recipient(rpc, recipient, (wallet.address, program, asset, call.accounts[1].pubkey), True)
+        asset_recipient(rpc, program, recipient, (wallet.address, program, asset, call.accounts[1].pubkey), True)
         dry_run(rpc, fee_address, [call])
         description = (f"Send one Core asset {asset} to {recipient}."
                        "\nThe fee address is the payer named to the Core program.")
@@ -714,7 +733,7 @@ def send(args, rpc, program, wallet, payer, sign):
         amount = send_amount(args.amount, decimals, args.raw)
         setup, call, token_fee, missing = prepare_token(rpc, read_account, wallet.address, fee_address, mint,
                                                         recipient, amount, details)
-        asset_recipient(rpc, recipient, (wallet.address, program, mint), False)
+        asset_recipient(rpc, program, recipient, (wallet.address, program, mint), False)
         dry_run(rpc, fee_address, [setup, call])
         description = f"Send {describe_token(amount, decimals)} of token {mint} to {recipient}."
         if token_fee:

@@ -1250,6 +1250,27 @@ pub fn recipient_account<R: Reader + ?Sized>(
     })
 }
 
+/// Owners whose accounts keep what they receive: the loaders.
+pub const LOADERS: [&str; 5] = [
+    "BPFLoader1111111111111111111111111111111111",
+    "BPFLoader2111111111111111111111111111111111",
+    "BPFLoaderUpgradeab1e11111111111111111111111",
+    "LoaderV411111111111111111111111111111111111",
+    "NativeLoader1111111111111111111111111111111",
+];
+
+/// Whether an account belongs to the Token program or Token-2022.
+pub fn token_owned(account: &basalt_base::Account) -> bool {
+    [basalt_assets::TOKEN, basalt_assets::TOKEN_2022].contains(&account.owner)
+}
+
+/// Whether an account is a Basalt wallet account of the program.
+pub fn wallet_account(account: &basalt_base::Account, program: &Pubkey) -> bool {
+    account.owner == *program
+        && account.data.starts_with(b"QKEEPV01")
+        && matches!(account.data.len(), 81 | 121)
+}
+
 /// The lamports a SOL payment leaves in a recipient address it opens; refuses recipients that cannot receive it.
 pub fn payee_cost<R: Reader + ?Sized>(
     rpc: &R,
@@ -1262,10 +1283,16 @@ pub fn payee_cost<R: Reader + ?Sized>(
         return Err(invalid("Choose a different recipient address."));
     }
     let account = recipient_account(rpc, recipient, "SOL")?;
-    if account
-        .as_ref()
-        .is_some_and(|account| account.owner.to_string() == SYSVAR)
-    {
+    if account.as_ref().is_some_and(token_owned) {
+        return Err(invalid("This address is a token account or a mint, not a wallet address. Use the address of the wallet that owns it."));
+    }
+    if account.as_ref().is_some_and(|account| {
+        let owner = account.owner.to_string();
+        account.owner == basalt_assets::MPL_CORE
+            || owner == SYSVAR
+            || LOADERS.contains(&owner.as_str())
+            || (account.owner == *program && !wallet_account(account, program))
+    }) {
         return Err(invalid(
             "This address cannot receive SOL. Choose another recipient.",
         ));
@@ -1359,5 +1386,55 @@ mod tests {
         };
         assert!(check_spendable(&NoRent, &wallet, u64::MAX as u128, None).is_ok());
         assert!(check_spendable(&NoRent, &wallet, u64::MAX as u128 + 1, None).is_err());
+    }
+
+    struct Held(String, Vec<u8>);
+
+    impl Reader for Held {
+        fn account(&self, _: &Pubkey) -> Result<Option<basalt_base::Account>, Error> {
+            unreachable!()
+        }
+        fn rpc(&self, _: &str, _: Value) -> Result<Value, Error> {
+            use base64::{engine::general_purpose::STANDARD, Engine};
+            Ok(json!({"context": {"slot": 1}, "value": {
+                "data": [STANDARD.encode(&self.1), "base64"], "owner": self.0, "lamports": 1, "executable": false}}))
+        }
+    }
+
+    #[test]
+    fn sol_recipients_that_cannot_hold_are_refused() {
+        let (vault, program, recipient) = (Pubkey([1; 32]), Pubkey([3; 32]), Pubkey([9; 32]));
+        let check = |owner: String, data: Vec<u8>| {
+            payee_cost(&Held(owner, data), &vault, &program, &recipient, 1)
+                .map_err(|e| e.to_string())
+        };
+        let wallet = |size: usize| [b"QKEEPV01".to_vec(), vec![0; size - 8]].concat();
+        for owner in [basalt_assets::TOKEN, basalt_assets::TOKEN_2022] {
+            assert_eq!(
+                check(owner.to_string(), vec![]).unwrap_err(),
+                "This address is a token account or a mint, not a wallet address. Use the address of the wallet that owns it."
+            );
+        }
+        for (owner, data) in [
+            (basalt_assets::MPL_CORE.to_string(), vec![]),
+            (LOADERS[2].to_string(), vec![]),
+            (SYSVAR.to_string(), vec![]),
+            (program.to_string(), vec![0; 93]),
+            (program.to_string(), wallet(93)),
+        ] {
+            assert_eq!(
+                check(owner, data).unwrap_err(),
+                "This address cannot receive SOL. Choose another recipient."
+            );
+        }
+        for (owner, data) in [
+            (basalt_assets::SYSTEM.to_string(), vec![]),
+            (basalt_assets::SYSTEM.to_string(), vec![1]),
+            (Pubkey([7; 32]).to_string(), vec![1]),
+            (program.to_string(), wallet(81)),
+            (program.to_string(), wallet(121)),
+        ] {
+            assert_eq!(check(owner, data), Ok(0));
+        }
     }
 }

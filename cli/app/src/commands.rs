@@ -687,17 +687,10 @@ fn address_arg(text: &str) -> Result<Pubkey, Fail> {
     Ok(Pubkey(basalt_wire::recipient_address(text)?))
 }
 
-const LOADERS: [&str; 5] = [
-    "BPFLoader1111111111111111111111111111111111",
-    "BPFLoader2111111111111111111111111111111111",
-    "BPFLoaderUpgradeab1e11111111111111111111111",
-    "LoaderV411111111111111111111111111111111111",
-    "NativeLoader1111111111111111111111111111111",
-];
-
 /// Refuses a token or Core asset recipient that cannot hold what is sent; `blocked` adds the wallet, the program and the sent addresses.
 fn asset_recipient<R: Reader + ?Sized>(
     rpc: &R,
+    program: &Pubkey,
     recipient: &Pubkey,
     blocked: &[Pubkey],
     core: bool,
@@ -715,18 +708,19 @@ fn asset_recipient<R: Reader + ?Sized>(
     let Some(account) = flow::recipient_account(rpc, recipient, sent)? else {
         return Ok(());
     };
-    let owner = account.owner.to_string();
-    if account.owner == TOKEN || account.owner == TOKEN_2022 {
+    if flow::token_owned(&account) {
         return refused("This address is a token account or a mint, not a wallet address. Use the address of the wallet that owns it.");
     }
-    if account.owner == MPL_CORE || owner == flow::SYSVAR || LOADERS.contains(&owner.as_str()) {
-        return refused(if core {
-            "This address cannot receive this asset. Choose another recipient."
-        } else {
-            "This address cannot receive tokens. Choose another recipient."
-        });
+    if (account.owner == SYSTEM && account.data.is_empty())
+        || flow::wallet_account(&account, program)
+    {
+        return Ok(());
     }
-    Ok(())
+    refused(if core {
+        "This address cannot receive this asset. Choose another recipient."
+    } else {
+        "This address cannot receive tokens. Choose another recipient."
+    })
 }
 
 /// Sends SOL, a token or a Core asset.
@@ -780,6 +774,7 @@ pub fn send(
         .map_err(|e| on_network(e, rpc.profile.name))?;
         asset_recipient(
             rpc,
+            program,
             &recipient,
             &[wallet.address, *program, asset, call.accounts[1].pubkey],
             true,
@@ -807,7 +802,13 @@ pub fn send(
             amount,
             &details,
         )?;
-        asset_recipient(rpc, &recipient, &[wallet.address, *program, mint], false)?;
+        asset_recipient(
+            rpc,
+            program,
+            &recipient,
+            &[wallet.address, *program, mint],
+            false,
+        )?;
         flow::dry_run(
             rpc,
             &fee_address,
@@ -2106,17 +2107,18 @@ mod mistakes {
         }
     }
 
-    struct Holder(Option<(&'static str, bool)>);
+    struct Holder(Option<(&'static str, bool)>, Vec<u8>);
 
     impl Reader for Holder {
         fn account(&self, _: &Pubkey) -> Result<Option<Account>, Error> {
             unreachable!()
         }
         fn rpc(&self, _: &str, _: Value) -> Result<Value, Error> {
+            use base64::{engine::general_purpose::STANDARD, Engine};
             Ok(match self.0 {
                 None => json!({"context": {"slot": 1}, "value": null}),
                 Some((owner, executable)) => json!({"context": {"slot": 1}, "value": {
-                    "data": ["", "base64"], "owner": owner, "lamports": 1, "executable": executable}}),
+                    "data": [STANDARD.encode(&self.1), "base64"], "owner": owner, "lamports": 1, "executable": executable}}),
             })
         }
     }
@@ -2152,9 +2154,14 @@ mod mistakes {
     #[test]
     fn asset_recipients_that_cannot_hold_are_refused() {
         let (vault, recipient) = (Pubkey([1; 32]), Pubkey([9; 32]));
-        let check = |held: Option<(&'static str, bool)>, address: &Pubkey, core: bool| {
-            asset_recipient(&Holder(held), address, &[vault], core).map_err(|e| e.to_string())
-        };
+        let program = Pubkey([3; 32]);
+        let basalt = program.to_string();
+        let basalt = Box::leak(basalt.into_boxed_str()) as &'static str;
+        let check =
+            |held: Option<(&'static str, bool)>, data: Vec<u8>, address: &Pubkey, core: bool| {
+                asset_recipient(&Holder(held, data), &program, address, &[vault], core)
+                    .map_err(|e| e.to_string())
+            };
         let other = "11111111111111111111111111111111";
         for address in [
             vault,
@@ -2163,38 +2170,44 @@ mod mistakes {
             basalt_assets::MPL_CORE,
         ] {
             assert_eq!(
-                check(None, &address, false).unwrap_err(),
+                check(None, vec![], &address, false).unwrap_err(),
                 "Choose a different recipient address."
             );
         }
         assert_eq!(
-            check(Some((other, true)), &recipient, false).unwrap_err(),
+            check(Some((other, true)), vec![], &recipient, false).unwrap_err(),
             "This address is a program account: the network marks it executable. Only that program's authority could move tokens sent there. Choose another recipient."
         );
         assert_eq!(
-            check(Some(("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", false)), &recipient, true).unwrap_err(),
+            check(Some(("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", false)), vec![], &recipient, true).unwrap_err(),
             "This address is a token account or a mint, not a wallet address. Use the address of the wallet that owns it."
         );
-        for owner in [
-            "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
-            flow::SYSVAR,
-            LOADERS[2],
+        let wallet = |size: usize| [b"QKEEPV01".to_vec(), vec![0; size - 8]].concat();
+        for (owner, data) in [
+            ("CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d", vec![]),
+            (flow::SYSVAR, vec![]),
+            (flow::LOADERS[2], vec![]),
+            (basalt, vec![0; 93]),
+            ("ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u", vec![]),
+            (other, vec![1]),
+            (basalt, wallet(93)),
         ] {
             assert_eq!(
-                check(Some((owner, false)), &recipient, false).unwrap_err(),
+                check(Some((owner, false)), data, &recipient, false).unwrap_err(),
                 "This address cannot receive tokens. Choose another recipient."
             );
         }
         assert_eq!(
-            check(Some((flow::SYSVAR, false)), &recipient, true).unwrap_err(),
+            check(Some((flow::SYSVAR, false)), vec![], &recipient, true).unwrap_err(),
             "This address cannot receive this asset. Choose another recipient."
         );
-        for held in [
-            None,
-            Some((other, false)),
-            Some(("ARX4VqgT14JSTQjYJpdYudbknxWKteAUXBUamUUvvr9u", false)),
+        for (held, data) in [
+            (None, vec![]),
+            (Some((other, false)), vec![]),
+            (Some((basalt, false)), wallet(81)),
+            (Some((basalt, false)), wallet(121)),
         ] {
-            assert_eq!(check(held, &recipient, false), Ok(()));
+            assert_eq!(check(held, data, &recipient, false), Ok(()));
         }
     }
 
