@@ -270,7 +270,7 @@ mod console {
 
 const EXTRA: &str = "password passwort qwerty azerty basalt solana wallet crypto bitcoin admin welcome letmein dragon monkey master login iloveyou sunshine princess football baseball superman batman trustno";
 const WORDS: &str = include_str!("words.txt");
-const ROWS: [&str; 8] = [
+const ROWS: [&str; 9] = [
     "0123456789",
     "abcdefghijklmnopqrstuvwxyz",
     "qwertyuiop",
@@ -279,6 +279,7 @@ const ROWS: [&str; 8] = [
     "azertyuiop",
     "qsdfghjklm",
     "wxcvbn",
+    "!@#$%^&*()",
 ];
 
 fn known() -> &'static (std::collections::HashSet<&'static str>, usize) {
@@ -345,6 +346,18 @@ pub fn estimate(password: &str) -> (f64, &'static str) {
         .iter()
         .map(|&c| substituted(c).unwrap_or_else(|| c.to_lowercase().next().unwrap_or(c)))
         .collect();
+    if let Some(unit) = (1..=8.min(chars.len() / 2)).find(|&n| {
+        chars
+            .iter()
+            .enumerate()
+            .all(|(i, c)| *c == chars[i % n])
+    }) {
+        let bits = estimate(&chars[..unit].iter().collect::<String>()).0;
+        return (
+            bits + (chars.len() / unit) as f64,
+            "dates and sequences are guessed first",
+        );
+    }
     let (known, longest) = known();
     let longest = *longest;
     let (mut bits, mut word, mut pattern) = (0.0, false, false);
@@ -360,16 +373,6 @@ pub fn estimate(password: &str) -> (f64, &'static str) {
                 + part.iter().any(|&c| substituted(c).is_some()) as u8 as f64;
             word = true;
             at += n;
-            continue;
-        }
-        let letters = t[at..].iter().take_while(|c| c.is_alphabetic()).count();
-        if letters >= 4 {
-            let part = &chars[at..at + letters];
-            bits += 18.0
-                + part.iter().any(char::is_ascii_uppercase) as u8 as f64
-                + part.iter().any(|&c| substituted(c).is_some()) as u8 as f64;
-            word = true;
-            at += letters;
             continue;
         }
         if chars.len() - at >= 4 {
@@ -390,11 +393,24 @@ pub fn estimate(password: &str) -> (f64, &'static str) {
             at += run;
             continue;
         }
-        let same = chars[at..].iter().take_while(|&&c| c == chars[at]).count();
+        let same = chars[at..]
+            .iter()
+            .take_while(|c| c.to_lowercase().eq(chars[at].to_lowercase()))
+            .count();
         if same >= 3 {
             bits += per + 1.0;
             pattern = true;
             at += same;
+            continue;
+        }
+        let letters = t[at..].iter().take_while(|c| c.is_alphabetic()).count();
+        if letters >= 4 && chars[at..at + letters].iter().any(|c| c.is_alphabetic()) {
+            let part = &chars[at..at + letters];
+            bits += 18.0
+                + part.iter().any(char::is_ascii_uppercase) as u8 as f64
+                + part.iter().any(|&c| substituted(c).is_some()) as u8 as f64;
+            word = true;
+            at += letters;
             continue;
         }
         bits += per;
@@ -644,6 +660,17 @@ mod tests {
         }
         assert_eq!(level(estimate("kQ7#vX2m").0), "good");
         assert_eq!(level(estimate("kQ7#vX2m!R").0), "strong");
+        for weak in [
+            "Password!@#1",
+            "0000#1111A",
+            "Qwer-Asdf-Zxcv1",
+            "Aaaa#Aaaa1",
+            "A2#A2#A2#",
+            "A2#A2#A2#A2#",
+            "!@#$%^&*1A",
+        ] {
+            assert_eq!(level(estimate(weak).0), "weak", "{weak}");
+        }
         for weak in ["Marseille13!", "Tr0ub4dor&3"] {
             assert_eq!(level(estimate(weak).0), "weak", "{weak}");
             assert_eq!(estimate(weak).1, "common words are guessed first");
@@ -656,10 +683,11 @@ mod tests {
         );
         assert_eq!(estimate("kQ7#").1, "add characters");
         assert_eq!(estimate("2026").0, 8.0);
-        assert_eq!(estimate("qwer").0, 18.0);
+        assert_eq!(estimate("qwer").0, 6.0);
         assert_eq!(estimate("4321").0, 6.0);
-        assert_eq!(estimate("zzzz").0, 18.0);
-        assert_eq!(estimate("zzz").0, 26f64.log2() + 1.0);
+        assert_eq!(estimate("zzzz").0, 26f64.log2() + 4.0);
+        assert_eq!(estimate("zzz").0, 26f64.log2() + 3.0);
+        assert_eq!(estimate("zzz#").0, 2.0 * 59f64.log2() + 1.0);
         assert_eq!(estimate("B@salt").0, 15.0);
         let none = crate::session::Level::None;
         assert_eq!(
