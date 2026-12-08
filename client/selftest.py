@@ -400,6 +400,33 @@ if __name__ == "__main__":
         with patch.object(wallet, "read_password", return_value=b"A1!" + b"x" * 1022), patch("builtins.print"), \
                 patch.object(wallet, "decrypt_key", side_effect=AssertionError("scrypt ran")):
             assert refused(lambda: wallet.decrypt_command(stdin_args, profile, path)) == "Wrong password. Nothing was changed."
+        no_scrypt = patch.object(wallet.hashlib, "scrypt", side_effect=AssertionError("derived without need"))
+        for data, command, problem in ((encoded(flipped, False)[:-1] + b"x\n", wallet.encrypt_command, wallet.DAMAGED),
+                                       (encoded(flipped, False)[:-1] + b"x\n", wallet.decrypt_command, wallet.DAMAGED),
+                                       (b"[1,2,3]", wallet.decrypt_command, wallet.NOT_A_KEY),
+                                       (plain, wallet.decrypt_command, "This wallet key is not encrypted.")):
+            os.unlink(path)
+            with open(os.open(path, os.O_WRONLY | os.O_CREAT, 0o600), "wb") as file:
+                file.write(data)
+            with no_scrypt, patch("builtins.print"):
+                assert refused(lambda: command(stdin_args, profile, path)) == problem
+        os.link(path, path + ".copy")
+        with no_scrypt, patch("builtins.print"):
+            assert refused(lambda: wallet.encrypt_command(stdin_args, profile, path)) == (
+                "This wallet key file has a second name. Remove the copy you do not need, then encrypt.")
+        for argv, problem in (([], "--password-stdin needs --encrypt with new."), (["--password-stdin=s3cret!"],
+                              "--password-stdin takes no value: the password is read from standard input.")):
+            errors = io.StringIO()
+            argv = ["--local", "new", "--key", os.path.join(folder, "new.pem"), "--password-stdin"] + argv
+            with patch.object(wallet.sys, "stderr", errors):
+                try:
+                    wallet.main(argv)
+                except SystemExit:
+                    pass
+                else:
+                    raise AssertionError("accepted --password-stdin misuse")
+            assert problem in errors.getvalue() and "s3cret" not in errors.getvalue()
+            assert not os.path.lexists(os.path.join(folder, "new.pem"))
     executable = os.environ.get("BASALT_SELFTEST_CLIENT")
     if executable:
         if not os.access(executable, os.X_OK):

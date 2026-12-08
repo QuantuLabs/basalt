@@ -51,7 +51,8 @@ PRIVATE_KEY_HEADER = bytes.fromhex("3052020100300b0609608648016503040314") + b"\
 
 
 def is_encrypted(pem):
-    return b"BASALT ENCRYPTED WALLET" in pem
+    begin = b"-----BEGIN BASALT ENCRYPTED WALLET-----"
+    return pem.startswith(begin) and pem[len(begin):len(begin) + 1] in (b"", b"\r", b"\n")
 
 
 def sealed_body(pem):
@@ -261,6 +262,7 @@ def key_lock(path):
     import fcntl
     if not os.path.lexists(path):
         read_key(path)
+    guarded_folder(path)
     fd = os.open(beside_key(path, ".lock"), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -273,12 +275,17 @@ def key_lock(path):
     return fd
 
 
-def replace_key(path, data, check):
+def guarded_folder(path):
     folder = os.path.dirname(path) or "."
     info = os.lstat(folder)
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022:
         raise ValueError(f"{folder} must be a folder you own that other users cannot change. "
                          f"Fix it with: chmod go-w {folder}")
+    return folder
+
+
+def replace_key(path, data, check):
+    folder = guarded_folder(path)
     pending = beside_key(path, ".pending")
     try:
         fd = os.open(pending, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
@@ -309,9 +316,13 @@ def encrypt_command(args, profile, key_path):
     lock = key_lock(key_path)
     try:
         pem = read_key(key_path)
+        key = public_key(pem)
         if is_encrypted(pem):
             raise ValueError("This wallet key is already encrypted.")
-        address = vault_address(public_key(pem), profile.domain, profile.program)
+        if os.lstat(key_path).st_nlink > 1:
+            raise ValueError("This wallet key file has a second name. "
+                             "Remove the copy you do not need, then encrypt.")
+        address = vault_address(key, profile.domain, profile.program)
         print(f"Wallet {address}")
         print("A forgotten password cannot be recovered: the funds are lost.")
         print("8 characters or more, with a capital, a digit and a symbol.")
@@ -333,9 +344,10 @@ def decrypt_command(args, profile, key_path):
     lock = key_lock(key_path)
     try:
         pem = read_key(key_path)
+        key = public_key(pem)
         if not is_encrypted(pem):
             raise ValueError("This wallet key is not encrypted.")
-        print(f"Wallet {vault_address(public_key(pem), profile.domain, profile.program)}")
+        print(f"Wallet {vault_address(key, profile.domain, profile.program)}")
         try:
             plain = open_key(args, pem, "Password: ")
         except ValueError as error:
@@ -1282,6 +1294,8 @@ def run(args, profile, key_path, fee_path):
     if args.command in ("new", "address"):
         print(network_label + "\n", file=sys.stderr)
     if args.command == "new":
+        if getattr(args, "password_stdin", False) and not args.encrypt:
+            raise ValueError("--password-stdin needs --encrypt with new.")
         return new(args, profile, key_path, fee_path)
     if args.command == "keygen":
         print(json.dumps({"public_key": create_key(key_path).hex()}))
@@ -1405,6 +1419,8 @@ def run(args, profile, key_path, fee_path):
 
 def main(argv=None):
     parser = command_parser()
+    if any(a.startswith("--password-stdin=") for a in (sys.argv[1:] if argv is None else argv)):
+        parser.error("--password-stdin takes no value: the password is read from standard input.")
     args = parser.parse_args(argv)
     args.local = getattr(args, "local", False)
     verbose = getattr(args, "verbose", False)
