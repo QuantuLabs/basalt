@@ -1111,7 +1111,11 @@ pub fn wallet_row(
     };
     let sealed = if encrypted { "   encrypted" } else { "" };
     let mark = if current { "   current" } else { "" };
-    entry(&number.to_string(), &format!("{shown}{sealed}{mark}"), level)
+    entry(
+        &number.to_string(),
+        &format!("{shown}{sealed}{mark}"),
+        level,
+    )
 }
 
 fn words(items: &[&str]) -> Vec<String> {
@@ -2024,7 +2028,11 @@ impl Session {
                         "  {}{}{}",
                         paint(&format!("{:<13}", "Wallet key"), "2", self.styled),
                         tilde(&path),
-                        if password.is_some() { "   encrypted" } else { "" }
+                        if password.is_some() {
+                            "   encrypted"
+                        } else {
+                            ""
+                        }
                     );
                     println!(
                         "  Copy this file to a safe place now. Nobody can restore it for you."

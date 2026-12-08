@@ -537,18 +537,18 @@ pub fn replace_key(
     pending_name.push(name);
     pending_name.push(".pending");
     let pending = directory.join(pending_name);
-    let mut file = match private_file(OpenOptions::new().write(true).create_new(true)).open(&pending)
-    {
-        Ok(file) => file,
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-            return Err(invalid(format!(
-                "{INTERRUPTED}\n{}\n{}",
-                shown_path(path),
-                shown_path(&pending)
-            )))
-        }
-        Err(e) => return Err(os(e)),
-    };
+    let mut file =
+        match private_file(OpenOptions::new().write(true).create_new(true)).open(&pending) {
+            Ok(file) => file,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                return Err(invalid(format!(
+                    "{INTERRUPTED}\n{}\n{}",
+                    shown_path(path),
+                    shown_path(&pending)
+                )))
+            }
+            Err(e) => return Err(os(e)),
+        };
     let result = (|| {
         #[cfg(windows)]
         if !restrict(&pending, false) {
