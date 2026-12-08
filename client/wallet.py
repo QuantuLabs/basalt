@@ -58,19 +58,20 @@ def sealed_body(pem):
         raise ValueError(DAMAGED)
     text = pem.replace(b"\r\n", b"\n") if b"\r" in pem else pem
     lines = (text[:-1] if text.endswith(b"\n") else text).split(b"\n")
-    if (b"\r" in text or len(lines) != 6 or lines[0] != SEALED_BEGIN or lines[5] != SEALED_END
-            or [len(line) for line in lines[1:5]] != [64, 64, 64, 16]):
+    if b"\r" in text or len(lines) < 3 or lines[0] != SEALED_BEGIN or lines[-1] != SEALED_END:
         raise ValueError(DAMAGED)
-    joined = b"".join(lines[1:5])
+    joined = b"".join(lines[1:-1])
     try:
-        body = base64.b64decode(joined, validate=True)
+        body = base64.b64decode(joined + b"=" * (-len(joined) % 4), validate=True)
     except ValueError:
         raise ValueError(DAMAGED) from None
-    if (len(body) != 156 or base64.b64encode(body).rstrip(b"=") != joined
-            or body[:8] != b"BASALTKF" or hashlib.sha256(body[:140]).digest()[:16] != body[140:]):
+    if base64.b64encode(body).rstrip(b"=") != joined or len(body) < 12 or body[:8] != b"BASALTKF":
         raise ValueError(DAMAGED)
     if body[8:12] != b"\x01\x01\x00\x00":
         raise ValueError(NEWER)
+    if ([len(line) for line in lines[1:-1]] != [64, 64, 64, 16] or len(body) != 156
+            or hashlib.sha256(body[:140]).digest()[:16] != body[140:]):
+        raise ValueError(DAMAGED)
     if not any(body[44:76]):
         raise ValueError(DAMAGED)
     return body

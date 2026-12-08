@@ -150,22 +150,25 @@ fn sealed_body(pem: &[u8]) -> Result<[u8; SEALED_BYTES], Error> {
     };
     let text = text.strip_suffix('\n').unwrap_or(&text);
     let lines: Vec<&str> = text.split('\n').collect();
-    if lines.len() != 6
-        || lines[0] != SEALED_BEGIN
-        || lines[5] != SEALED_END
-        || lines[1..5].iter().map(|l| l.len()).ne([64, 64, 64, 16])
-    {
+    if lines.len() < 3 || lines[0] != SEALED_BEGIN || lines[lines.len() - 1] != SEALED_END {
         return Err(damaged());
     }
+    let middle = &lines[1..lines.len() - 1];
     let body = base64::engine::general_purpose::STANDARD_NO_PAD
-        .decode(lines[1..5].concat())
+        .decode(middle.concat())
         .map_err(|_| damaged())?;
-    let body: [u8; SEALED_BYTES] = body.try_into().map_err(|_| damaged())?;
-    if &body[..8] != b"BASALTKF" || checksum(&body[..140]) != body[140..] {
+    if body.len() < 12 || &body[..8] != b"BASALTKF" {
         return Err(damaged());
     }
     if body[8..12] != [1, 1, 0, 0] {
         return Err(invalid(NEWER));
+    }
+    if middle.iter().map(|l| l.len()).ne([64, 64, 64, 16]) {
+        return Err(damaged());
+    }
+    let body: [u8; SEALED_BYTES] = body.try_into().map_err(|_| damaged())?;
+    if checksum(&body[..140]) != body[140..] {
+        return Err(damaged());
     }
     if body[44..76] == [0; 32] {
         return Err(damaged());
@@ -782,6 +785,12 @@ mod tests {
         let mut newer = body;
         newer[9] = 2;
         assert_eq!(text(decrypt_key(&rebuilt(newer), P2)), NEWER);
+        assert_eq!(text(public_key(&encoded(newer))), NEWER);
+        let mut later = b"BASALTKF\x02\x01\0\0".to_vec();
+        later.resize(100, 7);
+        let later = base64::engine::general_purpose::STANDARD_NO_PAD.encode(later);
+        let later = file(&format!("{}\n{}\n", &later[..64], &later[64..]));
+        assert_eq!(text(decrypt_key(&later, P2)), NEWER);
         let mut wrong_root = key();
         wrong_root[63] ^= 1;
         let sealed = seal(&wrong_root, P2, &salt(0x20));

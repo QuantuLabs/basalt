@@ -346,6 +346,8 @@ if __name__ == "__main__":
     with patch.object(wallet.hashlib, "scrypt", side_effect=AssertionError("derived without need")):
         assert refused(lambda: wallet.decrypt_key(encoded(flipped, False), p2)) == wallet.DAMAGED
         assert refused(lambda: wallet.decrypt_key(encoded(body[:9] + b"\x02" + body[10:]), p2)) == wallet.NEWER
+        assert refused(lambda: wallet.decrypt_key(encoded(body[:9] + b"\x02" + body[10:], False), p2)) == wallet.NEWER
+        assert refused(lambda: wallet.decrypt_key(encoded(b"BASALTKF\x02\x01\x00\x00" + bytes(88), False), p2)) == wallet.NEWER
     assert refused(lambda: wallet.decrypt_key(encoded(flipped), p2)) == wallet.WRONG_PASSWORD
     assert refused(lambda: wallet.decrypt_key(v2, p2.replace(b"\xc3\xa9", b"e\xcc\x81"))) == wallet.WRONG_PASSWORD
     assert refused(lambda: wallet.decrypt_key(v2, b"wrong")) == wallet.WRONG_PASSWORD
