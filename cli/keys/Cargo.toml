@@ -11,6 +11,8 @@ base64 = "=0.22.1"
 ed25519-dalek = { version = "=2.2.0" }
 fips205 = { version = "=0.5.0", default-features = false, features = ["slh-dsa-sha2-128s", "default-rng"] }
 getrandom = "0.2"
+hmac = "=0.12.1"
+scrypt = { version = "=0.11.0", default-features = false }
 serde_json = "1"
 sha2 = "0.10"
 zeroize = "1"

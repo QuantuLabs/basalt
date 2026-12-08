@@ -6,6 +6,7 @@ use base64::Engine;
 use ed25519_dalek::{Signer as _, SigningKey};
 use fips205::slh_dsa_sha2_128s::{PrivateKey, KG};
 use fips205::traits::{KeyGen, SerDes, Signer};
+use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
@@ -58,7 +59,7 @@ fn random<const N: usize>() -> Result<Zeroizing<[u8; N]>, Error> {
 
 fn private_bytes(pem: &[u8]) -> Result<Zeroizing<[u8; 64]>, Error> {
     let failed = || invalid(NOT_A_KEY);
-    if pem.len() > KEY_FILE_BYTES {
+    if pem.len() > KEY_FILE_BYTES || is_encrypted(pem) {
         return Err(failed());
     }
     let text = std::str::from_utf8(pem).map_err(|_| failed())?.trim();
@@ -100,8 +101,166 @@ fn private_pem(key: &[u8; 64]) -> Zeroizing<Vec<u8>> {
     pem
 }
 
-/// Public key stored in a wallet key PEM, after checking it matches the secret half.
+/// Text of the refusal of a damaged encrypted wallet key file.
+pub const DAMAGED: &str = "This wallet key file is damaged. Restore it from your copy.";
+/// Text of the refusal of an encrypted wallet key file of a later format.
+pub const NEWER: &str = "This wallet key needs a newer basalt.";
+/// Text of the refusal of a wrong password.
+pub const WRONG_PASSWORD: &str = "Wrong password.";
+
+const SEALED_LABEL: &str = "BASALT ENCRYPTED WALLET";
+const SEALED_BEGIN: &str = "-----BEGIN BASALT ENCRYPTED WALLET-----";
+const SEALED_END: &str = "-----END BASALT ENCRYPTED WALLET-----";
+const SEALED_BYTES: usize = 156;
+const SEALED_FILE_BYTES: usize = 512;
+
+/// True when a key file carries the encrypted wallet label.
+pub fn is_encrypted(pem: &[u8]) -> bool {
+    pem.windows(SEALED_LABEL.len())
+        .any(|w| w == SEALED_LABEL.as_bytes())
+}
+
+fn hmac(key: &[u8], parts: &[&[u8]]) -> Hmac<Sha256> {
+    let mut mac = Hmac::<Sha256>::new_from_slice(key).unwrap();
+    for part in parts {
+        mac.update(part);
+    }
+    mac
+}
+
+fn checksum(body: &[u8]) -> [u8; 16] {
+    Sha256::digest(body)[..16].try_into().unwrap()
+}
+
+/// Body of an encrypted wallet key file after the password-free checks.
+fn sealed_body(pem: &[u8]) -> Result<[u8; SEALED_BYTES], Error> {
+    let damaged = || invalid(DAMAGED);
+    if pem.len() > SEALED_FILE_BYTES {
+        return Err(damaged());
+    }
+    let text = std::str::from_utf8(pem).map_err(|_| damaged())?;
+    let text = if text.contains('\r') {
+        let lf = text.replace("\r\n", "\n");
+        if lf.contains('\r') {
+            return Err(damaged());
+        }
+        lf
+    } else {
+        text.to_string()
+    };
+    let text = text.strip_suffix('\n').unwrap_or(&text);
+    let lines: Vec<&str> = text.split('\n').collect();
+    if lines.len() != 6
+        || lines[0] != SEALED_BEGIN
+        || lines[5] != SEALED_END
+        || lines[1..5].iter().map(|l| l.len()).ne([64, 64, 64, 16])
+    {
+        return Err(damaged());
+    }
+    let body = base64::engine::general_purpose::STANDARD_NO_PAD
+        .decode(lines[1..5].concat())
+        .map_err(|_| damaged())?;
+    let body: [u8; SEALED_BYTES] = body.try_into().map_err(|_| damaged())?;
+    if &body[..8] != b"BASALTKF" || checksum(&body[..140]) != body[140..] {
+        return Err(damaged());
+    }
+    if body[8..12] != [1, 1, 0, 0] {
+        return Err(invalid(NEWER));
+    }
+    if body[44..76] == [0; 32] {
+        return Err(damaged());
+    }
+    Ok(body)
+}
+
+fn scrypt_key(password: &[u8], salt: &[u8]) -> Zeroizing<[u8; 32]> {
+    let mut seasoned = b"Basalt/wallet/v1/scrypt\0".to_vec();
+    seasoned.extend_from_slice(salt);
+    let mut key = Zeroizing::new([0u8; 32]);
+    let params = scrypt::Params::new(18, 8, 2, 32).unwrap();
+    scrypt::scrypt(password, &seasoned, &params, key.as_mut()).unwrap();
+    key
+}
+
+fn derived(k: &[u8], label: &[u8], head: &[u8]) -> Zeroizing<[u8; 32]> {
+    Zeroizing::new(
+        hmac(k, &[label, b"\0", head, b"\x01"])
+            .finalize()
+            .into_bytes()
+            .into(),
+    )
+}
+
+/// Encrypted wallet key file of the 64 key bytes, with this password and salt.
+fn seal(key: &[u8; 64], password: &[u8], salt: &[u8; 32]) -> Zeroizing<Vec<u8>> {
+    let mut body = [0u8; SEALED_BYTES];
+    body[..12].copy_from_slice(b"BASALTKF\x01\x01\0\0");
+    body[12..44].copy_from_slice(salt);
+    body[44..76].copy_from_slice(&key[32..]);
+    let k = scrypt_key(password, salt);
+    let pad = derived(&*k, b"Basalt/wallet/v1/pad", &body[..76]);
+    let m = derived(&*k, b"Basalt/wallet/v1/mac", &body[..76]);
+    for i in 0..32 {
+        body[76 + i] = key[i] ^ pad[i];
+    }
+    let tag = hmac(&*m, &[&body[..108]]).finalize().into_bytes();
+    body[108..140].copy_from_slice(&tag);
+    let sum = checksum(&body[..140]);
+    body[140..].copy_from_slice(&sum);
+    let text = base64::engine::general_purpose::STANDARD_NO_PAD.encode(body);
+    let mut pem = Zeroizing::new(Vec::with_capacity(320));
+    pem.extend_from_slice(SEALED_BEGIN.as_bytes());
+    pem.push(b'\n');
+    for line in text.as_bytes().chunks(64) {
+        pem.extend_from_slice(line);
+        pem.push(b'\n');
+    }
+    pem.extend_from_slice(SEALED_END.as_bytes());
+    pem.push(b'\n');
+    pem
+}
+
+/// Encrypted wallet key file of an unencrypted wallet key PEM, with a fresh salt.
+pub fn encrypt_key(pem: &[u8], password: &[u8]) -> Result<Zeroizing<Vec<u8>>, Error> {
+    let salt = random::<32>()?;
+    encrypt_key_with_test_salt(pem, password, &salt)
+}
+
+/// Encrypted wallet key file with a given salt, for the test vectors only.
+#[doc(hidden)]
+pub fn encrypt_key_with_test_salt(
+    pem: &[u8],
+    password: &[u8],
+    salt: &[u8; 32],
+) -> Result<Zeroizing<Vec<u8>>, Error> {
+    private_key(pem)?;
+    Ok(seal(&*private_bytes(pem)?, password, salt))
+}
+
+/// Unencrypted wallet key PEM of an encrypted wallet key file opened with its password.
+pub fn decrypt_key(pem: &[u8], password: &[u8]) -> Result<Zeroizing<Vec<u8>>, Error> {
+    let body = sealed_body(pem)?;
+    let k = scrypt_key(password, &body[12..44]);
+    let m = derived(&*k, b"Basalt/wallet/v1/mac", &body[..76]);
+    hmac(&*m, &[&body[..108]])
+        .verify_slice(&body[108..140])
+        .map_err(|_| invalid(WRONG_PASSWORD))?;
+    let pad = derived(&*k, b"Basalt/wallet/v1/pad", &body[..76]);
+    let mut key = Zeroizing::new([0u8; 64]);
+    for i in 0..32 {
+        key[i] = body[76 + i] ^ pad[i];
+    }
+    key[32..].copy_from_slice(&body[44..76]);
+    let plain = private_pem(&key);
+    private_key(&plain).map_err(|_| invalid(DAMAGED))?;
+    Ok(plain)
+}
+
+/// Public key of a wallet key file; an unencrypted one must match its secret half.
 pub fn public_key(pem: &[u8]) -> Result<[u8; 32], Error> {
+    if is_encrypted(pem) {
+        return Ok(sealed_body(pem)?[44..76].try_into().unwrap());
+    }
     let key: [u8; 32] = private_bytes(pem)?[32..].try_into().unwrap();
     if key == [0; 32] {
         return Err(invalid("public key must be nonzero"));
@@ -557,6 +716,103 @@ pub fn fee_signature(key: &SigningKey, message: &[u8]) -> [u8; 64] {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    const V1: &str = "QkFTQUxUS0YBAQAAAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh9Q21fo\n8D8Ct8Zw5GEfB8jPPJHpPNPoWGMSM3Rl1ksgVr3xDfTkj2Nxz6QaDSFMaK29UCtE\nqdY/mZeHdYHk98arO6c0Z9FF5SGRElFMwCgHpVFjgTzi2G/tNPi5TerxOc5CTebr\n90GiEyv/o69n7Gl0\n";
+    const V2: &str = "QkFTQUxUS0YBAQAAICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj9Q21fo\n8D8Ct8Zw5GEfB8jPPJHpPNPoWGMSM3Rl1ksgVqsYUNsl0U/F6XEfW2cO8mb7b+LW\nqnZ0mK3oZ42ELpIaxxiE2bVH1/s5KU2RKKRVhQYubEaqnF3KJZ5oppARh9XwrRmK\nOgQ6HEblXaCuFaok\n";
+    const P2: &[u8] = b" Caf\xc3\xa9 wallet vector! ";
+
+    fn file(body: &str) -> Vec<u8> {
+        format!("{SEALED_BEGIN}\n{body}{SEALED_END}\n").into_bytes()
+    }
+
+    fn key() -> [u8; 64] {
+        hex::decode("1010a04fbdbbe331ef54e52b4e58bcb00a7334ac5998af386cd155d989d6246c50db57e8f03f02b7c670e4611f07c8cf3c91e93cd3e8586312337465d64b2056").unwrap().try_into().unwrap()
+    }
+
+    fn salt(first: u8) -> [u8; 32] {
+        core::array::from_fn(|i| first + i as u8)
+    }
+
+    fn rebuilt(mut body: [u8; SEALED_BYTES]) -> Vec<u8> {
+        let sum = checksum(&body[..140]);
+        body[140..].copy_from_slice(&sum);
+        encoded(body)
+    }
+
+    fn encoded(body: [u8; SEALED_BYTES]) -> Vec<u8> {
+        let text = base64::engine::general_purpose::STANDARD_NO_PAD.encode(body);
+        let lines: Vec<&str> = text
+            .as_bytes()
+            .chunks(64)
+            .map(|c| std::str::from_utf8(c).unwrap())
+            .collect();
+        file(&(lines.join("\n") + "\n"))
+    }
+
+    fn text(result: Result<impl Sized, Error>) -> String {
+        match result {
+            Err(Error::Invalid(text)) => text,
+            _ => panic!("expected a refusal"),
+        }
+    }
+
+    #[test]
+    fn vectors_rejections_and_fresh_salts() {
+        let plain = private_pem(&key());
+        let one = encrypt_key_with_test_salt(&plain, b"Basalt vector only!", &salt(0)).unwrap();
+        assert_eq!(*one, file(V1));
+        let two = encrypt_key_with_test_salt(&plain, P2, &salt(0x20)).unwrap();
+        assert_eq!(*two, file(V2));
+        assert_eq!(*decrypt_key(&one, b"Basalt vector only!").unwrap(), *plain);
+        assert_eq!(*decrypt_key(&two, P2).unwrap(), *plain);
+        assert!(is_encrypted(&two) && !is_encrypted(&plain));
+        assert_eq!(public_key(&two).unwrap(), key()[32..]);
+        assert!(private_key(&two).is_err());
+        let body = sealed_body(&two).unwrap();
+        let mut raw = body;
+        raw[76] ^= 1;
+        assert_eq!(text(public_key(&encoded(raw))), DAMAGED);
+        assert_eq!(text(decrypt_key(&encoded(raw), P2)), DAMAGED);
+        assert_eq!(text(decrypt_key(&rebuilt(raw), P2)), WRONG_PASSWORD);
+        assert_eq!(
+            text(decrypt_key(&two, b" Cafe\xcc\x81 wallet vector! ")),
+            WRONG_PASSWORD
+        );
+        let mut newer = body;
+        newer[9] = 2;
+        assert_eq!(text(decrypt_key(&rebuilt(newer), P2)), NEWER);
+        let mut wrong_root = key();
+        wrong_root[63] ^= 1;
+        let sealed = seal(&wrong_root, P2, &salt(0x20));
+        assert_eq!(public_key(&sealed).unwrap(), wrong_root[32..]);
+        assert_eq!(text(decrypt_key(&sealed, P2)), DAMAGED);
+        let crlf = String::from_utf8(two.to_vec())
+            .unwrap()
+            .replace('\n', "\r\n");
+        assert_eq!(public_key(crlf.as_bytes()).unwrap(), key()[32..]);
+        assert_eq!(public_key(&two[..two.len() - 1]).unwrap(), key()[32..]);
+        let mut long = two.to_vec();
+        long.resize(513, b'\n');
+        let mut spaced = two.to_vec();
+        spaced[50] = b' ';
+        let padded = file(&V2.replace("Faok\n", "Fao=\n"));
+        for bad in [
+            [&two[..], &two[..]].concat(),
+            [&two[..], b"x"].concat(),
+            spaced,
+            padded,
+            long,
+        ] {
+            assert_eq!(text(public_key(&bad)), DAMAGED);
+        }
+        assert_eq!(text(decrypt_key(&two, b"wrong")), WRONG_PASSWORD);
+        let one = encrypt_key(&plain, b"pw").unwrap();
+        let two = encrypt_key(&plain, b"pw").unwrap();
+        assert_ne!(*one, *two);
+        assert_eq!(*decrypt_key(&one, b"pw").unwrap(), *plain);
+    }
+
     #[test]
     fn the_sid_is_read_from_raw_whoami_output() {
         let out = b"\"PC\\Ren\xe9, J\x82 R\",\"S-1-5-21-1004336348-1177238915-682003330-1001\"\r\n";
