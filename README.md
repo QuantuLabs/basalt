@@ -153,7 +153,8 @@ stays under it, so a busy moment shows as a short wait.
   deposit of an interrupted send. Back it up too.
 - **A password can encrypt the wallet key file**: under **Wallets**, at
   creation, or with `basalt encrypt`. It is asked at every send and cannot be
-  recovered.
+  recovered. Basalt refuses a weak password and offers six random words, the
+  strongest choice.
 - In the wallet screen, **More → Back up your keys** shows both files and opens
   their folder.
 - **Each wallet** is a key file in `~/.basalt/wallets/`, chosen in the screen
