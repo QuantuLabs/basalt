@@ -1,12 +1,12 @@
 usage: basalt [-h] [--local] [--devnet] [--verbose] [--key PATH] [--fees PATH]
               [--network NAME] [--rpc URL]
-              {new,address,assets,keygen,send,reclaim,close-token,sign,plan,claim}
+              {new,address,assets,keygen,send,reclaim,close-token,sign,plan,claim,encrypt,decrypt}
               ...
 
 Create a Basalt address and manage its assets.
 
 positional arguments:
-  {new,address,assets,keygen,send,reclaim,close-token,sign,plan,claim}
+  {new,address,assets,keygen,send,reclaim,close-token,sign,plan,claim,encrypt,decrypt}
     new                 create your wallet
     address             show where to receive funds
     assets              show balances
@@ -17,6 +17,8 @@ positional arguments:
     sign                sign a specific SOL payment offline
     plan                install or cancel an ordered payment plan
     claim               send the next payment in an installed plan
+    encrypt             encrypt the wallet key with a password
+    decrypt             remove the password of the wallet key
 
 options:
   -h, --help            show this help message and exit

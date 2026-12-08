@@ -82,6 +82,8 @@ pub struct Wallet {
     pub profile: basalt_net::Profile,
     /// True when the network chosen last has not been read yet: no address is shown.
     pub unread: bool,
+    /// True when the wallet key file is encrypted.
+    pub encrypted: bool,
 }
 
 impl Wallet {
@@ -101,6 +103,7 @@ impl Wallet {
             notice: None,
             profile,
             unread: true,
+            encrypted: false,
         }
     }
 
@@ -671,6 +674,9 @@ pub fn screen(wallet: &Wallet, right: &str, styled: Level, first: bool) -> Strin
         out += &format!("{STALE}\n");
     }
     out += &format!("  {}{}\n", label("Wallet"), wallet.address);
+    if wallet.encrypted {
+        out += &format!("  {}encrypted\n", label("Key"));
+    }
     out += &format!("  {}{}\n", label("SOL"), sol(wallet.sol));
     let (start, end) = page_range(wallet.tokens.len(), wallet.page);
     let shorts = short_labels(&wallet.tokens);
@@ -1092,7 +1098,7 @@ pub fn wallet_row(
     number: usize,
     path: &std::path::Path,
     address: &Result<String, String>,
-    current: bool,
+    (encrypted, current): (bool, bool),
     level: Level,
 ) -> String {
     let shown = match address {
@@ -1103,8 +1109,9 @@ pub fn wallet_row(
             text.lines().next().unwrap_or_default()
         ),
     };
+    let sealed = if encrypted { "   encrypted" } else { "" };
     let mark = if current { "   current" } else { "" };
-    entry(&number.to_string(), &format!("{shown}{mark}"), level)
+    entry(&number.to_string(), &format!("{shown}{sealed}{mark}"), level)
 }
 
 fn words(items: &[&str]) -> Vec<String> {
@@ -1271,7 +1278,9 @@ impl Session {
 
     /// The key paths, the folder line and the choice to open the folder.
     fn backup(&mut self, key: &std::path::Path, fees: &std::path::Path) {
-        print!("{}", keys_block(&tilde(key), &tilde(fees), self.styled));
+        let sealed = basalt_keys::read_key(key).is_ok_and(|pem| basalt_keys::is_encrypted(&pem));
+        let shown = tilde(key) + if sealed { "   encrypted" } else { "" };
+        print!("{}", keys_block(&shown, &tilde(fees), self.styled));
         let folder = crate::state_folder(key);
         let label = paint(&format!("{:<9}", "Folder"), "2", self.styled);
         println!("\n  {label}{}", folder.display());
@@ -1510,7 +1519,8 @@ impl Session {
     fn wallet(&self, page: usize) -> Result<Wallet, Fail> {
         let (key_path, fee_path) = self.paths("assets")?;
         let profile = self.profile()?;
-        let (_, key, address) = crate::commands::wallet_key(&key_path, &profile)?;
+        let (pem, key, address) = crate::commands::wallet_key(&key_path, &profile)?;
+        let encrypted = basalt_keys::is_encrypted(&pem);
         let (rpc, program) = basalt_net::open(&profile)?;
         let notice = crate::commands::send_notice(&profile)?;
         let vault = basalt_flow::vault_state(&rpc, &program, &profile.domain, &key, &address)?;
@@ -1546,6 +1556,7 @@ impl Session {
             notice,
             profile,
             unread: false,
+            encrypted,
             address: address.to_string(),
             sol: balance["spendable_lamports"].as_u64().unwrap_or(0),
             tokens: listing.tokens,
@@ -1855,20 +1866,34 @@ impl Session {
         self.title(WALLETS);
         let mut text = String::new();
         let mut readable = Vec::new();
+        let mut sealed = Vec::new();
         for (at, path) in list.iter().enumerate() {
-            let address = crate::commands::wallet_key(path, &profile)
-                .map(|(_, _, a)| a.to_string())
-                .map_err(|f| f.text);
+            let key = crate::commands::wallet_key(path, &profile);
+            let encrypted = key
+                .as_ref()
+                .is_ok_and(|(pem, _, _)| basalt_keys::is_encrypted(pem));
+            let address = key.map(|(_, _, a)| a.to_string()).map_err(|f| f.text);
             readable.push(address.is_ok());
+            sealed.push(encrypted);
             let here = current.as_ref().is_some_and(|c| crate::same_entry(c, path));
-            text += &wallet_row(at + 1, path, &address, here, self.styled);
+            text += &wallet_row(at + 1, path, &address, (encrypted, here), self.styled);
         }
+        let plain: Vec<usize> = (0..list.len())
+            .filter(|&at| readable[at] && !sealed[at])
+            .collect();
+        let locked: Vec<usize> = (0..list.len()).filter(|&at| sealed[at]).collect();
         if more {
             text += &format!(
                 "\n{}{}",
                 entry("n", "Create a new wallet", self.styled),
                 entry("i", "Import a wallet key from a backup", self.styled)
             );
+            if !plain.is_empty() {
+                text += &entry("e", "Encrypt a wallet key", self.styled);
+            }
+            if !locked.is_empty() {
+                text += &entry("d", "Decrypt a wallet key", self.styled);
+            }
         }
         if !more && !readable.contains(&true) {
             print!("{text}");
@@ -1886,6 +1911,8 @@ impl Session {
             }
             let chosen = self.ask_with(PICK, |l| match l.to_lowercase().as_str() {
                 "n" | "i" if more => Ok(l.to_lowercase()),
+                "e" if more && !plain.is_empty() => Ok("e".to_string()),
+                "d" if more && !locked.is_empty() => Ok("d".to_string()),
                 l if !more && choice(l, false) == Choice::Quit => Ok("q".to_string()),
                 _ => match pick(l, list.len()) {
                     Some(at) if readable[at] => Ok(at.to_string()),
@@ -1902,11 +1929,72 @@ impl Session {
             if chosen == "q" {
                 return Err(0);
             }
+            if chosen == "e" || chosen == "d" {
+                let encrypt = chosen == "e";
+                self.change_key(&list, if encrypt { &plain } else { &locked }, encrypt);
+                return self.wallets(more);
+            }
             let Ok(at) = chosen.parse::<usize>() else {
                 return self.add_wallet(chosen == "n").map(|_| true).ok_or(0);
             };
             self.select(&list[at]);
             return Ok(false);
+        }
+    }
+
+    /// Encrypts, or decrypts when `encrypt` is false, one of these wallet keys, asking which when several can be.
+    fn change_key(&mut self, list: &[std::path::PathBuf], candidates: &[usize], encrypt: bool) {
+        self.title(if encrypt {
+            "Encrypt a wallet key"
+        } else {
+            "Decrypt a wallet key"
+        });
+        let at = if candidates.len() == 1 {
+            candidates[0]
+        } else {
+            let prompt = "  Wallet number > ";
+            let Some(at) = self.ask(prompt, NOT_CHOICE, |l| {
+                pick(l, list.len()).filter(|at| candidates.contains(at))
+            }) else {
+                return;
+            };
+            println!();
+            at
+        };
+        let Ok(profile) = self.profile() else {
+            return;
+        };
+        crate::indent(true);
+        let result = if encrypt {
+            crate::commands::encrypt(&list[at], &profile)
+        } else {
+            crate::commands::decrypt(&list[at], &profile)
+        };
+        match result {
+            Err(f) if f.text == "Cancelled." => println!("Cancelled. Nothing was changed."),
+            Err(f) => show_error(&f),
+            Ok(_) => {}
+        }
+        crate::indent(false);
+    }
+
+    /// Asks whether a new key is encrypted and its password: `Some(None)` for no, `None` when cancelled.
+    fn new_key_password(&mut self) -> Option<Option<zeroize::Zeroizing<String>>> {
+        let answer = self.read(&self.prompt("Encrypt its key with a password? [Y/n] "))?;
+        if matches!(answer.to_lowercase().as_str(), "n" | "no") {
+            return Some(None);
+        }
+        println!();
+        crate::indent(true);
+        let password = crate::password::new_password();
+        crate::indent(false);
+        match password {
+            Ok(Some(password)) => Some(Some(password)),
+            Ok(None) => None,
+            Err(fail) => {
+                self.fail(&fail);
+                None
+            }
         }
     }
 
@@ -1916,8 +2004,13 @@ impl Session {
         let before = self.options.clone();
         self.options = with_key(&self.options, Some(&path));
         let done = if create {
+            println!();
+            let Some(password) = self.new_key_password() else {
+                self.options = before;
+                return Some(false);
+            };
             let made = self.paths("new").and_then(|(key, _)| {
-                crate::commands::create_key(&key)?;
+                crate::commands::create_key_with(&key, password.as_ref().map(|p| p.as_bytes()))?;
                 let profile = self.profile()?;
                 crate::commands::wallet_key(&key, &profile).map(|(_, _, a)| a)
             });
@@ -1928,9 +2021,10 @@ impl Session {
                         paint(&format!("{:<13}", "Wallet"), "2", self.styled)
                     );
                     println!(
-                        "  {}{}",
+                        "  {}{}{}",
                         paint(&format!("{:<13}", "Wallet key"), "2", self.styled),
-                        tilde(&path)
+                        tilde(&path),
+                        if password.is_some() { "   encrypted" } else { "" }
                     );
                     println!(
                         "  Copy this file to a safe place now. Nobody can restore it for you."
@@ -2159,12 +2253,17 @@ impl Session {
             }
             println!();
         }
+        println!();
+        let Some(password) = self.new_key_password() else {
+            self.pause(CLOSE);
+            return Ok(false);
+        };
         let (key, fees) = self.paths("new")?;
         if std::fs::symlink_metadata(&fees).is_err() {
             let payer = crate::commands::fresh_fee_key()?;
             basalt_keys::save_key(&fees, basalt_keys::fee_key_json(&payer).as_bytes())?;
         }
-        crate::commands::create_key(&key)?;
+        crate::commands::create_key_with(&key, password.as_ref().map(|p| p.as_bytes()))?;
         println!("\n  {READY}\n");
         self.backup(&key, &fees);
         Ok(!self.ended)
@@ -2362,6 +2461,7 @@ mod tests {
             stale: false,
             profile: basalt_net::devnet(),
             unread: false,
+            encrypted: false,
         }
     }
 
@@ -2733,21 +2833,30 @@ mod tests {
             words(&["--devnet", "--key", "/h/.basalt/wallets/wallet-2.pem"])
         );
         assert_eq!(
-            wallet_row(2, w, &Ok(A.into()), true, Level::None),
+            wallet_row(2, w, &Ok(A.into()), (false, true), Level::None),
             format!("  2  {A}   current\n")
+        );
+        assert_eq!(
+            wallet_row(2, w, &Ok(A.into()), (true, true), Level::None),
+            format!("  2  {A}   encrypted   current\n")
         );
         assert_eq!(
             wallet_row(
                 1,
                 w,
                 &Err("Could not open k.pem.\nmore".into()),
-                false,
+                (false, false),
                 Level::None
             ),
             "  1  wallet-2.pem  Could not open k.pem.\n"
         );
-        let text = screen(&wallet(0, vec![], 0), "devnet", Level::None, false);
+        let mut shown = wallet(0, vec![], 0);
+        let text = screen(&shown, "devnet", Level::None, false);
         assert!(text.contains(&format!("  Wallet    {A}\n")));
+        assert!(!text.contains("  Key       encrypted\n"));
+        shown.encrypted = true;
+        let text = screen(&shown, "devnet", Level::None, false);
+        assert!(text.contains(&format!("  Wallet    {A}\n  Key       encrypted\n")));
         assert!(text.contains("  4  More\n  5  Wallets\n"));
         assert_eq!(choice("5", false), Choice::Wallets);
     }

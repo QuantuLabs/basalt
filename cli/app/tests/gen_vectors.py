@@ -7,7 +7,7 @@ import subprocess
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
-COMMANDS = ["new", "address", "assets", "keygen", "send", "reclaim", "close-token", "sign", "plan", "claim"]
+COMMANDS = ["new", "address", "assets", "keygen", "send", "reclaim", "close-token", "sign", "plan", "claim", "encrypt", "decrypt"]
 A = "US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx"
 H = "00" * 32
 CASES = [

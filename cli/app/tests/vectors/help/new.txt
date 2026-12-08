@@ -1,8 +1,9 @@
 usage: basalt new [-h] [--local] [--devnet] [--verbose] [--key PATH]
                   [--fees PATH] [--network NAME] [--rpc URL]
+                  [--password-stdin] [--encrypt]
 
 options:
-  -h, --help      show this help message and exit
+  -h, --help        show this help message and exit
   --local
   --devnet
   --verbose
@@ -10,3 +11,5 @@ options:
   --fees PATH
   --network NAME
   --rpc URL
+  --password-stdin  read the password from the first line of standard input
+  --encrypt         encrypt the wallet key with a password

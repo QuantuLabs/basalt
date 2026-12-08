@@ -24,13 +24,13 @@ fn run(argv: &[String]) -> (String, String, i32) {
     )
 }
 
-const CLAIM_ROW: &str = "    claim               send the next payment in an installed plan\n";
+const LAST_ROW: &str = "    decrypt             remove the password of the wallet key\n";
 
 /// The Python help with the Rust-only `import` row.
 fn with_import(text: &str) -> String {
     text.replace(
-        CLAIM_ROW,
-        &format!("{CLAIM_ROW}    import              bring back a wallet key and a fee key from a backup\n"),
+        LAST_ROW,
+        &format!("{LAST_ROW}    import              bring back a wallet key and a fee key from a backup\n"),
     )
 }
 
@@ -57,7 +57,7 @@ fn help_texts_match_the_python_client() {
         );
         count += 1;
     }
-    assert_eq!(count, 11);
+    assert_eq!(count, 13);
     let (out, _, code) = run(&["import".into(), "-h".into()]);
     assert!(out.starts_with("usage: basalt import ") && code == 0);
 }
