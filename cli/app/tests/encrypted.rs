@@ -215,14 +215,26 @@ fn password_stdin_misuse_is_refused() {
     std::fs::create_dir_all(&dir).unwrap();
     let key = dir.join("k.pem");
     let key_text = key.to_str().unwrap();
-    let new = run(&dir, &["--local", "new", "--key", key_text, "--password-stdin"], Some(GOOD));
-    assert!(new.1.ends_with("\nError. --password-stdin needs --encrypt with new.\n"));
+    let new = run(
+        &dir,
+        &["--local", "new", "--key", key_text, "--password-stdin"],
+        Some(GOOD),
+    );
+    assert!(new
+        .1
+        .ends_with("\nError. --password-stdin needs --encrypt with new.\n"));
     assert!(new.2 != 0 && !key.exists());
-    let attached = ["--local", "encrypt", "--key", key_text, "--password-stdin=s3cret!"];
+    let attached = [
+        "--local",
+        "encrypt",
+        "--key",
+        key_text,
+        "--password-stdin=s3cret!",
+    ];
     let attached = run(&dir, &attached, None);
-    assert!(attached.1.contains(
-        "--password-stdin takes no value: the password is read from standard input."
-    ));
+    assert!(attached
+        .1
+        .contains("--password-stdin takes no value: the password is read from standard input."));
     assert!(attached.2 != 0 && !attached.0.contains("s3cret") && !attached.1.contains("s3cret"));
     std::fs::remove_dir_all(&dir).ok();
 }

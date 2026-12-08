@@ -2994,7 +2994,9 @@ mod tests {
         assert!(name_taken(&dir, "WALLET-2") && !name_taken(&dir, "dons"));
         let dons = dir.join("dons.pem");
         assert!(device_name("nul") && device_name("Com1") && !device_name("com10"));
-        let fail = session.move_wallet(&one, &dons, k2, Some(&one)).unwrap_err();
+        let fail = session
+            .move_wallet(&one, &dons, k2, Some(&one))
+            .unwrap_err();
         assert_eq!(fail.text, crate::commands::CHANGED);
         session.move_wallet(&one, &dons, k1, Some(&one)).unwrap();
         assert_eq!(std::fs::read(&dons).unwrap(), pem);
