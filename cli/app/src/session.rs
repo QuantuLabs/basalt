@@ -1985,7 +1985,7 @@ impl Session {
     /// Asks whether a new key is encrypted and its password: `Some(None)` for no, `None` when cancelled.
     fn new_key_password(&mut self) -> Option<Option<zeroize::Zeroizing<String>>> {
         let answer = self.read(&self.prompt("Encrypt its key with a password? [Y/n] "))?;
-        if matches!(answer.to_lowercase().as_str(), "n" | "no") {
+        if !encrypts(&answer, self.escaped)? {
             return Some(None);
         }
         println!();
@@ -2430,6 +2430,11 @@ pub fn run(options: Vec<String>) -> i32 {
         session.switched = false;
     }
     0
+}
+
+/// Whether the answer to the encryption question is yes; `None` for Esc, which goes back.
+fn encrypts(answer: &str, escaped: bool) -> Option<bool> {
+    (!escaped).then(|| !matches!(answer.to_lowercase().as_str(), "n" | "no"))
 }
 
 #[cfg(test)]
@@ -2967,6 +2972,9 @@ mod tests {
         );
         assert_eq!(used_request("Request 7 of this wallet was used while this send was in flight: it most likely completed."), Some(7));
         assert_eq!(used_request("Cancelled."), None);
+        assert_eq!(encrypts("", false), Some(true));
+        assert_eq!(encrypts("N", false), Some(false));
+        assert_eq!(encrypts("", true), None);
     }
 
     #[test]

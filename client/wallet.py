@@ -13,6 +13,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import unicodedata
 
 
 SCHEME = "SLH-DSA-SHA2-128s"
@@ -190,11 +191,24 @@ def read_password(args, prompt):
     if getattr(args, "password_stdin", False):
         if sys.stdin.isatty():
             raise ValueError("--password-stdin reads a password from a pipe, not a terminal.")
-        return sys.stdin.readline().rstrip("\n").removesuffix("\r").encode()
+        line = sys.stdin.buffer.readline(1027).removesuffix(b"\n").removesuffix(b"\r")
+        try:
+            text = line.decode() if len(line) <= 1024 else None
+        except UnicodeDecodeError:
+            text = None
+        if text is None or any(unicodedata.category(c) == "Cc" for c in text):
+            raise ValueError("This password cannot be used.")
+        return line
     if not sys.stdin.isatty():
         raise ValueError(NO_TERMINAL)
     import getpass
-    return getpass.getpass(prompt).encode()
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        try:
+            return getpass.getpass(prompt).encode()
+        except getpass.GetPassWarning:
+            raise ValueError("Could not hide your typing. Use another terminal, or pass --password-stdin.") from None
 
 
 def new_password(args):
@@ -204,7 +218,7 @@ def new_password(args):
         problem = ("This password is too long." if len(password) > 1024 else
                    "Use 8 characters or more." if len(text) < 8 else
                    None if (re.search(r"[A-Z]", text) and re.search(r"[0-9]", text) and re.search(r"[^A-Za-z0-9 ]", text)
-                            and text.isprintable()) else "A password needs a capital letter, a digit and a symbol.")
+                            and not any(unicodedata.category(c) == "Cc" for c in text)) else "A password needs a capital letter, a digit and a symbol.")
         if getattr(args, "password_stdin", False):
             if problem:
                 raise ValueError(problem)
@@ -218,7 +232,8 @@ def new_password(args):
 
 
 def open_key(args, pem, prompt="Wallet password: "):
-    for _ in range(1 if getattr(args, "password_stdin", False) else 3):
+    tries = 1 if getattr(args, "password_stdin", False) else 3
+    for left in range(tries - 1, -1, -1):
         password = read_password(args, prompt)
         if not password:
             raise ValueError("Cancelled.")
@@ -227,7 +242,8 @@ def open_key(args, pem, prompt="Wallet password: "):
         except ValueError as error:
             if str(error) != WRONG_PASSWORD:
                 raise
-        print(WRONG_PASSWORD, file=sys.stderr)
+        if left:
+            print(WRONG_PASSWORD, file=sys.stderr)
     raise ValueError(WRONG_PASSWORD)
 
 

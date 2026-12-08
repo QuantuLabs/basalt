@@ -3,6 +3,7 @@
 import argparse
 import base64
 import hashlib
+import io
 import os
 from unittest.mock import patch
 
@@ -366,6 +367,13 @@ if __name__ == "__main__":
             assert refused(lambda: wallet.new_password(stdin_args)) == problem
     with patch.object(wallet, "read_password", return_value=b"kQ7#vX2m!R"):
         assert wallet.new_password(stdin_args) == b"kQ7#vX2m!R"
+    for line in (b"\xff\xfe1Aa!\n", b"a\x07Bc1!xyz\n", b"A1!" + b"x" * 1022 + b"\n"):
+        piped = type("Stdin", (), {"buffer": io.BytesIO(line), "isatty": lambda self: False})()
+        with patch.object(wallet.sys, "stdin", piped):
+            assert refused(lambda: wallet.read_password(stdin_args, "")) == "This password cannot be used."
+    piped = type("Stdin", (), {"buffer": io.BytesIO(b" Caf\xc3\xa9 1!\r\n"), "isatty": lambda self: False})()
+    with patch.object(wallet.sys, "stdin", piped):
+        assert wallet.read_password(stdin_args, "") == b" Caf\xc3\xa9 1!"
     fresh = wallet.encrypt_key(plain, b"pw")
     assert fresh != wallet.encrypt_key(plain, b"pw") and wallet.decrypt_key(fresh, b"pw") == plain
     assert refused(lambda: wallet.encrypt_key(plain, b"pw", bytes(31))) == "expected a 32-byte salt"

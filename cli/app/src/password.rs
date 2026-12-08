@@ -1,6 +1,6 @@
 //! Passwords of encrypted wallet keys: hidden entry, the rule for a new one, its strength and six generated words.
 
-use crate::session::{terminal_input, test_session};
+use crate::session::terminal_input;
 use crate::{refuse, Fail};
 use basalt_base::Error;
 use std::io::{IsTerminal, Write};
@@ -64,34 +64,49 @@ fn stdin_line() -> Option<Zeroizing<String>> {
     ))
 }
 
+/// The password line of `--password-stdin`, refused when it is not UTF-8, holds a control character or is too long.
+fn stdin_password() -> Result<Zeroizing<String>, Fail> {
+    let line = stdin_line().unwrap_or_default();
+    if line.len() > LONGEST || line.chars().any(|c| c.is_control() || c == '\u{FFFD}') {
+        return refuse("This password cannot be used.");
+    }
+    Ok(line)
+}
+
 /// Reads one hidden field after `prompt`; `meter` shows the `Strength` line under it.
 pub fn hidden(prompt: &str, meter: bool) -> Entry {
-    let keyed = cfg!(unix) && std::io::stdin().is_terminal() && !test_session();
+    let meter = meter && std::io::stdout().is_terminal();
+    let keyed = cfg!(unix) && std::io::stdin().is_terminal();
     if keyed && meter {
         print!("\n");
         raw_write("\x1b[1A");
     }
-    print!("{prompt}");
-    std::io::stdout().flush().ok();
     #[cfg(unix)]
     if keyed {
-        if let Some(entry) = keyed_entry(meter) {
+        if let Some(entry) = keyed_entry(prompt, meter) {
             print!("{}", if meter { "\n\n" } else { "\n" });
             return entry;
         }
-        print!("\n");
+        print!("{prompt}\n");
         return Entry::Shown;
     }
     #[cfg(windows)]
     let echo_off = std::io::stdin().is_terminal() && console::echo(false);
     #[cfg(windows)]
-    if std::io::stdin().is_terminal() && !echo_off && !test_session() {
-        print!("\n");
+    if std::io::stdin().is_terminal() && !echo_off {
+        print!("{prompt}\n");
         return Entry::Shown;
     }
+    #[cfg(windows)]
+    if echo_off {
+        console::flush();
+    }
+    print!("{prompt}");
+    std::io::stdout().flush().ok();
     let line = stdin_line();
     #[cfg(windows)]
     if echo_off {
+        console::flush();
         console::echo(true);
         print!("\n");
     }
@@ -112,11 +127,25 @@ fn raw_write(text: &str) {
 }
 
 #[cfg(unix)]
-fn keyed_entry(meter: bool) -> Option<Entry> {
-    use crate::keys::byte;
+fn keyed_entry(prompt: &str, meter: bool) -> Option<Entry> {
     crate::keys::raw(|| {
-        let mut typed = Zeroizing::new(String::new());
-        let mut utf8 = Zeroizing::new(Vec::new());
+        // SAFETY: tcflush on standard input has no memory preconditions.
+        unsafe { libc::tcflush(0, libc::TCIFLUSH) };
+        print!("{prompt}");
+        std::io::stdout().flush().ok();
+        let entry = typed_entry(meter);
+        // SAFETY: as above.
+        unsafe { libc::tcflush(0, libc::TCIFLUSH) };
+        entry
+    })
+}
+
+#[cfg(unix)]
+fn typed_entry(meter: bool) -> Entry {
+    use crate::keys::byte;
+    {
+        let mut typed = Zeroizing::new(String::with_capacity(LONGEST));
+        let mut utf8 = Zeroizing::new(Vec::with_capacity(4));
         loop {
             let Some(Some(b)) = byte(-1) else {
                 return Entry::End;
@@ -140,13 +169,16 @@ fn keyed_entry(meter: bool) -> Option<Entry> {
                     utf8.clear();
                     typed.pop();
                 }
-                0x15 => typed.clear(),
+                0x15 => {
+                    typed.clear();
+                    utf8.clear();
+                }
                 0..=0x1f => {}
                 _ => {
                     utf8.push(b);
                     match std::str::from_utf8(&utf8) {
                         Ok(c) => {
-                            if typed.len() <= 4 * LONGEST {
+                            if typed.len() + c.len() <= LONGEST {
                                 typed.push_str(c);
                             }
                             utf8.clear();
@@ -168,7 +200,7 @@ fn keyed_entry(meter: bool) -> Option<Entry> {
                 ));
             }
         }
-    })
+    }
 }
 
 #[cfg(windows)]
@@ -183,6 +215,24 @@ mod console {
         fn GetConsoleMode(handle: Handle, mode: *mut u32) -> i32;
         fn SetConsoleMode(handle: Handle, mode: u32) -> i32;
         fn SetConsoleCtrlHandler(handler: Option<extern "system" fn(u32) -> i32>, add: i32) -> i32;
+        fn FlushConsoleInputBuffer(handle: Handle) -> i32;
+        fn GetConsoleScreenBufferInfo(handle: Handle, info: *mut [i16; 11]) -> i32;
+    }
+
+    /// Drops what is waiting in the console input.
+    pub fn flush() {
+        // SAFETY: a standard handle and no buffers.
+        unsafe { FlushConsoleInputBuffer(GetStdHandle(STD_INPUT_HANDLE)) };
+    }
+
+    /// The width of the console window in columns.
+    pub fn width() -> Option<usize> {
+        const STD_OUTPUT_HANDLE: u32 = -11i32 as u32;
+        let mut info = [0i16; 11];
+        // SAFETY: a standard handle and a local buffer of the structure's 22 bytes.
+        let read = unsafe { GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &mut info) };
+        let columns = (info[7] as i32 - info[5] as i32 + 1) as usize;
+        (read != 0 && columns > 0).then_some(columns)
     }
 
     static SAVED: AtomicU32 = AtomicU32::new(0);
@@ -231,15 +281,17 @@ const ROWS: [&str; 8] = [
     "wxcvbn",
 ];
 
-fn known() -> &'static std::collections::HashSet<&'static str> {
-    static SET: std::sync::OnceLock<std::collections::HashSet<&'static str>> =
+fn known() -> &'static (std::collections::HashSet<&'static str>, usize) {
+    static SET: std::sync::OnceLock<(std::collections::HashSet<&'static str>, usize)> =
         std::sync::OnceLock::new();
     SET.get_or_init(|| {
-        WORDS
+        let set: std::collections::HashSet<&'static str> = WORDS
             .lines()
             .chain(EXTRA.split(' '))
             .filter(|w| w.chars().count() >= 4)
-            .collect()
+            .collect();
+        let longest = set.iter().map(|w| w.len()).max().unwrap_or(0);
+        (set, longest)
     })
 }
 
@@ -293,13 +345,14 @@ pub fn estimate(password: &str) -> (f64, &'static str) {
         .iter()
         .map(|&c| substituted(c).unwrap_or_else(|| c.to_lowercase().next().unwrap_or(c)))
         .collect();
-    let longest = known().iter().map(|w| w.len()).max().unwrap_or(0);
+    let (known, longest) = known();
+    let longest = *longest;
     let (mut bits, mut word, mut pattern) = (0.0, false, false);
     let mut at = 0;
     while at < chars.len() {
         let found = (4..=longest.min(chars.len() - at))
             .rev()
-            .find(|&n| known().contains(t[at..at + n].iter().collect::<String>().as_str()));
+            .find(|&n| known.contains(t[at..at + n].iter().collect::<String>().as_str()));
         if let Some(n) = found {
             let part = &chars[at..at + n];
             bits += 13.0
@@ -423,7 +476,7 @@ pub fn six_words() -> Result<Zeroizing<String>, Error> {
 pub fn new_password() -> Result<Option<Zeroizing<String>>, Fail> {
     askable()?;
     if stdin_given() {
-        let line = stdin_line().unwrap_or_default();
+        let line = stdin_password()?;
         if let Some(text) = refusal(&line) {
             return refuse(text);
         }
@@ -440,11 +493,16 @@ pub fn new_password() -> Result<Option<Zeroizing<String>>, Fail> {
         let words = first.as_str() == "g";
         let first = if words {
             let Some(chosen) = shown_words()? else {
-                return Ok(None);
-            };
-            if !matches!(shown(hidden("Password > ", false))?, Entry::Text(t) if t == chosen) {
-                println!("{DIFFER}");
                 continue;
+            };
+            match again(shown(hidden("Password > ", false))?, &chosen) {
+                Again::Same => {}
+                Again::Differ => {
+                    println!("{DIFFER}");
+                    continue;
+                }
+                Again::Cancel => return Ok(None),
+                Again::End => return Err(Error::Invalid(crate::commands::STOPPED.into()).into()),
             }
             chosen
         } else {
@@ -454,11 +512,30 @@ pub fn new_password() -> Result<Option<Zeroizing<String>>, Fail> {
             }
             first
         };
-        match shown(hidden("Again    > ", false))? {
-            Entry::Text(again) if again == first => return Ok(Some(first)),
-            Entry::End => return Err(Error::Invalid(crate::commands::STOPPED.into()).into()),
-            _ => println!("{DIFFER}"),
+        match again(shown(hidden("Again    > ", false))?, &first) {
+            Again::Same => return Ok(Some(first)),
+            Again::Differ => println!("{DIFFER}"),
+            Again::Cancel => return Ok(None),
+            Again::End => return Err(Error::Invalid(crate::commands::STOPPED.into()).into()),
         }
+    }
+}
+
+/// How a second entry of a new password ended.
+#[derive(Debug, PartialEq)]
+enum Again {
+    Same,
+    Differ,
+    Cancel,
+    End,
+}
+
+fn again(entry: Entry, first: &str) -> Again {
+    match entry {
+        Entry::Text(text) if text.as_str() == first => Again::Same,
+        Entry::Text(_) | Entry::Shown => Again::Differ,
+        Entry::Cancel => Again::Cancel,
+        Entry::End => Again::End,
     }
 }
 
@@ -469,24 +546,52 @@ fn shown(entry: Entry) -> Result<Entry, Fail> {
     }
 }
 
+/// Shows six words until Enter, then erases them; `None` when there is no terminal or input ends.
 fn shown_words() -> Result<Option<Zeroizing<String>>, Fail> {
+    if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+        println!("Six words need a terminal.");
+        return Ok(None);
+    }
     let words = six_words()?;
+    let shown = Zeroizing::new(format!("  {}", words.as_str()));
+    let press = "Press Enter when they are written down ";
     println!();
-    println!("Write these six words down, in this order.");
-    println!();
-    println!("  {}", words.as_str());
-    println!();
-    print!("Press Enter when they are written down ");
+    let lines = ["Write these six words down, in this order.", "", shown.as_str(), ""];
+    for line in lines {
+        println!("{line}");
+    }
+    print!("{press}");
     std::io::stdout().flush().ok();
     let line = crate::answer();
     crate::line_read();
+    let width = terminal_width().max(1);
+    let rows: usize = lines
+        .iter()
+        .chain([&press])
+        .map(|l| (crate::margin().len() + l.chars().count()).div_ceil(width).max(1))
+        .sum();
+    raw_write(&format!("\x1b[{rows}A\r\x1b[J"));
     if line.is_none() {
-        return Ok(None);
-    }
-    if std::io::stdout().is_terminal() && crate::session::styled() > crate::session::Level::None {
-        raw_write("\x1b[5A\r\x1b[J");
+        return Err(Error::Invalid(crate::commands::STOPPED.into()).into());
     }
     Ok(Some(words))
+}
+
+#[cfg(unix)]
+fn terminal_width() -> usize {
+    // SAFETY: winsize is plain data filled by the call.
+    let mut size: libc::winsize = unsafe { std::mem::zeroed() };
+    let read = unsafe { libc::ioctl(1, libc::TIOCGWINSZ as _, &mut size) } == 0;
+    if read && size.ws_col > 0 {
+        size.ws_col.into()
+    } else {
+        80
+    }
+}
+
+#[cfg(windows)]
+fn terminal_width() -> usize {
+    console::width().unwrap_or(80)
 }
 
 /// How opening an encrypted key ended.
@@ -503,7 +608,7 @@ pub fn open(sealed: &[u8], prompt: &str) -> Result<Opened, Fail> {
     let tries = if stdin_given() { 1 } else { 3 };
     for _ in 0..tries {
         let password = if stdin_given() {
-            stdin_line().unwrap_or_default()
+            stdin_password()?
         } else {
             match shown(hidden(prompt, false))? {
                 Entry::Text(text) if !text.is_empty() => text,
@@ -589,6 +694,15 @@ mod tests {
         );
         assert_eq!(refused(&"kQ7#".repeat(257)), "This password is too long.");
         assert_eq!(refusal("kQ7#vX2m"), None);
+    }
+
+    #[test]
+    fn esc_or_the_end_at_a_second_entry_never_says_they_differ() {
+        let text = |t: &str| Entry::Text(Zeroizing::new(t.into()));
+        assert_eq!(again(text("kQ7#vX2m"), "kQ7#vX2m"), Again::Same);
+        assert_eq!(again(text("other"), "kQ7#vX2m"), Again::Differ);
+        assert_eq!(again(Entry::Cancel, "kQ7#vX2m"), Again::Cancel);
+        assert_eq!(again(Entry::End, "kQ7#vX2m"), Again::End);
     }
 
     #[test]
