@@ -1,0 +1,557 @@
+//! Passwords of encrypted wallet keys: hidden entry, the rule for a new one, its strength and six generated words.
+
+use crate::session::{terminal_input, test_session};
+use crate::{refuse, Fail};
+use basalt_base::Error;
+use std::io::{IsTerminal, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
+use zeroize::Zeroizing;
+
+/// The refusal when a password cannot be asked.
+pub const NO_TERMINAL: &str =
+    "This wallet key is encrypted. Use a terminal, or pass --password-stdin.";
+/// The message when the two entries of a new password differ.
+pub const DIFFER: &str = "The two entries differ.";
+/// The two hint lines over a new-password field.
+pub const HINT: &str = "8 characters or more, with a capital, a digit and a symbol.\nOr type g to get six random words. Nothing shows as you type.";
+/// The longest password, in UTF-8 bytes.
+pub const LONGEST: usize = 1024;
+
+static STDIN: AtomicBool = AtomicBool::new(false);
+
+/// Takes passwords from the first line of standard input (`--password-stdin`).
+pub fn from_stdin(on: bool) {
+    STDIN.store(on, Ordering::Relaxed);
+}
+
+/// Whether `--password-stdin` was given.
+pub fn stdin_given() -> bool {
+    STDIN.load(Ordering::Relaxed)
+}
+
+/// Refuses when no password can be read: no `--password-stdin` and no terminal.
+pub fn askable() -> Result<(), Fail> {
+    if stdin_given() {
+        if std::io::stdin().is_terminal() {
+            return refuse("--password-stdin reads a password from a pipe, not a terminal.");
+        }
+        return Ok(());
+    }
+    if terminal_input() {
+        Ok(())
+    } else {
+        refuse(NO_TERMINAL)
+    }
+}
+
+/// What a hidden field read.
+pub enum Entry {
+    Text(Zeroizing<String>),
+    Cancel,
+    End,
+}
+
+fn stdin_line() -> Option<Zeroizing<String>> {
+    let line = Zeroizing::new(crate::answer()?);
+    let text = line.strip_suffix('\n').unwrap_or(&line);
+    Some(Zeroizing::new(
+        text.strip_suffix('\r').unwrap_or(text).to_string(),
+    ))
+}
+
+/// Reads one hidden field after `prompt`; `meter` shows the `Strength` line under it.
+pub fn hidden(prompt: &str, meter: bool) -> Entry {
+    let keyed = cfg!(unix) && std::io::stdin().is_terminal() && !test_session();
+    if keyed && meter {
+        print!("\n");
+        raw_write("\x1b[1A");
+    }
+    print!("{prompt}");
+    std::io::stdout().flush().ok();
+    #[cfg(unix)]
+    if keyed {
+        if let Some(entry) = keyed_entry(meter) {
+            print!("{}", if meter { "\n\n" } else { "\n" });
+            return entry;
+        }
+    }
+    #[cfg(windows)]
+    let echo_off = std::io::stdin().is_terminal() && console::echo(false);
+    let line = stdin_line();
+    #[cfg(windows)]
+    if echo_off {
+        console::echo(true);
+        print!("\n");
+    }
+    crate::line_read();
+    let Some(line) = line else {
+        return Entry::End;
+    };
+    if meter && !line.is_empty() && line.as_str() != "g" {
+        println!("{}", strength_line(&line));
+    }
+    Entry::Text(line)
+}
+
+fn raw_write(text: &str) {
+    let mut out = std::io::stdout();
+    out.write_all(text.as_bytes()).ok();
+    out.flush().ok();
+}
+
+#[cfg(unix)]
+fn keyed_entry(meter: bool) -> Option<Entry> {
+    use crate::keys::byte;
+    crate::keys::raw(|| {
+        let mut typed = Zeroizing::new(String::new());
+        let mut utf8 = Zeroizing::new(Vec::new());
+        loop {
+            let Some(Some(b)) = byte(-1) else {
+                return Entry::End;
+            };
+            match b {
+                b'\r' | b'\n' => return Entry::Text(typed),
+                0x1b => match byte(80) {
+                    Some(Some(b'[' | b'O')) => loop {
+                        match byte(80) {
+                            Some(Some(0x40..=0x7e)) | Some(None) => break,
+                            None => return Entry::End,
+                            _ => {}
+                        }
+                    },
+                    Some(None) => return Entry::Cancel,
+                    None => return Entry::End,
+                    _ => {}
+                },
+                0x04 if typed.is_empty() => return Entry::End,
+                0x7f | 0x08 => {
+                    utf8.clear();
+                    typed.pop();
+                }
+                0x15 => typed.clear(),
+                0..=0x1f => {}
+                _ => {
+                    utf8.push(b);
+                    match std::str::from_utf8(&utf8) {
+                        Ok(c) => {
+                            if typed.len() <= 4 * LONGEST {
+                                typed.push_str(c);
+                            }
+                            utf8.clear();
+                        }
+                        Err(e) if e.error_len().is_some() => utf8.clear(),
+                        Err(_) => {}
+                    }
+                }
+            }
+            if meter {
+                let line = if typed.is_empty() {
+                    String::new()
+                } else {
+                    strength_line(&typed)
+                };
+                raw_write(&format!(
+                    "\x1b7\x1b[1B\r{}{line}\x1b[K\x1b8",
+                    crate::margin()
+                ));
+            }
+        }
+    })
+}
+
+#[cfg(windows)]
+mod console {
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    type Handle = *mut std::ffi::c_void;
+    const STD_INPUT_HANDLE: u32 = -10i32 as u32;
+    const ENABLE_ECHO_INPUT: u32 = 0x4;
+    extern "system" {
+        fn GetStdHandle(which: u32) -> Handle;
+        fn GetConsoleMode(handle: Handle, mode: *mut u32) -> i32;
+        fn SetConsoleMode(handle: Handle, mode: u32) -> i32;
+        fn SetConsoleCtrlHandler(
+            handler: Option<unsafe extern "system" fn(u32) -> i32>,
+            add: i32,
+        ) -> i32;
+    }
+
+    static SAVED: AtomicU32 = AtomicU32::new(0);
+
+    unsafe extern "system" fn restore(_: u32) -> i32 {
+        // SAFETY: a standard handle and a mode read before this handler was added.
+        unsafe { SetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), SAVED.load(Ordering::SeqCst)) };
+        0
+    }
+
+    /// Turns the console echo off, or back on; false when the console mode cannot be read or set.
+    pub fn echo(on: bool) -> bool {
+        // SAFETY: a standard handle, a local mode and a handler that lives for the whole program.
+        unsafe {
+            let handle = GetStdHandle(STD_INPUT_HANDLE);
+            if on {
+                let done = SetConsoleMode(handle, SAVED.load(Ordering::SeqCst)) != 0;
+                SetConsoleCtrlHandler(Some(restore), 0);
+                return done;
+            }
+            let mut mode = 0u32;
+            if GetConsoleMode(handle, &mut mode) == 0 {
+                return false;
+            }
+            SAVED.store(mode, Ordering::SeqCst);
+            SetConsoleCtrlHandler(Some(restore), 1);
+            if SetConsoleMode(handle, mode & !ENABLE_ECHO_INPUT) == 0 {
+                SetConsoleCtrlHandler(Some(restore), 0);
+                return false;
+            }
+            true
+        }
+    }
+}
+
+const EXTRA: &str = "password passwort qwerty azerty basalt solana wallet crypto bitcoin admin welcome letmein dragon monkey master login iloveyou sunshine princess football baseball superman batman trustno";
+const WORDS: &str = include_str!("words.txt");
+const ROWS: [&str; 8] = [
+    "0123456789",
+    "abcdefghijklmnopqrstuvwxyz",
+    "qwertyuiop",
+    "asdfghjkl",
+    "zxcvbnm",
+    "azertyuiop",
+    "qsdfghjklm",
+    "wxcvbn",
+];
+
+fn known() -> &'static std::collections::HashSet<&'static str> {
+    static SET: std::sync::OnceLock<std::collections::HashSet<&'static str>> =
+        std::sync::OnceLock::new();
+    SET.get_or_init(|| {
+        WORDS
+            .lines()
+            .chain(EXTRA.split(' '))
+            .filter(|w| w.chars().count() >= 4)
+            .collect()
+    })
+}
+
+fn substituted(c: char) -> Option<char> {
+    Some(match c {
+        '0' => 'o',
+        '1' => 'l',
+        '3' => 'e',
+        '4' => 'a',
+        '5' => 's',
+        '7' => 't',
+        '@' => 'a',
+        '$' => 's',
+        '!' => 'i',
+        _ => return None,
+    })
+}
+
+fn sequence(chars: &[char], at: usize) -> usize {
+    let lower = |i: usize| chars[i].to_ascii_lowercase();
+    let mut best = 0;
+    for row in ROWS {
+        let place = |c: char| row.find(c);
+        for step in [1isize, -1] {
+            let mut len = 1;
+            while at + len < chars.len() {
+                match (place(lower(at + len - 1)), place(lower(at + len))) {
+                    (Some(a), Some(b)) if b as isize - a as isize == step => len += 1,
+                    _ => break,
+                }
+            }
+            best = best.max(len);
+        }
+    }
+    best
+}
+
+/// The strength estimate of a password in bits, and the reason shown when it is weak.
+pub fn estimate(password: &str) -> (f64, &'static str) {
+    let chars: Vec<char> = password.chars().collect();
+    let pool: u32 = [
+        chars.iter().any(char::is_ascii_lowercase) as u32 * 26,
+        chars.iter().any(char::is_ascii_uppercase) as u32 * 26,
+        chars.iter().any(char::is_ascii_digit) as u32 * 10,
+        chars.iter().any(|c| !c.is_ascii_alphanumeric()) as u32 * 33,
+    ]
+    .iter()
+    .sum();
+    let per = (pool.max(1) as f64).log2();
+    let t: Vec<char> = chars
+        .iter()
+        .map(|&c| substituted(c).unwrap_or_else(|| c.to_lowercase().next().unwrap_or(c)))
+        .collect();
+    let longest = known().iter().map(|w| w.len()).max().unwrap_or(0);
+    let (mut bits, mut word, mut pattern) = (0.0, false, false);
+    let mut at = 0;
+    while at < chars.len() {
+        let found = (4..=longest.min(chars.len() - at))
+            .rev()
+            .find(|&n| known().contains(t[at..at + n].iter().collect::<String>().as_str()));
+        if let Some(n) = found {
+            let part = &chars[at..at + n];
+            bits += 13.0
+                + part.iter().any(char::is_ascii_uppercase) as u8 as f64
+                + part.iter().any(|&c| substituted(c).is_some()) as u8 as f64;
+            word = true;
+            at += n;
+            continue;
+        }
+        if chars.len() - at >= 4 {
+            let year: String = chars[at..at + 4].iter().collect();
+            if year.chars().all(|c| c.is_ascii_digit())
+                && (1900..=2099).contains(&year.parse::<u32>().unwrap_or(0))
+            {
+                bits += 8.0;
+                pattern = true;
+                at += 4;
+                continue;
+            }
+        }
+        let run = sequence(&chars, at);
+        if run >= 3 {
+            bits += 5.0 + (run - 3) as f64;
+            pattern = true;
+            at += run;
+            continue;
+        }
+        let same = chars[at..].iter().take_while(|&&c| c == chars[at]).count();
+        if same >= 3 {
+            bits += per + 1.0;
+            pattern = true;
+            at += same;
+            continue;
+        }
+        bits += per;
+        at += 1;
+    }
+    let reason = if word {
+        "common words are guessed first"
+    } else if pattern {
+        "dates and sequences are guessed first"
+    } else {
+        "add characters"
+    };
+    (bits, reason)
+}
+
+fn level(bits: f64) -> &'static str {
+    if bits < 40.0 {
+        "weak"
+    } else if bits < 60.0 {
+        "good"
+    } else {
+        "strong"
+    }
+}
+
+/// The `Strength` line of a new password.
+pub fn strength_line(password: &str) -> String {
+    let bits = estimate(password).0;
+    let filled = ((bits / 6.0) as usize).clamp(1, 10);
+    format!(
+        "Strength   {}{}  {}",
+        "█".repeat(filled),
+        "░".repeat(10 - filled),
+        level(bits)
+    )
+}
+
+/// Why a new password is refused, or `None` when it may be used.
+pub fn refusal(password: &str) -> Option<String> {
+    if password.len() > LONGEST {
+        return Some("This password is too long.".into());
+    }
+    if password.chars().count() < 8 {
+        return Some("Use 8 characters or more.".into());
+    }
+    let classes = password.chars().any(|c| c.is_ascii_uppercase())
+        && password.chars().any(|c| c.is_ascii_digit())
+        && password
+            .chars()
+            .any(|c| !c.is_ascii_alphanumeric() && c != ' ');
+    if !classes || password.chars().any(char::is_control) {
+        return Some("A password needs a capital letter, a digit and a symbol.".into());
+    }
+    let (bits, reason) = estimate(password);
+    (bits < 40.0).then(|| format!("This password is weak: {reason}."))
+}
+
+/// Six words drawn uniformly from the word list, joined by spaces.
+pub fn six_words() -> Result<Zeroizing<String>, Error> {
+    let list: Vec<&str> = WORDS.lines().collect();
+    let limit = (u16::MAX as usize + 1) / list.len() * list.len();
+    let mut words = Vec::new();
+    while words.len() < 6 {
+        let two = basalt_keys::random::<2>()?;
+        let value = u16::from_le_bytes(*two) as usize;
+        if value < limit {
+            words.push(list[value % list.len()]);
+        }
+    }
+    Ok(Zeroizing::new(words.join(" ")))
+}
+
+/// Asks a new password with its hints, `None` when cancelled; from standard input the one line must follow the rule.
+pub fn new_password() -> Result<Option<Zeroizing<String>>, Fail> {
+    askable()?;
+    if stdin_given() {
+        let line = stdin_line().unwrap_or_default();
+        if let Some(text) = refusal(&line) {
+            return refuse(text);
+        }
+        return Ok(Some(line));
+    }
+    println!("{HINT}");
+    println!();
+    loop {
+        let first = match hidden("Password > ", true) {
+            Entry::Text(text) if !text.is_empty() => text,
+            Entry::End => return Err(Error::Invalid(crate::commands::STOPPED.into()).into()),
+            _ => return Ok(None),
+        };
+        let words = first.as_str() == "g";
+        let first = if words {
+            let Some(chosen) = shown_words()? else {
+                return Ok(None);
+            };
+            if !matches!(hidden("Password > ", false), Entry::Text(t) if t == chosen) {
+                println!("{DIFFER}");
+                continue;
+            }
+            chosen
+        } else {
+            if let Some(text) = refusal(&first) {
+                println!("{text}");
+                continue;
+            }
+            first
+        };
+        match hidden("Again    > ", false) {
+            Entry::Text(again) if again == first => return Ok(Some(first)),
+            Entry::End => return Err(Error::Invalid(crate::commands::STOPPED.into()).into()),
+            _ => println!("{DIFFER}"),
+        }
+    }
+}
+
+fn shown_words() -> Result<Option<Zeroizing<String>>, Fail> {
+    let words = six_words()?;
+    println!();
+    println!("Write these six words down, in this order.");
+    println!();
+    println!("  {}", words.as_str());
+    println!();
+    print!("Press Enter when they are written down ");
+    std::io::stdout().flush().ok();
+    let line = crate::answer();
+    crate::line_read();
+    if line.is_none() {
+        return Ok(None);
+    }
+    if std::io::stdout().is_terminal() && crate::session::styled() > crate::session::Level::None {
+        raw_write("\x1b[5A\r\x1b[J");
+    }
+    Ok(Some(words))
+}
+
+/// How opening an encrypted key ended.
+pub enum Opened {
+    Key(Zeroizing<Vec<u8>>),
+    Cancelled,
+    Wrong,
+}
+
+/// Opens an encrypted key file: from standard input once, or asked up to three times after `prompt`.
+pub fn open(sealed: &[u8], prompt: &str) -> Result<Opened, Fail> {
+    basalt_keys::public_key(sealed)?;
+    askable()?;
+    let tries = if stdin_given() { 1 } else { 3 };
+    for _ in 0..tries {
+        let password = if stdin_given() {
+            stdin_line().unwrap_or_default()
+        } else {
+            match hidden(prompt, false) {
+                Entry::Text(text) if !text.is_empty() => text,
+                Entry::End => return Err(Error::Invalid(crate::commands::STOPPED.into()).into()),
+                _ => return Ok(Opened::Cancelled),
+            }
+        };
+        if password.is_empty() && stdin_given() {
+            return Ok(Opened::Cancelled);
+        }
+        if password.len() <= LONGEST {
+            match basalt_keys::decrypt_key(sealed, password.as_bytes()) {
+                Ok(plain) => return Ok(Opened::Key(plain)),
+                Err(Error::Invalid(text)) if text == basalt_keys::WRONG_PASSWORD => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        if !stdin_given() {
+            println!("{}", basalt_keys::WRONG_PASSWORD);
+        }
+    }
+    Ok(Opened::Wrong)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_estimate_finds_words_dates_and_sequences() {
+        for weak in ["Basalt26!", "Password1!", "Solana2026!"] {
+            assert_eq!(level(estimate(weak).0), "weak", "{weak}");
+        }
+        assert_eq!(level(estimate("kQ7#vX2m").0), "good");
+        assert_eq!(level(estimate("kQ7#vX2m!R").0), "strong");
+        assert_eq!(estimate("Basalt26!").1, "common words are guessed first");
+        assert_eq!(estimate("abcd1999").1, "dates and sequences are guessed first");
+        assert_eq!(estimate("kQ7#").1, "add characters");
+        assert_eq!(estimate("2026").0, 8.0);
+        assert_eq!(estimate("qwer").0, 6.0);
+        assert_eq!(estimate("4321").0, 6.0);
+        assert_eq!(estimate("zzzz").0, 26f64.log2() + 1.0);
+        assert_eq!(estimate("B@salt").0, 15.0);
+        assert_eq!(
+            strength_line("kQ7#vX2m"),
+            "Strength   ████████░░  good"
+        );
+        assert_eq!(strength_line("a"), "Strength   █░░░░░░░░░  weak");
+    }
+
+    #[test]
+    fn the_rule_messages() {
+        let refused = |p: &str| refusal(p).unwrap_or_default();
+        assert_eq!(refused("kQ7#vX2"), "Use 8 characters or more.");
+        assert_eq!(
+            refused("kq7#vx2mab"),
+            "A password needs a capital letter, a digit and a symbol."
+        );
+        assert_eq!(
+            refused("kQ7 vX2mab"),
+            "A password needs a capital letter, a digit and a symbol."
+        );
+        assert_eq!(
+            refused("Basalt26!"),
+            "This password is weak: common words are guessed first."
+        );
+        assert_eq!(
+            refused("Zx1!1999"),
+            "This password is weak: dates and sequences are guessed first."
+        );
+        assert_eq!(refused(&"kQ7#".repeat(257)), "This password is too long.");
+        assert_eq!(refusal("kQ7#vX2m"), None);
+    }
+
+    #[test]
+    fn six_words_come_from_the_list() {
+        let words = six_words().unwrap();
+        assert_eq!(words.split(' ').count(), 6);
+        assert!(words.split(' ').all(|w| WORDS.lines().any(|l| l == w)));
+        assert_eq!(WORDS.lines().count(), 7776);
+    }
+}

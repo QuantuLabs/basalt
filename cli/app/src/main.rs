@@ -20,6 +20,7 @@ mod commands;
 mod guide;
 mod import;
 mod keys;
+mod password;
 mod session;
 
 use args::{parse, Args, Parsed};
@@ -310,6 +311,15 @@ pub fn after_blank() -> bool {
 pub fn indent(on: bool) {
     INDENT.store(on, std::sync::atomic::Ordering::Relaxed);
     FRESH.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The margin a fresh line gets now.
+pub fn margin() -> &'static str {
+    if INDENT.load(std::sync::atomic::Ordering::Relaxed) {
+        "  "
+    } else {
+        ""
+    }
 }
 
 /// The longest answer a prompt accepts, in characters.

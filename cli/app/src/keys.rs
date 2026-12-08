@@ -288,7 +288,7 @@ extern "C" fn stopped(signal: libc::c_int) {
 
 /// The next byte typed: `Some(None)` when none came within `wait` milliseconds (-1: no limit), `None` at the end.
 #[cfg(unix)]
-fn byte(wait: i32) -> Option<Option<u8>> {
+pub fn byte(wait: i32) -> Option<Option<u8>> {
     let mut poll = libc::pollfd {
         fd: 0,
         events: libc::POLLIN,
@@ -327,18 +327,14 @@ fn height() -> usize {
     }
 }
 
-/// Reads one answer key by key with these rows on screen, the highlight on row `start`; whether it was Esc;
-/// the terminal settings are back when it returns.
+/// Runs `body` with the terminal keys read one by one and not echoed, Ctrl+C putting the settings back;
+/// `None` when the settings cannot be changed.
 #[cfg(unix)]
-pub fn ask(rows: Vec<Row>, start: usize, esc_back: bool, level: Level) -> Option<(String, bool)> {
-    use std::io::Write;
+pub fn raw<T>(body: impl FnOnce() -> T) -> Option<T> {
     let mut saved = std::mem::MaybeUninit::<libc::termios>::zeroed();
     // SAFETY: tcgetattr fills the termios on success.
-    let Some(saved) = (unsafe { libc::tcgetattr(0, saved.as_mut_ptr()) } == 0)
-        .then(|| unsafe { saved.assume_init() })
-    else {
-        return crate::answer().map(|l| (l, false));
-    };
+    let saved = (unsafe { libc::tcgetattr(0, saved.as_mut_ptr()) } == 0)
+        .then(|| unsafe { saved.assume_init() })?;
     let mut raw = saved;
     raw.c_lflag &= !(libc::ICANON | libc::ECHO);
     raw.c_cc[libc::VMIN] = 1;
@@ -369,26 +365,41 @@ pub fn ask(rows: Vec<Row>, start: usize, esc_back: bool, level: Level) -> Option
     // SAFETY: raw is a copy of the current settings.
     if unsafe { libc::tcsetattr(0, libc::TCSANOW, &raw) } != 0 {
         restore();
-        return crate::answer().map(|l| (l, false));
+        return None;
     }
+    let out = body();
+    restore();
+    Some(out)
+}
+
+/// Reads one answer key by key with these rows on screen, the highlight on row `start`; whether it was Esc;
+/// the terminal settings are back when it returns.
+#[cfg(unix)]
+pub fn ask(rows: Vec<Row>, start: usize, esc_back: bool, level: Level) -> Option<(String, bool)> {
+    use std::io::Write;
     let mut keys = Keys::new(rows, crate::lines(), height(), esc_back, level);
     keys.start(start);
-    let mut out = std::io::stdout();
-    let read = loop {
-        out.write_all(std::mem::take(&mut keys.out).as_bytes()).ok();
-        out.flush().ok();
-        let wait = if keys.escaping() { 80 } else { -1 };
-        let read = match byte(wait) {
-            Some(Some(b)) => keys.feed(b),
-            Some(None) => keys.lone(),
-            None => Some(Read::End),
+    let read = raw(|| {
+        let mut out = std::io::stdout();
+        let read = loop {
+            out.write_all(std::mem::take(&mut keys.out).as_bytes()).ok();
+            out.flush().ok();
+            let wait = if keys.escaping() { 80 } else { -1 };
+            let read = match byte(wait) {
+                Some(Some(b)) => keys.feed(b),
+                Some(None) => keys.lone(),
+                None => Some(Read::End),
+            };
+            if let Some(read) = read {
+                break read;
+            }
         };
-        if let Some(read) = read {
-            break read;
-        }
+        out.write_all(keys.out.as_bytes()).ok();
+        read
+    });
+    let Some(read) = read else {
+        return crate::answer().map(|l| (l, false));
     };
-    out.write_all(keys.out.as_bytes()).ok();
-    restore();
     if read != Read::End {
         print!("\n");
     }

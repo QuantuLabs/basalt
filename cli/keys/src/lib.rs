@@ -51,7 +51,8 @@ fn os(error: std::io::Error) -> Error {
     invalid(error.to_string())
 }
 
-fn random<const N: usize>() -> Result<Zeroizing<[u8; N]>, Error> {
+/// N bytes from the OS random source.
+pub fn random<const N: usize>() -> Result<Zeroizing<[u8; N]>, Error> {
     let mut bytes = Zeroizing::new([0u8; N]);
     getrandom::getrandom(bytes.as_mut()).map_err(|e| invalid(e.to_string()))?;
     Ok(bytes)
