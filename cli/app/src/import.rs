@@ -202,6 +202,7 @@ fn write(key: &Key, dest: &Path) -> Result<(), Fail> {
     }
     basalt_keys::key_folder(folder).map_err(|e| about(folder, "use", e))?;
     save_key(dest, &key.data).map_err(|e| about(dest, "write", e))?;
+    same_bytes(key, &read_key(dest)?)?;
     match read(dest) {
         Ok(found) if found.wallet == key.wallet && found.public == key.public => Ok(()),
         _ => refuse(format!(
@@ -209,6 +210,14 @@ fn write(key: &Key, dest: &Path) -> Result<(), Fail> {
             tilde(dest)
         )),
     }
+}
+
+/// Refuses a written wallet key file whose bytes differ from its source.
+fn same_bytes(key: &Key, written: &[u8]) -> Result<(), Fail> {
+    if key.wallet && written != key.data.as_slice() {
+        return refuse("The imported key file does not match its source. Check it before use.");
+    }
+    Ok(())
 }
 
 /// Copies the keys to the paths the client reads them from, never replacing a file.
@@ -459,6 +468,20 @@ mod tests {
         assert_eq!(
             import(std::slice::from_ref(&src.0), &key, &fees, &profile()).unwrap(),
             out
+        );
+    }
+
+    #[test]
+    fn a_written_wallet_key_differing_from_its_source_is_refused() {
+        let src = dir("bytes");
+        let path = src.0.join("key.pem");
+        basalt_keys::create_key(&path).unwrap();
+        let key = read(&path).unwrap();
+        assert!(same_bytes(&key, &key.data).is_ok());
+        let fail = same_bytes(&key, b"other").unwrap_err();
+        assert_eq!(
+            fail.text,
+            "The imported key file does not match its source. Check it before use."
         );
     }
 

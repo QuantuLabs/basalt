@@ -178,6 +178,14 @@ fn a_key_in_an_open_folder_or_a_damaged_labelled_key_is_refused() {
             2
         )
     );
+    let decrypt = ["--local", "decrypt", "--key", key_text, "--password-stdin"];
+    assert_eq!(
+        run(&home, &decrypt, Some(GOOD)).1,
+        "Error. This wallet key file is damaged. Restore it from your copy.\n"
+    );
+    std::fs::write(&key, "[1,2,3]").unwrap();
+    let fee = run(&home, &decrypt, Some(GOOD)).1;
+    assert!(fee.contains("not a Basalt wallet key"), "{fee}");
     std::fs::remove_file(&key).unwrap();
     assert_eq!(
         run(&home, &["--local", "keygen", "--key", key_text], None).2,
@@ -189,6 +197,13 @@ fn a_key_in_an_open_folder_or_a_damaged_labelled_key_is_refused() {
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
     assert_ne!(open.2, 0);
     assert!(open.1.contains(&dir.display().to_string()), "{}", open.1);
+    assert_eq!(std::fs::read(&key).unwrap(), plain);
+    let second = dir.join("k2.pem");
+    std::fs::hard_link(&key, &second).unwrap();
+    assert_eq!(
+        run(&home, &encrypt, Some(GOOD)).1,
+        "Error. This wallet key file has a second name. Remove the copy you do not need, then encrypt.\n"
+    );
     assert_eq!(std::fs::read(&key).unwrap(), plain);
     std::fs::remove_dir_all(&dir).ok();
 }

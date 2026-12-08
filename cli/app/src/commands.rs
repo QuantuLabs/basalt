@@ -253,6 +253,14 @@ pub fn encrypt(key_path: &Path, profile: &Profile) -> Out {
     if is_encrypted(&pem) {
         return refuse(ENCRYPTED_ALREADY);
     }
+    #[cfg(unix)]
+    if std::fs::symlink_metadata(key_path)
+        .is_ok_and(|m| std::os::unix::fs::MetadataExt::nlink(&m) > 1)
+    {
+        return refuse(
+            "This wallet key file has a second name. Remove the copy you do not need, then encrypt.",
+        );
+    }
     let address = vault_address(&key, &profile.domain, &profile.program.0)?;
     crate::password::askable()?;
     println!("Wallet    {address}");
@@ -279,10 +287,10 @@ pub fn encrypt(key_path: &Path, profile: &Profile) -> Out {
 /// Writes an encrypted wallet key file back unencrypted.
 pub fn decrypt(key_path: &Path, profile: &Profile) -> Out {
     let (_lock, pem) = key_lock(key_path)?;
+    let key = public_key(&pem)?;
     if !is_encrypted(&pem) {
         return refuse(NOT_ENCRYPTED);
     }
-    let key = public_key(&pem)?;
     let address = vault_address(&key, &profile.domain, &profile.program.0)?;
     crate::password::askable()?;
     println!("Wallet    {address}");
