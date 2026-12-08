@@ -121,6 +121,11 @@ fn lexists(path: &Path) -> bool {
 
 /// A wallet key file, or the test key when `BASALT_TEST_GENPKEY` names one in a debug build.
 pub fn create_key(path: &Path) -> Result<[u8; 32], Fail> {
+    create_key_with(path, None)
+}
+
+/// A wallet key file, encrypted with this password when one is given.
+pub fn create_key_with(path: &Path, password: Option<&[u8]>) -> Result<[u8; 32], Fail> {
     #[cfg(debug_assertions)]
     if let Ok(test) = std::env::var("BASALT_TEST_GENPKEY") {
         if lexists(path) {
@@ -132,10 +137,15 @@ pub fn create_key(path: &Path) -> Result<[u8; 32], Fail> {
         let pem = std::fs::read(test)
             .map_err(|e| Fail::from(basalt_base::Error::Invalid(e.to_string())))?;
         let key = public_key(&pem)?;
-        basalt_keys::save_key(path, &pem)?;
+        match password {
+            Some(password) => {
+                basalt_keys::save_key(path, &basalt_keys::encrypt_key(&pem, password)?)?
+            }
+            None => basalt_keys::save_key(path, &pem)?,
+        }
         return Ok(key);
     }
-    Ok(basalt_keys::create_key(path)?)
+    Ok(basalt_keys::create_key_with(path, password)?)
 }
 
 /// The wallet key file, with Python's message when it is missing.
@@ -157,6 +167,14 @@ pub fn new(args: &Args, profile: &Profile, key_path: &Path, fee_path: &Path) -> 
             key_path.display()
         ));
     }
+    let password = if args.flag("encrypt") {
+        match crate::password::new_password()? {
+            Some(password) => Some(password),
+            None => return refuse("Cancelled."),
+        }
+    } else {
+        None
+    };
     let reuse = lexists(fee_path);
     let payer = if reuse {
         read_fee_key(fee_path)?
@@ -169,7 +187,7 @@ pub fn new(args: &Args, profile: &Profile, key_path: &Path, fee_path: &Path) -> 
     if !reuse {
         basalt_keys::save_key(fee_path, basalt_keys::fee_key_json(&payer).as_bytes())?;
     }
-    let key = create_key(key_path)?;
+    let key = create_key_with(key_path, password.as_ref().map(|p| p.as_bytes()))?;
     let address = vault_address(&key, &profile.domain, &profile.program.0)?;
     println!("Wallet address {address}");
     println!("Fee address {} pays for your sends.", fee_pubkey(&payer));
@@ -197,6 +215,80 @@ pub fn new(args: &Args, profile: &Profile, key_path: &Path, fee_path: &Path) -> 
     out.extend(budget);
     Ok(Value::Object(out))
 }
+
+/// The wallet's send lock, its state folder created when missing.
+fn key_lock(key_path: &Path, address: &Pubkey) -> Result<std::fs::File, Fail> {
+    let folder = crate::state_folder(key_path);
+    basalt_keys::private_directory(&folder, !folder.exists())?;
+    Ok(wallet_lock(&folder, address)?)
+}
+
+/// Encrypts a wallet key file in place with a new password.
+pub fn encrypt(key_path: &Path, profile: &Profile) -> Out {
+    let pem = open_key(key_path)?;
+    if is_encrypted(&pem) {
+        return refuse(ENCRYPTED_ALREADY);
+    }
+    let key = public_key(&pem)?;
+    let address = vault_address(&key, &profile.domain, &profile.program.0)?;
+    crate::password::askable()?;
+    let _lock = key_lock(key_path, &address)?;
+    println!("Wallet    {address}");
+    println!("A forgotten password cannot be recovered: the funds are lost.");
+    println!();
+    let Some(password) = crate::password::new_password()? else {
+        return refuse("Cancelled.");
+    };
+    let sealed = basalt_keys::encrypt_key(&pem, password.as_bytes())?;
+    basalt_keys::replace_key(key_path, &sealed, |data| {
+        match basalt_keys::decrypt_key(data, password.as_bytes()) {
+            Ok(plain) if *plain == *pem => Ok(()),
+            _ => Err(Error::Invalid(basalt_keys::DAMAGED.into())),
+        }
+    })?;
+    if !crate::password::stdin_given() {
+        println!();
+    }
+    println!("Encrypted. Basalt asks for this password at every send.");
+    println!("Copies of this key file made before now are not encrypted.");
+    Ok(Value::Null)
+}
+
+/// Writes an encrypted wallet key file back unencrypted.
+pub fn decrypt(key_path: &Path, profile: &Profile) -> Out {
+    let pem = open_key(key_path)?;
+    if !is_encrypted(&pem) {
+        return refuse(NOT_ENCRYPTED);
+    }
+    let key = public_key(&pem)?;
+    let address = vault_address(&key, &profile.domain, &profile.program.0)?;
+    crate::password::askable()?;
+    let _lock = key_lock(key_path, &address)?;
+    println!("Wallet    {address}");
+    println!();
+    let plain = match crate::password::open(&pem, "Password > ")? {
+        Opened::Key(plain) => plain,
+        Opened::Cancelled => return refuse("Cancelled."),
+        Opened::Wrong => return refuse("Wrong password. Nothing was changed."),
+    };
+    basalt_keys::replace_key(key_path, &plain, |data| {
+        if data == plain.as_slice() {
+            Ok(())
+        } else {
+            Err(Error::Invalid(basalt_keys::DAMAGED.into()))
+        }
+    })?;
+    if !crate::password::stdin_given() {
+        println!();
+    }
+    println!("Decrypted. Any program on this computer can read the key file.");
+    Ok(Value::Null)
+}
+
+/// The refusal to encrypt an encrypted key.
+pub const ENCRYPTED_ALREADY: &str = "This wallet key is already encrypted.";
+/// The refusal to decrypt an unencrypted key.
+pub const NOT_ENCRYPTED: &str = "This wallet key is not encrypted.";
 
 /// Asks once for approval, unless `--yes`.
 pub fn confirm(args: &Args) -> Result<(), Error> {
@@ -1512,6 +1604,12 @@ pub fn run(args: &Args, profile: &Profile, key_path: Option<PathBuf>, fee_path: 
     }
     if command == "new" {
         return new(args, profile, &key_path, fee_path);
+    }
+    if command == "encrypt" {
+        return encrypt(&key_path, profile);
+    }
+    if command == "decrypt" {
+        return decrypt(&key_path, profile);
     }
     if command == "keygen" {
         println!("{{\"public_key\": \"{}\"}}", hex(&create_key(&key_path)?));

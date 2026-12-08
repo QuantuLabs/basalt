@@ -156,7 +156,10 @@ pub fn key_paths(args: &Args, profile: &Profile) -> Result<(Option<PathBuf>, Pat
         ])
         .unwrap_or(format!("{}/fees.json", directory.display())),
     );
-    let uses_fees = !matches!(args.command.as_str(), "address" | "keygen" | "sign")
+    let uses_fees = !matches!(
+        args.command.as_str(),
+        "address" | "keygen" | "sign" | "encrypt" | "decrypt"
+    )
         && !(args.command == "plan" && args.number("request").is_some());
     settings_apart(args, key.iter().chain([&fees]))?;
     if let Some(key) = &key {

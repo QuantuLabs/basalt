@@ -1,6 +1,6 @@
 usage: basalt close-token [-h] [--local] [--devnet] [--verbose] [--key PATH]
                           [--fees PATH] [--network NAME] [--rpc URL] [--yes]
-                          [--priority-fee MICROLAMPORTS]
+                          [--priority-fee MICROLAMPORTS] [--password-stdin]
                           MINT
 
 positional arguments:
@@ -18,3 +18,5 @@ options:
   --yes                 confirm without a prompt
   --priority-fee MICROLAMPORTS
                         extra price per unit of work
+  --password-stdin      read the password from the first line of standard
+                        input

@@ -1,0 +1,14 @@
+usage: basalt decrypt [-h] [--local] [--devnet] [--verbose] [--key PATH]
+                      [--fees PATH] [--network NAME] [--rpc URL]
+                      [--password-stdin]
+
+options:
+  -h, --help        show this help message and exit
+  --local
+  --devnet
+  --verbose
+  --key PATH
+  --fees PATH
+  --network NAME
+  --rpc URL
+  --password-stdin  read the password from the first line of standard input

@@ -492,6 +492,11 @@ fn sync_directory(_: &Path) -> std::io::Result<()> {
 
 /// Generate a wallet key, save it as PEM, and return its public key.
 pub fn create_key(path: &Path) -> Result<[u8; 32], Error> {
+    create_key_with(path, None)
+}
+
+/// Generate a wallet key and save it, encrypted with this password when one is given; its public key.
+pub fn create_key_with(path: &Path, password: Option<&[u8]>) -> Result<[u8; 32], Error> {
     if fs::symlink_metadata(path).is_ok() {
         return Err(invalid(format!(
             "A file already exists at {}. Choose another path with --key.",
@@ -505,8 +510,68 @@ pub fn create_key(path: &Path) -> Result<[u8; 32], Error> {
         .try_sign(&[0; 32], WALLET_CONTEXT.as_bytes(), true)
         .map_err(|_| invalid(format!("Could not sign with the {SCHEME} wallet key.")))?;
     check_signature(&key, &[0; 32], &trial)?;
-    save_key(path, &pem)?;
+    match password {
+        Some(password) => save_key(path, &encrypt_key(&pem, password)?)?,
+        None => save_key(path, &pem)?,
+    }
     Ok(key)
+}
+
+/// The first words of the refusal when a pending replacement of a key file is left.
+pub const INTERRUPTED: &str = "An earlier change of this key file was interrupted. Check the two files, then remove the one you do not need:";
+
+/// Replaces a key file in place through a private `.<name>.pending` file that `check` accepts once written.
+pub fn replace_key(
+    path: &Path,
+    data: &[u8],
+    check: impl Fn(&[u8]) -> Result<(), Error>,
+) -> Result<(), Error> {
+    let name = path
+        .file_name()
+        .ok_or_else(|| invalid("expected a key filename"))?;
+    let directory = match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    };
+    let mut pending_name = std::ffi::OsString::from(".");
+    pending_name.push(name);
+    pending_name.push(".pending");
+    let pending = directory.join(pending_name);
+    let mut file = match private_file(OpenOptions::new().write(true).create_new(true)).open(&pending)
+    {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            return Err(invalid(format!(
+                "{INTERRUPTED}\n{}\n{}",
+                shown_path(path),
+                shown_path(&pending)
+            )))
+        }
+        Err(e) => return Err(os(e)),
+    };
+    let result = (|| {
+        #[cfg(windows)]
+        if !restrict(&pending, false) {
+            return Err(invalid(format!(
+                "Could not restrict {} to your account, so the key was not changed.",
+                shown_path(&pending)
+            )));
+        }
+        #[cfg(unix)]
+        file.set_permissions(fs::Permissions::from_mode(0o600))
+            .map_err(os)?;
+        file.write_all(data).map_err(os)?;
+        file.sync_all().map_err(os)
+    })();
+    drop(file);
+    let result = result
+        .and_then(|()| check(&read_key(&pending)?))
+        .and_then(|()| fs::rename(&pending, path).map_err(os));
+    if result.is_err() {
+        fs::remove_file(&pending).ok();
+    }
+    result?;
+    sync_directory(directory).map_err(os)
 }
 
 /// Vault address of a wallet key on a domain and program.

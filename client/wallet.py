@@ -168,14 +168,123 @@ def save_key(path, data):
         os.link(file.name, path, follow_symlinks=False)
 
 
-def create_key(path):
+def create_key(path, password=None):
     if os.path.lexists(path):
         raise ValueError(f"A file already exists at {path}. Choose another path with --key.")
     pem = openssl("genpkey", "-algorithm", SCHEME)
     key = public_key(pem)
     check_signature(key, bytes(32), sign_digest(pem, bytes(32)))
-    save_key(path, pem)
+    save_key(path, pem if password is None else encrypt_key(pem, password))
     return key
+
+
+NO_TERMINAL = "This wallet key is encrypted. Use a terminal, or pass --password-stdin."
+INTERRUPTED = ("An earlier change of this key file was interrupted. "
+               "Check the two files, then remove the one you do not need:")
+
+
+def read_password(args, prompt):
+    if getattr(args, "password_stdin", False):
+        if sys.stdin.isatty():
+            raise ValueError("--password-stdin reads a password from a pipe, not a terminal.")
+        return sys.stdin.readline().rstrip("\n").removesuffix("\r").encode()
+    if not sys.stdin.isatty():
+        raise ValueError(NO_TERMINAL)
+    import getpass
+    return getpass.getpass(prompt).encode()
+
+
+def new_password(args):
+    while True:
+        password = read_password(args, "Password: ")
+        text = password.decode(errors="replace")
+        problem = ("This password is too long." if len(password) > 1024 else
+                   "Use 8 characters or more." if len(text) < 8 else
+                   None if (re.search(r"[A-Z]", text) and re.search(r"[0-9]", text) and re.search(r"[^A-Za-z0-9 ]", text)
+                            and text.isprintable()) else "A password needs a capital letter, a digit and a symbol.")
+        if getattr(args, "password_stdin", False):
+            if problem:
+                raise ValueError(problem)
+            return password
+        if problem:
+            print(problem)
+        elif read_password(args, "Again: ") != password:
+            print("The two entries differ.")
+        else:
+            return password
+
+
+def open_key(args, pem, prompt="Wallet password: "):
+    for _ in range(1 if getattr(args, "password_stdin", False) else 3):
+        password = read_password(args, prompt)
+        if not password:
+            raise ValueError("Cancelled.")
+        try:
+            return decrypt_key(pem, password)
+        except ValueError as error:
+            if str(error) != WRONG_PASSWORD:
+                raise
+        print(WRONG_PASSWORD, file=sys.stderr)
+    raise ValueError(WRONG_PASSWORD)
+
+
+def replace_key(path, data, check):
+    pending = os.path.join(os.path.dirname(path) or ".", "." + os.path.basename(path) + ".pending")
+    try:
+        fd = os.open(pending, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    except FileExistsError:
+        raise ValueError(f"{INTERRUPTED}\n{path}\n{pending}") from None
+    try:
+        with os.fdopen(fd, "wb") as file:
+            os.fchmod(file.fileno(), 0o600)
+            file.write(data)
+            file.flush()
+            os.fsync(file.fileno())
+        check(read_key(pending))
+        os.replace(pending, path)
+    except BaseException:
+        os.unlink(pending)
+        raise
+    folder = os.open(os.path.dirname(path) or ".", os.O_RDONLY)
+    try:
+        os.fsync(folder)
+    finally:
+        os.close(folder)
+
+
+def encrypt_command(args, profile, key_path):
+    pem = read_key(key_path)
+    if is_encrypted(pem):
+        raise ValueError("This wallet key is already encrypted.")
+    address = vault_address(public_key(pem), profile.domain, profile.program)
+    print(f"Wallet {address}")
+    print("A forgotten password cannot be recovered: the funds are lost.")
+    print("8 characters or more, with a capital, a digit and a symbol.")
+    password = new_password(args)
+
+    def check(data):
+        if decrypt_key(data, password) != pem:
+            raise ValueError(DAMAGED)
+    replace_key(key_path, encrypt_key(pem, password), check)
+    print("Encrypted. ./basalt asks for this password at every send.")
+    print("Copies of this key file made before now are not encrypted.")
+
+
+def decrypt_command(args, profile, key_path):
+    pem = read_key(key_path)
+    if not is_encrypted(pem):
+        raise ValueError("This wallet key is not encrypted.")
+    print(f"Wallet {vault_address(public_key(pem), profile.domain, profile.program)}")
+    try:
+        plain = open_key(args, pem, "Password: ")
+    except ValueError as error:
+        raise ValueError("Wrong password. Nothing was changed.") if str(error) == WRONG_PASSWORD else error
+
+    def check(data):
+        if data != plain:
+            raise ValueError(DAMAGED)
+    replace_key(key_path, plain, check)
+    print("Decrypted. Any program on this computer can read the key file.")
 
 
 def solana_pubkey():
@@ -479,7 +588,7 @@ def key_paths(args, profile):
     key = None if named else os.path.expanduser(chosen or default_key(args.command, wallets))
     fees = os.path.expanduser(getattr(args, "fees", None) or os.environ.get("BASALT_FEES")
                               or os.environ.get(profile.payer_env) or f"{directory}/fees.json")
-    uses_fees = args.command not in ("address", "keygen", "sign") and not (
+    uses_fees = args.command not in ("address", "keygen", "sign", "encrypt", "decrypt") and not (
         args.command == "plan" and args.request is not None
     )
     if uses_fees and key is not None and os.path.realpath(key) == os.path.realpath(fees):
@@ -580,6 +689,7 @@ def new(args, profile, key_path, fee_path):
 
     if os.path.lexists(key_path):
         raise ValueError(f"A file already exists at {key_path}. Choose another path with --key.")
+    password = new_password(args) if args.encrypt else None
     reuse = os.path.lexists(fee_path)
     payer = read_fee_key(fee_path) if reuse else Keypair()
     rpc = connect(profile)
@@ -587,7 +697,7 @@ def new(args, profile, key_path, fee_path):
     budget = fee_budget(rpc, payer.pubkey())
     if not reuse:
         save_key(fee_path, payer.to_json().encode("ascii"))
-    key = create_key(key_path)
+    key = create_key(key_path, password)
     address = vault_address(key, profile.domain, profile.program)
     print(f"Wallet address {address}")
     print(f"Fee address {payer.pubkey()} pays for your sends.")
@@ -1033,9 +1143,13 @@ def command_parser():
             sub.add_argument("--yes", action="store_true", help="confirm without a prompt")
             sub.add_argument("--priority-fee", type=uint64, default=0, metavar="MICROLAMPORTS",
                              help="extra price per unit of work")
+        if name in ("send", "close-token", "plan", "sign", "new", "encrypt", "decrypt"):
+            sub.add_argument("--password-stdin", action="store_true",
+                             help="read the password from the first line of standard input")
         return sub
 
-    command("new", "create your wallet")
+    command("new", "create your wallet").add_argument("--encrypt", action="store_true",
+                                                      help="encrypt the wallet key with a password")
     command("address", "show where to receive funds")
     command("assets", "show balances").add_argument("--all", action="store_true")
     command("keygen", "create a wallet key for offline use")
@@ -1077,6 +1191,8 @@ def command_parser():
     payment_cmd.add_argument("--request", required=True, type=uint64, metavar="NUMBER")
     payment_cmd.add_argument("--next", required=True, type=hex32, metavar="CODE")
     payment_cmd.add_argument("--wallet", type=recipient_address, metavar="ADDRESS")
+    command("encrypt", "encrypt the wallet key with a password")
+    command("decrypt", "remove the password of the wallet key")
     return parser
 
 
@@ -1107,6 +1223,10 @@ def run(args, profile, key_path, fee_path):
     if args.command == "keygen":
         print(json.dumps({"public_key": create_key(key_path).hex()}))
         return
+    if args.command == "encrypt":
+        return encrypt_command(args, profile, key_path)
+    if args.command == "decrypt":
+        return decrypt_command(args, profile, key_path)
     explicit_reclaim = args.command == "reclaim" and args.wallet is not None
     explicit_claim = args.command == "claim" and args.wallet is not None
     address = key = pem = None
@@ -1114,6 +1234,8 @@ def run(args, profile, key_path, fee_path):
         pem = read_key(key_path)
         key = public_key(pem)
         address = vault_address(key, profile.domain, profile.program)
+        if is_encrypted(pem) and args.command in ("send", "close-token", "plan", "sign"):
+            pem = open_key(args, pem)
     if args.command == "address":
         labelled = sys.stdout if sys.stdout.isatty() else sys.stderr
         if labelled is sys.stderr:

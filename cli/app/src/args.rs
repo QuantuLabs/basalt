@@ -4,7 +4,7 @@ use basalt_wire::{hex32, payment, positive_amount, recipient_address, uint64};
 use std::collections::BTreeMap;
 
 /// Names of the commands, in help order.
-pub const COMMANDS: [&str; 10] = [
+pub const COMMANDS: [&str; 12] = [
     "new",
     "address",
     "assets",
@@ -15,6 +15,8 @@ pub const COMMANDS: [&str; 10] = [
     "sign",
     "plan",
     "claim",
+    "encrypt",
+    "decrypt",
 ];
 
 /// One parsed value.
@@ -148,6 +150,8 @@ const SHARED: [Spec; 7] = [
 
 const PASSWORD: Spec = opt(&["--password-stdin"], "password_stdin", Kind::Flag);
 
+const ENCRYPT: Spec = opt(&["--encrypt"], "encrypt", Kind::Flag);
+
 const ALL: Spec = opt(&["--all"], "all", Kind::Flag);
 
 const SENDS: [Spec; 2] = [
@@ -220,6 +224,8 @@ pub fn help(command: Option<&str>) -> &'static str {
         Some("sign") => include_str!("help/sign.txt"),
         Some("plan") => include_str!("help/plan.txt"),
         Some("import") => include_str!("help/import.txt"),
+        Some("encrypt") => include_str!("help/encrypt.txt"),
+        Some("decrypt") => include_str!("help/decrypt.txt"),
         Some(_) => include_str!("help/claim.txt"),
     }
 }
@@ -284,6 +290,10 @@ fn specs(command: &str) -> (Vec<&'static Spec>, Vec<Positional>) {
         ],
         "assets" => {
             options.push(&ALL);
+            vec![]
+        }
+        "new" => {
+            options.push(&ENCRYPT);
             vec![]
         }
         _ => vec![],
