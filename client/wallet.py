@@ -207,6 +207,8 @@ def read_password(args, prompt):
         warnings.simplefilter("error", getpass.GetPassWarning)
         try:
             return getpass.getpass(prompt).encode()
+        except UnicodeError:
+            raise ValueError("This password cannot be used.") from None
         except getpass.GetPassWarning:
             raise ValueError("Could not hide your typing. Use another terminal, or pass --password-stdin.") from None
 
@@ -238,7 +240,8 @@ def open_key(args, pem, prompt="Wallet password: "):
         if not password:
             raise ValueError("Cancelled.")
         try:
-            return decrypt_key(pem, password)
+            if len(password) <= 1024:
+                return decrypt_key(pem, password)
         except ValueError as error:
             if str(error) != WRONG_PASSWORD:
                 raise
@@ -304,43 +307,47 @@ def replace_key(path, data, check):
 
 def encrypt_command(args, profile, key_path):
     lock = key_lock(key_path)
-    pem = read_key(key_path)
-    if is_encrypted(pem):
-        raise ValueError("This wallet key is already encrypted.")
-    address = vault_address(public_key(pem), profile.domain, profile.program)
-    print(f"Wallet {address}")
-    print("A forgotten password cannot be recovered: the funds are lost.")
-    print("8 characters or more, with a capital, a digit and a symbol.")
-    password = new_password(args)
+    try:
+        pem = read_key(key_path)
+        if is_encrypted(pem):
+            raise ValueError("This wallet key is already encrypted.")
+        address = vault_address(public_key(pem), profile.domain, profile.program)
+        print(f"Wallet {address}")
+        print("A forgotten password cannot be recovered: the funds are lost.")
+        print("8 characters or more, with a capital, a digit and a symbol.")
+        password = new_password(args)
 
-    plain = _private_pem(openssl("pkey", "-passin", "pass:", "-outform", "DER", data=pem)[20:])
+        plain = _private_pem(openssl("pkey", "-passin", "pass:", "-outform", "DER", data=pem)[20:])
 
-    def check(data):
-        if decrypt_key(data, password) != plain:
-            raise ValueError(DAMAGED)
-    replace_key(key_path, encrypt_key(pem, password), check)
-    os.close(lock)
-    print("Encrypted. ./basalt asks for this password at every send.")
-    print("Copies of this key file made before now are not encrypted.")
+        def check(data):
+            if decrypt_key(data, password) != plain:
+                raise ValueError(DAMAGED)
+        replace_key(key_path, encrypt_key(pem, password), check)
+        print("Encrypted. ./basalt asks for this password at every send.")
+        print("Copies of this key file made before now are not encrypted.")
+    finally:
+        os.close(lock)
 
 
 def decrypt_command(args, profile, key_path):
     lock = key_lock(key_path)
-    pem = read_key(key_path)
-    if not is_encrypted(pem):
-        raise ValueError("This wallet key is not encrypted.")
-    print(f"Wallet {vault_address(public_key(pem), profile.domain, profile.program)}")
     try:
-        plain = open_key(args, pem, "Password: ")
-    except ValueError as error:
-        raise ValueError("Wrong password. Nothing was changed.") if str(error) == WRONG_PASSWORD else error
+        pem = read_key(key_path)
+        if not is_encrypted(pem):
+            raise ValueError("This wallet key is not encrypted.")
+        print(f"Wallet {vault_address(public_key(pem), profile.domain, profile.program)}")
+        try:
+            plain = open_key(args, pem, "Password: ")
+        except ValueError as error:
+            raise ValueError("Wrong password. Nothing was changed.") if str(error) == WRONG_PASSWORD else error
 
-    def check(data):
-        if data != plain:
-            raise ValueError(DAMAGED)
-    replace_key(key_path, plain, check)
-    os.close(lock)
-    print("Decrypted. Any program on this computer can read the key file.")
+        def check(data):
+            if data != plain:
+                raise ValueError(DAMAGED)
+        replace_key(key_path, plain, check)
+        print("Decrypted. Any program on this computer can read the key file.")
+    finally:
+        os.close(lock)
 
 
 def solana_pubkey():

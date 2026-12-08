@@ -392,6 +392,14 @@ if __name__ == "__main__":
             wallet.encrypt_command(stdin_args, profile, path)
             wallet.decrypt_command(stdin_args, profile, path)
         assert wallet.read_key(path) == plain
+        with patch.object(wallet, "read_password", return_value=b"kQ7#vX2m!R"), patch("builtins.print"):
+            wallet.encrypt_command(stdin_args, profile, path)
+        with patch.object(wallet, "read_password", return_value=b"Wrong!pass1"), patch("builtins.print"):
+            assert refused(lambda: wallet.decrypt_command(stdin_args, profile, path)) == "Wrong password. Nothing was changed."
+            assert refused(lambda: wallet.decrypt_command(stdin_args, profile, path)) == "Wrong password. Nothing was changed."
+        with patch.object(wallet, "read_password", return_value=b"A1!" + b"x" * 1022), patch("builtins.print"), \
+                patch.object(wallet, "decrypt_key", side_effect=AssertionError("scrypt ran")):
+            assert refused(lambda: wallet.decrypt_command(stdin_args, profile, path)) == "Wrong password. Nothing was changed."
     executable = os.environ.get("BASALT_SELFTEST_CLIENT")
     if executable:
         if not os.access(executable, os.X_OK):
