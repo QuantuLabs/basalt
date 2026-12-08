@@ -61,7 +61,21 @@ fn not_a_key(path: &Path) -> Fail {
 
 /// The key in a file, its kind found from the content.
 pub fn read(path: &Path) -> Result<Key, Fail> {
-    let data = read_backup(path).map_err(|_| not_a_key(path))?;
+    let data = read_backup(path).map_err(|e| {
+        if e.to_string() == basalt_keys::DAMAGED {
+            Fail::from(e)
+        } else {
+            not_a_key(path)
+        }
+    })?;
+    if basalt_keys::is_encrypted(&data) {
+        let public = public_key(&data)?;
+        return Ok(Key {
+            wallet: true,
+            data,
+            public,
+        });
+    }
     if let Ok(public) = public_key(&data) {
         return Ok(Key {
             wallet: true,
@@ -91,7 +105,10 @@ pub fn sources(paths: &[PathBuf]) -> Result<(Option<Key>, Option<Key>), Fail> {
                 .into_iter()
                 .chain((!linked).then_some(wallets))
                 .flat_map(|folder| crate::session::wallet_list(&folder))
-                .filter(|file| read(file).is_ok_and(|k| k.wallet))
+                .filter(|file| match read(file) {
+                    Ok(key) => key.wallet,
+                    Err(fail) => [basalt_keys::DAMAGED, basalt_keys::NEWER].contains(&&*fail.text),
+                })
                 .collect();
             if keys.len() > 1 {
                 return refuse(format!(
@@ -262,11 +279,7 @@ fn import_in(
             "imported"
         };
         let name = if at == 0 { "Wallet key" } else { "Fee key" };
-        let sealed = if key.wallet && basalt_keys::is_encrypted(&key.data) {
-            "   encrypted"
-        } else {
-            ""
-        };
+        let sealed = sealed_mark(key, dest);
         println!("{name:<12}{:<width$}  {done}{sealed}", tilde(dest));
     }
     let mut out = serde_json::Map::new();
@@ -291,6 +304,15 @@ fn import_in(
         println!("\n{}", missing_fee(fee_path));
     }
     Ok(Value::Object(out))
+}
+
+/// `   encrypted` when the wallet key file in place is encrypted.
+fn sealed_mark(key: &Key, dest: &Path) -> &'static str {
+    if key.wallet && read_key(dest).is_ok_and(|d| basalt_keys::is_encrypted(&d)) {
+        "   encrypted"
+    } else {
+        ""
+    }
 }
 
 /// What a missing fee key means and what happens at the next send.
@@ -330,6 +352,37 @@ mod tests {
 
     fn profile() -> basalt_net::Profile {
         basalt_net::local()
+    }
+
+    const PLAIN: &str = "-----BEGIN PRIVATE KEY-----\nMFICAQAwCwYJYIZIAWUDBAMUBECuHqX5Jio2cjYQxjCi2C1AHm0Yv4EbrCHY4/xA\nBBH1WwbEEo0eLXZmYXuogtBE1K9sonufKOuv7hYeETYdqvom\n-----END PRIVATE KEY-----\n";
+    const SEALED: &str = "-----BEGIN BASALT ENCRYPTED WALLET-----\nQkFTQUxUS0YBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGxBKN\nHi12ZmF7qILQRNSvbKJ7nyjrr+4WHhE2Har6JvGe9PBm10W7BoRwJQ0388s9Tfn/\nJKT/L0A9NZy7zlpZOTNT+HPvAtihlklBcGUKtLmolvaGo9hw4VloBCq2w6rhHpkA\na09HY4Qo+16sPX50\n-----END BASALT ENCRYPTED WALLET-----\n";
+
+    #[test]
+    fn the_result_line_follows_the_file_in_place() {
+        let d = dir("mark");
+        let (plain, sealed) = (d.0.join("plain.pem"), d.0.join("sealed.pem"));
+        put(&plain, PLAIN.as_bytes());
+        put(&sealed, SEALED.as_bytes());
+        let (from_plain, from_sealed) = (read(&plain).unwrap(), read(&sealed).unwrap());
+        assert_eq!(from_plain.public, from_sealed.public);
+        assert!(already_here(&from_plain, &sealed).unwrap());
+        assert_eq!(sealed_mark(&from_plain, &sealed), "   encrypted");
+        assert!(already_here(&from_sealed, &plain).unwrap());
+        assert_eq!(sealed_mark(&from_sealed, &plain), "");
+    }
+
+    #[test]
+    fn an_encrypted_label_is_read_as_a_wallet_key_only() {
+        let d = dir("label");
+        let damaged = SEALED.replace("Qk", "Rk");
+        put(&d.0.join("key.pem"), damaged.as_bytes());
+        put(&d.0.join("fees.json"), fee_json().as_bytes());
+        assert_eq!(read(&d.0.join("key.pem")).err().unwrap().text, basalt_keys::DAMAGED);
+        let folder = sources(std::slice::from_ref(&d.0)).err().unwrap();
+        assert_eq!(folder.text, basalt_keys::DAMAGED);
+        let long = format!("{SEALED}{}", "\n".repeat(4096));
+        put(&d.0.join("long.pem"), long.as_bytes());
+        assert_eq!(read(&d.0.join("long.pem")).err().unwrap().text, basalt_keys::DAMAGED);
     }
 
     #[test]

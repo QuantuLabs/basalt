@@ -1855,6 +1855,7 @@ impl Session {
     /// The Wallets list; `more` adds the create and import entries and lets Enter go back.
     /// `Ok(true)` after a wallet was created or imported, `Ok(false)` after one was chosen, else the exit code.
     fn wallets(&mut self, more: bool) -> Result<bool, i32> {
+        'list: loop {
         let profile = self.profile().map_err(|_| 0)?;
         let current = self.paths("assets").ok().map(|(key, _)| key);
         let list = match wallets_in(&crate::expand("~/.basalt")) {
@@ -1936,13 +1937,14 @@ impl Session {
             if chosen == "e" || chosen == "d" {
                 let encrypt = chosen == "e";
                 self.change_key(&list, if encrypt { &plain } else { &locked }, encrypt);
-                return self.wallets(more);
+                continue 'list;
             }
             let Ok(at) = chosen.parse::<usize>() else {
                 return self.add_wallet(chosen == "n").map(|_| true).ok_or(0);
             };
             self.select(&list[at]);
             return Ok(false);
+        }
         }
     }
 

@@ -281,7 +281,11 @@ pub fn read_key(path: &Path) -> Result<Zeroizing<Vec<u8>>, Error> {
         .read_to_end(&mut data)
         .map_err(os)?;
     if data.len() > KEY_FILE_BYTES {
-        return Err(invalid(NOT_A_KEY));
+        return Err(invalid(if is_encrypted(&data) {
+            DAMAGED
+        } else {
+            NOT_A_KEY
+        }));
     }
     Ok(data)
 }
@@ -298,7 +302,11 @@ pub fn read_backup(path: &Path) -> Result<Zeroizing<Vec<u8>>, Error> {
         .read_to_end(&mut data)
         .map_err(os)?;
     if data.len() > KEY_FILE_BYTES {
-        return Err(invalid(NOT_A_KEY));
+        return Err(invalid(if is_encrypted(&data) {
+            DAMAGED
+        } else {
+            NOT_A_KEY
+        }));
     }
     Ok(data)
 }
