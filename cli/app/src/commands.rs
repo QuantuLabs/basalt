@@ -221,6 +221,8 @@ fn key_lock(key_path: &Path) -> Result<(std::fs::File, zeroize::Zeroizing<Vec<u8
     if !lexists(key_path) {
         open_key(key_path)?;
     }
+    let folder = key_path.parent().filter(|p| !p.as_os_str().is_empty());
+    basalt_keys::private_directory(folder.unwrap_or(Path::new(".")), false)?;
     let lock = lock_file(&basalt_keys::beside_key(key_path, ".lock")?)?;
     basalt_keys::no_pending(key_path)?;
     Ok((lock, open_key(key_path)?))
@@ -229,10 +231,10 @@ fn key_lock(key_path: &Path) -> Result<(std::fs::File, zeroize::Zeroizing<Vec<u8
 /// Encrypts a wallet key file in place with a new password.
 pub fn encrypt(key_path: &Path, profile: &Profile) -> Out {
     let (_lock, pem) = key_lock(key_path)?;
+    let key = public_key(&pem)?;
     if is_encrypted(&pem) {
         return refuse(ENCRYPTED_ALREADY);
     }
-    let key = public_key(&pem)?;
     let address = vault_address(&key, &profile.domain, &profile.program.0)?;
     crate::password::askable()?;
     println!("Wallet    {address}");

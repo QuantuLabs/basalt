@@ -152,3 +152,43 @@ fn an_encrypted_key_signs_imports_and_decrypts() {
     assert_eq!(std::fs::read(&key).unwrap(), plain);
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn a_key_in_an_open_folder_or_a_damaged_labelled_key_is_refused() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("basalt-encrypt-refused-{}", std::process::id()));
+    std::fs::remove_dir_all(&dir).ok();
+    let home = dir.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let key = dir.join("k.pem");
+    let key_text = key.to_str().unwrap();
+    let encrypt = ["--local", "encrypt", "--key", key_text, "--password-stdin"];
+    std::fs::write(
+        &key,
+        "-----BEGIN BASALT ENCRYPTED WALLET-----\nAAAA\n-----END BASALT ENCRYPTED WALLET-----\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let damaged = run(&home, &encrypt, Some(GOOD));
+    assert_eq!(
+        (damaged.1.as_str(), damaged.2),
+        (
+            "Error. This wallet key file is damaged. Restore it from your copy.\n",
+            2
+        )
+    );
+    std::fs::remove_file(&key).unwrap();
+    assert_eq!(
+        run(&home, &["--local", "keygen", "--key", key_text], None).2,
+        0
+    );
+    let plain = std::fs::read(&key).unwrap();
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o777)).unwrap();
+    let open = run(&home, &encrypt, Some(GOOD));
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert_ne!(open.2, 0);
+    assert!(open.1.contains(&dir.display().to_string()), "{}", open.1);
+    assert_eq!(std::fs::read(&key).unwrap(), plain);
+    std::fs::remove_dir_all(&dir).ok();
+}

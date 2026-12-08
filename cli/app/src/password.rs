@@ -54,6 +54,7 @@ pub enum Entry {
     Cancel,
     End,
     Shown,
+    Long,
 }
 
 fn stdin_line() -> Option<Zeroizing<String>> {
@@ -87,14 +88,12 @@ pub fn hidden(prompt: &str, meter: bool) -> Entry {
             print!("{}", if meter { "\n\n" } else { "\n" });
             return entry;
         }
-        print!("{prompt}\n");
         return Entry::Shown;
     }
     #[cfg(windows)]
     let echo_off = std::io::stdin().is_terminal() && console::echo(false);
     #[cfg(windows)]
     if std::io::stdin().is_terminal() && !echo_off {
-        print!("{prompt}\n");
         return Entry::Shown;
     }
     #[cfg(windows)]
@@ -146,12 +145,13 @@ fn typed_entry(meter: bool) -> Entry {
     {
         let mut typed = Zeroizing::new(String::with_capacity(LONGEST));
         let mut utf8 = Zeroizing::new(Vec::with_capacity(4));
+        let mut over = false;
         loop {
             let Some(Some(b)) = byte(-1) else {
                 return Entry::End;
             };
             match b {
-                b'\r' | b'\n' => return Entry::Text(typed),
+                b'\r' | b'\n' => return entered(typed, over),
                 0x1b => match byte(80) {
                     Some(Some(b'[' | b'O')) => loop {
                         match byte(80) {
@@ -168,8 +168,10 @@ fn typed_entry(meter: bool) -> Entry {
                 0x7f | 0x08 => {
                     utf8.clear();
                     typed.pop();
+                    over &= !typed.is_empty();
                 }
                 0x15 => {
+                    over = false;
                     typed.clear();
                     utf8.clear();
                 }
@@ -180,6 +182,8 @@ fn typed_entry(meter: bool) -> Entry {
                         Ok(c) => {
                             if typed.len() + c.len() <= LONGEST {
                                 typed.push_str(c);
+                            } else {
+                                over = true;
                             }
                             utf8.clear();
                         }
@@ -189,7 +193,7 @@ fn typed_entry(meter: bool) -> Entry {
                 }
             }
             if meter {
-                let line = if typed.is_empty() || typed.as_str() == "g" {
+                let line = if over || typed.is_empty() || typed.as_str() == "g" {
                     String::new()
                 } else {
                     strength_line(&typed, crate::session::styled())
@@ -200,6 +204,16 @@ fn typed_entry(meter: bool) -> Entry {
                 ));
             }
         }
+    }
+}
+
+/// The entry at Enter: refused as too long when typing went past the longest password.
+#[cfg_attr(not(unix), allow(dead_code))]
+fn entered(typed: Zeroizing<String>, over: bool) -> Entry {
+    if over {
+        Entry::Long
+    } else {
+        Entry::Text(typed)
     }
 }
 
@@ -391,10 +405,7 @@ pub fn estimate(password: &str) -> (f64, &'static str) {
             at += run;
             continue;
         }
-        let same = chars[at..]
-            .iter()
-            .take_while(|c| c.to_lowercase().eq(chars[at].to_lowercase()))
-            .count();
+        let same = chars[at..].iter().take_while(|&&c| c == chars[at]).count();
         if same >= 3 {
             bits += per + 1.0;
             pattern = true;
@@ -501,6 +512,10 @@ pub fn new_password() -> Result<Option<Zeroizing<String>>, Fail> {
     loop {
         let first = match shown(hidden("Password > ", true))? {
             Entry::Text(text) if !text.is_empty() => text,
+            Entry::Long => {
+                println!("This password is too long.");
+                continue;
+            }
             Entry::End => return Err(Error::Invalid(crate::commands::STOPPED.into()).into()),
             _ => return Ok(None),
         };
@@ -547,7 +562,7 @@ enum Again {
 fn again(entry: Entry, first: &str) -> Again {
     match entry {
         Entry::Text(text) if text.as_str() == first => Again::Same,
-        Entry::Text(_) | Entry::Shown => Again::Differ,
+        Entry::Text(_) | Entry::Shown | Entry::Long => Again::Differ,
         Entry::Cancel => Again::Cancel,
         Entry::End => Again::End,
     }
@@ -635,6 +650,7 @@ pub fn open(sealed: &[u8], prompt: &str) -> Result<Opened, Fail> {
         } else {
             match shown(hidden(prompt, false))? {
                 Entry::Text(text) if !text.is_empty() => text,
+                Entry::Long => Zeroizing::new(String::new()),
                 Entry::End => return Err(Error::Invalid(crate::commands::STOPPED.into()).into()),
                 _ => return Ok(Opened::Cancelled),
             }
@@ -642,7 +658,7 @@ pub fn open(sealed: &[u8], prompt: &str) -> Result<Opened, Fail> {
         if password.is_empty() && stdin_given() {
             return Ok(Opened::Cancelled);
         }
-        if password.len() <= LONGEST {
+        if !password.is_empty() && password.len() <= LONGEST {
             match basalt_keys::decrypt_key(sealed, password.as_bytes()) {
                 Ok(plain) => return Ok(Opened::Key(plain)),
                 Err(Error::Invalid(text)) if text == basalt_keys::WRONG_PASSWORD => {}
@@ -667,11 +683,12 @@ mod tests {
         }
         assert_eq!(level(estimate("kQ7#vX2m").0), "good");
         assert_eq!(level(estimate("kQ7#vX2m!R").0), "strong");
+        assert_eq!(level(estimate("AaA#234?9").0), "good");
         for weak in [
             "Password!@#1",
             "0000#1111A",
             "Qwer-Asdf-Zxcv1",
-            "Aaaa#Aaaa1",
+            "AAAA#AAAA1",
             "A2#A2#A2#",
             "A2#A2#A2#A2#",
             "!@#$%^&*1A",
@@ -738,6 +755,14 @@ mod tests {
         assert_eq!(again(text("other"), "kQ7#vX2m"), Again::Differ);
         assert_eq!(again(Entry::Cancel, "kQ7#vX2m"), Again::Cancel);
         assert_eq!(again(Entry::End, "kQ7#vX2m"), Again::End);
+    }
+
+    #[test]
+    fn typing_past_the_longest_password_is_refused_at_enter() {
+        let typed = || Zeroizing::new(String::from("kQ7#vX2m"));
+        assert!(matches!(entered(typed(), true), Entry::Long));
+        assert!(matches!(entered(typed(), false), Entry::Text(t) if t.as_str() == "kQ7#vX2m"));
+        assert_eq!(again(Entry::Long, "kQ7#vX2m"), Again::Differ);
     }
 
     #[test]

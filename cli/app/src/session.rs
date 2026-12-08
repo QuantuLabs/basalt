@@ -1282,7 +1282,9 @@ impl Session {
 
     /// The key paths, the folder line and the choice to open the folder.
     fn backup(&mut self, key: &std::path::Path, fees: &std::path::Path) {
-        let sealed = basalt_keys::read_key(key).is_ok_and(|pem| basalt_keys::is_encrypted(&pem));
+        let sealed = basalt_keys::read_key(key).is_ok_and(|pem| {
+            basalt_keys::is_encrypted(&pem) && basalt_keys::public_key(&pem).is_ok()
+        });
         let shown = tilde(key) + if sealed { "   encrypted" } else { "" };
         print!("{}", keys_block(&shown, &tilde(fees), self.styled));
         let folder = crate::state_folder(key);
