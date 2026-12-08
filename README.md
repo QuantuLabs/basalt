@@ -157,7 +157,8 @@ stays under it, so a busy moment shows as a short wait.
 - In the wallet screen, **More → Back up your keys** shows both files and opens
   their folder.
 - **Each wallet** is a key file in `~/.basalt/wallets/`, chosen in the screen
-  under **Wallets** or with `--key`; all share the fee key.
+  under **Wallets** or with `--key`; all share the fee key. A wallet's name is
+  its key file's name, changed under **Wallets**.
 - **Restoring** is `basalt import FOLDER`, or **Import a wallet from a backup**
   at first start. It copies the keys back and never replaces a file.
 

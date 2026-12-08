@@ -228,6 +228,17 @@ fn key_lock(key_path: &Path) -> Result<(std::fs::File, zeroize::Zeroizing<Vec<u8
     Ok((lock, open_key(key_path)?))
 }
 
+/// Moves a wallet key file to a new name under its lock, then removes the old lock file.
+pub fn rename_key(key_path: &Path, new_path: &Path) -> Result<(), Fail> {
+    let lock_path = basalt_keys::beside_key(key_path, ".lock")?;
+    let lock = lock_file(&lock_path)?;
+    basalt_keys::no_pending(key_path)?;
+    basalt_keys::move_key(key_path, new_path)?;
+    std::fs::remove_file(&lock_path).ok();
+    drop(lock);
+    Ok(())
+}
+
 /// Encrypts a wallet key file in place with a new password.
 pub fn encrypt(key_path: &Path, profile: &Profile) -> Out {
     let (_lock, pem) = key_lock(key_path)?;

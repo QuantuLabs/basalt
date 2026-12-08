@@ -1093,7 +1093,7 @@ pub fn with_key(options: &[String], key: Option<&std::path::Path>) -> Vec<String
     kept
 }
 
-/// One row of the Wallets list: number, address or the file name and why its key cannot be read, and `current`.
+/// One wallet of the Wallets list: number, name and marks, then the address, or the name and why its key cannot be read.
 pub fn wallet_row(
     number: usize,
     path: &std::path::Path,
@@ -1101,21 +1101,31 @@ pub fn wallet_row(
     (encrypted, current): (bool, bool),
     level: Level,
 ) -> String {
-    let shown = match address {
-        Ok(address) => address.clone(),
-        Err(text) => format!(
-            "{}  {}",
-            path.file_name().unwrap_or_default().to_string_lossy(),
-            text.lines().next().unwrap_or_default()
+    let name = path.file_stem().unwrap_or_default().to_string_lossy();
+    match address {
+        Ok(address) => {
+            let sealed = if encrypted { "   encrypted" } else { "" };
+            let mark = if current { "   current" } else { "" };
+            let indent = " ".repeat(number.to_string().len() + 4);
+            entry(&number.to_string(), &format!("{name}{sealed}{mark}"), level)
+                + &format!("{indent}{address}\n")
+        }
+        Err(text) => entry(
+            &number.to_string(),
+            &format!("{name}  {}", text.lines().next().unwrap_or_default()),
+            level,
         ),
-    };
-    let sealed = if encrypted { "   encrypted" } else { "" };
-    let mark = if current { "   current" } else { "" };
-    entry(
-        &number.to_string(),
-        &format!("{shown}{sealed}{mark}"),
-        level,
-    )
+    }
+}
+
+/// Whether `folder` has a file `NAME.pem`, letter case ignored.
+pub fn name_taken(folder: &std::path::Path, name: &str) -> bool {
+    let file = format!("{name}.pem");
+    std::fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|e| e.file_name().to_string_lossy().eq_ignore_ascii_case(&file))
 }
 
 fn words(items: &[&str]) -> Vec<String> {
@@ -1897,6 +1907,7 @@ impl Session {
                     entry("n", "Create a new wallet", self.styled),
                     entry("i", "Import a wallet key from a backup", self.styled)
                 );
+                text += &entry("r", "Rename a wallet", self.styled);
                 if !plain.is_empty() {
                     text += &entry("e", "Encrypt a wallet key", self.styled);
                 }
@@ -1919,7 +1930,7 @@ impl Session {
                     println!("\n{}", self.hint());
                 }
                 let chosen = self.ask_with(PICK, |l| match l.to_lowercase().as_str() {
-                    "n" | "i" if more => Ok(l.to_lowercase()),
+                    "n" | "i" | "r" if more => Ok(l.to_lowercase()),
                     "e" if more && !plain.is_empty() => Ok("e".to_string()),
                     "d" if more && !locked.is_empty() => Ok("d".to_string()),
                     l if !more && choice(l, false) == Choice::Quit => Ok("q".to_string()),
@@ -1937,6 +1948,10 @@ impl Session {
                 };
                 if chosen == "q" {
                     return Err(0);
+                }
+                if chosen == "r" {
+                    self.rename(&list, current.as_deref());
+                    continue 'list;
                 }
                 if chosen == "e" || chosen == "d" {
                     let encrypt = chosen == "e";
@@ -1986,6 +2001,53 @@ impl Session {
             Ok(_) => {}
         }
         crate::indent(false);
+    }
+
+    /// Renames one of these wallet keys, asking which when there are several; the session follows the current one.
+    fn rename(&mut self, list: &[std::path::PathBuf], current: Option<&std::path::Path>) {
+        self.title("Rename a wallet");
+        let at = if list.len() == 1 {
+            0
+        } else {
+            let Some(at) = self.ask("  Wallet number > ", NOT_CHOICE, |l| pick(l, list.len()))
+            else {
+                return;
+            };
+            at
+        };
+        let old = &list[at];
+        let folder = old.parent().unwrap_or(std::path::Path::new("."));
+        let Some(name) = self.ask_with("  New name > ", |l| {
+            if !valid_name(l) {
+                Err("  Use 1 to 24 letters, digits, - or _.".to_string())
+            } else if name_taken(folder, l) {
+                Err("  A wallet already has this name.".to_string())
+            } else {
+                Ok(l.to_string())
+            }
+        }) else {
+            return;
+        };
+        let new = folder.join(format!("{name}.pem"));
+        match self.move_wallet(old, &new, current) {
+            Ok(()) => println!("\n  Renamed. The key file is {}", tilde(&new)),
+            Err(fail) => self.fail(&fail),
+        }
+    }
+
+    /// Moves a wallet key file to `new`; the session uses `new` when the key moved is the current one.
+    fn move_wallet(
+        &mut self,
+        old: &std::path::Path,
+        new: &std::path::Path,
+        current: Option<&std::path::Path>,
+    ) -> Result<(), Fail> {
+        let here = current.is_some_and(|c| crate::same_entry(c, old));
+        crate::commands::rename_key(old, new)?;
+        if here {
+            self.select(new);
+        }
+        Ok(())
     }
 
     /// Asks whether a new key is encrypted and its password: `Some(None)` for no, `None` when cancelled.
@@ -2853,11 +2915,15 @@ mod tests {
         );
         assert_eq!(
             wallet_row(2, w, &Ok(A.into()), (false, true), Level::None),
-            format!("  2  {A}   current\n")
+            format!("  2  wallet-2   current\n     {A}\n")
         );
         assert_eq!(
-            wallet_row(2, w, &Ok(A.into()), (true, true), Level::None),
-            format!("  2  {A}   encrypted   current\n")
+            wallet_row(12, w, &Ok(A.into()), (true, true), Level::None),
+            format!("  12  wallet-2   encrypted   current\n      {A}\n")
+        );
+        assert_eq!(
+            wallet_row(2, w, &Ok(A.into()), (false, false), Level::None),
+            format!("  2  wallet-2\n     {A}\n")
         );
         assert_eq!(
             wallet_row(
@@ -2867,8 +2933,11 @@ mod tests {
                 (false, false),
                 Level::None
             ),
-            "  1  wallet-2.pem  Could not open k.pem.\n"
+            "  1  wallet-2  Could not open k.pem.\n"
         );
+        let rows = wallet_row(2, w, &Ok(A.into()), (true, false), Level::Basic);
+        let found = crate::keys::rows_in(&rows, 0, Level::Basic);
+        assert_eq!((found.len(), found[0].answer.as_str()), (1, "2"));
         let mut shown = wallet(0, vec![], 0);
         let text = screen(&shown, "devnet", Level::None, false);
         assert!(text.contains(&format!("  Wallet    {A}\n")));
@@ -2878,6 +2947,53 @@ mod tests {
         assert!(text.contains(&format!("  Wallet    {A}\n  Key       encrypted\n")));
         assert!(text.contains("  4  More\n  5  Wallets\n"));
         assert_eq!(choice("5", false), Choice::Wallets);
+    }
+
+    #[test]
+    fn a_wallet_is_renamed() {
+        let dir = std::env::temp_dir().join(format!("basalt-rename-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        basalt_keys::private_directory(&dir, true).unwrap();
+        let (one, two) = (dir.join("wallet-1.pem"), dir.join("wallet-2.pem"));
+        crate::commands::create_key(&one).unwrap();
+        crate::commands::create_key(&two).unwrap();
+        let pem = std::fs::read(&one).unwrap();
+        let mut session = Session {
+            options: with_key(&[], Some(&one)),
+            styled: Level::None,
+            keys: false,
+            rows: vec![],
+            esc: false,
+            ended: false,
+            changed: false,
+            blank: false,
+            escaped: false,
+            start: 0,
+            used: None,
+            priority: None,
+            switched: false,
+        };
+        assert!(valid_name("dons") && !valid_name("a b") && !valid_name(&"x".repeat(25)));
+        assert!(name_taken(&dir, "WALLET-2") && !name_taken(&dir, "dons"));
+        let dons = dir.join("dons.pem");
+        session.move_wallet(&one, &dons, Some(&one)).unwrap();
+        assert_eq!(std::fs::read(&dons).unwrap(), pem);
+        assert!(std::fs::symlink_metadata(&one).is_err());
+        assert!(std::fs::symlink_metadata(dir.join(".wallet-1.pem.lock")).is_err());
+        assert_eq!(session.options, with_key(&[], Some(&dons)));
+        let other = dir.join("other.pem");
+        session.move_wallet(&two, &other, Some(&dons)).unwrap();
+        assert_eq!(session.options, with_key(&[], Some(&dons)));
+        std::fs::write(dir.join(".dons.pem.pending"), b"").unwrap();
+        let fail = session
+            .move_wallet(&dons, &dir.join("kept.pem"), Some(&dons))
+            .unwrap_err();
+        assert!(fail.text.starts_with(basalt_keys::INTERRUPTED));
+        assert!(std::fs::symlink_metadata(&dons).is_ok());
+        assert!(std::fs::symlink_metadata(dir.join("kept.pem")).is_err());
+        assert!(basalt_keys::move_key(&other, &dons).is_err());
+        assert!(std::fs::symlink_metadata(&other).is_ok());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -591,6 +591,19 @@ pub fn replace_key(
     Ok(())
 }
 
+/// Moves a key file to a new path that must not exist: a hard link, then the old name removed.
+pub fn move_key(from: &Path, to: &Path) -> Result<(), Error> {
+    fs::hard_link(from, to).map_err(os)?;
+    if let Err(e) = fs::remove_file(from) {
+        fs::remove_file(to).ok();
+        return Err(os(e));
+    }
+    if let Some(parent) = to.parent().filter(|p| !p.as_os_str().is_empty()) {
+        sync_directory(parent).ok();
+    }
+    Ok(())
+}
+
 /// Vault address of a wallet key on a domain and program.
 pub fn vault_address(key: &[u8], domain: &[u8], program: &[u8]) -> Result<Pubkey, Error> {
     let program = Pubkey(
