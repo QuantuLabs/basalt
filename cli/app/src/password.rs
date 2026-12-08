@@ -521,8 +521,13 @@ pub fn new_password() -> Result<Option<Zeroizing<String>>, Fail> {
         };
         let words = first.as_str() == "g";
         let first = if words {
-            let Some(chosen) = shown_words()? else {
-                continue;
+            let chosen = match shown_words()? {
+                None => continue,
+                Some(Entry::Text(words)) => words,
+                Some(Entry::End) => {
+                    return Err(Error::Invalid(crate::commands::STOPPED.into()).into())
+                }
+                Some(_) => return Ok(None),
             };
             match again(shown(hidden("Password > ", false))?, &chosen) {
                 Again::Same => {}
@@ -575,8 +580,8 @@ fn shown(entry: Entry) -> Result<Entry, Fail> {
     }
 }
 
-/// Shows six words until Enter, then erases them; `None` when there is no terminal or input ends.
-fn shown_words() -> Result<Option<Zeroizing<String>>, Fail> {
+/// Shows six words until Enter, typed hidden, then erases them: the words, or how the entry ended; `None` without a terminal.
+fn shown_words() -> Result<Option<Entry>, Fail> {
     if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
         println!("Six words need a terminal.");
         return Ok(None);
@@ -594,10 +599,7 @@ fn shown_words() -> Result<Option<Zeroizing<String>>, Fail> {
     for line in lines {
         println!("{line}");
     }
-    print!("{press}");
-    std::io::stdout().flush().ok();
-    let line = crate::answer();
-    crate::line_read();
+    let entry = hidden(press, false);
     let width = terminal_width().max(1);
     let rows: usize = lines
         .iter()
@@ -609,10 +611,10 @@ fn shown_words() -> Result<Option<Zeroizing<String>>, Fail> {
         })
         .sum();
     raw_write(&format!("\x1b[{rows}A\r\x1b[J"));
-    if line.is_none() {
-        return Err(Error::Invalid(crate::commands::STOPPED.into()).into());
-    }
-    Ok(Some(words))
+    Ok(Some(match self::shown(entry)? {
+        Entry::Text(_) | Entry::Long => Entry::Text(words),
+        entry => entry,
+    }))
 }
 
 #[cfg(unix)]

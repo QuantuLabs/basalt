@@ -486,6 +486,12 @@ fn option(
     };
     let label = spec_name(spec);
     let value = if spec.kind == Kind::Flag {
+        if inline.is_some() && spec.dest == "password_stdin" {
+            return Err(
+                "--password-stdin takes no value: the password is read from standard input."
+                    .into(),
+            );
+        }
         if let Some(value) = inline {
             return Err(format!(
                 "argument {label}: ignored explicit argument '{value}'"

@@ -161,6 +161,9 @@ pub fn open_key(path: &Path) -> Result<zeroize::Zeroizing<Vec<u8>>, Fail> {
 
 /// Creates the wallet key and, when missing, the fee key.
 pub fn new(args: &Args, profile: &Profile, key_path: &Path, fee_path: &Path) -> Out {
+    if args.flag("password_stdin") && !args.flag("encrypt") {
+        return refuse("--password-stdin needs --encrypt with new.");
+    }
     if lexists(key_path) {
         return refuse(format!(
             "A file already exists at {}. Choose another path with --key.",

@@ -207,3 +207,22 @@ fn a_key_in_an_open_folder_or_a_damaged_labelled_key_is_refused() {
     assert_eq!(std::fs::read(&key).unwrap(), plain);
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn password_stdin_misuse_is_refused() {
+    let dir = std::env::temp_dir().join(format!("basalt-stdin-flag-{}", std::process::id()));
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::create_dir_all(&dir).unwrap();
+    let key = dir.join("k.pem");
+    let key_text = key.to_str().unwrap();
+    let new = run(&dir, &["--local", "new", "--key", key_text, "--password-stdin"], Some(GOOD));
+    assert!(new.1.ends_with("\nError. --password-stdin needs --encrypt with new.\n"));
+    assert!(new.2 != 0 && !key.exists());
+    let attached = ["--local", "encrypt", "--key", key_text, "--password-stdin=s3cret!"];
+    let attached = run(&dir, &attached, None);
+    assert!(attached.1.contains(
+        "--password-stdin takes no value: the password is read from standard input."
+    ));
+    assert!(attached.2 != 0 && !attached.0.contains("s3cret") && !attached.1.contains("s3cret"));
+    std::fs::remove_dir_all(&dir).ok();
+}
