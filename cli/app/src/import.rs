@@ -241,6 +241,17 @@ fn import_in(
             here[at] = already_here(key, dest)?;
         }
     }
+    if let (Some(key), false) = (&parts[0].0, here[0]) {
+        if basalt_keys::is_encrypted(&key.data) {
+            match crate::password::open(&key.data, "Password of this key > ")? {
+                crate::password::Opened::Key(_) => {}
+                crate::password::Opened::Cancelled => return refuse("Cancelled."),
+                crate::password::Opened::Wrong => {
+                    return refuse("Wrong password. Nothing was imported.")
+                }
+            }
+        }
+    }
     let width = tilde(key_path).len().max(tilde(fee_path).len());
     for (at, (key, dest)) in parts.iter().enumerate() {
         let Some(key) = key else { continue };
@@ -251,7 +262,12 @@ fn import_in(
             "imported"
         };
         let name = if at == 0 { "Wallet key" } else { "Fee key" };
-        println!("{name:<12}{:<width$}  {done}", tilde(dest));
+        let sealed = if key.wallet && basalt_keys::is_encrypted(&key.data) {
+            "   encrypted"
+        } else {
+            ""
+        };
+        println!("{name:<12}{:<width$}  {done}{sealed}", tilde(dest));
     }
     let mut out = serde_json::Map::new();
     println!();
