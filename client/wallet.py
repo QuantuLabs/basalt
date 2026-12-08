@@ -2,7 +2,9 @@
 """Create a Basalt address and manage its assets."""
 
 import argparse
+import base64
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -39,7 +41,85 @@ def openssl(*args, data=b"", pass_fds=()):
     return result.stdout
 
 
+DAMAGED = "This wallet key file is damaged. Restore it from your copy."
+NEWER = "This wallet key needs a newer basalt."
+WRONG_PASSWORD = "Wrong password."
+SEALED_BEGIN = b"-----BEGIN BASALT ENCRYPTED WALLET-----"
+SEALED_END = b"-----END BASALT ENCRYPTED WALLET-----"
+PRIVATE_KEY_HEADER = bytes.fromhex("3052020100300b0609608648016503040314") + b"\x04\x40"
+
+
+def is_encrypted(pem):
+    return b"BASALT ENCRYPTED WALLET" in pem
+
+
+def sealed_body(pem):
+    if len(pem) > 512:
+        raise ValueError(DAMAGED)
+    text = pem.replace(b"\r\n", b"\n") if b"\r" in pem else pem
+    lines = (text[:-1] if text.endswith(b"\n") else text).split(b"\n")
+    if (b"\r" in text or len(lines) != 6 or lines[0] != SEALED_BEGIN or lines[5] != SEALED_END
+            or [len(line) for line in lines[1:5]] != [64, 64, 64, 16]):
+        raise ValueError(DAMAGED)
+    joined = b"".join(lines[1:5])
+    try:
+        body = base64.b64decode(joined, validate=True)
+    except ValueError:
+        raise ValueError(DAMAGED) from None
+    if (len(body) != 156 or base64.b64encode(body).rstrip(b"=") != joined
+            or body[:8] != b"BASALTKF" or hashlib.sha256(body[:140]).digest()[:16] != body[140:]):
+        raise ValueError(DAMAGED)
+    if body[8:12] != b"\x01\x01\x00\x00":
+        raise ValueError(NEWER)
+    if not any(body[44:76]):
+        raise ValueError(DAMAGED)
+    return body
+
+
+def _sealed_keys(password, head):
+    k = hashlib.scrypt(password, salt=b"Basalt/wallet/v1/scrypt\x00" + head[12:44],
+                       n=262144, r=8, p=2, maxmem=335544320, dklen=32)
+    return lambda label: hmac.digest(k, b"Basalt/wallet/v1/" + label + b"\x00" + head + b"\x01", "sha256")
+
+
+def _private_pem(key):
+    body = base64.b64encode(PRIVATE_KEY_HEADER + key)
+    lines = [body[i:i + 64] for i in range(0, len(body), 64)]
+    return b"-----BEGIN PRIVATE KEY-----\n" + b"\n".join(lines) + b"\n-----END PRIVATE KEY-----\n"
+
+
+def encrypt_key(pem, password, salt=None):
+    public_key(pem)
+    der = openssl("pkey", "-passin", "pass:", "-outform", "DER", data=pem)
+    if len(der) != 84 or der[:20] != PRIVATE_KEY_HEADER or is_encrypted(pem):
+        raise ValueError(NOT_A_KEY)
+    salt = os.urandom(32) if salt is None else salt
+    head = b"BASALTKF\x01\x01\x00\x00" + salt + der[52:]
+    derive = _sealed_keys(password, head)
+    sealed = head + bytes(a ^ b for a, b in zip(der[20:52], derive(b"pad")))
+    sealed += hmac.digest(derive(b"mac"), sealed, "sha256")
+    sealed += hashlib.sha256(sealed).digest()[:16]
+    text = base64.b64encode(sealed).rstrip(b"=")
+    lines = [text[i:i + 64] for i in range(0, len(text), 64)]
+    return SEALED_BEGIN + b"\n" + b"\n".join(lines) + b"\n" + SEALED_END + b"\n"
+
+
+def decrypt_key(pem, password):
+    body = sealed_body(pem)
+    derive = _sealed_keys(password, body[:76])
+    if not hmac.compare_digest(hmac.digest(derive(b"mac"), body[:108], "sha256"), body[108:140]):
+        raise ValueError(WRONG_PASSWORD)
+    plain = _private_pem(bytes(a ^ b for a, b in zip(body[76:108], derive(b"pad"))) + body[44:76])
+    try:
+        public_key(plain)
+    except ValueError:
+        raise ValueError(DAMAGED) from None
+    return plain
+
+
 def public_key(pem):
+    if is_encrypted(pem):
+        return sealed_body(pem)[44:76]
     try:
         openssl("pkey", "-passin", "pass:", "-check", "-noout", data=pem)
     except ValueError:

@@ -311,4 +311,68 @@ if __name__ == "__main__":
         for owner, data in ((other, b""), (other, b"x"), (str(Pubkey.from_bytes(b"q" * 32)), b"x"),
                             (str(program), record(81)), (str(program), record(121))):
             assert wallet.payee_cost(holder(owner, data=data), vault, program, target, 1) == 0
+    vector_key = bytes.fromhex("1010a04fbdbbe331ef54e52b4e58bcb00a7334ac5998af386cd155d989d6246c"
+                               "50db57e8f03f02b7c670e4611f07c8cf3c91e93cd3e8586312337465d64b2056")
+    plain = wallet._private_pem(vector_key)
+    sealed = lambda text: wallet.SEALED_BEGIN + b"\n" + text.encode() + wallet.SEALED_END + b"\n"
+    v1 = sealed("QkFTQUxUS0YBAQAAAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh9Q21fo\n"
+                "8D8Ct8Zw5GEfB8jPPJHpPNPoWGMSM3Rl1ksgVr3xDfTkj2Nxz6QaDSFMaK29UCtE\n"
+                "qdY/mZeHdYHk98arO6c0Z9FF5SGRElFMwCgHpVFjgTzi2G/tNPi5TerxOc5CTebr\n90GiEyv/o69n7Gl0\n")
+    v2 = sealed("QkFTQUxUS0YBAQAAICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj9Q21fo\n"
+                "8D8Ct8Zw5GEfB8jPPJHpPNPoWGMSM3Rl1ksgVqsYUNsl0U/F6XEfW2cO8mb7b+LW\n"
+                "qnZ0mK3oZ42ELpIaxxiE2bVH1/s5KU2RKKRVhQYubEaqnF3KJZ5oppARh9XwrRmK\nOgQ6HEblXaCuFaok\n")
+    p2 = bytes.fromhex("20436166c3a92077616c6c657420766563746f722120")
+    assert wallet.encrypt_key(plain, b"Basalt vector only!", bytes(range(32))) == v1
+    assert wallet.encrypt_key(plain, p2, bytes(range(32, 64))) == v2
+    assert wallet.decrypt_key(v1, b"Basalt vector only!") == plain == wallet.decrypt_key(v2, p2)
+    assert wallet.is_encrypted(v2) and not wallet.is_encrypted(plain)
+    assert wallet.public_key(v2) == wallet.public_key(plain)
+
+    def encoded(body, fix=True):
+        if fix:
+            body = body[:140] + hashlib.sha256(body[:140]).digest()[:16]
+        text = base64.b64encode(body).rstrip(b"=").decode()
+        return sealed("".join(text[i:i + 64] + "\n" for i in range(0, len(text), 64)))
+
+    def refused(call):
+        try:
+            call()
+        except ValueError as error:
+            return str(error)
+        raise AssertionError("accepted a damaged key file")
+
+    body = wallet.sealed_body(v2)
+    flipped = body[:76] + bytes([body[76] ^ 1]) + body[77:]
+    with patch.object(wallet.hashlib, "scrypt", side_effect=AssertionError("derived without need")):
+        assert refused(lambda: wallet.decrypt_key(encoded(flipped, False), p2)) == wallet.DAMAGED
+        assert refused(lambda: wallet.decrypt_key(encoded(body[:9] + b"\x02" + body[10:]), p2)) == wallet.NEWER
+    assert refused(lambda: wallet.decrypt_key(encoded(flipped), p2)) == wallet.WRONG_PASSWORD
+    assert refused(lambda: wallet.decrypt_key(v2, p2.replace(b"\xc3\xa9", b"e\xcc\x81"))) == wallet.WRONG_PASSWORD
+    assert refused(lambda: wallet.decrypt_key(v2, b"wrong")) == wallet.WRONG_PASSWORD
+    bad_root = wallet._private_pem(vector_key[:-1] + b"\x57")
+    with patch.object(wallet, "public_key", return_value=b""):
+        bad = wallet.encrypt_key(bad_root, p2)
+    assert refused(lambda: wallet.decrypt_key(bad, p2)) == wallet.DAMAGED
+    key = wallet.public_key(v2)
+    assert wallet.public_key(v2.replace(b"\n", b"\r\n")) == key == wallet.public_key(v2[:-1])
+    for damaged in (v2 + v2, v2 + b"x", v2[:50] + b" " + v2[51:], v2.replace(b"Faok\n", b"Fao=\n"), v2.ljust(513, b"\n")):
+        assert refused(lambda: wallet.public_key(damaged)) == wallet.DAMAGED
+    fresh = wallet.encrypt_key(plain, b"pw")
+    assert fresh != wallet.encrypt_key(plain, b"pw") and wallet.decrypt_key(fresh, b"pw") == plain
+    target = os.environ.get("CARGO_TARGET_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cli", "target")
+    executable = os.path.join(target, "debug", "basalt")
+    if os.path.exists(executable):
+        import subprocess
+        import tempfile
+        with tempfile.TemporaryDirectory() as home:
+            addresses = []
+            for name, data in (("plain.pem", plain), ("sealed.pem", fresh)):
+                path = os.path.join(home, name)
+                with open(os.open(path, os.O_WRONLY | os.O_CREAT, 0o600), "wb") as file:
+                    file.write(data)
+                addresses.append(subprocess.run([executable, "--local", "address", "--key", path], env={**os.environ, "HOME": home},
+                                                capture_output=True, check=True).stdout)
+            assert addresses[0] == addresses[1]
+    else:
+        print("No debug basalt executable: skipped reading a Python-encrypted key with it")
     print("Basalt client self-test passed")
