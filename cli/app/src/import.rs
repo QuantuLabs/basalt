@@ -377,12 +377,18 @@ mod tests {
         let damaged = SEALED.replace("Qk", "Rk");
         put(&d.0.join("key.pem"), damaged.as_bytes());
         put(&d.0.join("fees.json"), fee_json().as_bytes());
-        assert_eq!(read(&d.0.join("key.pem")).err().unwrap().text, basalt_keys::DAMAGED);
+        assert_eq!(
+            read(&d.0.join("key.pem")).err().unwrap().text,
+            basalt_keys::DAMAGED
+        );
         let folder = sources(std::slice::from_ref(&d.0)).err().unwrap();
         assert_eq!(folder.text, basalt_keys::DAMAGED);
         let long = format!("{SEALED}{}", "\n".repeat(4096));
         put(&d.0.join("long.pem"), long.as_bytes());
-        assert_eq!(read(&d.0.join("long.pem")).err().unwrap().text, basalt_keys::DAMAGED);
+        assert_eq!(
+            read(&d.0.join("long.pem")).err().unwrap().text,
+            basalt_keys::DAMAGED
+        );
     }
 
     #[test]

@@ -1361,7 +1361,9 @@ impl Session {
                 self.used = result.as_ref().err().and_then(|f| used_request(&f.text));
                 let no_asset = matches!(&result, Err(f) if f.text.contains(" is not a Metaplex Core asset on "));
                 match result {
-                    Err(f) if f.text == "Cancelled." || f.text == CANCELLED => println!("{CANCELLED}"),
+                    Err(f) if f.text == "Cancelled." || f.text == CANCELLED => {
+                        println!("{CANCELLED}")
+                    }
                     result => {
                         report(result, verbose);
                     }
@@ -1856,95 +1858,95 @@ impl Session {
     /// `Ok(true)` after a wallet was created or imported, `Ok(false)` after one was chosen, else the exit code.
     fn wallets(&mut self, more: bool) -> Result<bool, i32> {
         'list: loop {
-        let profile = self.profile().map_err(|_| 0)?;
-        let current = self.paths("assets").ok().map(|(key, _)| key);
-        let list = match wallets_in(&crate::expand("~/.basalt")) {
-            Ok(list) => list,
-            Err(fail) => {
-                self.fail(&fail);
-                if more {
-                    self.pause(CONTINUE);
+            let profile = self.profile().map_err(|_| 0)?;
+            let current = self.paths("assets").ok().map(|(key, _)| key);
+            let list = match wallets_in(&crate::expand("~/.basalt")) {
+                Ok(list) => list,
+                Err(fail) => {
+                    self.fail(&fail);
+                    if more {
+                        self.pause(CONTINUE);
+                    }
+                    return Err(1);
                 }
+            };
+            self.title(WALLETS);
+            let mut text = String::new();
+            let mut readable = Vec::new();
+            let mut sealed = Vec::new();
+            for (at, path) in list.iter().enumerate() {
+                let key = crate::commands::wallet_key(path, &profile);
+                let encrypted = key
+                    .as_ref()
+                    .is_ok_and(|(pem, _, _)| basalt_keys::is_encrypted(pem));
+                let address = key.map(|(_, _, a)| a.to_string()).map_err(|f| f.text);
+                readable.push(address.is_ok());
+                sealed.push(encrypted);
+                let here = current.as_ref().is_some_and(|c| crate::same_entry(c, path));
+                text += &wallet_row(at + 1, path, &address, (encrypted, here), self.styled);
+            }
+            let plain: Vec<usize> = (0..list.len())
+                .filter(|&at| readable[at] && !sealed[at])
+                .collect();
+            let locked: Vec<usize> = (0..list.len()).filter(|&at| sealed[at]).collect();
+            if more {
+                text += &format!(
+                    "\n{}{}",
+                    entry("n", "Create a new wallet", self.styled),
+                    entry("i", "Import a wallet key from a backup", self.styled)
+                );
+                if !plain.is_empty() {
+                    text += &entry("e", "Encrypt a wallet key", self.styled);
+                }
+                if !locked.is_empty() {
+                    text += &entry("d", "Decrypt a wallet key", self.styled);
+                }
+            }
+            if !more && !readable.contains(&true) {
+                print!("{text}");
+                self.pause(CLOSE);
                 return Err(1);
             }
-        };
-        self.title(WALLETS);
-        let mut text = String::new();
-        let mut readable = Vec::new();
-        let mut sealed = Vec::new();
-        for (at, path) in list.iter().enumerate() {
-            let key = crate::commands::wallet_key(path, &profile);
-            let encrypted = key
-                .as_ref()
-                .is_ok_and(|(pem, _, _)| basalt_keys::is_encrypted(pem));
-            let address = key.map(|(_, _, a)| a.to_string()).map_err(|f| f.text);
-            readable.push(address.is_ok());
-            sealed.push(encrypted);
-            let here = current.as_ref().is_some_and(|c| crate::same_entry(c, path));
-            text += &wallet_row(at + 1, path, &address, (encrypted, here), self.styled);
-        }
-        let plain: Vec<usize> = (0..list.len())
-            .filter(|&at| readable[at] && !sealed[at])
-            .collect();
-        let locked: Vec<usize> = (0..list.len()).filter(|&at| sealed[at]).collect();
-        if more {
-            text += &format!(
-                "\n{}{}",
-                entry("n", "Create a new wallet", self.styled),
-                entry("i", "Import a wallet key from a backup", self.styled)
-            );
-            if !plain.is_empty() {
-                text += &entry("e", "Encrypt a wallet key", self.styled);
-            }
-            if !locked.is_empty() {
-                text += &entry("d", "Decrypt a wallet key", self.styled);
-            }
-        }
-        if !more && !readable.contains(&true) {
-            print!("{text}");
-            self.pause(CLOSE);
-            return Err(1);
-        }
-        loop {
-            self.menu(&text, more);
-            self.start = list
-                .iter()
-                .position(|p| current.as_ref().is_some_and(|c| crate::same_entry(c, p)))
-                .unwrap_or(0);
-            if more || self.keys {
-                println!("\n{}", self.hint());
-            }
-            let chosen = self.ask_with(PICK, |l| match l.to_lowercase().as_str() {
-                "n" | "i" if more => Ok(l.to_lowercase()),
-                "e" if more && !plain.is_empty() => Ok("e".to_string()),
-                "d" if more && !locked.is_empty() => Ok("d".to_string()),
-                l if !more && choice(l, false) == Choice::Quit => Ok("q".to_string()),
-                _ => match pick(l, list.len()) {
-                    Some(at) if readable[at] => Ok(at.to_string()),
-                    Some(_) => Err(NOT_READABLE.to_string()),
-                    None => Err(NOT_CHOICE.to_string()),
-                },
-            });
-            let Some(chosen) = chosen else {
-                if more || self.ended {
+            loop {
+                self.menu(&text, more);
+                self.start = list
+                    .iter()
+                    .position(|p| current.as_ref().is_some_and(|c| crate::same_entry(c, p)))
+                    .unwrap_or(0);
+                if more || self.keys {
+                    println!("\n{}", self.hint());
+                }
+                let chosen = self.ask_with(PICK, |l| match l.to_lowercase().as_str() {
+                    "n" | "i" if more => Ok(l.to_lowercase()),
+                    "e" if more && !plain.is_empty() => Ok("e".to_string()),
+                    "d" if more && !locked.is_empty() => Ok("d".to_string()),
+                    l if !more && choice(l, false) == Choice::Quit => Ok("q".to_string()),
+                    _ => match pick(l, list.len()) {
+                        Some(at) if readable[at] => Ok(at.to_string()),
+                        Some(_) => Err(NOT_READABLE.to_string()),
+                        None => Err(NOT_CHOICE.to_string()),
+                    },
+                });
+                let Some(chosen) = chosen else {
+                    if more || self.ended {
+                        return Err(0);
+                    }
+                    continue;
+                };
+                if chosen == "q" {
                     return Err(0);
                 }
-                continue;
-            };
-            if chosen == "q" {
-                return Err(0);
+                if chosen == "e" || chosen == "d" {
+                    let encrypt = chosen == "e";
+                    self.change_key(&list, if encrypt { &plain } else { &locked }, encrypt);
+                    continue 'list;
+                }
+                let Ok(at) = chosen.parse::<usize>() else {
+                    return self.add_wallet(chosen == "n").map(|_| true).ok_or(0);
+                };
+                self.select(&list[at]);
+                return Ok(false);
             }
-            if chosen == "e" || chosen == "d" {
-                let encrypt = chosen == "e";
-                self.change_key(&list, if encrypt { &plain } else { &locked }, encrypt);
-                continue 'list;
-            }
-            let Ok(at) = chosen.parse::<usize>() else {
-                return self.add_wallet(chosen == "n").map(|_| true).ok_or(0);
-            };
-            self.select(&list[at]);
-            return Ok(false);
-        }
         }
     }
 

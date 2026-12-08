@@ -87,7 +87,10 @@ fn an_encrypted_key_signs_imports_and_decrypts() {
     let signed = run(&home, &with_stdin, Some(GOOD));
     assert_eq!(signed.2, 0, "{}", signed.1);
     assert!(signed.0.contains("\"signature\": \""));
-    for bad in ["a\u{7}Bc1!xyz\n".to_string(), "A1!".to_string() + &"x".repeat(1022)] {
+    for bad in [
+        "a\u{7}Bc1!xyz\n".to_string(),
+        "A1!".to_string() + &"x".repeat(1022),
+    ] {
         let refused = run(&home, &with_stdin, Some(&bad));
         assert_eq!(refused.1, "Error. This password cannot be used.\n");
     }
@@ -140,7 +143,9 @@ fn an_encrypted_key_signs_imports_and_decrypts() {
     assert!(!pending.exists());
     let not = run(&home, &decrypt, Some(GOOD));
     assert_eq!(not.1, "Error. This wallet key is not encrypted.\n");
-    let crlf = String::from_utf8(plain.clone()).unwrap().replace('\n', "\r\n");
+    let crlf = String::from_utf8(plain.clone())
+        .unwrap()
+        .replace('\n', "\r\n");
     std::fs::write(&key, crlf.trim_end()).unwrap();
     assert_eq!(run(&home, &encrypt, Some(GOOD)).2, 0);
     assert_eq!(run(&home, &decrypt, Some(GOOD)).2, 0);

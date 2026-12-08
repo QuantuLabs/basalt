@@ -230,7 +230,8 @@ mod console {
         const STD_OUTPUT_HANDLE: u32 = -11i32 as u32;
         let mut info = [0i16; 11];
         // SAFETY: a standard handle and a local buffer of the structure's 22 bytes.
-        let read = unsafe { GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &mut info) };
+        let read =
+            unsafe { GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &mut info) };
         let columns = (info[7] as i32 - info[5] as i32 + 1) as usize;
         (read != 0 && columns > 0).then_some(columns)
     }
@@ -346,12 +347,9 @@ pub fn estimate(password: &str) -> (f64, &'static str) {
         .iter()
         .map(|&c| substituted(c).unwrap_or_else(|| c.to_lowercase().next().unwrap_or(c)))
         .collect();
-    if let Some(unit) = (1..=8.min(chars.len() / 2)).find(|&n| {
-        chars
-            .iter()
-            .enumerate()
-            .all(|(i, c)| *c == chars[i % n])
-    }) {
+    if let Some(unit) = (1..=8.min(chars.len() / 2))
+        .find(|&n| chars.iter().enumerate().all(|(i, c)| *c == chars[i % n]))
+    {
         let bits = estimate(&chars[..unit].iter().collect::<String>()).0;
         return (
             bits + (chars.len() / unit) as f64,
@@ -572,7 +570,12 @@ fn shown_words() -> Result<Option<Zeroizing<String>>, Fail> {
     let shown = Zeroizing::new(format!("  {}", words.as_str()));
     let press = "Press Enter when they are written down ";
     println!();
-    let lines = ["Write these six words down, in this order.", "", shown.as_str(), ""];
+    let lines = [
+        "Write these six words down, in this order.",
+        "",
+        shown.as_str(),
+        "",
+    ];
     for line in lines {
         println!("{line}");
     }
@@ -584,7 +587,11 @@ fn shown_words() -> Result<Option<Zeroizing<String>>, Fail> {
     let rows: usize = lines
         .iter()
         .chain([&press])
-        .map(|l| (crate::margin().len() + l.chars().count()).div_ceil(width).max(1))
+        .map(|l| {
+            (crate::margin().len() + l.chars().count())
+                .div_ceil(width)
+                .max(1)
+        })
         .sum();
     raw_write(&format!("\x1b[{rows}A\r\x1b[J"));
     if line.is_none() {
