@@ -455,6 +455,8 @@ def first_start():
     check("No wallet on this computer yet." in seen, f"no first-start text:\n{seen}")
     check(re.search(r"^  2  Import a wallet from a backup$", seen, re.M), f"no import choice:\n{seen}")
     tty.type("")
+    tty.expect(r"Encrypt its key with a password\? \[Y/n\] > ")
+    tty.type("n")
     seen = tty.expect(r"Press Enter to continue\n  > ")
     folder = os.path.join(J.home, ".basalt")
     wallets = os.path.join(folder, "wallets")

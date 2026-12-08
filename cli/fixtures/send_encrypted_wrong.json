@@ -1,0 +1,29 @@
+{
+ "name": "send_encrypted_wrong",
+ "argv": [
+  "--local",
+  "send",
+  "US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx",
+  "0.25",
+  "--key",
+  "key.pem",
+  "--fees",
+  "fees.json",
+  "--yes",
+  "--password-stdin"
+ ],
+ "files": {
+  "key.pem": "-----BEGIN BASALT ENCRYPTED WALLET-----\nQkFTQUxUS0YBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGxBKN\nHi12ZmF7qILQRNSvbKJ7nyjrr+4WHhE2Har6JvGe9PBm10W7BoRwJQ0388s9Tfn/\nJKT/L0A9NZy7zlpZOTNT+HPvAtihlklBcGUKtLmolvaGo9hw4VloBCq2w6rhHpkA\na09HY4Qo+16sPX50\n-----END BASALT ENCRYPTED WALLET-----\n",
+  "fees.json": "[9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,253,23,36,56,90,160,199,91,100,251,120,205,96,47,161,217,145,253,235,247,107,19,197,142,215,2,234,200,53,233,246,24]"
+ },
+ "genpkey": null,
+ "feekey": null,
+ "signatures": [],
+ "stdin": "Wrong!pass1\n",
+ "reference": "basalt",
+ "exchanges": [],
+ "transactions": [],
+ "stdout": "",
+ "stderr": "Error. Wrong password.\n",
+ "exit_code": 2
+}

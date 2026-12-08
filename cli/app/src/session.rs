@@ -2862,6 +2862,17 @@ mod tests {
     }
 
     #[test]
+    fn a_dot_file_is_never_a_wallet() {
+        let folder = std::env::temp_dir().join(format!("basalt-dots-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        for name in ["wallet-1.pem", ".wallet-1.pem.pending", ".hidden.pem"] {
+            std::fs::write(folder.join(name), b"").unwrap();
+        }
+        assert_eq!(wallet_list(&folder), vec![folder.join("wallet-1.pem")]);
+        std::fs::remove_dir_all(&folder).ok();
+    }
+
+    #[test]
     fn keys_and_more() {
         assert_eq!(
             keys_block("~/.basalt/key.pem", "~/.basalt/fees.json", Level::None),

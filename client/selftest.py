@@ -359,6 +359,13 @@ if __name__ == "__main__":
     assert wallet.public_key(v2.replace(b"\n", b"\r\n")) == key == wallet.public_key(v2[:-1])
     for damaged in (v2 + v2, v2 + b"x", v2[:50] + b" " + v2[51:], v2.replace(b"Faok\n", b"Fao=\n"), v2.ljust(513, b"\n")):
         assert refused(lambda: wallet.public_key(damaged)) == wallet.DAMAGED
+    stdin_args = type("Args", (), {"password_stdin": True})()
+    for typed, problem in (("Short1!", "Use 8 characters or more."), ("nocapital1!", "A password needs a capital letter, "
+                           "a digit and a symbol."), ("x" * 1025, "This password is too long.")):
+        with patch.object(wallet, "read_password", return_value=typed.encode()):
+            assert refused(lambda: wallet.new_password(stdin_args)) == problem
+    with patch.object(wallet, "read_password", return_value=b"kQ7#vX2m!R"):
+        assert wallet.new_password(stdin_args) == b"kQ7#vX2m!R"
     fresh = wallet.encrypt_key(plain, b"pw")
     assert fresh != wallet.encrypt_key(plain, b"pw") and wallet.decrypt_key(fresh, b"pw") == plain
     target = os.environ.get("CARGO_TARGET_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cli", "target")
@@ -375,6 +382,13 @@ if __name__ == "__main__":
                 addresses.append(subprocess.run([executable, "--local", "address", "--key", path], env={**os.environ, "HOME": home},
                                                 capture_output=True, check=True).stdout)
             assert addresses[0] == addresses[1]
+            sealed_path = os.path.join(home, "sealed.pem")
+            subprocess.run([executable, "--local", "decrypt", "--key", sealed_path, "--password-stdin"], input=b"pw\n",
+                           env={**os.environ, "HOME": home}, capture_output=True, check=True)
+            assert wallet.read_key(sealed_path) == plain
+            subprocess.run([executable, "--local", "encrypt", "--key", sealed_path, "--password-stdin"],
+                           input=b"kQ7#vX2m!R\n", env={**os.environ, "HOME": home}, capture_output=True, check=True)
+            assert wallet.decrypt_key(wallet.read_key(sealed_path), b"kQ7#vX2m!R") == plain
     else:
         print("No debug basalt executable: skipped reading a Python-encrypted key with it")
     print("Basalt client self-test passed")

@@ -381,6 +381,14 @@ BASALT_ONLY = {
 BASALT_ONLY["session_first_start"] = (["--local"], World(), {".basalt/fees.json": PAYER.to_json()}, "\nn\n\nq\n")
 BASALT_ONLY["session_send_sol"] = (["--local", *KEY_ARGS], World([opened(), recipient()]),
                                    {"key.pem": PEM, "fees.json": PAYER.to_json()}, f"1\n1\n0.25\n{RECIPIENT}\ny\n\nq\n")
+TEST_PASSWORD = "kQ7#vX2m!R"
+SEALED = wallet.encrypt_key(PEM.encode(), TEST_PASSWORD.encode(), bytes(32)).decode()
+BASALT_ONLY["session_send_encrypted"] = (["--local", *KEY_ARGS], World([opened(), recipient()]),
+                                         {"key.pem": SEALED, "fees.json": PAYER.to_json()},
+                                         f"1\n1\n0.25\n{RECIPIENT}\n{TEST_PASSWORD}\n\nq\n")
+BASALT_ONLY["send_encrypted_wrong"] = ([*SEND[:2], str(RECIPIENT), "0.25", *SEND[2:], "--password-stdin"],
+                                       World([opened(), recipient()]),
+                                       {"key.pem": SEALED, "fees.json": PAYER.to_json()}, "Wrong!pass1\n")
 BASALT_ONLY["session_send_token"] = (["--local", *KEY_ARGS], World([(a, *v) for a, v in SCENARIOS["send_token2022_fee"][1].accounts.items()], [
     listed(ata(VAULT, MINT22, TOKEN_2022), MINT22, TOKEN_2022, 5_000, 2)]),
     {"key.pem": PEM, "fees.json": PAYER.to_json()}, f"1\n2\n7\n{RECIPIENT}\ny\n\nq\n")
@@ -420,7 +428,7 @@ BASALT_ONLY["session_wallets"] = (["--local"], World([opened()]),
 BASALT_ONLY["import_folder"] = (["--local", "import", "backup"], World(), BACKUP)
 
 BORROWED = {"fee_key_created": "send_sol_later", "send_guided_spl": "send_spl_existing",
-            "session_send_sol": "send_sol_later", "session_send_token": "send_token2022_fee",
+            "session_send_sol": "send_sol_later", "session_send_encrypted": "send_sol_later", "session_send_token": "send_token2022_fee",
             "session_core_asset": "send_core_asset", "session_fee_top_up": "send_fees",
             "session_plan_install": "plan_install", "session_claim": "claim"}
 
