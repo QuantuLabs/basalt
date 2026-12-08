@@ -360,6 +360,11 @@ if __name__ == "__main__":
     assert wallet.public_key(v2.replace(b"\n", b"\r\n")) == key == wallet.public_key(v2[:-1])
     for damaged in (v2 + v2, v2 + b"x", v2[:50] + b" " + v2[51:], v2.replace(b"Faok\n", b"Fao=\n"), v2.ljust(513, b"\n")):
         assert refused(lambda: wallet.public_key(damaged)) == wallet.DAMAGED
+    wrapped = base64.b64encode(body).rstrip(b"=").decode()
+    wrapped = sealed("".join(wrapped[a:b] + "\n" for a, b in ((0, 60), (60, 124), (124, 188), (188, 208))))
+    for damaged in (encoded(body[:44] + bytes(32) + body[76:]), encoded(b"C" + body[1:]), wrapped,
+                    v2.replace(b"\n", b"\r", 2)):
+        assert refused(lambda: wallet.public_key(damaged)) == wallet.DAMAGED
     stdin_args = type("Args", (), {"password_stdin": True})()
     for typed, problem in (("Short1!", "Use 8 characters or more."), ("nocapital1!", "A password needs a capital letter, "
                            "a digit and a symbol."), ("x" * 1025, "This password is too long.")):
@@ -387,9 +392,10 @@ if __name__ == "__main__":
             wallet.encrypt_command(stdin_args, profile, path)
             wallet.decrypt_command(stdin_args, profile, path)
         assert wallet.read_key(path) == plain
-    target = os.environ.get("CARGO_TARGET_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cli", "target")
-    executable = os.path.join(target, "debug", "basalt")
-    if os.path.exists(executable):
+    executable = os.environ.get("BASALT_SELFTEST_CLIENT")
+    if executable:
+        if not os.access(executable, os.X_OK):
+            raise AssertionError(f"BASALT_SELFTEST_CLIENT names no executable: {executable}")
         import subprocess
         import tempfile
         with tempfile.TemporaryDirectory() as home:
@@ -409,5 +415,5 @@ if __name__ == "__main__":
                            input=b"kQ7#vX2m!R\n", env={**os.environ, "HOME": home}, capture_output=True, check=True)
             assert wallet.decrypt_key(wallet.read_key(sealed_path), b"kQ7#vX2m!R") == plain
     else:
-        print("No debug basalt executable: skipped reading a Python-encrypted key with it")
+        print("BASALT_SELFTEST_CLIENT is not set: skipped the check against the basalt executable")
     print("Basalt client self-test passed")

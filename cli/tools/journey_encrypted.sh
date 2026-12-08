@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The journey of an encrypted wallet key on a local validator, checked against the chain with the Solana CLI.
-# Usage: journey_encrypted.sh BASALT_BINARY WORK_DIR
+# Usage: journey_encrypted.sh BASALT_BINARY WORK_DIR   (WORK_DIR must not exist yet)
 # Needs a validator started as docs/LOCALNET.md shows, with PQS_LOCAL_PORT, PQS_LOCAL_FEE_PAYER and
 # PQS_LOCAL_GENESIS exported, and solana and solana-keygen on PATH.
 set -euo pipefail
@@ -9,7 +9,7 @@ BASALT=$1
 WORK=$2
 : "${PQS_LOCAL_PORT:?}" "${PQS_LOCAL_FEE_PAYER:?}" "${PQS_LOCAL_GENESIS:?}"
 RPC="http://127.0.0.1:$PQS_LOCAL_PORT"
-rm -rf "$WORK"
+[ ! -e "$WORK" ] || { echo "$WORK already exists. Give a folder that does not exist yet." >&2; exit 2; }
 mkdir -p "$WORK/home" "$WORK/other" "$WORK/backup"
 WORK=$(cd "$WORK" && pwd)
 chmod 700 "$WORK/backup"

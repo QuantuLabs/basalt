@@ -906,6 +906,30 @@ mod tests {
     }
 
     #[test]
+    fn format_refusals_need_no_password() {
+        let two = file(V2);
+        let body = sealed_body(&two).unwrap();
+        let mut zero = body;
+        zero[44..76].fill(0);
+        let mut magic = body;
+        magic[0] ^= 1;
+        let b64 = base64::engine::general_purpose::STANDARD_NO_PAD.encode(body);
+        let wrapped = file(&format!(
+            "{}\n{}\n{}\n{}\n",
+            &b64[..60],
+            &b64[60..124],
+            &b64[124..188],
+            &b64[188..]
+        ));
+        let bare_cr = String::from_utf8(two.clone())
+            .unwrap()
+            .replacen('\n', "\r", 2);
+        for bad in [rebuilt(zero), rebuilt(magic), wrapped, bare_cr.into_bytes()] {
+            assert_eq!(text(public_key(&bad)), DAMAGED);
+        }
+    }
+
+    #[test]
     fn the_sid_is_read_from_raw_whoami_output() {
         let out = b"\"PC\\Ren\xe9, J\x82 R\",\"S-1-5-21-1004336348-1177238915-682003330-1001\"\r\n";
         assert_eq!(
