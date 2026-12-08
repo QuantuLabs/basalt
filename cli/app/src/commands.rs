@@ -216,23 +216,25 @@ pub fn new(args: &Args, profile: &Profile, key_path: &Path, fee_path: &Path) -> 
     Ok(Value::Object(out))
 }
 
-/// The wallet's send lock, its state folder created when missing.
-fn key_lock(key_path: &Path, address: &Pubkey) -> Result<std::fs::File, Fail> {
-    let folder = crate::state_folder(key_path);
-    basalt_keys::private_directory(&folder, !folder.exists())?;
-    Ok(wallet_lock(&folder, address)?)
+/// The key file's lock `.<name>.lock`, taken before the key is read; refused when a change was interrupted.
+fn key_lock(key_path: &Path) -> Result<(std::fs::File, zeroize::Zeroizing<Vec<u8>>), Fail> {
+    if !lexists(key_path) {
+        open_key(key_path)?;
+    }
+    let lock = lock_file(&basalt_keys::beside_key(key_path, ".lock")?)?;
+    basalt_keys::no_pending(key_path)?;
+    Ok((lock, open_key(key_path)?))
 }
 
 /// Encrypts a wallet key file in place with a new password.
 pub fn encrypt(key_path: &Path, profile: &Profile) -> Out {
-    let pem = open_key(key_path)?;
+    let (_lock, pem) = key_lock(key_path)?;
     if is_encrypted(&pem) {
         return refuse(ENCRYPTED_ALREADY);
     }
     let key = public_key(&pem)?;
     let address = vault_address(&key, &profile.domain, &profile.program.0)?;
     crate::password::askable()?;
-    let _lock = key_lock(key_path, &address)?;
     println!("Wallet    {address}");
     println!("A forgotten password cannot be recovered: the funds are lost.");
     println!();
@@ -242,7 +244,7 @@ pub fn encrypt(key_path: &Path, profile: &Profile) -> Out {
     let sealed = basalt_keys::encrypt_key(&pem, password.as_bytes())?;
     basalt_keys::replace_key(key_path, &sealed, |data| {
         match basalt_keys::decrypt_key(data, password.as_bytes()) {
-            Ok(plain) if *plain == *pem => Ok(()),
+            Ok(plain) if basalt_keys::same_key(&plain, &pem) => Ok(()),
             _ => Err(Error::Invalid(basalt_keys::DAMAGED.into())),
         }
     })?;
@@ -256,14 +258,13 @@ pub fn encrypt(key_path: &Path, profile: &Profile) -> Out {
 
 /// Writes an encrypted wallet key file back unencrypted.
 pub fn decrypt(key_path: &Path, profile: &Profile) -> Out {
-    let pem = open_key(key_path)?;
+    let (_lock, pem) = key_lock(key_path)?;
     if !is_encrypted(&pem) {
         return refuse(NOT_ENCRYPTED);
     }
     let key = public_key(&pem)?;
     let address = vault_address(&key, &profile.domain, &profile.program.0)?;
     crate::password::askable()?;
-    let _lock = key_lock(key_path, &address)?;
     println!("Wallet    {address}");
     println!();
     let plain = match crate::password::open(&pem, "Password > ")? {
@@ -1525,11 +1526,15 @@ pub const LOCKED: &str =
 
 /// Takes the wallet's send lock in its state folder, held until the file is dropped; refused at once when another process holds it.
 pub fn wallet_lock(folder: &Path, wallet: &Pubkey) -> Result<std::fs::File, Error> {
-    let path = folder.join(format!("lock-{wallet}"));
+    lock_file(&folder.join(format!("lock-{wallet}")))
+}
+
+/// Takes an OS lock on this file, created empty when missing, held until the file is dropped; refused at once when another process holds it.
+fn lock_file(path: &Path) -> Result<std::fs::File, Error> {
     let failed = |error: std::io::Error| {
         Error::Invalid(format!(
             "Could not open the lock file {}: {error}",
-            basalt_base::shown_path(&path)
+            basalt_base::shown_path(path)
         ))
     };
     let mut options = std::fs::OpenOptions::new();
@@ -1540,10 +1545,10 @@ pub fn wallet_lock(folder: &Path, wallet: &Pubkey) -> Result<std::fs::File, Erro
         options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
     }
     #[cfg(windows)]
-    if std::fs::symlink_metadata(&path).is_ok_and(|meta| !meta.file_type().is_file()) {
+    if std::fs::symlink_metadata(path).is_ok_and(|meta| !meta.file_type().is_file()) {
         return Err(failed(std::io::Error::other("expected a regular file")));
     }
-    let file = options.open(&path).map_err(failed)?;
+    let file = options.open(path).map_err(failed)?;
     match file.try_lock() {
         Ok(()) => Ok(file),
         Err(std::fs::TryLockError::WouldBlock) => Err(Error::Refused(LOCKED.to_string())),

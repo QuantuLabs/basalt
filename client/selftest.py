@@ -368,6 +368,17 @@ if __name__ == "__main__":
         assert wallet.new_password(stdin_args) == b"kQ7#vX2m!R"
     fresh = wallet.encrypt_key(plain, b"pw")
     assert fresh != wallet.encrypt_key(plain, b"pw") and wallet.decrypt_key(fresh, b"pw") == plain
+    assert refused(lambda: wallet.encrypt_key(plain, b"pw", bytes(31))) == "expected a 32-byte salt"
+    import tempfile
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, "crlf.pem")
+        with open(os.open(path, os.O_WRONLY | os.O_CREAT, 0o600), "wb") as file:
+            file.write(plain.replace(b"\n", b"\r\n").rstrip())
+        profile = type("Profile", (), {"domain": wallet.DEMO_DOMAIN, "program": wallet.DEMO_PROGRAM})()
+        with patch.object(wallet, "read_password", return_value=b"kQ7#vX2m!R"), patch("builtins.print"):
+            wallet.encrypt_command(stdin_args, profile, path)
+            wallet.decrypt_command(stdin_args, profile, path)
+        assert wallet.read_key(path) == plain
     target = os.environ.get("CARGO_TARGET_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cli", "target")
     executable = os.path.join(target, "debug", "basalt")
     if os.path.exists(executable):

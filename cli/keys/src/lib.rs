@@ -226,19 +226,13 @@ fn seal(key: &[u8; 64], password: &[u8], salt: &[u8; 32]) -> Zeroizing<Vec<u8>> 
 
 /// Encrypted wallet key file of an unencrypted wallet key PEM, with a fresh salt.
 pub fn encrypt_key(pem: &[u8], password: &[u8]) -> Result<Zeroizing<Vec<u8>>, Error> {
-    let salt = random::<32>()?;
-    encrypt_key_with_test_salt(pem, password, &salt)
+    private_key(pem)?;
+    Ok(seal(&*private_bytes(pem)?, password, &*random::<32>()?))
 }
 
-/// Encrypted wallet key file with a given salt, for the test vectors only.
-#[doc(hidden)]
-pub fn encrypt_key_with_test_salt(
-    pem: &[u8],
-    password: &[u8],
-    salt: &[u8; 32],
-) -> Result<Zeroizing<Vec<u8>>, Error> {
-    private_key(pem)?;
-    Ok(seal(&*private_bytes(pem)?, password, salt))
+/// True when two unencrypted wallet key files hold the same 64 key bytes.
+pub fn same_key(a: &[u8], b: &[u8]) -> bool {
+    matches!((private_bytes(a), private_bytes(b)), (Ok(a), Ok(b)) if *a == *b)
 }
 
 /// Unencrypted wallet key PEM of an encrypted wallet key file opened with its password.
@@ -520,32 +514,46 @@ pub fn create_key_with(path: &Path, password: Option<&[u8]>) -> Result<[u8; 32],
 /// The first words of the refusal when a pending replacement of a key file is left.
 pub const INTERRUPTED: &str = "An earlier change of this key file was interrupted. Check the two files, then remove the one you do not need:";
 
+/// The file `.<name><suffix>` beside a key file.
+pub fn beside_key(path: &Path, suffix: &str) -> Result<std::path::PathBuf, Error> {
+    let name = path
+        .file_name()
+        .ok_or_else(|| invalid("expected a key filename"))?;
+    let mut beside = std::ffi::OsString::from(".");
+    beside.push(name);
+    beside.push(suffix);
+    Ok(path.with_file_name(beside))
+}
+
+/// Refuses with the interrupted message when a pending replacement of this key file is left.
+pub fn no_pending(path: &Path) -> Result<(), Error> {
+    let pending = beside_key(path, ".pending")?;
+    if fs::symlink_metadata(&pending).is_ok() {
+        return Err(invalid(format!(
+            "{INTERRUPTED}\n{}\n{}",
+            shown_path(path),
+            shown_path(&pending)
+        )));
+    }
+    Ok(())
+}
+
 /// Replaces a key file in place through a private `.<name>.pending` file that `check` accepts once written.
 pub fn replace_key(
     path: &Path,
     data: &[u8],
     check: impl Fn(&[u8]) -> Result<(), Error>,
 ) -> Result<(), Error> {
-    let name = path
-        .file_name()
-        .ok_or_else(|| invalid("expected a key filename"))?;
+    let pending = beside_key(path, ".pending")?;
     let directory = match path.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent,
         _ => Path::new("."),
     };
-    let mut pending_name = std::ffi::OsString::from(".");
-    pending_name.push(name);
-    pending_name.push(".pending");
-    let pending = directory.join(pending_name);
     let mut file =
         match private_file(OpenOptions::new().write(true).create_new(true)).open(&pending) {
             Ok(file) => file,
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                return Err(invalid(format!(
-                    "{INTERRUPTED}\n{}\n{}",
-                    shown_path(path),
-                    shown_path(&pending)
-                )))
+                return Err(no_pending(path).err().unwrap_or_else(|| os(e)))
             }
             Err(e) => return Err(os(e)),
         };
@@ -571,7 +579,8 @@ pub fn replace_key(
         fs::remove_file(&pending).ok();
     }
     result?;
-    sync_directory(directory).map_err(os)
+    sync_directory(directory).ok();
+    Ok(())
 }
 
 /// Vault address of a wallet key on a domain and program.
@@ -829,9 +838,9 @@ mod tests {
     #[test]
     fn vectors_rejections_and_fresh_salts() {
         let plain = private_pem(&key());
-        let one = encrypt_key_with_test_salt(&plain, b"Basalt vector only!", &salt(0)).unwrap();
+        let one = seal(&key(), b"Basalt vector only!", &salt(0));
         assert_eq!(*one, file(V1));
-        let two = encrypt_key_with_test_salt(&plain, P2, &salt(0x20)).unwrap();
+        let two = seal(&key(), P2, &salt(0x20));
         assert_eq!(*two, file(V2));
         assert_eq!(*decrypt_key(&one, b"Basalt vector only!").unwrap(), *plain);
         assert_eq!(*decrypt_key(&two, P2).unwrap(), *plain);

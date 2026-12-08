@@ -122,5 +122,10 @@ fn an_encrypted_key_signs_imports_and_decrypts() {
     assert!(!pending.exists());
     let not = run(&home, &decrypt, Some(GOOD));
     assert_eq!(not.1, "Error. This wallet key is not encrypted.\n");
+    let crlf = String::from_utf8(plain.clone()).unwrap().replace('\n', "\r\n");
+    std::fs::write(&key, crlf.trim_end()).unwrap();
+    assert_eq!(run(&home, &encrypt, Some(GOOD)).2, 0);
+    assert_eq!(run(&home, &decrypt, Some(GOOD)).2, 0);
+    assert_eq!(std::fs::read(&key).unwrap(), plain);
     std::fs::remove_dir_all(&dir).ok();
 }

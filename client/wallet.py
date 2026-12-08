@@ -95,6 +95,8 @@ def encrypt_key(pem, password, salt=None):
     if len(der) != 84 or der[:20] != PRIVATE_KEY_HEADER or is_encrypted(pem):
         raise ValueError(NOT_A_KEY)
     salt = os.urandom(32) if salt is None else salt
+    if len(salt) != 32:
+        raise ValueError("expected a 32-byte salt")
     head = b"BASALTKF\x01\x01\x00\x00" + salt + der[52:]
     derive = _sealed_keys(password, head)
     sealed = head + bytes(a ^ b for a, b in zip(der[20:52], derive(b"pad")))
@@ -228,8 +230,36 @@ def open_key(args, pem, prompt="Wallet password: "):
     raise ValueError(WRONG_PASSWORD)
 
 
+LOCKED = "Another Basalt command is already sending for this wallet. Wait for it to finish."
+
+
+def beside_key(path, suffix):
+    return os.path.join(os.path.dirname(path) or ".", "." + os.path.basename(path) + suffix)
+
+
+def key_lock(path):
+    import fcntl
+    if not os.path.lexists(path):
+        read_key(path)
+    fd = os.open(beside_key(path, ".lock"), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(fd)
+        raise ValueError(LOCKED) from None
+    if os.path.lexists(beside_key(path, ".pending")):
+        os.close(fd)
+        raise ValueError(f"{INTERRUPTED}\n{path}\n{beside_key(path, '.pending')}")
+    return fd
+
+
 def replace_key(path, data, check):
-    pending = os.path.join(os.path.dirname(path) or ".", "." + os.path.basename(path) + ".pending")
+    folder = os.path.dirname(path) or "."
+    info = os.lstat(folder)
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022:
+        raise ValueError(f"{folder} must be a folder you own that other users cannot change. "
+                         f"Fix it with: chmod go-w {folder}")
+    pending = beside_key(path, ".pending")
     try:
         fd = os.open(pending, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     except FileExistsError:
@@ -245,14 +275,18 @@ def replace_key(path, data, check):
     except BaseException:
         os.unlink(pending)
         raise
-    folder = os.open(os.path.dirname(path) or ".", os.O_RDONLY)
     try:
-        os.fsync(folder)
-    finally:
-        os.close(folder)
+        folder = os.open(folder, os.O_RDONLY)
+        try:
+            os.fsync(folder)
+        finally:
+            os.close(folder)
+    except OSError:
+        pass
 
 
 def encrypt_command(args, profile, key_path):
+    lock = key_lock(key_path)
     pem = read_key(key_path)
     if is_encrypted(pem):
         raise ValueError("This wallet key is already encrypted.")
@@ -262,15 +296,19 @@ def encrypt_command(args, profile, key_path):
     print("8 characters or more, with a capital, a digit and a symbol.")
     password = new_password(args)
 
+    plain = _private_pem(openssl("pkey", "-passin", "pass:", "-outform", "DER", data=pem)[20:])
+
     def check(data):
-        if decrypt_key(data, password) != pem:
+        if decrypt_key(data, password) != plain:
             raise ValueError(DAMAGED)
     replace_key(key_path, encrypt_key(pem, password), check)
+    os.close(lock)
     print("Encrypted. ./basalt asks for this password at every send.")
     print("Copies of this key file made before now are not encrypted.")
 
 
 def decrypt_command(args, profile, key_path):
+    lock = key_lock(key_path)
     pem = read_key(key_path)
     if not is_encrypted(pem):
         raise ValueError("This wallet key is not encrypted.")
@@ -284,6 +322,7 @@ def decrypt_command(args, profile, key_path):
         if data != plain:
             raise ValueError(DAMAGED)
     replace_key(key_path, plain, check)
+    os.close(lock)
     print("Decrypted. Any program on this computer can read the key file.")
 
 
