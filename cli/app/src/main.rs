@@ -159,8 +159,7 @@ pub fn key_paths(args: &Args, profile: &Profile) -> Result<(Option<PathBuf>, Pat
     let uses_fees = !matches!(
         args.command.as_str(),
         "address" | "keygen" | "sign" | "encrypt" | "decrypt"
-    )
-        && !(args.command == "plan" && args.number("request").is_some());
+    ) && !(args.command == "plan" && args.number("request").is_some());
     settings_apart(args, key.iter().chain([&fees]))?;
     if let Some(key) = &key {
         if uses_fees && real(key) == real(&fees) {
@@ -317,6 +316,7 @@ pub fn indent(on: bool) {
 }
 
 /// The margin a fresh line gets now.
+#[cfg_attr(not(unix), allow(dead_code))]
 pub fn margin() -> &'static str {
     if INDENT.load(std::sync::atomic::Ordering::Relaxed) {
         "  "

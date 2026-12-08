@@ -45,6 +45,7 @@ pub fn askable() -> Result<(), Fail> {
 }
 
 /// What a hidden field read.
+#[cfg_attr(not(unix), allow(dead_code))]
 pub enum Entry {
     Text(Zeroizing<String>),
     Cancel,
@@ -171,14 +172,14 @@ mod console {
         fn GetConsoleMode(handle: Handle, mode: *mut u32) -> i32;
         fn SetConsoleMode(handle: Handle, mode: u32) -> i32;
         fn SetConsoleCtrlHandler(
-            handler: Option<unsafe extern "system" fn(u32) -> i32>,
+            handler: Option<extern "system" fn(u32) -> i32>,
             add: i32,
         ) -> i32;
     }
 
     static SAVED: AtomicU32 = AtomicU32::new(0);
 
-    unsafe extern "system" fn restore(_: u32) -> i32 {
+    extern "system" fn restore(_: u32) -> i32 {
         // SAFETY: a standard handle and a mode read before this handler was added.
         unsafe { SetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), SAVED.load(Ordering::SeqCst)) };
         0
@@ -509,17 +510,17 @@ mod tests {
         assert_eq!(level(estimate("kQ7#vX2m").0), "good");
         assert_eq!(level(estimate("kQ7#vX2m!R").0), "strong");
         assert_eq!(estimate("Basalt26!").1, "common words are guessed first");
-        assert_eq!(estimate("abcd1999").1, "dates and sequences are guessed first");
+        assert_eq!(
+            estimate("abcd1999").1,
+            "dates and sequences are guessed first"
+        );
         assert_eq!(estimate("kQ7#").1, "add characters");
         assert_eq!(estimate("2026").0, 8.0);
         assert_eq!(estimate("qwer").0, 6.0);
         assert_eq!(estimate("4321").0, 6.0);
         assert_eq!(estimate("zzzz").0, 26f64.log2() + 1.0);
         assert_eq!(estimate("B@salt").0, 15.0);
-        assert_eq!(
-            strength_line("kQ7#vX2m"),
-            "Strength   ████████░░  good"
-        );
+        assert_eq!(strength_line("kQ7#vX2m"), "Strength   ████████░░  good");
         assert_eq!(strength_line("a"), "Strength   █░░░░░░░░░  weak");
     }
 

@@ -47,18 +47,35 @@ fn an_encrypted_key_signs_imports_and_decrypts() {
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
     let key = dir.join("k.pem");
     let key_text = key.to_str().unwrap();
-    assert_eq!(run(&home, &["--local", "keygen", "--key", key_text], None).2, 0);
+    assert_eq!(
+        run(&home, &["--local", "keygen", "--key", key_text], None).2,
+        0
+    );
     let plain = std::fs::read(&key).unwrap();
     let sign = [
-        "--local", "sign", "--key", key_text, "--request", "1", "--expires", "100", "--sponsor",
-        "11111111111111111111111111111112", "--recipient", "11111111111111111111111111111113",
-        "--amount", "5",
+        "--local",
+        "sign",
+        "--key",
+        key_text,
+        "--request",
+        "1",
+        "--expires",
+        "100",
+        "--sponsor",
+        "11111111111111111111111111111112",
+        "--recipient",
+        "11111111111111111111111111111113",
+        "--amount",
+        "5",
     ];
     let encrypt = ["--local", "encrypt", "--key", key_text, "--password-stdin"];
     let refused = run(&home, &encrypt, Some("Basalt26!\n"));
     assert_eq!(
         (refused.1.as_str(), refused.2),
-        ("Error. This password is weak: common words are guessed first.\n", 2)
+        (
+            "Error. This password is weak: common words are guessed first.\n",
+            2
+        )
     );
     assert_eq!(run(&home, &encrypt, Some(GOOD)).2, 0);
     let sealed = std::fs::read(&key).unwrap();

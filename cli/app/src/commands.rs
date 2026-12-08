@@ -1,10 +1,10 @@
 //! The commands, as `client/wallet.py` runs them.
 
 use crate::args::Args;
+use crate::password::Opened;
 use crate::{refuse, Fail};
 use basalt_base::{Error, Instruction, Pubkey, Reader};
 use basalt_flow::{self as flow, check_spendable, payee_cost, Vault};
-use crate::password::Opened;
 use basalt_keys::{is_encrypted, public_key, read_fee_key, read_key, vault_address};
 use basalt_net::{minimum_balance, read_account, verify_genesis, Profile, Rpc};
 use basalt_wire::{
