@@ -1361,7 +1361,7 @@ impl Session {
                 self.used = result.as_ref().err().and_then(|f| used_request(&f.text));
                 let no_asset = matches!(&result, Err(f) if f.text.contains(" is not a Metaplex Core asset on "));
                 match result {
-                    Err(f) if f.text == "Cancelled." => println!("{CANCELLED}"),
+                    Err(f) if f.text == "Cancelled." || f.text == CANCELLED => println!("{CANCELLED}"),
                     result => {
                         report(result, verbose);
                     }

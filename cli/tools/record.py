@@ -410,6 +410,9 @@ BASALT_ONLY["session_send_went_through"] = (["--local", *KEY_ARGS], World([opene
                                             vault_nonces=VAULT_NONCES),
                                             {"key.pem": PEM, "fees.json": PAYER.to_json(), f"pending-{VAULT}": PENDING_5},
                                             f"1\n1\n0.25\n{RECIPIENT}\n\nq\n")
+BASALT_ONLY["send_encrypted_went_through"] = ([*SEND[:2], str(RECIPIENT), "0.25", *SEND[2:], "--password-stdin"],
+                                              World([opened(nonce=6), recipient()], vault_nonces=VAULT_NONCES),
+                                              {"key.pem": SEALED, "fees.json": PAYER.to_json(), f"pending-{VAULT}": PENDING_5}, "")
 BASALT_ONLY["session_send_blank"] = (["--local", *KEY_ARGS], World([opened(), recipient()]),
                                      {"key.pem": PEM, "fees.json": PAYER.to_json()},
                                      f"1\n\n1\n1\n\n\n1\n1\n0.25\n\n\n\nq\n")

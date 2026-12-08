@@ -13,7 +13,7 @@
   "--password-stdin"
  ],
  "files": {
-  "key.pem": "-----BEGIN BASALT ENCRYPTED WALLET-----\nQkFTQUxUS0YBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGxBKN\nHi12ZmF7qILQRNSvbKJ7nyjrr+4WHhE2Har6JvGe9PBm10W7BoRwJQ0388s9Tfn/\nJKT/L0A9NZy7zlpZOTNT+HPvAtihlklBcGUKtLmolvaGo9hw4VloBCq2w6rhHpkA\na09HY4Qo+16sPX50\n-----END BASALT ENCRYPTED WALLET-----\n",
+  "key.pem": "-----BEGIN BASALT ENCRYPTED WALLET-----\nQkFTQUxUS0YBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAApa+Ga\nBdxP7zXtKMN0vPr87E/8OGZDQoh+hAVZDkzZBAIbZRg/nHMa71TlU86knwqDXCgq\nEOUngsEyDiQA8RVyRhxA61WaQCYHAilE3VJmVykgaLmKvskFO1ZH/cTsYAPxhNtM\nQ7GKm6kbifne95p6\n-----END BASALT ENCRYPTED WALLET-----\n",
   "fees.json": "[9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,253,23,36,56,90,160,199,91,100,251,120,205,96,47,161,217,145,253,235,247,107,19,197,142,215,2,234,200,53,233,246,24]"
  },
  "genpkey": null,
@@ -21,9 +21,246 @@
  "signatures": [],
  "stdin": "Wrong!pass1\n",
  "reference": "basalt",
- "exchanges": [],
+ "exchanges": [
+  {
+   "method": "getGenesisHash",
+   "params": [],
+   "status": 200,
+   "result": "4uhcVJyU9pJkvQyS88uRDiswHXSCkY3zQawwpjk2NsNY"
+  },
+  {
+   "method": "getAccountInfo",
+   "params": [
+    "7VDNjuhymdWkPh1isgKCw36ESFCKf6uieAyzbVJWiyxs",
+    {
+     "commitment": "confirmed",
+     "encoding": "base64",
+     "dataSlice": {
+      "offset": 0,
+      "length": 0
+     }
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": {
+     "data": [
+      "",
+      "base64"
+     ],
+     "executable": true,
+     "lamports": 1141440,
+     "owner": "BPFLoaderUpgradeab1e11111111111111111111111",
+     "rentEpoch": 18446744073709551615,
+     "space": 36
+    }
+   }
+  },
+  {
+   "method": "getAccountInfo",
+   "params": [
+    "DZJuVzvzAWyoXrpQW1gkrbwCwffBvpcFg4DAaPtttL86",
+    {
+     "commitment": "confirmed",
+     "encoding": "base64"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": {
+     "data": [
+      "UUtFRVBWMDFCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQilr4ZoF3E/vNe0ow3S8+vzsT/w4ZkNCiH6EBVkOTNkEAwAAAAAAAAD/",
+      "base64"
+     ],
+     "executable": false,
+     "lamports": 2000000000,
+     "owner": "7VDNjuhymdWkPh1isgKCw36ESFCKf6uieAyzbVJWiyxs",
+     "rentEpoch": 18446744073709551615,
+     "space": 81
+    }
+   }
+  },
+  {
+   "method": "getMinimumBalanceForRentExemption",
+   "params": [
+    81,
+    {
+     "commitment": "confirmed"
+    }
+   ],
+   "status": 200,
+   "result": 1454640
+  },
+  {
+   "method": "getAccountInfo",
+   "params": [
+    "US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx",
+    {
+     "commitment": "confirmed",
+     "encoding": "base64"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": {
+     "data": [
+      "",
+      "base64"
+     ],
+     "executable": false,
+     "lamports": 1000000,
+     "owner": "11111111111111111111111111111111",
+     "rentEpoch": 18446744073709551615,
+     "space": 0
+    }
+   }
+  },
+  {
+   "method": "getAccountInfo",
+   "params": [
+    "HM6dYAykE81qPGihYKupoEHhRroywEiLsNUzkYcDQ7XM",
+    {
+     "commitment": "confirmed",
+     "encoding": "base64"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": null
+   }
+  },
+  {
+   "method": "getMinimumBalanceForRentExemption",
+   "params": [
+    93,
+    {
+     "commitment": "confirmed"
+    }
+   ],
+   "status": 200,
+   "result": 1538160
+  },
+  {
+   "method": "getLatestBlockhash",
+   "params": [
+    {
+     "commitment": "confirmed"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": {
+     "blockhash": "9fXbjm2vPXbVc1P5W8f2YbXSo2eQmbDDZ3FJpThJ8rSD",
+     "lastValidBlockHeight": 400150
+    }
+   }
+  },
+  {
+   "method": "getFeeForMessage",
+   "params": [
+    "gQEAAAgAAACAvCoaMmH34QN5+bhIPm8m3DBaTa6fEXcqikMOiI3UwgAB/RckOFqgx1tk+3jNYC+h2ZH96/drE8WO1wLqyDXp9hgAAAAE",
+    {
+     "commitment": "confirmed"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": 5000
+   }
+  },
+  {
+   "method": "getBalance",
+   "params": [
+    "J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf",
+    {
+     "commitment": "confirmed"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": 50000000
+   }
+  },
+  {
+   "method": "getMinimumBalanceForRentExemption",
+   "params": [
+    0,
+    {
+     "commitment": "confirmed"
+    }
+   ],
+   "status": 200,
+   "result": 890880
+  },
+  {
+   "method": "getAccountInfo",
+   "params": [
+    "DZJuVzvzAWyoXrpQW1gkrbwCwffBvpcFg4DAaPtttL86",
+    {
+     "commitment": "confirmed",
+     "encoding": "base64"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": {
+     "data": [
+      "UUtFRVBWMDFCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQilr4ZoF3E/vNe0ow3S8+vzsT/w4ZkNCiH6EBVkOTNkEAwAAAAAAAAD/",
+      "base64"
+     ],
+     "executable": false,
+     "lamports": 2000000000,
+     "owner": "7VDNjuhymdWkPh1isgKCw36ESFCKf6uieAyzbVJWiyxs",
+     "rentEpoch": 18446744073709551615,
+     "space": 81
+    }
+   }
+  },
+  {
+   "method": "getSlot",
+   "params": [
+    {
+     "commitment": "confirmed"
+    }
+   ],
+   "status": 200,
+   "result": 400000
+  }
+ ],
  "transactions": [],
- "stdout": "",
+ "stdout": "Local network for test SOL.\n\nSend 0.25 SOL (250,000,000 lamports) to US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx.\n\nNetwork fees 15,000 lamports.\nPaid from the fee address J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf.\nUp to 10,000 more only if a step has to be sent again.\nThe temporary account holds 1,538,160 lamports, with 1,538,160 from the fee address now.\nAll return when finished.\n\n",
  "stderr": "Error. Wrong password.\n",
  "exit_code": 2
 }

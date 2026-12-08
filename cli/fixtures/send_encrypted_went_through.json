@@ -1,0 +1,180 @@
+{
+ "name": "send_encrypted_went_through",
+ "argv": [
+  "--local",
+  "send",
+  "US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx",
+  "0.25",
+  "--key",
+  "key.pem",
+  "--fees",
+  "fees.json",
+  "--yes",
+  "--password-stdin"
+ ],
+ "files": {
+  "key.pem": "-----BEGIN BASALT ENCRYPTED WALLET-----\nQkFTQUxUS0YBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAApa+Ga\nBdxP7zXtKMN0vPr87E/8OGZDQoh+hAVZDkzZBAIbZRg/nHMa71TlU86knwqDXCgq\nEOUngsEyDiQA8RVyRhxA61WaQCYHAilE3VJmVykgaLmKvskFO1ZH/cTsYAPxhNtM\nQ7GKm6kbifne95p6\n-----END BASALT ENCRYPTED WALLET-----\n",
+  "fees.json": "[9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,253,23,36,56,90,160,199,91,100,251,120,205,96,47,161,217,145,253,235,247,107,19,197,142,215,2,234,200,53,233,246,24]",
+  "pending-DZJuVzvzAWyoXrpQW1gkrbwCwffBvpcFg4DAaPtttL86": "wallet=DZJuVzvzAWyoXrpQW1gkrbwCwffBvpcFg4DAaPtttL86\nnetwork=local\nrequest=5\nlast_slot=400150\nlast_block_height=400150\n"
+ },
+ "genpkey": null,
+ "feekey": null,
+ "signatures": [],
+ "stdin": "",
+ "reference": "basalt",
+ "exchanges": [
+  {
+   "method": "getGenesisHash",
+   "params": [],
+   "status": 200,
+   "result": "4uhcVJyU9pJkvQyS88uRDiswHXSCkY3zQawwpjk2NsNY"
+  },
+  {
+   "method": "getAccountInfo",
+   "params": [
+    "7VDNjuhymdWkPh1isgKCw36ESFCKf6uieAyzbVJWiyxs",
+    {
+     "commitment": "confirmed",
+     "encoding": "base64",
+     "dataSlice": {
+      "offset": 0,
+      "length": 0
+     }
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": {
+     "data": [
+      "",
+      "base64"
+     ],
+     "executable": true,
+     "lamports": 1141440,
+     "owner": "BPFLoaderUpgradeab1e11111111111111111111111",
+     "rentEpoch": 18446744073709551615,
+     "space": 36
+    }
+   }
+  },
+  {
+   "method": "getAccountInfo",
+   "params": [
+    "DZJuVzvzAWyoXrpQW1gkrbwCwffBvpcFg4DAaPtttL86",
+    {
+     "commitment": "confirmed",
+     "encoding": "base64"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": {
+     "data": [
+      "UUtFRVBWMDFCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQilr4ZoF3E/vNe0ow3S8+vzsT/w4ZkNCiH6EBVkOTNkEBgAAAAAAAAD/",
+      "base64"
+     ],
+     "executable": false,
+     "lamports": 2000000000,
+     "owner": "7VDNjuhymdWkPh1isgKCw36ESFCKf6uieAyzbVJWiyxs",
+     "rentEpoch": 18446744073709551615,
+     "space": 81
+    }
+   }
+  },
+  {
+   "method": "getMinimumBalanceForRentExemption",
+   "params": [
+    81,
+    {
+     "commitment": "confirmed"
+    }
+   ],
+   "status": 200,
+   "result": 1454640
+  },
+  {
+   "method": "getAccountInfo",
+   "params": [
+    "US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx",
+    {
+     "commitment": "confirmed",
+     "encoding": "base64"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": {
+     "data": [
+      "",
+      "base64"
+     ],
+     "executable": false,
+     "lamports": 1000000,
+     "owner": "11111111111111111111111111111111",
+     "rentEpoch": 18446744073709551615,
+     "space": 0
+    }
+   }
+  },
+  {
+   "method": "getEpochInfo",
+   "params": [
+    {
+     "commitment": "confirmed"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "absoluteSlot": 400000,
+    "blockHeight": 400000,
+    "epoch": 5,
+    "slotIndex": 0,
+    "slotsInEpoch": 432000
+   }
+  },
+  {
+   "method": "getAccountInfo",
+   "params": [
+    "DZJuVzvzAWyoXrpQW1gkrbwCwffBvpcFg4DAaPtttL86",
+    {
+     "commitment": "confirmed",
+     "encoding": "base64"
+    }
+   ],
+   "status": 200,
+   "result": {
+    "context": {
+     "apiVersion": "2.3.0",
+     "slot": 400000
+    },
+    "value": {
+     "data": [
+      "UUtFRVBWMDFCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQilr4ZoF3E/vNe0ow3S8+vzsT/w4ZkNCiH6EBVkOTNkEBgAAAAAAAAD/",
+      "base64"
+     ],
+     "executable": false,
+     "lamports": 2000000000,
+     "owner": "7VDNjuhymdWkPh1isgKCw36ESFCKf6uieAyzbVJWiyxs",
+     "rentEpoch": 18446744073709551615,
+     "space": 81
+    }
+   }
+  }
+ ],
+ "transactions": [],
+ "stdout": "Local network for test SOL.\n\n",
+ "stderr": "Error. The earlier send of this wallet went through (request 5). Check the balances before sending again.\n",
+ "exit_code": 2
+}

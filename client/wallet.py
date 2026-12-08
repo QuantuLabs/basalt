@@ -180,6 +180,7 @@ def create_key(path, password=None):
     return key
 
 
+NEW_SIGNATURE = "This action needs a new signature. Run it again."
 NO_TERMINAL = "This wallet key is encrypted. Use a terminal, or pass --password-stdin."
 INTERRUPTED = ("An earlier change of this key file was interrupted. "
                "Check the two files, then remove the one you do not need:")
@@ -1274,7 +1275,16 @@ def run(args, profile, key_path, fee_path):
         key = public_key(pem)
         address = vault_address(key, profile.domain, profile.program)
         if is_encrypted(pem) and args.command in ("send", "close-token", "plan", "sign"):
-            pem = open_key(args, pem)
+            stdin = getattr(args, "password_stdin", False)
+            if stdin and sys.stdin.isatty():
+                raise ValueError("--password-stdin reads a password from a pipe, not a terminal.")
+            if not stdin and not sys.stdin.isatty():
+                raise ValueError(NO_TERMINAL)
+            offline_signs = args.command == "sign" or (args.command == "plan" and args.request is not None)
+            if stdin and not offline_signs and not getattr(args, "yes", False):
+                raise ValueError("Add --yes to run this command without a prompt.")
+            if offline_signs:
+                pem = open_key(args, pem)
     if args.command == "address":
         labelled = sys.stdout if sys.stdout.isatty() else sys.stderr
         if labelled is sys.stderr:
@@ -1351,8 +1361,15 @@ def run(args, profile, key_path, fee_path):
             print(fit(f"No deposit is waiting for {requests} of wallet {target} under fee key {payer.pubkey()}."))
         return result
 
+    signatures = []
+
     def sign(request):
-        return sign_request(pem, key, request)
+        if not is_encrypted(pem):
+            return sign_request(pem, key, request)
+        if signatures and getattr(args, "password_stdin", False):
+            raise ValueError(NEW_SIGNATURE)
+        signatures.append(request)
+        return sign_request(open_key(args, pem), key, request)
 
     if args.command == "send":
         return send(args, rpc, program, wallet, payer, sign)

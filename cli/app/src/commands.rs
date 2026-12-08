@@ -306,7 +306,7 @@ pub fn ask(args: &Args, question: &str) -> Result<(), Error> {
             "Add --yes to run this command without a prompt.".into(),
         ));
     }
-    let sealed = SEALED.lock().unwrap_or_else(|e| e.into_inner()).take();
+    let sealed = SEALED.lock().unwrap_or_else(|e| e.into_inner()).clone();
     if let Some((pem, action)) = sealed {
         discard_typed_ahead()?;
         let prompt = format!("Password to {action} (Enter alone cancels) > ");
@@ -315,6 +315,7 @@ pub fn ask(args: &Args, question: &str) -> Result<(), Error> {
                 *OPENED.lock().unwrap_or_else(|e| e.into_inner()) = Some(plain);
                 Ok(())
             }
+            Ok(Opened::Wrong) => Err(Error::Refused(NOTHING_SENT.into())),
             Ok(_) => Err(Error::Refused("Cancelled.".into())),
             Err(fail) => Err(Error::Refused(fail.text)),
         };
@@ -373,17 +374,37 @@ pub use flow::STOPPED;
 type Sealed = Option<(zeroize::Zeroizing<Vec<u8>>, &'static str)>;
 static SEALED: std::sync::Mutex<Sealed> = std::sync::Mutex::new(None);
 static OPENED: std::sync::Mutex<Option<zeroize::Zeroizing<Vec<u8>>>> = std::sync::Mutex::new(None);
+static STDIN_READ: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The end of an action whose password was refused three times.
+pub const NOTHING_SENT: &str = "Cancelled. Nothing was sent.";
+/// The refusal of a second signature when the password came from standard input.
+pub const NEW_SIGNATURE: &str = "This action needs a new signature. Run it again.";
+
+/// Empties the opened and sealed key slots when dropped.
+struct Slots;
+
+impl Drop for Slots {
+    fn drop(&mut self) {
+        *SEALED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *OPENED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        STDIN_READ.store(false, std::sync::atomic::Ordering::Relaxed);
+    }
+}
 
 /// The unencrypted key opened for the next signature, asked now when none is.
 fn opened_key(pem: &[u8]) -> Result<zeroize::Zeroizing<Vec<u8>>, Error> {
     if let Some(plain) = OPENED.lock().unwrap_or_else(|e| e.into_inner()).take() {
         return Ok(plain);
     }
+    let stdin = crate::password::stdin_given();
+    if stdin && STDIN_READ.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        return Err(Error::Refused(NEW_SIGNATURE.into()));
+    }
     match crate::password::open(pem, "Wallet password > ") {
         Ok(Opened::Key(plain)) => Ok(plain),
-        Ok(Opened::Wrong) if crate::password::stdin_given() => {
-            Err(Error::Refused(basalt_keys::WRONG_PASSWORD.into()))
-        }
+        Ok(Opened::Wrong) if stdin => Err(Error::Refused(basalt_keys::WRONG_PASSWORD.into())),
+        Ok(Opened::Wrong) => Err(Error::Refused(NOTHING_SENT.into())),
         Ok(_) => Err(Error::Refused("Cancelled.".into())),
         Err(fail) => Err(Error::Refused(fail.text)),
     }
@@ -1564,8 +1585,8 @@ pub fn run(args: &Args, profile: &Profile, key_path: Option<PathBuf>, fee_path: 
         _ => "Mainnet.",
     };
     let command = args.command.as_str();
-    *SEALED.lock().unwrap_or_else(|e| e.into_inner()) = None;
-    *OPENED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    drop(Slots);
+    let _slots = Slots;
     crate::password::from_stdin(args.flag("password_stdin"));
     let offline_plan = command == "plan" && args.number("request").is_some();
     if command == "plan" && !offline_plan {
@@ -1645,10 +1666,11 @@ pub fn run(args: &Args, profile: &Profile, key_path: Option<PathBuf>, fee_path: 
     let signs = matches!(command, "send" | "close-token" | "plan" | "sign");
     if let Some((pem, _, _)) = owned.as_ref().filter(|o| signs && is_encrypted(&o.0)) {
         crate::password::askable()?;
-        if crate::password::stdin_given() || args.flag("yes") || command == "sign" || offline_plan {
-            let plain = opened_key(pem)?;
-            *OPENED.lock().unwrap_or_else(|e| e.into_inner()) = Some(plain);
-        } else {
+        let asks = !args.flag("yes") && command != "sign" && !offline_plan;
+        if crate::password::stdin_given() && asks {
+            return refuse("Add --yes to run this command without a prompt.");
+        }
+        if asks {
             let action = match command {
                 "close-token" => "close",
                 "plan" if args.flag("cancel") => "cancel",
@@ -2280,6 +2302,16 @@ mod mistakes {
                     "data": [STANDARD.encode(&self.1), "base64"], "owner": owner, "lamports": 1, "executable": executable}}),
             })
         }
+    }
+
+    #[test]
+    fn a_second_signature_from_standard_input_stops() {
+        crate::password::from_stdin(true);
+        STDIN_READ.store(true, std::sync::atomic::Ordering::Relaxed);
+        let refused = opened_key(b"").err().map(|e| e.to_string());
+        drop(Slots);
+        crate::password::from_stdin(false);
+        assert_eq!(refused.as_deref(), Some(NEW_SIGNATURE));
     }
 
     #[test]

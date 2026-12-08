@@ -94,6 +94,20 @@ fn an_encrypted_key_signs_imports_and_decrypts() {
         no_terminal.1,
         "Error. This wallet key is encrypted. Use a terminal, or pass --password-stdin.\n"
     );
+    let asks = [
+        "--local",
+        "send",
+        "11111111111111111111111111111113",
+        "0.25",
+        "--key",
+        key_text,
+        "--password-stdin",
+    ];
+    let asks = run(&home, &asks, Some(GOOD));
+    assert_eq!(
+        asks.1,
+        "Error. Add --yes to run this command without a prompt.\n"
+    );
     let address = run(&home, &["--local", "address", "--key", key_text], None);
     assert_eq!(address.2, 0);
 
