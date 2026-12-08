@@ -14,6 +14,9 @@ pub const NO_TERMINAL: &str =
 pub const DIFFER: &str = "The two entries differ.";
 /// The two hint lines over a new-password field.
 pub const HINT: &str = "8 characters or more, with a capital, a digit and a symbol.\nOr type g to get six random words. Nothing shows as you type.";
+/// The refusal when the typing of a password cannot be hidden.
+pub const SHOWN: &str =
+    "Could not hide your typing. Use another terminal, or pass --password-stdin.";
 /// The longest password, in UTF-8 bytes.
 pub const LONGEST: usize = 1024;
 
@@ -50,6 +53,7 @@ pub enum Entry {
     Text(Zeroizing<String>),
     Cancel,
     End,
+    Shown,
 }
 
 fn stdin_line() -> Option<Zeroizing<String>> {
@@ -75,9 +79,16 @@ pub fn hidden(prompt: &str, meter: bool) -> Entry {
             print!("{}", if meter { "\n\n" } else { "\n" });
             return entry;
         }
+        print!("\n");
+        return Entry::Shown;
     }
     #[cfg(windows)]
     let echo_off = std::io::stdin().is_terminal() && console::echo(false);
+    #[cfg(windows)]
+    if std::io::stdin().is_terminal() && !echo_off && !test_session() {
+        print!("\n");
+        return Entry::Shown;
+    }
     let line = stdin_line();
     #[cfg(windows)]
     if echo_off {
@@ -89,7 +100,7 @@ pub fn hidden(prompt: &str, meter: bool) -> Entry {
         return Entry::End;
     };
     if meter && !line.is_empty() && line.as_str() != "g" {
-        println!("{}", strength_line(&line));
+        println!("{}", strength_line(&line, crate::session::styled()));
     }
     Entry::Text(line)
 }
@@ -146,10 +157,10 @@ fn keyed_entry(meter: bool) -> Option<Entry> {
                 }
             }
             if meter {
-                let line = if typed.is_empty() {
+                let line = if typed.is_empty() || typed.as_str() == "g" {
                     String::new()
                 } else {
-                    strength_line(&typed)
+                    strength_line(&typed, crate::session::styled())
                 };
                 raw_write(&format!(
                     "\x1b7\x1b[1B\r{}{line}\x1b[K\x1b8",
@@ -298,6 +309,16 @@ pub fn estimate(password: &str) -> (f64, &'static str) {
             at += n;
             continue;
         }
+        let letters = t[at..].iter().take_while(|c| c.is_alphabetic()).count();
+        if letters >= 4 {
+            let part = &chars[at..at + letters];
+            bits += 18.0
+                + part.iter().any(char::is_ascii_uppercase) as u8 as f64
+                + part.iter().any(|&c| substituted(c).is_some()) as u8 as f64;
+            word = true;
+            at += letters;
+            continue;
+        }
         if chars.len() - at >= 4 {
             let year: String = chars[at..at + 4].iter().collect();
             if year.chars().all(|c| c.is_ascii_digit())
@@ -346,13 +367,18 @@ fn level(bits: f64) -> &'static str {
     }
 }
 
-/// The `Strength` line of a new password.
-pub fn strength_line(password: &str) -> String {
+/// The `Strength` line of a new password at the given styling level.
+pub fn strength_line(password: &str, styled: crate::session::Level) -> String {
     let bits = estimate(password).0;
     let filled = ((bits / 6.0) as usize).clamp(1, 10);
+    let cells = "█".repeat(filled);
     format!(
         "Strength   {}{}  {}",
-        "█".repeat(filled),
+        if bits < 40.0 {
+            crate::session::key(&cells, styled)
+        } else {
+            crate::session::paint(&cells, "1", styled)
+        },
         "░".repeat(10 - filled),
         level(bits)
     )
@@ -406,7 +432,7 @@ pub fn new_password() -> Result<Option<Zeroizing<String>>, Fail> {
     println!("{HINT}");
     println!();
     loop {
-        let first = match hidden("Password > ", true) {
+        let first = match shown(hidden("Password > ", true))? {
             Entry::Text(text) if !text.is_empty() => text,
             Entry::End => return Err(Error::Invalid(crate::commands::STOPPED.into()).into()),
             _ => return Ok(None),
@@ -416,7 +442,7 @@ pub fn new_password() -> Result<Option<Zeroizing<String>>, Fail> {
             let Some(chosen) = shown_words()? else {
                 return Ok(None);
             };
-            if !matches!(hidden("Password > ", false), Entry::Text(t) if t == chosen) {
+            if !matches!(shown(hidden("Password > ", false))?, Entry::Text(t) if t == chosen) {
                 println!("{DIFFER}");
                 continue;
             }
@@ -428,11 +454,18 @@ pub fn new_password() -> Result<Option<Zeroizing<String>>, Fail> {
             }
             first
         };
-        match hidden("Again    > ", false) {
+        match shown(hidden("Again    > ", false))? {
             Entry::Text(again) if again == first => return Ok(Some(first)),
             Entry::End => return Err(Error::Invalid(crate::commands::STOPPED.into()).into()),
             _ => println!("{DIFFER}"),
         }
+    }
+}
+
+fn shown(entry: Entry) -> Result<Entry, Fail> {
+    match entry {
+        Entry::Shown => refuse(SHOWN),
+        entry => Ok(entry),
     }
 }
 
@@ -472,7 +505,7 @@ pub fn open(sealed: &[u8], prompt: &str) -> Result<Opened, Fail> {
         let password = if stdin_given() {
             stdin_line().unwrap_or_default()
         } else {
-            match hidden(prompt, false) {
+            match shown(hidden(prompt, false))? {
                 Entry::Text(text) if !text.is_empty() => text,
                 Entry::End => return Err(Error::Invalid(crate::commands::STOPPED.into()).into()),
                 _ => return Ok(Opened::Cancelled),
@@ -506,19 +539,32 @@ mod tests {
         }
         assert_eq!(level(estimate("kQ7#vX2m").0), "good");
         assert_eq!(level(estimate("kQ7#vX2m!R").0), "strong");
+        for weak in ["Marseille13!", "Tr0ub4dor&3"] {
+            assert_eq!(level(estimate(weak).0), "weak", "{weak}");
+            assert_eq!(estimate(weak).1, "common words are guessed first");
+        }
+        assert_eq!(estimate("Marseille").0, 19.0);
         assert_eq!(estimate("Basalt26!").1, "common words are guessed first");
         assert_eq!(
-            estimate("abcd1999").1,
+            estimate("abc#1999").1,
             "dates and sequences are guessed first"
         );
         assert_eq!(estimate("kQ7#").1, "add characters");
         assert_eq!(estimate("2026").0, 8.0);
-        assert_eq!(estimate("qwer").0, 6.0);
+        assert_eq!(estimate("qwer").0, 18.0);
         assert_eq!(estimate("4321").0, 6.0);
-        assert_eq!(estimate("zzzz").0, 26f64.log2() + 1.0);
+        assert_eq!(estimate("zzzz").0, 18.0);
+        assert_eq!(estimate("zzz").0, 26f64.log2() + 1.0);
         assert_eq!(estimate("B@salt").0, 15.0);
-        assert_eq!(strength_line("kQ7#vX2m"), "Strength   ████████░░  good");
-        assert_eq!(strength_line("a"), "Strength   █░░░░░░░░░  weak");
+        let none = crate::session::Level::None;
+        assert_eq!(
+            strength_line("kQ7#vX2m", none),
+            "Strength   ████████░░  good"
+        );
+        assert_eq!(strength_line("a", none), "Strength   █░░░░░░░░░  weak");
+        let full = crate::session::Level::Full;
+        assert!(strength_line("a", full).starts_with("Strength   \x1b[38;5;166m█\x1b[0m"));
+        assert!(strength_line("kQ7#vX2m", full).starts_with("Strength   \x1b[1m█"));
     }
 
     #[test]
@@ -538,7 +584,7 @@ mod tests {
             "This password is weak: common words are guessed first."
         );
         assert_eq!(
-            refused("Zx1!1999"),
+            refused("Zx#%1999"),
             "This password is weak: dates and sequences are guessed first."
         );
         assert_eq!(refused(&"kQ7#".repeat(257)), "This password is too long.");
