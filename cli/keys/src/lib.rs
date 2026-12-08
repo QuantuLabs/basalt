@@ -593,15 +593,28 @@ pub fn replace_key(
 
 /// Moves a key file to a new path that must not exist: a hard link, then the old name removed.
 pub fn move_key(from: &Path, to: &Path) -> Result<(), Error> {
+    let folder = match to.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    };
     fs::hard_link(from, to).map_err(os)?;
-    if let Err(e) = fs::remove_file(from) {
-        fs::remove_file(to).ok();
-        return Err(os(e));
-    }
-    if let Some(parent) = to.parent().filter(|p| !p.as_os_str().is_empty()) {
-        sync_directory(parent).ok();
-    }
+    sync_directory(folder).ok();
+    unlinked(fs::remove_file(from), from, to)?;
+    sync_directory(folder).ok();
     Ok(())
+}
+
+/// The first line of the refusal when a moved key file keeps both names.
+pub const TWO_NAMES: &str = "The wallet key now has two names. Remove the one you do not need:";
+
+fn unlinked(removed: std::io::Result<()>, from: &Path, to: &Path) -> Result<(), Error> {
+    removed.map_err(|_| {
+        invalid(format!(
+            "{TWO_NAMES}\n{}\n{}",
+            shown_path(from),
+            shown_path(to)
+        ))
+    })
 }
 
 /// Vault address of a wallet key on a domain and program.
@@ -815,6 +828,17 @@ pub fn fee_signature(key: &SigningKey, message: &[u8]) -> [u8; 64] {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_failed_removal_keeps_both_names() {
+        let (from, to) = (Path::new("a.pem"), Path::new("b.pem"));
+        assert!(unlinked(Ok(()), from, to).is_ok());
+        let fail = unlinked(Err(std::io::Error::other("x")), from, to).unwrap_err();
+        assert_eq!(
+            fail.to_string(),
+            format!("{TWO_NAMES}\n{}\n{}", shown_path(from), shown_path(to))
+        );
+    }
+
     use super::*;
 
     const V1: &str = "QkFTQUxUS0YBAQAAAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh9Q21fo\n8D8Ct8Zw5GEfB8jPPJHpPNPoWGMSM3Rl1ksgVr3xDfTkj2Nxz6QaDSFMaK29UCtE\nqdY/mZeHdYHk98arO6c0Z9FF5SGRElFMwCgHpVFjgTzi2G/tNPi5TerxOc5CTebr\n90GiEyv/o69n7Gl0\n";

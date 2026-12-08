@@ -228,14 +228,21 @@ fn key_lock(key_path: &Path) -> Result<(std::fs::File, zeroize::Zeroizing<Vec<u8
     Ok((lock, open_key(key_path)?))
 }
 
-/// Moves a wallet key file to a new name under its lock, then removes the old lock file.
-pub fn rename_key(key_path: &Path, new_path: &Path) -> Result<(), Fail> {
-    let lock_path = basalt_keys::beside_key(key_path, ".lock")?;
-    let lock = lock_file(&lock_path)?;
+/// Moves a wallet key file to a new name under the locks of both names, when it still holds the key `shown`.
+pub fn rename_key(key_path: &Path, new_path: &Path, shown: Option<[u8; 32]>) -> Result<(), Fail> {
+    let folder = key_path.parent().filter(|p| !p.as_os_str().is_empty());
+    basalt_keys::private_directory(folder.unwrap_or(Path::new(".")), false)?;
+    if !std::fs::symlink_metadata(key_path).is_ok_and(|m| m.file_type().is_file()) {
+        return refuse("key must be a regular file");
+    }
     basalt_keys::no_pending(key_path)?;
+    basalt_keys::no_pending(new_path)?;
+    let _old = lock_file(&basalt_keys::beside_key(key_path, ".lock")?)?;
+    let _new = lock_file(&basalt_keys::beside_key(new_path, ".lock")?)?;
+    if public_key(&open_key(key_path)?).ok() != shown {
+        return refuse(CHANGED);
+    }
     basalt_keys::move_key(key_path, new_path)?;
-    std::fs::remove_file(&lock_path).ok();
-    drop(lock);
     Ok(())
 }
 

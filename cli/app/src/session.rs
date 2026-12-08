@@ -1029,6 +1029,15 @@ pub fn valid_name(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
+/// Whether a name is a Windows device name such as `CON` or `com1`.
+pub fn device_name(name: &str) -> bool {
+    let name = name.to_ascii_uppercase();
+    ["CON", "PRN", "AUX", "NUL"].contains(&name.as_str())
+        || (name.len() == 4
+            && ["COM", "LPT"].contains(&&name[..3])
+            && name.as_bytes()[3].is_ascii_digit())
+}
+
 /// The folder of the wallet keys.
 pub fn wallets_folder() -> std::path::PathBuf {
     crate::expand("~/.basalt/wallets")
@@ -1886,11 +1895,13 @@ impl Session {
             let mut text = String::new();
             let mut readable = Vec::new();
             let mut sealed = Vec::new();
+            let mut publics = Vec::new();
             for (at, path) in list.iter().enumerate() {
                 let key = crate::commands::wallet_key(path, &profile);
                 let encrypted = key
                     .as_ref()
                     .is_ok_and(|(pem, _, _)| basalt_keys::is_encrypted(pem));
+                publics.push(key.as_ref().ok().map(|(_, k, _)| *k));
                 let address = key.map(|(_, _, a)| a.to_string()).map_err(|f| f.text);
                 readable.push(address.is_ok());
                 sealed.push(encrypted);
@@ -1950,7 +1961,7 @@ impl Session {
                     return Err(0);
                 }
                 if chosen == "r" {
-                    self.rename(&list, current.as_deref());
+                    self.rename(&list, &publics, current.as_deref());
                     continue 'list;
                 }
                 if chosen == "e" || chosen == "d" {
@@ -2004,7 +2015,12 @@ impl Session {
     }
 
     /// Renames one of these wallet keys, asking which when there are several; the session follows the current one.
-    fn rename(&mut self, list: &[std::path::PathBuf], current: Option<&std::path::Path>) {
+    fn rename(
+        &mut self,
+        list: &[std::path::PathBuf],
+        publics: &[Option<[u8; 32]>],
+        current: Option<&std::path::Path>,
+    ) {
         self.title("Rename a wallet");
         let at = if list.len() == 1 {
             0
@@ -2018,7 +2034,7 @@ impl Session {
         let old = &list[at];
         let folder = old.parent().unwrap_or(std::path::Path::new("."));
         let Some(name) = self.ask_with("  New name > ", |l| {
-            if !valid_name(l) {
+            if !valid_name(l) || device_name(l) {
                 Err("  Use 1 to 24 letters, digits, - or _.".to_string())
             } else if name_taken(folder, l) {
                 Err("  A wallet already has this name.".to_string())
@@ -2029,7 +2045,7 @@ impl Session {
             return;
         };
         let new = folder.join(format!("{name}.pem"));
-        match self.move_wallet(old, &new, current) {
+        match self.move_wallet(old, &new, publics[at], current) {
             Ok(()) => println!("\n  Renamed. The key file is {}", tilde(&new)),
             Err(fail) => self.fail(&fail),
         }
@@ -2040,10 +2056,11 @@ impl Session {
         &mut self,
         old: &std::path::Path,
         new: &std::path::Path,
+        shown: Option<[u8; 32]>,
         current: Option<&std::path::Path>,
     ) -> Result<(), Fail> {
         let here = current.is_some_and(|c| crate::same_entry(c, old));
-        crate::commands::rename_key(old, new)?;
+        crate::commands::rename_key(old, new, shown)?;
         if here {
             self.select(new);
         }
@@ -2955,8 +2972,8 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
         basalt_keys::private_directory(&dir, true).unwrap();
         let (one, two) = (dir.join("wallet-1.pem"), dir.join("wallet-2.pem"));
-        crate::commands::create_key(&one).unwrap();
-        crate::commands::create_key(&two).unwrap();
+        let k1 = Some(crate::commands::create_key(&one).unwrap());
+        let k2 = Some(crate::commands::create_key(&two).unwrap());
         let pem = std::fs::read(&one).unwrap();
         let mut session = Session {
             options: with_key(&[], Some(&one)),
@@ -2976,17 +2993,24 @@ mod tests {
         assert!(valid_name("dons") && !valid_name("a b") && !valid_name(&"x".repeat(25)));
         assert!(name_taken(&dir, "WALLET-2") && !name_taken(&dir, "dons"));
         let dons = dir.join("dons.pem");
-        session.move_wallet(&one, &dons, Some(&one)).unwrap();
+        assert!(device_name("nul") && device_name("Com1") && !device_name("com10"));
+        let fail = session.move_wallet(&one, &dons, k2, Some(&one)).unwrap_err();
+        assert_eq!(fail.text, crate::commands::CHANGED);
+        session.move_wallet(&one, &dons, k1, Some(&one)).unwrap();
         assert_eq!(std::fs::read(&dons).unwrap(), pem);
         assert!(std::fs::symlink_metadata(&one).is_err());
-        assert!(std::fs::symlink_metadata(dir.join(".wallet-1.pem.lock")).is_err());
+        assert!(std::fs::symlink_metadata(dir.join(".wallet-1.pem.lock")).is_ok());
         assert_eq!(session.options, with_key(&[], Some(&dons)));
         let other = dir.join("other.pem");
-        session.move_wallet(&two, &other, Some(&dons)).unwrap();
+        std::fs::write(dir.join(".other.pem.pending"), b"").unwrap();
+        let fail = session.move_wallet(&two, &other, k2, None).unwrap_err();
+        assert!(fail.text.starts_with(basalt_keys::INTERRUPTED));
+        std::fs::remove_file(dir.join(".other.pem.pending")).unwrap();
+        session.move_wallet(&two, &other, k2, Some(&dons)).unwrap();
         assert_eq!(session.options, with_key(&[], Some(&dons)));
         std::fs::write(dir.join(".dons.pem.pending"), b"").unwrap();
         let fail = session
-            .move_wallet(&dons, &dir.join("kept.pem"), Some(&dons))
+            .move_wallet(&dons, &dir.join("kept.pem"), k1, Some(&dons))
             .unwrap_err();
         assert!(fail.text.starts_with(basalt_keys::INTERRUPTED));
         assert!(std::fs::symlink_metadata(&dons).is_ok());
