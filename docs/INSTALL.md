@@ -26,7 +26,7 @@ Windows, in the PowerShell that ships with Windows 10 and 11:
 irm https://raw.githubusercontent.com/QuantuLabs/basalt/main/scripts/install.ps1 | iex
 ```
 
-The Windows executable is statically linked: it runs on a stock Windows 10 or 11 (x64). On Windows, basalt restricts the key files and the folder it creates to your account; a file you place yourself keeps the rights of its folder.
+The Windows executable is statically linked: it runs on a stock Windows 10 or 11 (x64). On Windows, basalt restricts the key files and the folder it creates to your account; a file you place yourself keeps the rights of its folder. `basalt encrypt` puts a password on the wallet key file; it is asked at every send and cannot be recovered.
 
 To install a given release with that release's own installer:
 

@@ -122,6 +122,7 @@ basalt --network devnet assets            # devnet: same key, its own wallet add
 | `reclaim` | Returns the deposit of an interrupted send. |
 | `close-token` | Closes an empty token account and returns its rent. |
 | `sign` | Signs a SOL payment offline. |
+| `encrypt`, `decrypt` | Puts a password on the wallet key file, or removes it. |
 
 The [local guide](docs/LOCALNET.md) runs everything on your own validator. The
 Python client in `client/` is the reference implementation the tests compare
@@ -150,6 +151,9 @@ stays under it, so a busy moment shows as a short wait.
 - **`~/.basalt/fees.json` is the fee key**, an ordinary Solana key. It pays
   the fees and the deposit of each send, and it is the key that returns the
   deposit of an interrupted send. Back it up too.
+- **A password can encrypt the wallet key file**: under **Wallets**, at
+  creation, or with `basalt encrypt`. It is asked at every send and cannot be
+  recovered.
 - In the wallet screen, **More → Back up your keys** shows both files and opens
   their folder.
 - **Each wallet** is a key file in `~/.basalt/wallets/`, chosen in the screen
@@ -258,6 +262,8 @@ working [example](examples/session) that opens a trading session.
 ## License
 
 [Apache 2.0](LICENSE).
+
+The word list is the EFF large word list, by the Electronic Frontier Foundation, CC BY 3.0 US.
 
 ## Donations
 
