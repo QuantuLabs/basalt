@@ -31,18 +31,18 @@ The Windows executable is statically linked: it runs on a stock Windows 10 or 11
 To install a given release with that release's own installer:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/QuantuLabs/basalt/v1.0.1/scripts/install.sh | BASALT_VERSION=1.0.1 sh
+curl -fsSL https://raw.githubusercontent.com/QuantuLabs/basalt/v1.0.2/scripts/install.sh | BASALT_VERSION=1.0.2 sh
 ```
 
 ```powershell
-$env:BASALT_VERSION = '1.0.1'; irm https://raw.githubusercontent.com/QuantuLabs/basalt/v1.0.1/scripts/install.ps1 | iex
+$env:BASALT_VERSION = '1.0.2'; irm https://raw.githubusercontent.com/QuantuLabs/basalt/v1.0.2/scripts/install.ps1 | iex
 ```
 
 The script downloads the binary for your platform from the latest GitHub release, checks its SHA-256 against the release's `SHA256SUMS`, and refuses to install on a mismatch. When the GitHub CLI `gh` is installed, both scripts also verify the release's build attestation and refuse to install if it does not verify; a download override skips that check. Both scripts print the checks they ran. It downloads into the install directory and moves the file into place only after the check, so a failed install keeps the previous `basalt`. It installs to `~/.local/bin/basalt` (Windows: `%LOCALAPPDATA%\Programs\basalt\basalt.exe`), and prints the full path it installed. On Windows it adds that folder to your user `Path`, so `basalt` works in this window and in new ones. On macOS and Linux it tells you if the directory is not on your `PATH`. On every system it tells you if another `basalt` comes first. It never uses `sudo` or administrator rights.
 
 `BASALT_DOWNLOAD_URL` sets another download location; it must start with `https://`.
 
-Set `BASALT_VERSION=1.0.1` to install a given release, or `BASALT_INSTALL_DIR` to install somewhere else.
+Set `BASALT_VERSION=1.0.2` to install a given release, or `BASALT_INSTALL_DIR` to install somewhere else.
 
 Prebuilt binaries: macOS arm64 and x86-64, Linux x86-64 and arm64 (static, musl), Windows x86-64.
 
