@@ -4,7 +4,8 @@ use crate::args::Args;
 use crate::{refuse, Fail};
 use basalt_base::{Error, Instruction, Pubkey, Reader};
 use basalt_flow::{self as flow, check_spendable, payee_cost, Vault};
-use basalt_keys::{public_key, read_fee_key, read_key, vault_address};
+use crate::password::Opened;
+use basalt_keys::{is_encrypted, public_key, read_fee_key, read_key, vault_address};
 use basalt_net::{minimum_balance, read_account, verify_genesis, Profile, Rpc};
 use basalt_wire::{
     describe_sol, describe_token, execute_message, last_fits, payment_plan, send_amount,
@@ -212,6 +213,19 @@ pub fn ask(args: &Args, question: &str) -> Result<(), Error> {
             "Add --yes to run this command without a prompt.".into(),
         ));
     }
+    let sealed = SEALED.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if let Some((pem, action)) = sealed {
+        discard_typed_ahead()?;
+        let prompt = format!("Password to {action} (Enter alone cancels) > ");
+        return match crate::password::open(&pem, &prompt) {
+            Ok(Opened::Key(plain)) => {
+                *OPENED.lock().unwrap_or_else(|e| e.into_inner()) = Some(plain);
+                Ok(())
+            }
+            Ok(_) => Err(Error::Refused("Cancelled.".into())),
+            Err(fail) => Err(Error::Refused(fail.text)),
+        };
+    }
     print!("{question}");
     std::io::stdout().flush().ok();
     discard_typed_ahead()?;
@@ -262,6 +276,25 @@ fn discard_typed_ahead() -> Result<(), Error> {
 }
 
 pub use flow::STOPPED;
+
+type Sealed = Option<(zeroize::Zeroizing<Vec<u8>>, &'static str)>;
+static SEALED: std::sync::Mutex<Sealed> = std::sync::Mutex::new(None);
+static OPENED: std::sync::Mutex<Option<zeroize::Zeroizing<Vec<u8>>>> = std::sync::Mutex::new(None);
+
+/// The unencrypted key opened for the next signature, asked now when none is.
+fn opened_key(pem: &[u8]) -> Result<zeroize::Zeroizing<Vec<u8>>, Error> {
+    if let Some(plain) = OPENED.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        return Ok(plain);
+    }
+    match crate::password::open(pem, "Wallet password > ") {
+        Ok(Opened::Key(plain)) => Ok(plain),
+        Ok(Opened::Wrong) if crate::password::stdin_given() => {
+            Err(Error::Refused(basalt_keys::WRONG_PASSWORD.into()))
+        }
+        Ok(_) => Err(Error::Refused("Cancelled.".into())),
+        Err(fail) => Err(Error::Refused(fail.text)),
+    }
+}
 
 static RECLAIM: std::sync::Mutex<Option<(String, &'static str)>> = std::sync::Mutex::new(None);
 
@@ -1355,7 +1388,11 @@ pub fn signer(
     move |request: &[u8]| {
         #[cfg(debug_assertions)]
         if let Some(signature) = recorded.borrow_mut().pop() {
+            OPENED.lock().unwrap_or_else(|e| e.into_inner()).take();
             return Ok((basalt_keys::request_digest(&key, request)?, signature));
+        }
+        if basalt_keys::is_encrypted(&pem) {
+            return basalt_keys::sign_request(&opened_key(&pem)?, &key, request);
         }
         basalt_keys::sign_request(&pem, &key, request)
     }
@@ -1430,6 +1467,9 @@ pub fn run(args: &Args, profile: &Profile, key_path: Option<PathBuf>, fee_path: 
         _ => "Mainnet.",
     };
     let command = args.command.as_str();
+    *SEALED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    *OPENED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    crate::password::from_stdin(args.flag("password_stdin"));
     let offline_plan = command == "plan" && args.number("request").is_some();
     if command == "plan" && !offline_plan {
         if args.bytes("sponsor").is_some() {
@@ -1498,6 +1538,22 @@ pub fn run(args: &Args, profile: &Profile, key_path: Option<PathBuf>, fee_path: 
     };
     if let (Some((shown, _)), Some((_, _, address))) = (&args.expect, &owned) {
         same_as_shown(Some(shown), address)?;
+    }
+    let signs = matches!(command, "send" | "close-token" | "plan" | "sign");
+    if let Some((pem, _, _)) = owned.as_ref().filter(|o| signs && is_encrypted(&o.0)) {
+        crate::password::askable()?;
+        if crate::password::stdin_given() || args.flag("yes") || command == "sign" || offline_plan {
+            let plain = opened_key(pem)?;
+            *OPENED.lock().unwrap_or_else(|e| e.into_inner()) = Some(plain);
+        } else {
+            let action = match command {
+                "close-token" => "close",
+                "plan" if args.flag("cancel") => "cancel",
+                "plan" => "start",
+                _ => "send",
+            };
+            *SEALED.lock().unwrap_or_else(|e| e.into_inner()) = Some((pem.clone(), action));
+        }
     }
     if command == "address" {
         let (_, _, address) = owned.as_ref().unwrap();
@@ -1620,8 +1676,8 @@ pub fn run(args: &Args, profile: &Profile, key_path: Option<PathBuf>, fee_path: 
     }
     let wallet = wallet.unwrap();
     let mut sign: Box<flow::Sign> = match owned {
-        Some((pem, key, _)) => Box::new(signer(pem, key)),
-        None => Box::new(|_: &[u8]| Err(Error::Invalid("no wallet key".into()))),
+        Some((pem, key, _)) if command != "claim" => Box::new(signer(pem, key)),
+        _ => Box::new(|_: &[u8]| Err(Error::Invalid("no wallet key".into()))),
     };
     let sign = sign.as_mut();
     match command {

@@ -146,6 +146,8 @@ const SHARED: [Spec; 7] = [
     opt(&["--rpc"], "rpc", Kind::Text),
 ];
 
+const PASSWORD: Spec = opt(&["--password-stdin"], "password_stdin", Kind::Flag);
+
 const ALL: Spec = opt(&["--all"], "all", Kind::Flag);
 
 const SENDS: [Spec; 2] = [
@@ -237,6 +239,12 @@ fn specs(command: &str) -> (Vec<&'static Spec>, Vec<Positional>) {
     );
     if sends {
         options.extend(SENDS.iter());
+    }
+    if matches!(
+        command,
+        "send" | "close-token" | "plan" | "sign" | "new" | "import" | "encrypt" | "decrypt"
+    ) {
+        options.push(&PASSWORD);
     }
     let positionals = match command {
         "send" => {
